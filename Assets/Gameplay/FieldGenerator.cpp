@@ -11,25 +11,21 @@
 
 =============================================================================*/
 
-#include "Engine/Include/API/EntityHandle.h"
+#include "H_Script.h"
 
-namespace HestiaGame
+/// @brief 起動時にフィールドの描画配置を生成する。
+class FieldGenerator
 {
-    /// @brief 起動時にフィールドの描画配置を生成する。
-    class FieldGenerator
-    {
-    public:
-        /// @brief 選択中の bundle を読み込み、現在の Scene に配置する。
-        void OnStart(Hestia::EntityHandle);
-    };
-}
+public:
+    /// @brief 選択中の bundle を読み込み、現在の Scene に配置する。
+    void OnStart(EntityHandle);
+};
 HEADER_END
 
 SOURCE_BEGIN
 #include <algorithm>
 #include <array>
 #include <charconv>
-#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -40,17 +36,7 @@ SOURCE_BEGIN
 
 #include "Utility/Include/StringUtils.h"
 #include "Engine/Include/Asset/AssetData.h"
-#include "GameCore/Include/ECSFacade/MeshRenderer.h"
-#include "GameCore/Include/API/GameAssets.h"
-#include "GameCore/Include/API/GameLogger.h"
-#include "GameCore/Include/Runtime/World.h"
-#include "GameCore/Include/ECSFacade/Transform.h"
 #include <RapidYaml/rapidyaml.hpp>
-
-#include "GeneratedScript/Scripts/Gameplay/Player.generated.h"
-
-namespace HestiaGame
-{
     namespace
     {
         const std::filesystem::path ASSET_ROOT = "../Assets";
@@ -58,17 +44,17 @@ namespace HestiaGame
 
         struct FieldModel
         {
-            Hestia::AssetHandle<Hestia::Mesh> m_mesh;
+            AssetHandle<Mesh> m_mesh;
             std::vector<size_t> m_slots;
         };
 
         struct FieldPlacement
         {
-            Hestia::AssetHandle<Hestia::Mesh> m_mesh;
+            AssetHandle<Mesh> m_mesh;
             Vector3 m_position;
             Quaternion m_rotation;
             Vector3 m_scale;
-            std::vector<Hestia::AssetHandle<Hestia::Material>> m_materials;
+            std::vector<AssetHandle<Material>> m_materials;
         };
 
         std::optional<ryml::Tree> ReadJson(const std::filesystem::path& relativePath)
@@ -138,7 +124,7 @@ namespace HestiaGame
             return true;
         }
 
-        bool FindModelMesh(const Hestia::SerializedEntity& node, Hestia::AssetRef& ref)
+        bool FindModelMesh(const Hestia::SerializedEntity& node, AssetRef& ref)
         {
             // FBX のモデル原点で書き出した単一 Mesh を Prefab から取り出す
             for (const auto& component : node.m_components)
@@ -147,7 +133,7 @@ namespace HestiaGame
                     continue;
                 const auto field = component.m_fields.find("mesh");
                 const auto* mesh = field != component.m_fields.end()
-                    ? std::get_if<Hestia::AssetRef>(&field->second.m_value) : nullptr;
+                    ? std::get_if<AssetRef>(&field->second.m_value) : nullptr;
                 if (ref.m_guid || !mesh || !mesh->m_guid)
                     return false;
                 ref = *mesh;
@@ -189,143 +175,142 @@ namespace HestiaGame
         }
     }
 
-    void FieldGenerator::OnStart(Hestia::EntityHandle)
+void FieldGenerator::OnStart(EntityHandle)
+{
+    // 起動設定から使用する bundle の名前を取得する
+    const auto selection = ReadJson(FIELD_ROOT / "active.json");
+    if (!selection)
+        return;
+    const auto selected = selection->crootref();
+    const auto bundle = selected.is_map() ? ReadString(selected.find_child("bundle")) : std::string{};
+    if (bundle.empty() || bundle.find_first_not_of(
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-") != std::string::npos)
     {
-        // 起動設定から使用する bundle の名前を取得する
-        const auto selection = ReadJson(FIELD_ROOT / "active.json");
-        if (!selection)
-            return;
-        const auto selected = selection->crootref();
-        const auto bundle = selected.is_map() ? ReadString(selected.find_child("bundle")) : std::string{};
-        if (bundle.empty() || bundle.find_first_not_of(
-            "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-") != std::string::npos)
-        {
-            Logger::Error("FieldGenerator: invalid bundle name in active.json");
-            return;
-        }
-
-        const auto fail = [&](std::string_view reason)
-        {
-            Logger::Error("FieldGenerator [" + bundle + "]: " + std::string(reason));
-        };
-        const auto directory = FIELD_ROOT / bundle;
-        const auto materialsJson = ReadJson(directory / "material.json");
-        const auto modelsJson = ReadJson(directory / "modelSlots.json");
-        const auto sceneJson = ReadJson(directory / "scene.json");
-        if (!materialsJson || !modelsJson || !sceneJson)
-            return;
-        if (!materialsJson->crootref().is_seq() || !modelsJson->crootref().is_seq() || !sceneJson->crootref().is_seq())
-            return fail("expected arrays in material.json, modelSlots.json and scene.json");
-
-        // 同じ材質名の定義を bundle 内で一度だけロードする
-        std::unordered_map<std::string, Hestia::AssetHandle<Hestia::Material>> materials;
-        for (const auto row : materialsJson->crootref().children())
-        {
-            if (!row.is_map())
-                return fail("invalid material definition");
-            auto name = ReadString(row.find_child("name"));
-            const auto path = ReadString(row.find_child("asset"));
-            if (name.empty() || path.empty())
-                return fail("material definition requires name and asset");
-            const auto material = Assets::LoadMaterial(path);
-            if (!material.IsValid() || !materials.emplace(name, material).second)
-                return fail("could not load unique material " + name);
-        }
-
-        // FBX を共有 Mesh に解決し、インポート後の Slot を元の FBX スロットへ対応づける
-        std::unordered_map<std::string, FieldModel> models;
-        for (const auto row : modelsJson->crootref().children())
-        {
-            if (!row.is_map())
-                return fail("invalid model slot definition");
-            auto path = ReadString(row.find_child("model"));
-            const auto slots = row.find_child("slots");
-            if (path.empty() || !slots.readable() || !slots.is_seq() || !slots.has_children())
-                return fail("model slot definition requires model and slots");
-
-            const auto* prefab = Assets::Get(Assets::Load<Hestia::Prefab>(path));
-            Hestia::AssetRef ref;
-            if (!prefab || !FindModelMesh(prefab->m_root, ref) || !ref.m_guid)
-                return fail("could not resolve a single Mesh from " + path);
-
-            FieldModel model;
-            model.m_mesh = Assets::Load<Hestia::Mesh>(ref);
-            const auto* mesh = Assets::Get(model.m_mesh);
-            if (!mesh)
-                return fail("could not load Mesh from " + path);
-            for (const auto slot : slots.children())
-            {
-                size_t index = 0;
-                if (!ReadNumber(slot, index))
-                    return fail("invalid source slot in " + path);
-                model.m_slots.push_back(index);
-            }
-            if (std::ranges::any_of(mesh->m_subMeshes, [&](const auto& subMesh)
-            {
-                return subMesh.m_materialSlot >= model.m_slots.size();
-            }))
-                return fail("missing source slot in " + path);
-            if (!models.emplace(path, std::move(model)).second)
-                return fail("duplicate model slot definition " + path);
-        }
-
-        // 配置をすべて解決してから Scene の生成へ進む
-        std::vector<FieldPlacement> placements;
-        placements.reserve(sceneJson->crootref().num_children());
-        for (const auto row : sceneJson->crootref().children())
-        {
-            const auto rowLabel = "scene.json entry " + std::to_string(placements.size());
-            if (!row.is_map())
-                return fail("invalid " + rowLabel);
-
-            const auto path = ReadString(row.find_child("model"));
-            const auto model = models.find(path);
-            const auto transform = row.find_child("transform");
-            const auto names = row.find_child("materials");
-            if (model == models.end() || !transform.readable() || !transform.is_map() ||
-                !names.readable() || !names.is_seq())
-                return fail("invalid model, transform or materials in " + rowLabel + " (" + path + ")");
-
-            std::array<float, 3> position, scale;
-            std::array<float, 4> rotation;
-            if (!ReadVector(transform.find_child("position"), position) ||
-                !ReadVector(transform.find_child("rotation"), rotation) ||
-                !ReadVector(transform.find_child("scale"), scale) ||
-                std::ranges::any_of(scale, [](float value) { return value <= 0.0f; }))
-                return fail("invalid TRS in " + rowLabel);
-
-            FieldPlacement placement{
-                .m_mesh = model->second.m_mesh,
-                .m_position = { position[0], position[1], position[2] },
-                .m_rotation = { rotation[0], rotation[1], rotation[2], rotation[3] },
-                .m_scale = { scale[0], scale[1], scale[2] },
-            };
-            for (const auto slot : model->second.m_slots)
-            {
-                const auto name = slot < names.num_children() ? ReadString(names[slot]) : std::string{};
-                const auto material = materials.find(name);
-                if (material == materials.end())
-                    return fail("unknown material for " + rowLabel + " (" + path + ")");
-                placement.m_materials.push_back(material->second);
-            }
-            placements.push_back(std::move(placement));
-        }
-
-        // Script が動く Scene の World へ、配置一件につき描画 Entity 一件を追加する
-        size_t spawned = 0;
-        for (const auto& placement : placements)
-        {
-            if (!Spawn(placement))
-            {
-                fail("could not spawn scene.json entry " + std::to_string(spawned));
-                break;
-            }
-            ++spawned;
-        }
-        Logger::Log("FieldGenerator [" + bundle + "]: render objects " + std::to_string(spawned) +
-            "/" + std::to_string(placements.size()) + ", shared models " + std::to_string(models.size()) +
-            ", materials " + std::to_string(materials.size()));
-
+        Logger::Error("FieldGenerator: invalid bundle name in active.json");
+        return;
     }
+
+    const auto fail = [&](std::string_view reason)
+    {
+        Logger::Error("FieldGenerator [" + bundle + "]: " + std::string(reason));
+    };
+    const auto directory = FIELD_ROOT / bundle;
+    const auto materialsJson = ReadJson(directory / "material.json");
+    const auto modelsJson = ReadJson(directory / "modelSlots.json");
+    const auto sceneJson = ReadJson(directory / "scene.json");
+    if (!materialsJson || !modelsJson || !sceneJson)
+        return;
+    if (!materialsJson->crootref().is_seq() || !modelsJson->crootref().is_seq() || !sceneJson->crootref().is_seq())
+        return fail("expected arrays in material.json, modelSlots.json and scene.json");
+
+    // 同じ材質名の定義を bundle 内で一度だけロードする
+    std::unordered_map<std::string, AssetHandle<Material>> materials;
+    for (const auto row : materialsJson->crootref().children())
+    {
+        if (!row.is_map())
+            return fail("invalid material definition");
+        auto name = ReadString(row.find_child("name"));
+        const auto path = ReadString(row.find_child("asset"));
+        if (name.empty() || path.empty())
+            return fail("material definition requires name and asset");
+        const auto material = Assets::LoadMaterial(path);
+        if (!material.IsValid() || !materials.emplace(name, material).second)
+            return fail("could not load unique material " + name);
+    }
+
+    // FBX を共有 Mesh に解決し、インポート後の Slot を元の FBX スロットへ対応づける
+    std::unordered_map<std::string, FieldModel> models;
+    for (const auto row : modelsJson->crootref().children())
+    {
+        if (!row.is_map())
+            return fail("invalid model slot definition");
+        auto path = ReadString(row.find_child("model"));
+        const auto slots = row.find_child("slots");
+        if (path.empty() || !slots.readable() || !slots.is_seq() || !slots.has_children())
+            return fail("model slot definition requires model and slots");
+
+        const auto* prefab = Assets::Get(Assets::Load<Prefab>(path));
+        AssetRef ref;
+        if (!prefab || !FindModelMesh(prefab->m_root, ref) || !ref.m_guid)
+            return fail("could not resolve a single Mesh from " + path);
+
+        FieldModel model;
+        model.m_mesh = Assets::Load<Mesh>(ref);
+        const auto* mesh = Assets::Get(model.m_mesh);
+        if (!mesh)
+            return fail("could not load Mesh from " + path);
+        for (const auto slot : slots.children())
+        {
+            size_t index = 0;
+            if (!ReadNumber(slot, index))
+                return fail("invalid source slot in " + path);
+            model.m_slots.push_back(index);
+        }
+        if (std::ranges::any_of(mesh->m_subMeshes, [&](const auto& subMesh)
+        {
+            return subMesh.m_materialSlot >= model.m_slots.size();
+        }))
+            return fail("missing source slot in " + path);
+        if (!models.emplace(path, std::move(model)).second)
+            return fail("duplicate model slot definition " + path);
+    }
+
+    // 配置をすべて解決してから Scene の生成へ進む
+    std::vector<FieldPlacement> placements;
+    placements.reserve(sceneJson->crootref().num_children());
+    for (const auto row : sceneJson->crootref().children())
+    {
+        const auto rowLabel = "scene.json entry " + std::to_string(placements.size());
+        if (!row.is_map())
+            return fail("invalid " + rowLabel);
+
+        const auto path = ReadString(row.find_child("model"));
+        const auto model = models.find(path);
+        const auto transform = row.find_child("transform");
+        const auto names = row.find_child("materials");
+        if (model == models.end() || !transform.readable() || !transform.is_map() ||
+            !names.readable() || !names.is_seq())
+            return fail("invalid model, transform or materials in " + rowLabel + " (" + path + ")");
+
+        std::array<float, 3> position, scale;
+        std::array<float, 4> rotation;
+        if (!ReadVector(transform.find_child("position"), position) ||
+            !ReadVector(transform.find_child("rotation"), rotation) ||
+            !ReadVector(transform.find_child("scale"), scale) ||
+            std::ranges::any_of(scale, [](float value) { return value <= 0.0f; }))
+            return fail("invalid TRS in " + rowLabel);
+
+        FieldPlacement placement{
+            .m_mesh = model->second.m_mesh,
+            .m_position = { position[0], position[1], position[2] },
+            .m_rotation = { rotation[0], rotation[1], rotation[2], rotation[3] },
+            .m_scale = { scale[0], scale[1], scale[2] },
+        };
+        for (const auto slot : model->second.m_slots)
+        {
+            const auto name = slot < names.num_children() ? ReadString(names[slot]) : std::string{};
+            const auto material = materials.find(name);
+            if (material == materials.end())
+                return fail("unknown material for " + rowLabel + " (" + path + ")");
+            placement.m_materials.push_back(material->second);
+        }
+        placements.push_back(std::move(placement));
+    }
+
+    // Script が動く Scene の World へ、配置一件につき描画 Entity 一件を追加する
+    size_t spawned = 0;
+    for (const auto& placement : placements)
+    {
+        if (!Spawn(placement))
+        {
+            fail("could not spawn scene.json entry " + std::to_string(spawned));
+            break;
+        }
+        ++spawned;
+    }
+    Logger::Log("FieldGenerator [" + bundle + "]: render objects " + std::to_string(spawned) +
+        "/" + std::to_string(placements.size()) + ", shared models " + std::to_string(models.size()) +
+        ", materials " + std::to_string(materials.size()));
+
 }
 SOURCE_END

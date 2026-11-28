@@ -47,6 +47,7 @@
     <ClInclude Include="Include\API\GameScene.h" />
     <ClInclude Include="Include\API\GameInput.h" />
     <ClInclude Include="Include\Runtime\World.h" />
+    <ClInclude Include="Include\H_Script.h" />
     <ClInclude Include="Include\ECSFacade\MeshRenderer.h" />
     <ClInclude Include="Include\ECSFacade\Transform.h" />
   </ItemGroup>

@@ -13,6 +13,9 @@
     <Filter Include="Runtime">
       <UniqueIdentifier>{1c92d350-395b-47e6-93eb-675bb77a744d}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Script API">
+      <UniqueIdentifier>{a5659687-23e8-4c97-8c64-3b37f2b00c24}</UniqueIdentifier>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="Source\Bootstrap\DllMain.cpp">
@@ -34,6 +37,9 @@
   <ItemGroup>
     <ClInclude Include="Include\pch.h">
       <Filter>Bootstrap</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\H_Script.h">
+      <Filter>Script API</Filter>
     </ClInclude>
     <ClInclude Include="Include\API\GameAssets.h">
       <Filter>API</Filter>
