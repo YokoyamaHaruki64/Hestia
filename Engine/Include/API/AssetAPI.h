@@ -16,13 +16,11 @@
 #include <string_view>
 #include <type_traits>
 
-#include "Engine/Include/Asset/AssetHandle.h"
-#include "Engine/Include/Asset/AssetType.h"
+#include "AssetTypes.h"
 
 namespace Hestia
 {
     class AssetSystem;
-    class Material;
 
     /// @brief AssetSystem の操作を型ごとの関数テーブルとして Game に公開する。
     /// @note 未接続時の各ポインタは nullptr。

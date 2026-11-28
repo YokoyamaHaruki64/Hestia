@@ -13,7 +13,7 @@
 #ifndef _GAME_ENGINE_API_H_
 #define _GAME_ENGINE_API_H_
 
-#include "Common/Include/GameRuntimeAPI.h"
+#include "Engine/Include/API/GameRuntimeAPI.h"
 #include "ECSProcessAPI.h"
 
 namespace Hestia

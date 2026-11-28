@@ -16,7 +16,7 @@
 #include <cstddef>
 #include <cstdint>
 
-#include "Common/Include/EntityHandle.h"
+#include "Engine/Include/API/EntityHandle.h"
 
 namespace Hestia
 {

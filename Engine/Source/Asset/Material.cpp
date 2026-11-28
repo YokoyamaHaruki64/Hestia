@@ -13,7 +13,7 @@
 #include "pch.h"
 #include "Asset/Material.h"
 #include "Asset/MaterialShader.h"
-#include "Common/Include/StringUtils.h"
+#include "Utility/Include/StringUtils.h"
 
 #include <cstring>
 

@@ -11,7 +11,7 @@
 =============================================================================*/
 
 #include "pch.h"
-#include "Common/Include/StringUtils.h"
+#include "Utility/Include/StringUtils.h"
 #include "Asset/AssetSystem.h"
 
 #include <algorithm>

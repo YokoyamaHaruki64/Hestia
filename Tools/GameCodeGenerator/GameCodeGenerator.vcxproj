@@ -33,7 +33,10 @@
   <ItemGroup>
     <ClCompile Include="GameCodeGenerator.cpp" />
     <ClCompile Include="ScriptWatcher.cpp" />
-    <ProjectReference Include="..\..\Common\Common.vcxproj">
+    <ClCompile Include="..\..\Engine\Source\Asset\AssetMetadata.cpp">
+      <ExceptionHandling>Sync</ExceptionHandling>
+    </ClCompile>
+    <ProjectReference Include="..\..\Utility\Utility.vcxproj">
       <Project>{1CAD1A6F-C175-4541-BE2C-A87882B3A27D}</Project>
     </ProjectReference>
   </ItemGroup>

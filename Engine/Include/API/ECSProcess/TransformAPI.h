@@ -13,8 +13,10 @@
 #ifndef _TRANSFORM_API_H_
 #define _TRANSFORM_API_H_
 
-#include "Common/Include/EntityHandle.h"
-#include "Common/Include/HMath.h"
+#include "Engine/Include/API/EntityHandle.h"
+#include "Utility/Include/Math/Matrix4x4_SIMD.h"
+#include "Utility/Include/Math/Quaternion.h"
+#include "Utility/Include/Math/Vector3.h"
 
 namespace Hestia
 {

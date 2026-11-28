@@ -14,7 +14,7 @@
 #define _APP_PCH_H_
 
 // Windows / COM
-#include "Common/Include/WindowsHeaders.h"
+#include "Utility/Include/WindowsHeaders.h"
 #include <objbase.h>
 #include <wrl/client.h>
 

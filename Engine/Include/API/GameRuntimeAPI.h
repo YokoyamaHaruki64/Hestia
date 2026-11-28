@@ -14,11 +14,11 @@
 #define _GAME_RUNTIME_API_H_
 
 #include "DllAPI.h"
-#include "AssetIdentity.h"
 #include "EntityHandle.h"
 
 namespace Hestia
 {
+    struct AssetGuid;
     struct GameEngineAPI;
 
     using ScriptAttachmentVisitor = void (*)(void*, EntityHandle, AssetGuid);

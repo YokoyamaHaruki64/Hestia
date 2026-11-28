@@ -10,9 +10,9 @@
 
 =============================================================================*/
 
-#include "Common/Include/AssetMetadata.h"
-#include "Common/Include/StringUtils.h"
-#include "Common/Include/WindowsHeaders.h"
+#include "Engine/Include/Asset/AssetMetadata.h"
+#include "Utility/Include/StringUtils.h"
+#include "Utility/Include/WindowsHeaders.h"
 #include "ScriptGeneration.h"
 
 #include <algorithm>
@@ -274,7 +274,7 @@ namespace
                 !(record >> std::ws).eof() || key.empty() || !IsScriptType(script.m_type))
                 return {};
 
-            script.m_guid = Hestia::AssetGuid::Parse(guid);
+            script.m_guid = Hestia::AssetMetadata::ParseGuid(guid);
             if (!script.m_guid || !cache.emplace(std::move(key), std::move(script)).second)
                 return {};
         }
@@ -294,7 +294,7 @@ namespace
             manifest << std::quoted(relative) << ' '
                 << record.m_source.m_time << ' ' << record.m_source.m_size << ' '
                 << record.m_meta.m_time << ' ' << record.m_meta.m_size << ' '
-                << record.m_type << ' ' << record.m_guid.ToString() << '\n';
+                << record.m_type << ' ' << Hestia::AssetMetadata::FormatGuid(record.m_guid) << '\n';
         }
 
         return WriteChanged(path, manifest.str());
@@ -519,7 +519,7 @@ bool GenerateScripts(const ScriptGenerationPaths& paths, std::span<const Path> i
             "        static_assert(std::is_default_constructible_v<{}>, "
             "\"Scene Script must be default constructible\");\n"
             "        if (!World::RegisterScript<{}>(Hestia::AssetGuid{{ {{ 0x{:016x}ull, 0x{:016x}ull }} }}))\n"
-            "            return false;\n", record.m_guid.ToString(), record.m_type, record.m_type,
+            "            return false;\n", Hestia::AssetMetadata::FormatGuid(record.m_guid), record.m_type, record.m_type,
             record.m_guid.m_words[0], record.m_guid.m_words[1]);
         if (!paths.m_cache.empty())
         {

@@ -11,13 +11,8 @@
     </ProjectConfiguration>
   </ItemGroup>
   <ItemGroup>
-    <ClInclude Include="Include\AssetIdentity.h" />
-    <ClInclude Include="Include\AssetMetadata.h" />
     <ClInclude Include="Include\Color.h" />
-    <ClInclude Include="Include\DllAPI.h" />
-    <ClInclude Include="Include\EntityHandle.h" />
-    <ClInclude Include="Include\GameRuntimeAPI.h" />
-    <ClInclude Include="Include\HMath.h" />
+    <ClInclude Include="Include\H_Math.h" />
     <ClInclude Include="Include\Math\Curve.h" />
     <ClInclude Include="Include\Math\MathCommon.h" />
     <ClInclude Include="Include\Math\Matrix3x3.h" />
@@ -26,7 +21,7 @@
     <ClInclude Include="Include\Math\Matrix4x4_SIMD.h" />
     <ClInclude Include="Include\Math\Quaternion.h" />
     <ClInclude Include="Include\Math\Quaternion_SIMD.h" />
-    <ClInclude Include="Include\Math\SimdInterop.h" />
+    <ClInclude Include="Include\Math\H_SIMDMath.h" />
     <ClInclude Include="Include\Math\Vector2.h" />
     <ClInclude Include="Include\Math\Vector2_SIMD.h" />
     <ClInclude Include="Include\Math\Vector3.h" />
@@ -38,7 +33,7 @@
     <ClInclude Include="Include\WindowsHeaders.h" />
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="Source\AssetMetadata.cpp">
+    <ClCompile Include="Source\RapidYaml.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <ExceptionHandling>Sync</ExceptionHandling>
     </ClCompile>
@@ -51,7 +46,7 @@
     <VCProjectVersion>17.0</VCProjectVersion>
     <Keyword>Win32Proj</Keyword>
     <ProjectGuid>{1cad1a6f-c175-4541-be2c-a87882b3a27d}</ProjectGuid>
-    <RootNamespace>Common</RootNamespace>
+    <RootNamespace>Utility</RootNamespace>
     <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
   </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />

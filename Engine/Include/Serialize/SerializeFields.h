@@ -22,8 +22,8 @@
 #include <type_traits>
 #include <utility>
 
-#include "Common/Include/Math/Quaternion.h"
-#include "Common/Include/Math/Vector3.h"
+#include "Utility/Include/Math/Quaternion.h"
+#include "Utility/Include/Math/Vector3.h"
 #include "Serialize/SerializedEntity.h"
 
 namespace Hestia

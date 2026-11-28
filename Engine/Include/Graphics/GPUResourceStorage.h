@@ -19,7 +19,7 @@
 #include <utility>
 #include <vector>
 
-#include "Asset/AssetHandle.h"
+#include "API/AssetTypes.h"
 
 namespace Hestia
 {

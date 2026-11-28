@@ -11,8 +11,9 @@
 =============================================================================*/
 
 #include "pch.h"
+#include "Asset/AssetMetadata.h"
 #include "Asset/AssetSystem.h"
-#include "Common/Include/StringUtils.h"
+#include "Utility/Include/StringUtils.h"
 #include "Log/Logger.h"
 #include "Serialize/SerializeFields.h"
 #include "Serialize/Serializer.h"
@@ -227,7 +228,7 @@ namespace Hestia
             return fail("invalid MaterialShader reference");
         auto* shader = AssetSystem::Get(AssetSystem::Load<MaterialShader>(*shaderRef));
         if (!shader)
-            return fail("could not load MaterialShader " + shaderRef->m_guid.ToString());
+            return fail("could not load MaterialShader " + AssetMetadata::FormatGuid(shaderRef->m_guid));
 
         // 既定値を持つ一時Materialに差分を適用し、全項目が揃ってから登録する
         auto material = std::make_unique<Material>();

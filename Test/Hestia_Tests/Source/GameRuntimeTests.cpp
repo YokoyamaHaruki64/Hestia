@@ -17,9 +17,10 @@
 #include <string_view>
 #include <vector>
 
-#include "Common/Include/GameRuntimeAPI.h"
+#include "Engine/Include/API/GameRuntimeAPI.h"
 #include "Engine/Include/API/AssetAPI.h"
 #include "Engine/Include/API/SceneAPI.h"
+#include "Engine/Include/Asset/AssetMetadata.h"
 #include "Engine/Include/Asset/AssetSystem.h"
 #include "Engine/Include/ECS/ECSSystem.h"
 #include "Engine/Include/Game/MeshRenderer.h"
@@ -268,7 +269,7 @@ namespace
         const auto snapshot = ECSSystem::SaveEntity(generator);
         ASSERT_TRUE(snapshot);
         ASSERT_EQ(snapshot->m_scripts.size(), 1u);
-        EXPECT_EQ(snapshot->m_scripts.front().m_guid, AssetGuid::Parse("feb7a48d-7059-4edb-9dd3-646b29b6f37c"));
+        EXPECT_EQ(snapshot->m_scripts.front().m_guid, Hestia::AssetMetadata::ParseGuid("feb7a48d-7059-4edb-9dd3-646b29b6f37c"));
 
         // 全Cubeが組み込みMeshと同じMaterialを持つことを確認する
         const auto cubes = World::FindEntitiesWithProcess<HestiaGame::MeshRenderer>();

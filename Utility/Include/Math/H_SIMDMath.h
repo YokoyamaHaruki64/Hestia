@@ -1,17 +1,27 @@
-﻿#pragma once
+﻿/*=============================================================================
+
+ File   : H_SIMDMath.h
+ Desc   : SIMD版の数学型をまとめる。
+
+ ------------------------------------------------------------------------------
+
+ Date   : 2026/10/08
+ Author : Yokoyama Haruki
+
+===============================================================================*/
 
 // 通常型と SIMD 型の明示的な変換を集約し、行優先格納を維持する
 #include <math.h>
 
-#include "math/Matrix3x3.h"
-#include "math/Matrix3x3_SIMD.h"
-#include "math/Matrix4x4.h"
-#include "math/Matrix4x4_SIMD.h"
-#include "math/Quaternion.h"
-#include "math/Quaternion_SIMD.h"
-#include "math/Vector2_SIMD.h"
-#include "math/Vector3_SIMD.h"
-#include "math/Vector4_SIMD.h"
+#include "Math/Matrix3x3.h"
+#include "Math/Matrix3x3_SIMD.h"
+#include "Math/Matrix4x4.h"
+#include "Math/Matrix4x4_SIMD.h"
+#include "Math/Quaternion.h"
+#include "Math/Quaternion_SIMD.h"
+#include "Math/Vector2_SIMD.h"
+#include "Math/Vector3_SIMD.h"
+#include "Math/Vector4_SIMD.h"
 
 inline Matrix3x3_SIMD Matrix3x3_SIMD::Load(const Matrix3x3& source)
 {

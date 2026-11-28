@@ -11,7 +11,7 @@
 
 =============================================================================*/
 
-#include "Common/Include/EntityHandle.h"
+#include "Engine/Include/API/EntityHandle.h"
 
 namespace HestiaGame
 {
@@ -38,7 +38,8 @@ SOURCE_BEGIN
 #include <unordered_map>
 #include <vector>
 
-#include "Common/Include/StringUtils.h"
+#include "Utility/Include/StringUtils.h"
+#include "Engine/Include/Asset/AssetData.h"
 #include "Engine/Include/Game/MeshRenderer.h"
 #include "Game/Include/GameAssets.h"
 #include "Game/Include/GameLogger.h"

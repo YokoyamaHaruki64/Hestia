@@ -20,8 +20,8 @@
 #include <vector>
 
 #include "ScriptStorage.h"
-#include "Common/Include/AssetIdentity.h"
-#include "Common/Include/GameRuntimeAPI.h"
+#include "Engine/Include/API/AssetTypes.h"
+#include "Engine/Include/API/GameRuntimeAPI.h"
 
 namespace HestiaGame::Detail
 {

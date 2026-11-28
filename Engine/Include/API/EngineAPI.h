@@ -13,8 +13,8 @@
 #ifndef _ENGINE_API_H_
 #define _ENGINE_API_H_
 
-#include "Common/Include/DllAPI.h"
-#include "Common/Include/WindowsHeaders.h"
+#include "Engine/Include/API/DllAPI.h"
+#include "Utility/Include/WindowsHeaders.h"
 #include "Application/Include/ApplicationAPI.h"
 
 namespace Hestia

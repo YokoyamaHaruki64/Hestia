@@ -1,6 +1,6 @@
 ﻿/*=============================================================================
 
- File   : AssetType.h
+ File   : AssetData.h
  Desc   : 初期 Asset の CPU データと共有型を定義する。
 
 ------------------------------------------------------------------------------
@@ -10,15 +10,15 @@
 
 =============================================================================*/
 
-#ifndef _ASSET_TYPE_H_
-#define _ASSET_TYPE_H_
+#ifndef _ASSET_DATA_H_
+#define _ASSET_DATA_H_
 
 #include <array>
 #include <cstdint>
 #include <string>
 #include <vector>
 
-#include "AssetHandle.h"
+#include "Engine/Include/API/AssetTypes.h"
 #include "Engine/Include/Serialize/SerializedEntity.h"
 
 namespace Hestia
@@ -208,4 +208,4 @@ namespace Hestia
     }
 }
 
-#endif // _ASSET_TYPE_H_
+#endif // _ASSET_DATA_H_

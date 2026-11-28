@@ -103,7 +103,7 @@ function Build-GameCoreProbe {
     }
 
     $source = Join-Path $PSScriptRoot 'GameCoreSmokeProbe.cpp'
-    $commonInclude = Join-Path $repositoryRoot 'Common\Include'
+    $commonInclude = Join-Path $repositoryRoot 'Utility\Include'
     $thirdPartyInclude = Join-Path $repositoryRoot 'ThirdParty\Include'
     $binary = Join-Path $BinaryDirectory 'Game.dll'
     $object = Join-Path $CaseRoot 'GameCoreSmokeProbe.obj'

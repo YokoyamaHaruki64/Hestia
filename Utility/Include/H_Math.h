@@ -1,7 +1,7 @@
 ﻿/*=============================================================================
 
- File   : HMath.h
- Desc   : 数学ライブラリの共通ヘッダ。SIMD版と通常版の両方を含む。
+ File   : H_Math.h
+ Desc   : 通常の数学型と基本演算をまとめる。
 
  ------------------------------------------------------------------------------
 
@@ -21,14 +21,5 @@
 #include "Math/Quaternion.h"
 #include "Math/Matrix3x3.h"
 #include "Math/Matrix4x4.h"
-
-#include "Math/Vector2_SIMD.h"
-#include "Math/Vector3_SIMD.h"
-#include "Math/Vector4_SIMD.h"
-#include "Math/Quaternion_SIMD.h"
-#include "Math/Matrix3x3_SIMD.h"
-#include "Math/Matrix4x4_SIMD.h"
-
-#include "Math/SimdInterop.h"
 
 #endif // _HMATH_H_

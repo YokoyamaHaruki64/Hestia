@@ -12,7 +12,7 @@
 
 #include "pch.h"
 #include "ECS/ComponentRegistry.h"
-#include "Common/Include/StringUtils.h"
+#include "Utility/Include/StringUtils.h"
 
 namespace Hestia
 {

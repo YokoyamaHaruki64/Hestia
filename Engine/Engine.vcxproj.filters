@@ -122,6 +122,9 @@
     <ClCompile Include="Source\Asset\AssetDB.cpp">
       <Filter>_Source\Asset</Filter>
     </ClCompile>
+    <ClCompile Include="Source\Asset\AssetMetadata.cpp">
+      <Filter>_Source\Asset</Filter>
+    </ClCompile>
     <ClCompile Include="Source\Asset\AssetLoader.cpp">
       <Filter>_Source\Asset</Filter>
     </ClCompile>
@@ -226,10 +229,19 @@
     <ClInclude Include="Include\Engine.h">
       <Filter>_Include</Filter>
     </ClInclude>
+    <ClInclude Include="Include\API\DllAPI.h">
+      <Filter>_Include\API</Filter>
+    </ClInclude>
     <ClInclude Include="Include\API\EngineAPI.h">
       <Filter>_Include\API</Filter>
     </ClInclude>
+    <ClInclude Include="Include\API\EntityHandle.h">
+      <Filter>_Include\API</Filter>
+    </ClInclude>
     <ClInclude Include="Include\API\EntityAPI.h">
+      <Filter>_Include\API</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\API\GameRuntimeAPI.h">
       <Filter>_Include\API</Filter>
     </ClInclude>
     <ClInclude Include="Include\ECS\ComponentRegistry.h">
@@ -313,10 +325,13 @@
     <ClInclude Include="Include\Input\InputSystem.h">
       <Filter>_Include\Input</Filter>
     </ClInclude>
-    <ClInclude Include="Include\Asset\AssetHandle.h">
+    <ClInclude Include="Include\API\AssetTypes.h">
+      <Filter>_Include\API</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\Asset\AssetMetadata.h">
       <Filter>_Include\Asset</Filter>
     </ClInclude>
-    <ClInclude Include="Include\Asset\AssetType.h">
+    <ClInclude Include="Include\Asset\AssetData.h">
       <Filter>_Include\Asset</Filter>
     </ClInclude>
     <ClInclude Include="Include\Asset\Material.h">

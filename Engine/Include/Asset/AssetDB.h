@@ -18,7 +18,7 @@
 #include <string_view>
 #include <unordered_map>
 
-#include "Common/Include/AssetMetadata.h"
+#include "Asset/AssetMetadata.h"
 
 namespace Hestia
 {

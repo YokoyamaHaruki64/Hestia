@@ -13,15 +13,30 @@
 #ifndef _ASSET_METADATA_H_
 #define _ASSET_METADATA_H_
 
-#include "AssetIdentity.h"
+#include "Engine/Include/API/AssetTypes.h"
 
 #include <filesystem>
 #include <span>
+#include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
 namespace Hestia
 {
+    /// @brief AssetDB がメタデータに記録する元ファイルの種別
+    enum class AssetType
+    {
+        Mesh,
+        Texture,
+        MaterialShader,
+        Model,
+        Prefab,
+        Scene,
+        Script,
+        Material
+    };
+
     /// @brief 元Assetファイルの索引情報と、モデルのSubAsset割り当て
     struct AssetInfo
     {
@@ -35,6 +50,11 @@ namespace Hestia
 
     namespace AssetMetadata
     {
+        /// @brief GUID文字列を解釈する。失敗時は空のGUID
+        AssetGuid ParseGuid(std::string_view text);
+        /// @brief YAMLや生成キャッシュで使うハイフン付きGUIDを返す
+        std::string FormatGuid(AssetGuid guid);
+
         /// @brief 元Assetの既存メタデータを検証して読み込む。
         bool Read(const std::filesystem::path& source, AssetInfo& info, std::string& error);
         /// @brief メタデータを取得し、欠けている場合は作成する。

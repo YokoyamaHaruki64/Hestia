@@ -23,7 +23,7 @@
 #include <vector>
 
 #include "Engine/Include/API/GameEngineAPI.h"
-#include "Common/Include/EntityHandle.h"
+#include "Engine/Include/API/EntityHandle.h"
 #include "GameLogger.h"
 #include "ScriptRef.h"
 

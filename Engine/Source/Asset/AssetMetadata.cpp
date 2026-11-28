@@ -10,11 +10,10 @@
 
 =============================================================================*/
 
-#include "AssetMetadata.h"
-#include "StringUtils.h"
-#include "WindowsHeaders.h"
+#include "Engine/Include/Asset/AssetMetadata.h"
+#include "Utility/Include/StringUtils.h"
+#include "Utility/Include/WindowsHeaders.h"
 
-#define RYML_SINGLE_HDR_DEFINE_NOW
 #include "RapidYaml/rapidyaml.hpp"
 
 #include <algorithm>
@@ -141,7 +140,7 @@ namespace Hestia
 
             const auto guid = root.find_child("guid");
             if (!guid.readable() || !guid.has_val() ||
-                !(info.m_guid = AssetGuid::Parse({ guid.val().str, guid.val().len })))
+                !(info.m_guid = AssetMetadata::ParseGuid({ guid.val().str, guid.val().len })))
                 return MetaError(error, path, "Invalid or missing GUID");
 
             if (info.m_type != AssetType::Model)
@@ -184,7 +183,7 @@ namespace Hestia
             root |= ryml::MAP;
             root["version"].save(1);
             root["type"].save(ryml::to_csubstr(TypeName(info.m_type)));
-            root["guid"].save(ryml::to_csubstr(info.m_guid.ToString()));
+            root["guid"].save(ryml::to_csubstr(AssetMetadata::FormatGuid(info.m_guid)));
             if (info.m_nextLocalId != 1 || !info.m_subAssets.empty())
             {
                 root["nextLocalId"].save(info.m_nextLocalId);
@@ -231,7 +230,7 @@ namespace Hestia
         }
     }
 
-    AssetGuid AssetGuid::Parse(std::string_view text)
+    AssetGuid AssetMetadata::ParseGuid(std::string_view text)
     {
         if (text.size() != 36)
             return {};
@@ -241,12 +240,12 @@ namespace Hestia
         if (FAILED(IIDFromString(formatted.c_str(), &guid)))
             return {};
 
-        return { std::bit_cast<decltype(m_words)>(guid) };
+        return { std::bit_cast<decltype(AssetGuid::m_words)>(guid) };
     }
 
-    std::string AssetGuid::ToString() const
+    std::string AssetMetadata::FormatGuid(AssetGuid assetGuid)
     {
-        const GUID guid = std::bit_cast<GUID>(m_words);
+        const GUID guid = std::bit_cast<GUID>(assetGuid.m_words);
         wchar_t text[39]{};
         StringFromGUID2(guid, text, static_cast<int>(std::size(text)));
         std::string result;

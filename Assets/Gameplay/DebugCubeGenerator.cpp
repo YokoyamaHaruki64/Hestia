@@ -2,7 +2,7 @@
 #include <cstddef>
 #include <vector>
 
-#include "Common/Include/EntityHandle.h"
+#include "Engine/Include/API/EntityHandle.h"
 
 namespace HestiaGame
 {

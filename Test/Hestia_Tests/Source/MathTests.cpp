@@ -14,11 +14,11 @@
 #include <limits>
 #include <numbers>
 
-#include "Common/Include/Math/Curve.h"
+#include "Utility/Include/Math/Curve.h"
 
 #include <gtest/gtest.h>
 
-#include "Common/Include/Math/SimdInterop.h"
+#include "Utility/Include/Math/H_SIMDMath.h"
 
 namespace
 {

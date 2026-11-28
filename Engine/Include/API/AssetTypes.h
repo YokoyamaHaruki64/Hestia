@@ -1,22 +1,46 @@
 ﻿/*=============================================================================
 
- File   : AssetHandle.h
- Desc   : AssetSystem と Graphics で共有する型付き Asset 識別子を定義する。
+ File   : AssetTypes.h
+ Desc   : Asset API で共有する識別子と参照型を定義する。
 
 ------------------------------------------------------------------------------
 
- Date   : 2026/10/15
+ Date   : 2026/11/25
  Author : Yokoyama Haruki
 
 =============================================================================*/
 
-#ifndef _ASSET_HANDLE_H_
-#define _ASSET_HANDLE_H_
+#ifndef _ASSET_TYPES_H_
+#define _ASSET_TYPES_H_
 
-#include "Common/Include/AssetIdentity.h"
+#include <array>
+#include <cstdint>
+#include <functional>
 
 namespace Hestia
 {
+    struct Mesh;
+    struct Texture;
+    class Material;
+    struct Prefab;
+
+    /// @brief 元Assetファイルの永続ID
+    struct AssetGuid
+    {
+        std::array<uint64_t, 2> m_words{};
+        bool operator==(const AssetGuid&) const = default;
+        explicit operator bool() const { return m_words[0] != 0 || m_words[1] != 0; }
+
+        struct Hash
+        {
+            size_t operator()(const AssetGuid& guid) const noexcept
+            {
+                return std::hash<uint64_t>{}(guid.m_words[0]) ^
+                    (std::hash<uint64_t>{}(guid.m_words[1]) >> 1);
+            }
+        };
+    };
+
     /// @brief 主Assetを0、SubAssetを正のIDで指定する永続参照
     struct AssetRef
     {
@@ -52,4 +76,4 @@ namespace Hestia
     };
 }
 
-#endif // _ASSET_HANDLE_H_
+#endif // _ASSET_TYPES_H_

@@ -53,6 +53,10 @@
     <ClCompile Include="Source\Asset\AssetDB.cpp">
       <ExceptionHandling>Sync</ExceptionHandling>
     </ClCompile>
+    <ClCompile Include="Source\Asset\AssetMetadata.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <ExceptionHandling>Sync</ExceptionHandling>
+    </ClCompile>
     <ClCompile Include="Source\Asset\AssetLoader.cpp" />
     <ClCompile Include="Source\Asset\MeshLoader.cpp" />
     <ClCompile Include="Source\Asset\AssetSystem.cpp" />
@@ -90,8 +94,11 @@
   <ItemGroup>
     <ClInclude Include="Include\API\ECSProcess\CameraAPI.h" />
     <ClInclude Include="Include\Engine.h" />
+    <ClInclude Include="Include\API\DllAPI.h" />
     <ClInclude Include="Include\API\EngineAPI.h" />
+    <ClInclude Include="Include\API\EntityHandle.h" />
     <ClInclude Include="Include\API\EntityAPI.h" />
+    <ClInclude Include="Include\API\GameRuntimeAPI.h" />
     <ClInclude Include="Include\ECS\ComponentRegistry.h" />
     <ClInclude Include="Include\Serialize\SerializeFields.h" />
     <ClInclude Include="Include\Serialize\SerializedEntity.h" />
@@ -116,8 +123,9 @@
     <ClInclude Include="Include\API\ECSProcess\MeshRendererAPI.h" />
     <ClInclude Include="Include\Game\MeshRenderer.h" />
     <ClInclude Include="Include\API\Generated\ECSProcessAPI.generated.h" />
-    <ClInclude Include="Include\Asset\AssetHandle.h" />
-    <ClInclude Include="Include\Asset\AssetType.h" />
+    <ClInclude Include="Include\API\AssetTypes.h" />
+    <ClInclude Include="Include\Asset\AssetMetadata.h" />
+    <ClInclude Include="Include\Asset\AssetData.h" />
     <ClInclude Include="Include\Asset\Material.h" />
     <ClInclude Include="Include\Asset\MaterialProperty.h" />
     <ClInclude Include="Include\Asset\MaterialShader.h" />
@@ -163,7 +171,7 @@
     <None Include="..\Assets\Shaders\MatShaders\Unlit_Inst.matsh" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="..\Common\Common.vcxproj">
+    <ProjectReference Include="..\Utility\Utility.vcxproj">
       <Project>{1cad1a6f-c175-4541-be2c-a87882b3a27d}</Project>
       <SetConfiguration Condition="'$(Configuration)' == 'Debug_Editor' Or '$(Configuration)' == 'Debug_Game' Or '$(Configuration)' == 'Test'">Configuration=Debug</SetConfiguration>
       <SetConfiguration Condition="'$(Configuration)' == 'Release_Editor' Or '$(Configuration)' == 'Release_Game'">Configuration=Release</SetConfiguration>

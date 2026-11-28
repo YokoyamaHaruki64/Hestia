@@ -10,7 +10,7 @@
 
 =============================================================================*/
 
-#include "Common/Include/WindowsHeaders.h"
+#include "Utility/Include/WindowsHeaders.h"
 
 #include <gtest/gtest.h>
 

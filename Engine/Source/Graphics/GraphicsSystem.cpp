@@ -14,6 +14,7 @@
 #include "Graphics/GraphicsSystem.h"
 
 #include "Graphics/DX12Backend.h"
+#include "Utility/Include/Math/H_SIMDMath.h"
 
 namespace Hestia
 {

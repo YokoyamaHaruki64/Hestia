@@ -15,12 +15,11 @@
 
 #include <cstddef>
 
-#include "Common/Include/EntityHandle.h"
-#include "Engine/Include/Asset/AssetHandle.h"
+#include "Engine/Include/API/EntityHandle.h"
+#include "AssetTypes.h"
 
 namespace Hestia
 {
-    struct Prefab;
 
     /// @brief Game 向け Facade が利用できる登録済み Process。
     struct ProcessHandle

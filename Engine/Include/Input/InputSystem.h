@@ -17,7 +17,7 @@
 #include <cstddef>
 
 #include "API/InputAPI.h"
-#include "Common/Include/WindowsHeaders.h"
+#include "Utility/Include/WindowsHeaders.h"
 
 namespace Hestia
 {

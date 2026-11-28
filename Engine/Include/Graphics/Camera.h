@@ -15,7 +15,7 @@
 
 #include <cstddef>
 
-#include "Common/Include/Math/Matrix4x4_SIMD.h"
+#include "Utility/Include/Math/Matrix4x4_SIMD.h"
 
 namespace Hestia
 {
