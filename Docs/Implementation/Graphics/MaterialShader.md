@@ -13,7 +13,7 @@ DX12 の Forward 描画は MaterialShader の Pass を使う。
 | [Material](../../../Engine/Include/Asset/Material.h) | 型ごとの `SetBool`、`SetInt`、`SetFloat`、`SetFloat2/3/4`、`SetColor`、`SetMatrix3x3/4x4`、`SetTexture` と対応する Getter を提供する。名前と ID の両方を受ける。Setter は成功時に true、取得に失敗した Getter はログを出して型の既定値を返す。 |
 | [MaterialPropertyDesc](../../../Engine/Include/Asset/MaterialProperty.h) | 名前、型付き既定値、CBuffer の Offset とサイズ、SRV Slot、Reflection 上の行列方向。定数・SRV として使われない項目の Offset／Slot は `UINT32_MAX`。 |
 
-`MakePropertyID` は名前のバイト列に [StringToHash](../../../Common/Include/StringUtils.h) の FNV-1a 64-bit を適用する。Material の数値を更新すると変更箇所を CBuffer キャッシュに反映する。Texture は Handle のみを更新する。同じ値の再設定では `GetValueRevision()` の世代を進めない。Shader が破棄されると Material は Shader 参照と値・定数キャッシュを解除する。 [Material.cpp](../../../Engine/Source/Asset/Material.cpp)
+`MakePropertyID` は名前のバイト列に [StringToHash](../../../Utility/Include/StringUtils.h) の FNV-1a 64-bit を適用する。Material の数値を更新すると変更箇所を CBuffer キャッシュに反映する。Texture は Handle のみを更新する。同じ値の再設定では `GetValueRevision()` の世代を進めない。Shader が破棄されると Material は Shader 参照と値・定数キャッシュを解除する。 [Material.cpp](../../../Engine/Source/Asset/Material.cpp)
 
 `bool` は 32-bit の 0／1 として書く。 `Matrix4x4` は行優先ならそのまま、列優先なら転置して書く。 `Matrix3x3` は Reflection の行／列方向に従い、各ベクトルを 16-byte 間隔に配置する。CBuffer の View は Material が所有する。 [PackConstant](../../../Engine/Source/Asset/Material.cpp)
 
@@ -44,7 +44,7 @@ Property は Bool、Int、Float、Vector2/3/4、Color、Matrix3x3/4x4、Texture2
 
 Compiler は VS Reflection のシステム値を除外し、頂点入力のセマンティクス、インデックス 0、float32 型、成分マスクを確認する。対応する `VertexStream` は Pass 内に1件だけ登録する。Engineの提出例は [MeshRenderer](../ECSProcess/MeshRenderer.md) を参照。
 
-`NormalTangent` を要求した PSO の Input Layout には `NORMAL` と `TANGENT` が入り、どちらも同一スロットを参照する。Mesh に任意 Stream がない場合は共通の既定バッファを使う。法線・接線の既定値は `(0, 0, -1)` と `(1, 0, 0, 1)`。 [AssetType.h](../../../Engine/Include/Asset/AssetType.h)
+`NormalTangent` を要求した PSO の Input Layout には `NORMAL` と `TANGENT` が入り、どちらも同一スロットを参照する。Mesh に任意 Stream がない場合は共通の既定バッファを使う。法線・接線の既定値は `(0, 0, -1)` と `(1, 0, 0, 1)`。 [AssetData.h](../../../Engine/Include/Asset/AssetData.h)
 
 | Root Signature の用途 | レジスタ |
 | --- | --- |

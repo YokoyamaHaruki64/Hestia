@@ -10,7 +10,7 @@ Assetの永続参照に使うGUIDを元ファイルの隣の `.meta` に保存�
 
 ## 起動時の索引作成
 
-`AssetDB::Initialize(assetsRoot)` は `Common.lib` の走査処理にAssetルートを渡し、対応拡張子すべてのメタデータを取得する。走査に失敗したらパスと理由をログに出して初期化を失敗させる。全件が揃い、相対パスの重複もない場合に索引を公開する。 [走査と作成の順序](MetaTool.md#走査と作成の順序)
+`AssetDB::Initialize(assetsRoot)` は `AssetMetadata::Scan` にAssetルートを渡し、対応拡張子すべてのメタデータを取得する。走査に失敗したらパスと理由をログに出して初期化を失敗させる。全件が揃い、相対パスの重複もない場合に索引を公開する。 [走査と作成の順序](MetaTool.md#走査と作成の順序)
 
 `AssetInfo` は `AssetGuid`、`AssetType`、Assetルート起点の相対パスを持つ。DBは次の2つの索引をメモリ上に作る。モデルファイルも1ファイルにつき1件とする。
 

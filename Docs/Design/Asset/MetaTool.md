@@ -1,6 +1,6 @@
 ﻿# AssetメタデータとMetaTool
 
-元Assetに隣接する `.meta` を永続IDの管理元とする。メタデータの形式、GUIDの発行、読み書き、走査はC++で実装し、`Common.lib` に置く。開発用の `MetaTool.exe`、EngineのAssetDB、GameCodeGeneratorは同じ実装を使う。
+元Assetに隣接する `.meta` を永続IDの管理元とする。メタデータの形式、GUIDの発行、読み書き、走査は Engine の Asset 管理で定義し、AssetDB と開発ツールで共用する。
 
 [AssetDBの設計](AssetDB.md) ・ [C++ Scriptのコード生成](../GameRuntime/CppScript.md)
 
@@ -22,7 +22,7 @@ guid: 2db48ec9-7a6f-49a2-8c79-73639d0a8572
 
 モデルの `nextLocalId`、`subAssets`、`materials` も共通の読み書き処理が扱う。これらの値はモデル変換時にImporterが決める。既存のGUIDとSubAsset IDの割り当ては引き継ぐ。 [モデルのSubAsset ID](AssetDB.md#モデルのsubasset-id)
 
-拡張子と型の対応表は `Common.lib` に一つ置く。照合時は拡張子を小文字に揃える。
+拡張子と型の対応表は `AssetMetadata.cpp` に一つ置く。照合時は拡張子を小文字に揃える。
 
 | 拡張子 | 型 |
 | --- | --- |
@@ -37,10 +37,10 @@ guid: 2db48ec9-7a6f-49a2-8c79-73639d0a8572
 ## 共通処理の責務
 
 - `.meta` のUTF-8 YAMLと型付きデータを相互変換し、形式・バージョン・型・IDを検証する。YAMLの読み書きには既存のRapidYAMLを使う。
-- `AssetGuid` の型、発行、文字列との相互変換を所有する。Prefab、Scene、Generatorからも同じGUID表記を扱えるようにする。
+- GUID の発行と文字列との相互変換を扱う。Prefab、Scene、Generator は同じ GUID 表記を使う。`AssetGuid` の値型は公開 Asset 型として定義する。 [公開 Asset 型](../GameRuntime/APIArchitecture.md#script-に公開する型と操作)
 - Assetルートと拡張子の絞り込みを受け取り、走査・検証・不足分の作成を行う。成功時に元ファイルのルート相対パス、型、GUID、モデルのID割り当てを呼び出し側に返す。
 
-メタデータ操作の宣言はEngineと開発ツールが使う内部ヘッダーに置く。呼び出し側は `Common.lib` を静的リンクし、型付きデータと診断を受け取る。AssetDBは診断をログに記録し、ツールは標準エラー出力に書く。
+操作の宣言は `Engine/Include/Asset/AssetMetadata.h` に置く。実装は `Engine/Source/Asset/AssetMetadata.cpp` に集約し、既存の `Engine.vcxproj`、`MetaTool.vcxproj`、`GameCodeGenerator.vcxproj` の `ClCompile` で同じファイルを参照する。各プロジェクトが自身の出力にその実装を組み込む。
 
 ## 走査と作成の順序
 
@@ -63,10 +63,14 @@ guid: 2db48ec9-7a6f-49a2-8c79-73639d0a8572
 | `MetaTool.exe --ext .cpp` | `Assets/` 配下の `.cpp` |
 | `MetaTool.exe --ext .cpp --ext .scene` | `Assets/` 配下の `.cpp` と `.scene` |
 
-GameビルドではGeneratorが `MetaTool.exe --ext .cpp` を実行してGUIDを確定し、プロジェクトに登録されたScriptの生成に進む。拡張子を絞った場合の重複検査はその走査対象に適用し、Asset全体での重複は全拡張子の走査で検出する。
+GameビルドではGeneratorが `MetaTool.exe --ext .cpp` を実行し、メタデータを検証・補完する。拡張子を絞った場合の重複検査はその走査対象に適用し、Asset全体での重複は全拡張子の走査で検出する。
+
+### GameCodeGenerator
+
+生成対象は Game プロジェクトに登録された Script。再生成が必要な Script の `.meta` を `AssetMetadata::Read` で読み、取得した GUID を型登録コードに埋め込む。キャッシュが有効な Script は保存済みの GUID を使う。MetaTool と Generator は診断を標準エラー出力に書く。 [生成とキャッシュ](../GameRuntime/CppScript.md#差分キャッシュ)
 
 ### AssetDB
 
-Engine起動時は、AssetDBが `Common.lib` の走査を直接呼び、返された一覧からパスとGUIDの索引を構築する。走査とメタデータの読み取りはこの呼び出しで完結する。
+Engine起動時は、AssetDBが `AssetMetadata::Scan` を直接呼び、返された一覧からパスとGUIDの索引を構築する。走査とメタデータの読み取りはこの呼び出しで完結し、診断は Engine のログへ出す。
 
 モデルを変換した後のSubAsset情報の更新には、共通のメタデータ書き込み処理を使う。Importerが決めた割り当てに変更があれば、元のGUIDを維持して保存する。

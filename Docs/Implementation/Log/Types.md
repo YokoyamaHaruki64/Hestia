@@ -15,4 +15,4 @@
 
 pendingの書込と切替の排他があることと、Initialize / Finalizeと記録を自由に競合させられることは別である。終了時は記録元を先に停止する。
 
-`LogAPI` は `Log`／`Warning`／`Error`／`Fatal` の関数ポインタを公開する。`Initialize` で Engine 内の `Logger` に接続し、`Finalize` でポインタを `nullptr` に戻す。Game 側の `HestiaGame::Logger` は呼び出し位置を補い、接続済みの関数を呼ぶ。 [GameLogger.h](../../../Game/Include/GameLogger.h)
+`LogAPI` は `Log`／`Warning`／`Error`／`Fatal` の関数ポインタを公開する。`Initialize` で Engine 内の `Logger` に接続し、`Finalize` でポインタを `nullptr` に戻す。Game 側の `HestiaGame::Logger` は呼び出し位置を補い、接続済みの関数を呼ぶ。 [GameLogger.h](../../../GameCore/Include/API/GameLogger.h)

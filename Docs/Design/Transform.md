@@ -63,7 +63,7 @@ namespace Hestia
 }
 ```
 
-[TransformProcess](#transformprocess) ・ [数学型の演算規約](../Implementation/Common/README.md)
+[TransformProcess](#transformprocess) ・ [数学型の演算規約](../Implementation/Utility/README.md)
 
 **座標系**
 

@@ -94,7 +94,7 @@ Editor・Game の両構成で `Game.dll` を必須とする。DLL のロード�
 ## ビルドと初版の確認
 ---
 
-Editor・Game 構成では同じ出力先に App、Engine.dll、Game.dll を揃える。`GameCore.lib` と `Common.lib` はビルド時に使う。Engine から Game へのプロジェクト参照はビルド順に使い、DLL 間は実行時に接続する。`Test` 構成は GameCore を含む静的 `Game.lib` をテスト exe にリンクし、同じ `GetGameRuntimeAPI` を直接呼ぶ。DXC などの外部ランタイム依存は別途配置する。
+Editor・Game 構成では同じ出力先に App、Engine.dll、Game.dll を揃える。`GameCore.lib` と `Utility.lib` はビルド時に使う。Engine から Game へのプロジェクト参照はビルド順に使い、DLL 間は実行時に接続する。`Test` 構成は GameCore を含む静的 `Game.lib` をテスト exe にリンクし、同じ `GetGameRuntimeAPI` を直接呼ぶ。DXC などの外部ランタイム依存は別途配置する。
 
 - Editor・Game 構成で App から起動し、GameRuntime の初期化、通常更新、LateUpdate、固定更新、フレーム末尾の処理と終了を確認する。各更新で対応する `HestiaGame::Time` の値を取得する。
 - Game のリンク入力と Game.dll のインポートを確認し、`Engine.lib` が不要で、`Engine.dll` への静的インポートがないことを確認する。

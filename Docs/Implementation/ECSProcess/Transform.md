@@ -33,9 +33,9 @@ namespace Hestia
 ### dirtyの伝播と確定
 ---
 
-1. Local Setterと内部の `SetLocalTRS` は、TRS一式の有限性を確認し、Quaternionを正規化してからLocal値を保存する。ゼロQuaternionはIdentityになる。自身の `m_localDirty` を立て、`MarkWorldDirty` で自身と子孫を無効化する。 [TransformProcess.cpp](../../../Engine/Source/Transform/TransformProcess.cpp) ・ [Quaternion.h](../../../Common/Include/Math/Quaternion.h)
+1. Local Setterと内部の `SetLocalTRS` は、TRS一式の有限性を確認し、Quaternionを正規化してからLocal値を保存する。ゼロQuaternionはIdentityになる。自身の `m_localDirty` を立て、`MarkWorldDirty` で自身と子孫を無効化する。 [TransformProcess.cpp](../../../Engine/Source/Transform/TransformProcess.cpp) ・ [Quaternion.h](../../../Utility/Include/Math/Quaternion.h)
 2. `MarkWorldDirty` は既にWorld dirtyの枝で再帰を打ち切る。新たにdirtyにした場合は子Handleを解決し、取得できない子や破棄予約済みの子を除いて伝播する。 [TransformProcess.cpp](../../../Engine/Source/Transform/TransformProcess.cpp)
-3. `Run` はChunkの列を走査する。Entityのactiveは判定に使わず、`IsDestroy()` がtrueの行だけを除外する。World Getterも `EnsureWorld` を経由し、`Run` と同じ `UpdateWorld` を使う。 [TransformProcess.cpp](../../../Engine/Source/Transform/TransformProcess.cpp) ・ [TransformFacade.cpp](../../../Engine/Source/Transform/TransformFacade.cpp)
+3. `Run` はChunkの列を走査する。Entityのactiveは判定に使わず、`IsDestroy()` がtrueの行だけを除外する。World Getterも `EnsureWorld` を経由し、`Run` と同じ `UpdateWorld` を使う。 [TransformProcess.cpp](../../../Engine/Source/Transform/TransformProcess.cpp) ・ [TransformFacade.cpp](../../../Engine/Source/API/ECSProcess/TransformAPI.cpp)
 4. `UpdateWorld` はWorldがcleanなら親を辿らずに戻る。dirtyなら親を先に更新し、自身のLocalがdirtyの場合だけLocal行列を作り直す。Worldを書き込んでから `m_worldDirty` を落とすため、Chunkや行の並び順に依存しない。 [TransformProcess.cpp](../../../Engine/Source/Transform/TransformProcess.cpp)
 
 ### Transform
@@ -60,7 +60,7 @@ struct Transform
 
 **合成順**
 
-行ベクトル規約で `Local = S × R × T`、`World = Local × ParentWorld` とする。親なしのWorldはLocalと同じ。World位置はWorld行列の第4行の先頭3成分から取得する。 [TransformProcess.cpp](../../../Engine/Source/Transform/TransformProcess.cpp) ・ [TransformFacade.cpp](../../../Engine/Source/Transform/TransformFacade.cpp)
+行ベクトル規約で `Local = S × R × T`、`World = Local × ParentWorld` とする。親なしのWorldはLocalと同じ。World位置はWorld行列の第4行の先頭3成分から取得する。 [TransformProcess.cpp](../../../Engine/Source/Transform/TransformProcess.cpp) ・ [TransformFacade.cpp](../../../Engine/Source/API/ECSProcess/TransformAPI.cpp)
 
 **構造変更**
 
@@ -134,9 +134,9 @@ namespace HestiaGame
 }
 ```
 
-[公開ヘッダー](../../../Engine/Include/Game/Transform.h) ・ [Facadeの実装](../../../Engine/Source/Transform/TransformFacade.cpp) ・ [TransformHierarchy](#transformhierarchy) ・ [ParentMode](#parentmode)
+[公開ヘッダー](../../../GameCore/Include/ECSFacade/Transform.h) ・ [Facadeの実装](../../../Engine/Source/API/ECSProcess/TransformAPI.cpp) ・ [TransformHierarchy](#transformhierarchy) ・ [ParentMode](#parentmode)
 
-Game.dll は `World::GetProcess<Transform>(entity)` で、Engine の操作テーブルを借用する Facade を取得する。Handle からの直接構築は Engine 内と静的リンクのテストで使う。Facade の取得時は Entity の生存を検査せず、操作時に Handle を解決する。Facade は生成元 ECS の寿命内で使う。 [Transform.h](../../../Engine/Include/Game/Transform.h) ・ [World.h](../../../Game/Include/World.h)
+Game.dll は `World::GetProcess<Transform>(entity)` で、Engine の操作テーブルを借用する Facade を取得する。Handle からの直接構築は Engine 内と静的リンクのテストで使う。Facade の取得時は Entity の生存を検査せず、操作時に Handle を解決する。Facade は生成元 ECS の寿命内で使う。 [Transform.h](../../../GameCore/Include/ECSFacade/Transform.h) ・ [World.h](../../../GameCore/Include/Runtime/World.h)
 
 | 操作 | 読み書きする値と挙動 |
 | --- | --- |
@@ -151,15 +151,15 @@ Game.dll は `World::GetProcess<Transform>(entity)` で、Engine の操作テー
 
 **対象の有効性と失敗時**
 
-`IsValid()` は、ECSが初期化済みで、Handleが生成済みのEntityへ解決でき、破棄予約されていない場合だけtrueを返す。activeは条件に含めず、ログやassertも行わない。無効なGetterはログを記録してassertし、assert無効時には位置0、回転Identity、拡縮1、行列Identityまたは空の親を返す。Setterの検証失敗はログとfalseで通知する。`SetParent` の子一覧の確保例外は呼び出し側へ伝播し得る。 [TransformFacade.cpp](../../../Engine/Source/Transform/TransformFacade.cpp) ・ [TransformProcess.cpp](../../../Engine/Source/Transform/TransformProcess.cpp)
+`IsValid()` は、ECSが初期化済みで、Handleが生成済みのEntityへ解決でき、破棄予約されていない場合だけtrueを返す。activeは条件に含めず、ログやassertも行わない。無効なGetterはログを記録してassertし、assert無効時には位置0、回転Identity、拡縮1、行列Identityまたは空の親を返す。Setterの検証失敗はログとfalseで通知する。`SetParent` の子一覧の確保例外は呼び出し側へ伝播し得る。 [TransformFacade.cpp](../../../Engine/Source/API/ECSProcess/TransformAPI.cpp) ・ [TransformProcess.cpp](../../../Engine/Source/Transform/TransformProcess.cpp)
 
 #### WorldからLocalへの変換
 ---
 
 - World位置の逆算では、親の線形部を `L`、World位置の要求値と現在のLocalを親で変換した位置の差を `r` とする。`d × (L × Lᵀ) = r × Lᵀ` の最小二乗補正 `d` を元のLocal位置に加える。対称行列をJacobi法で対角化し、固有値が最大固有値の `1e-12` 倍以下の方向を補正から外す。親の変換で失われた方向には旧Local値が残る。 [TransformProcess.cpp](../../../Engine/Source/Transform/TransformProcess.cpp)
-- World回転は行列の分解値とは独立したQuaternion合成値。World回転のSetterは `要求World回転 × 親World回転の逆` を求め、Localに正規化して保存する。 [TransformProcess.cpp](../../../Engine/Source/Transform/TransformProcess.cpp) ・ [TransformFacade.cpp](../../../Engine/Source/Transform/TransformFacade.cpp) ・ [Quaternionの積](../../../Common/Include/Math/Quaternion.h)
-- World拡縮は、Local回転の各基底に親Worldの線形部を適用した基底長から求める。対応するWorld回転の基底との内積が負なら倍率も負にする。Getterはこの倍率にLocal拡縮を掛け、Setterは要求値を倍率で割る。倍率がちょうど0の軸はLocal拡縮を維持する。 [TransformProcess.cpp](../../../Engine/Source/Transform/TransformProcess.cpp) ・ [TransformFacade.cpp](../../../Engine/Source/Transform/TransformFacade.cpp)
-- World行列のSetterは、全16要素が有限で、最終列が `(0, 0, 0, 1)` から各成分 `1e-6` 以内の入力を受理する。基底を直交化して回転を求め、潰れた基底は現在のWorld回転などから補う。符号付き基底長と平行移動を合わせてWorld TRSへ近似し、親に対するLocalへ変換する。Cacheは確定したLocal TRSから作り直すため、せん断を含む入力行列と取得行列は一致しないことがある。 [TransformProcess.cpp](../../../Engine/Source/Transform/TransformProcess.cpp) ・ [TransformFacade.cpp](../../../Engine/Source/Transform/TransformFacade.cpp)
+- World回転は行列の分解値とは独立したQuaternion合成値。World回転のSetterは `要求World回転 × 親World回転の逆` を求め、Localに正規化して保存する。 [TransformProcess.cpp](../../../Engine/Source/Transform/TransformProcess.cpp) ・ [TransformFacade.cpp](../../../Engine/Source/API/ECSProcess/TransformAPI.cpp) ・ [Quaternionの積](../../../Utility/Include/Math/Quaternion.h)
+- World拡縮は、Local回転の各基底に親Worldの線形部を適用した基底長から求める。対応するWorld回転の基底との内積が負なら倍率も負にする。Getterはこの倍率にLocal拡縮を掛け、Setterは要求値を倍率で割る。倍率がちょうど0の軸はLocal拡縮を維持する。 [TransformProcess.cpp](../../../Engine/Source/Transform/TransformProcess.cpp) ・ [TransformFacade.cpp](../../../Engine/Source/API/ECSProcess/TransformAPI.cpp)
+- World行列のSetterは、全16要素が有限で、最終列が `(0, 0, 0, 1)` から各成分 `1e-6` 以内の入力を受理する。基底を直交化して回転を求め、潰れた基底は現在のWorld回転などから補う。符号付き基底長と平行移動を合わせてWorld TRSへ近似し、親に対するLocalへ変換する。Cacheは確定したLocal TRSから作り直すため、せん断を含む入力行列と取得行列は一致しないことがある。 [TransformProcess.cpp](../../../Engine/Source/Transform/TransformProcess.cpp) ・ [TransformFacade.cpp](../../../Engine/Source/API/ECSProcess/TransformAPI.cpp)
 
 #### ParentMode
 ---
@@ -174,7 +174,7 @@ namespace Hestia
 }
 ```
 
-[ParentModeの宣言](../../../Engine/Include/Game/Transform.h) ・ [SetParentの実装](../../../Engine/Source/Transform/TransformFacade.cpp)
+[ParentModeの宣言](../../../GameCore/Include/ECSFacade/Transform.h) ・ [SetParentの実装](../../../Engine/Source/API/ECSProcess/TransformAPI.cpp)
 
 1. 対象と新しい親の生存状態、modeを確認する。空のFacadeは親解除として受理する。新しい親から祖先を辿って自身が現れる場合は循環として拒否する。同じ親への有効な指定はtrueを返して終了する。
 2. `KeepWorld` の場合は旧階層でWorld位置、合成Quaternion、近似拡縮を取得する。新しい親の子一覧の容量を先に確保し、新しい親を基準としたLocal TRSの書き込みに成功してから親子リンクを更新する。逆算できない成分は旧Localを保持し、ゼロ拡縮によるWorld側の潰れを許容する。

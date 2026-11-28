@@ -20,7 +20,7 @@
 | Graphics / DX12 / Shader | [Graphics](Graphics/README.md)、[MaterialShader と Forward 描画](Graphics/MaterialShader.md) | [Types](Graphics/Types.md)、[MaterialShader の設計](../Design/MaterialShader.md)、[RenderPassの設計](../Design/RenderPass.md) |
 | ECS | [ECS](ECS/README.md) | [Types](ECS/Types.md)、[Process](ECS/Process.md)、[開発手引き](ECS/DevelopmentGuide.md) |
 | ECSProcess | [Transform](ECSProcess/Transform.md)、[MeshRenderer](ECSProcess/MeshRenderer.md) | [Transformの設計](../Design/Transform.md) |
-| Common / 数学・色・乱数 | [Common](Common/README.md) | [Types](Common/Types.md) |
+| Utility / 数学・色・乱数 | [Utility](Utility/README.md) | [Types](Utility/Types.md) |
 
 ## 全体の接続
 
@@ -30,7 +30,7 @@ ApplicationがWindowとフレーム進行を管理し、Engine.dllのAPIテー�
 
 ## 対象の境界
 
-Gameは `World` を通じて `HestiaGame::Transform` と `HestiaGame::MeshRenderer` を取得する。Game向けの公開面にはEntity、Process、Time、Log、Asset、Scene、Inputが含まれる。Audio、Physics、Editorは未接続。PCH、DLL入口、Windows Header、DLL exportマクロはEngine/Commonの補助部分として扱う。
+Gameは `World` を通じて `HestiaGame::Transform` と `HestiaGame::MeshRenderer` を取得する。Game向けの公開面にはEntity、Process、Time、Log、Asset、Scene、Inputが含まれる。Audio、Physics、Editorは未接続。DLL の入口と export/import 設定は Engine の API 側に置き、Windows ヘッダーの共用設定は Utility に置く。
 
 各文書はソースの静的調査を根拠とする。2026-11-05のEngineビルドとECS関連19件の成功、当時の全体テスト5件の失敗は[ECSの検証記録](ECS/README.md#検証記録2026-11-05)を参照。2026-11-07のAppビルドとForward描画を含む関連テスト7件の成功は[MaterialShaderの検証記録](Graphics/MaterialShader.md#検証記録)を参照。
 
