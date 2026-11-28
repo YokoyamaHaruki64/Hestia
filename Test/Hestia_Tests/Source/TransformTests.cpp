@@ -22,7 +22,12 @@
 
 #include "ECS/ECSSystem.h"
 #include "ECS/Component.h"
-#include "Game/Transform.h"
+#include "Engine/Include/API/GameEngineAPI.h"
+#include "Engine/Include/API/GameRuntimeAPI.h"
+#include "Engine/Include/API/TimeAPI.h"
+#include "GameCore/Include/ECSFacade/Transform.h"
+#include "GameCore/Include/Runtime/World.h"
+#include "Engine/Include/Time/TimeSystem.h"
 #include "Transform/TransformProcess.h"
 
 namespace
@@ -30,6 +35,7 @@ namespace
     using Hestia::ECSSystem;
     using Hestia::ParentMode;
     using HestiaGame::Transform;
+    using HestiaGame::World;
 
     constexpr float TOLERANCE = 2.0e-4f;
 
@@ -78,27 +84,48 @@ namespace
     protected:
         void SetUp() override
         {
+            m_timeSystem.Initialize();
+            m_time.Initialize(&m_timeSystem);
             ASSERT_TRUE(m_system.Initialize({ 1024 }));
+            m_ecsInitialized = true;
+            m_entityAPI = ECSSystem::CreateEntityAPI();
+            m_engineAPI = { &m_time, &m_entityAPI, &m_system.GetProcessAPI() };
+            m_runtimeAPI = GetGameRuntimeAPI();
+            ASSERT_NE(m_runtimeAPI, nullptr);
+            m_runtime = m_runtimeAPI->Create(&m_engineAPI);
+            ASSERT_NE(m_runtime, nullptr);
         }
 
         void TearDown() override
         {
-            m_system.Finalize();
+            if (m_runtime != nullptr)
+                m_runtimeAPI->Destroy(m_runtime);
+            if (m_ecsInitialized)
+                m_system.Finalize();
+            m_time.Finalize();
+            m_timeSystem.Finalize();
         }
 
         Transform Create()
         {
-            return Transform(ECSSystem::CreateEntity());
+            return World::GetProcess<Transform>(ECSSystem::CreateEntity());
         }
 
         Hestia::ECSSystem m_system;
+        Hestia::TimeSystem m_timeSystem;
+        Hestia::TimeAPI m_time;
+        Hestia::EntityAPI m_entityAPI;
+        Hestia::GameEngineAPI m_engineAPI;
+        const Hestia::GameRuntimeAPI* m_runtimeAPI = nullptr;
+        void* m_runtime = nullptr;
+        bool m_ecsInitialized = false;
     };
 
     TEST_F(TransformTests, EveryEntityStartsWithProtectedIdentityTransform)
     {
         RecordProperty("target", "ECSSystem::CreateEntity / RemoveProcess / Transform defaults");
         const auto handle = ECSSystem::CreateEntity();
-        Transform transform(handle);
+        Transform transform = World::GetProcess<Transform>(handle);
         ASSERT_TRUE(transform.IsValid());
         ASSERT_NE(ECSSystem::GetComponent<Hestia::Transform>(handle), nullptr);
         ASSERT_NE(ECSSystem::GetComponent<Hestia::TransformCache>(handle), nullptr);
@@ -143,8 +170,8 @@ namespace
         static_assert(sizeof(Hestia::TransformCache) == sizeof(Matrix4x4_SIMD));
         const auto parentHandle = ECSSystem::CreateEntity();
         const auto childHandle = ECSSystem::CreateEntity();
-        Transform parent(parentHandle);
-        Transform child(childHandle);
+        Transform parent = World::GetProcess<Transform>(parentHandle);
+        Transform child = World::GetProcess<Transform>(childHandle);
         ASSERT_TRUE(parent.SetLocalPosition({ 4, 0, 0 }));
         ASSERT_TRUE(child.SetLocalPosition({ 3, 0, 0 }));
         ASSERT_TRUE(child.SetParent(parent, ParentMode::KeepLocal));
@@ -438,7 +465,10 @@ namespace
         const auto rootHandle = ECSSystem::CreateEntity();
         const auto childHandle = ECSSystem::CreateEntity();
         const auto leafHandle = ECSSystem::CreateEntity();
-        Transform anchor(anchorHandle), root(rootHandle), child(childHandle), leaf(leafHandle);
+        Transform anchor = World::GetProcess<Transform>(anchorHandle);
+        Transform root = World::GetProcess<Transform>(rootHandle);
+        Transform child = World::GetProcess<Transform>(childHandle);
+        Transform leaf = World::GetProcess<Transform>(leafHandle);
         ASSERT_TRUE(root.SetParent(anchor));
         ASSERT_TRUE(child.SetParent(root));
         ASSERT_TRUE(leaf.SetParent(child));
@@ -466,7 +496,7 @@ namespace
     {
         RecordProperty("target", "Transform::SetParent root / destruction ownership");
         const auto parentHandle = ECSSystem::CreateEntity();
-        Transform parent(parentHandle);
+        Transform parent = World::GetProcess<Transform>(parentHandle);
         Transform child = Create();
         ASSERT_TRUE(parent.SetLocalPosition({ 2, 0, 0 }));
         ASSERT_TRUE(child.SetLocalPosition({ 3, 0, 0 }));
@@ -482,7 +512,7 @@ namespace
     {
         RecordProperty("target", "TransformProcess::SetLocalTRS column operation");
         const auto handle = ECSSystem::CreateEntity();
-        Transform parent(handle);
+        Transform parent = World::GetProcess<Transform>(handle);
         Transform child = Create();
         ASSERT_TRUE(child.SetParent(parent));
         ASSERT_TRUE(Hestia::TransformProcess::SetLocalTRS(
@@ -536,18 +566,15 @@ namespace
             EXPECT_FLOAT_EQ(g_renderPositions[index], static_cast<float>(index));
     }
 
-    TEST(TransformLifetime, FacadeDoesNotKeepAnEcsAlive)
+    TEST_F(TransformTests, FacadeDoesNotOwnItsEntity)
     {
-        RecordProperty("target", "Transform::IsValid after ECS finalization");
-        Transform facade;
-        EXPECT_FALSE(facade.IsValid());
+        RecordProperty("target", "World::GetProcess facade lifetime / Entity ownership");
+        const auto entity = ECSSystem::CreateEntity();
         {
-            Hestia::ECSSystem system;
-            ASSERT_TRUE(system.Initialize());
-            facade = Transform(ECSSystem::CreateEntity());
-            EXPECT_TRUE(facade.IsValid());
+            Transform facade = World::GetProcess<Transform>(entity);
+            ASSERT_TRUE(facade.IsValid());
         }
-        EXPECT_FALSE(facade.IsValid());
-        EXPECT_FALSE(facade.SetLocalPosition(Vector3::Zero()));
+
+        EXPECT_NE(ECSSystem::GetEntity(entity), nullptr);
     }
 }

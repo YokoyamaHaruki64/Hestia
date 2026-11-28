@@ -41,7 +41,6 @@
     <ClCompile Include="Source\Scene\SceneSystem.cpp" />
     <ClCompile Include="Source\ECS\ECSSystem.cpp" />
     <ClCompile Include="Source\Transform\TransformProcess.cpp" />
-    <ClCompile Include="Source\Transform\TransformFacade.cpp" />
     <ClCompile Include="Source\API\ECSProcess\TransformAPI.cpp" />
     <ClCompile Include="Source\API\ECSProcess\MeshRendererAPI.cpp" />
     <ClCompile Include="Source\API\Generated\ECSProcessAPI.generated.cpp" />
@@ -116,12 +115,10 @@
     <ClInclude Include="Include\ECS\ECSSystem.h" />
     <ClInclude Include="Include\Transform\TransformData.h" />
     <ClInclude Include="Include\Transform\TransformProcess.h" />
-    <ClInclude Include="Include\Game\Transform.h" />
     <ClInclude Include="Include\API\GameEngineAPI.h" />
     <ClInclude Include="Include\API\ECSProcessAPI.h" />
     <ClInclude Include="Include\API\ECSProcess\TransformAPI.h" />
     <ClInclude Include="Include\API\ECSProcess\MeshRendererAPI.h" />
-    <ClInclude Include="Include\Game\MeshRenderer.h" />
     <ClInclude Include="Include\API\Generated\ECSProcessAPI.generated.h" />
     <ClInclude Include="Include\API\AssetTypes.h" />
     <ClInclude Include="Include\Asset\AssetMetadata.h" />

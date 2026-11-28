@@ -40,11 +40,11 @@ SOURCE_BEGIN
 
 #include "Utility/Include/StringUtils.h"
 #include "Engine/Include/Asset/AssetData.h"
-#include "Engine/Include/Game/MeshRenderer.h"
-#include "Game/Include/GameAssets.h"
-#include "Game/Include/GameLogger.h"
-#include "Game/Include/World.h"
-#include "Engine/Include/Game/Transform.h"
+#include "GameCore/Include/ECSFacade/MeshRenderer.h"
+#include "GameCore/Include/API/GameAssets.h"
+#include "GameCore/Include/API/GameLogger.h"
+#include "GameCore/Include/Runtime/World.h"
+#include "GameCore/Include/ECSFacade/Transform.h"
 #include <RapidYaml/rapidyaml.hpp>
 
 #include "GeneratedScript/Scripts/Gameplay/Player.generated.h"

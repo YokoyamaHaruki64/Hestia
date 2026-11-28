@@ -11,8 +11,8 @@
 
 =============================================================================*/
 
-#include "Game/Include/World.h"
-#include "Engine/Include/Game/Transform.h"
+#include "GameCore/Include/Runtime/World.h"
+#include "GameCore/Include/ECSFacade/Transform.h"
 
 namespace HestiaGame
 {
@@ -43,8 +43,8 @@ HEADER_END
 SOURCE_BEGIN
 #include <cmath>
 
-#include "Game/Include/GameInput.h"
-#include "Game/Include/GameTime.h"
+#include "GameCore/Include/API/GameInput.h"
+#include "GameCore/Include/API/GameTime.h"
 
 namespace HestiaGame
 {

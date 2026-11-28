@@ -33,11 +33,6 @@ namespace HestiaGame
         /// @brief 親なしを表す空のFacadeを作る
         Transform() = default;
 
-        /// @brief Engine側の操作テーブルを使ってHandleへの非所有参照を作る
-        /// @param entity 生成元ECSのEntityHandle
-        /// @note Game.dllではWorld::GetProcessを使う
-        explicit Transform(Hestia::EntityHandle entity) noexcept;
-
         /// @brief 生成済みかつ破棄未予約のEntityか確認する。ログやassertは行わない
         /// @return 有効: true / 不在・生成待ち・破棄予約済み・ECS未接続: false
         bool IsValid() const noexcept { return m_api != nullptr && m_api->IsValid(m_entity); }

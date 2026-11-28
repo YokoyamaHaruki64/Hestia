@@ -29,7 +29,7 @@
     <ClCompile Include="..\Assets\Gameplay\RotateTransformScript.cpp" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="GameCore.vcxproj">
+    <ProjectReference Include="..\GameCore\GameCore.vcxproj">
       <Project>{60BA309A-8AB3-44A8-9960-4F137CED39D2}</Project>
       <!-- Test の Game.lib を単体でリンクできるよう GameCore.lib の内容を取り込む -->
       <LinkLibraryDependencies>true</LinkLibraryDependencies>

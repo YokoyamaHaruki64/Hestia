@@ -1,6 +1,6 @@
 ﻿HEADER_BEGIN
-#include "Game/Include/World.h"
-#include "Engine/Include/Game/Transform.h"
+#include "GameCore/Include/Runtime/World.h"
+#include "GameCore/Include/ECSFacade/Transform.h"
 
 namespace HestiaGame
 {
@@ -19,7 +19,7 @@ namespace HestiaGame
 HEADER_END
 
 SOURCE_BEGIN
-#include "Game/Include/GameTime.h"
+#include "GameCore/Include/API/GameTime.h"
 namespace HestiaGame
 {
     void RotateTransformScript::OnStart(Hestia::EntityHandle self)

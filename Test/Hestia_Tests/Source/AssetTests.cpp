@@ -35,7 +35,7 @@
 #include "Graphics/MeshRenderer.h"
 #include "Log/Logger.h"
 #include "Log/LogStorage.h"
-#include "Game/Include/GameAssets.h"
+#include "GameCore/Include/API/GameAssets.h"
 #include "Serialize/EntityYamlReader.h"
 #include "Transform/TransformData.h"
 #include "Transform/TransformProcess.h"

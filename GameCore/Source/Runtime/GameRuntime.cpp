@@ -11,15 +11,15 @@
 =============================================================================*/
 
 #include "pch.h"
-#include "GameRuntime.h"
+#include "Runtime/GameRuntime.h"
 
 #include <new>
 
-#include "GameAssets.h"
-#include "GameInput.h"
-#include "GameScene.h"
-#include "GameTime.h"
-#include "World.h"
+#include "API/GameAssets.h"
+#include "API/GameInput.h"
+#include "API/GameScene.h"
+#include "API/GameTime.h"
+#include "Runtime/World.h"
 
 namespace HestiaGame::Detail
 {

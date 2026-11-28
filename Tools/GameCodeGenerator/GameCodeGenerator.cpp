@@ -491,8 +491,8 @@ bool GenerateScripts(const ScriptGenerationPaths& paths, std::span<const Path> i
         return false;
     };
 
-    std::string includes = "#include \"Game/Include/GameSetup.h\"\n"
-        "#include \"Game/Include/World.h\"\n#include <type_traits>\n";
+    std::string includes = "#include \"GameCore/Include/Runtime/GameSetup.h\"\n"
+        "#include \"GameCore/Include/Runtime/World.h\"\n#include <type_traits>\n";
     std::string registrations;
     ScriptPaths expected;
     ScriptCache updatedCache;

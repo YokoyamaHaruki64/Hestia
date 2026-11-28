@@ -35,9 +35,6 @@
     <Filter Include="_Include\Transform">
       <UniqueIdentifier>{75e0a098-e072-4826-91ab-9d48865b407c}</UniqueIdentifier>
     </Filter>
-    <Filter Include="_Include\Game">
-      <UniqueIdentifier>{d8d63ad3-8e26-48a3-9eb5-4c75b5c10ef0}</UniqueIdentifier>
-    </Filter>
     <Filter Include="_Include\API">
       <UniqueIdentifier>{bb91ea4b-af02-48e7-908c-ee441979142a}</UniqueIdentifier>
     </Filter>
@@ -423,9 +420,6 @@
     <ClInclude Include="Include\Transform\TransformProcess.h">
       <Filter>_Include\Transform</Filter>
     </ClInclude>
-    <ClInclude Include="Include\Game\Transform.h">
-      <Filter>_Include\Game</Filter>
-    </ClInclude>
     <ClInclude Include="Include\API\GameEngineAPI.h">
       <Filter>_Include\API</Filter>
     </ClInclude>
@@ -438,16 +432,10 @@
     <ClInclude Include="Include\API\ECSProcess\MeshRendererAPI.h">
       <Filter>_Include\API</Filter>
     </ClInclude>
-    <ClInclude Include="Include\Game\MeshRenderer.h">
-      <Filter>_Include\Game</Filter>
-    </ClInclude>
     <ClInclude Include="Include\API\Generated\ECSProcessAPI.generated.h">
       <Filter>_Include\API</Filter>
     </ClInclude>
     <ClCompile Include="Source\Transform\TransformProcess.cpp">
-      <Filter>_Source\Transform</Filter>
-    </ClCompile>
-    <ClCompile Include="Source\Transform\TransformFacade.cpp">
       <Filter>_Source\Transform</Filter>
     </ClCompile>
     <ClCompile Include="Source\API\ECSProcess\TransformAPI.cpp">

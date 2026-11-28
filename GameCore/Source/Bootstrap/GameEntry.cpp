@@ -12,8 +12,8 @@
 
 #include "pch.h"
 
-#include "GameRuntime.h"
-#include "GameSetup.h"
+#include "Runtime/GameRuntime.h"
+#include "Runtime/GameSetup.h"
 
 extern "C" HESTIA_GAME_API const Hestia::GameRuntimeAPI* GetGameRuntimeAPI()
 {

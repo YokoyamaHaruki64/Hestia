@@ -23,11 +23,11 @@
     </ProjectConfiguration>
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="Source\DllMain.cpp" />
-    <ClCompile Include="Source\GameEntry.cpp" />
-    <ClCompile Include="Source\GameRuntime.cpp" />
-    <ClCompile Include="Source\World.cpp" />
-    <ClCompile Include="Source\Pch.cpp">
+    <ClCompile Include="Source\Bootstrap\DllMain.cpp" />
+    <ClCompile Include="Source\Bootstrap\GameEntry.cpp" />
+    <ClCompile Include="Source\Runtime\GameRuntime.cpp" />
+    <ClCompile Include="Source\Runtime\World.cpp" />
+    <ClCompile Include="Source\Bootstrap\Pch.cpp">
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Release_Editor|x64'">Create</PrecompiledHeader>
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Test|x64'">Create</PrecompiledHeader>
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Release_Game|x64'">Create</PrecompiledHeader>
@@ -37,16 +37,18 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Include\pch.h" />
-    <ClInclude Include="Include\GameRuntime.h" />
-    <ClInclude Include="Include\GameSetup.h" />
-    <ClInclude Include="Include\ScriptRef.h" />
-    <ClInclude Include="Include\ScriptStorage.h" />
-    <ClInclude Include="Include\GameTime.h" />
-    <ClInclude Include="Include\GameLogger.h" />
-    <ClInclude Include="Include\GameAssets.h" />
-    <ClInclude Include="Include\GameScene.h" />
-    <ClInclude Include="Include\GameInput.h" />
-    <ClInclude Include="Include\World.h" />
+    <ClInclude Include="Include\Runtime\GameRuntime.h" />
+    <ClInclude Include="Include\Runtime\GameSetup.h" />
+    <ClInclude Include="Include\Runtime\ScriptRef.h" />
+    <ClInclude Include="Include\Runtime\ScriptStorage.h" />
+    <ClInclude Include="Include\API\GameTime.h" />
+    <ClInclude Include="Include\API\GameLogger.h" />
+    <ClInclude Include="Include\API\GameAssets.h" />
+    <ClInclude Include="Include\API\GameScene.h" />
+    <ClInclude Include="Include\API\GameInput.h" />
+    <ClInclude Include="Include\Runtime\World.h" />
+    <ClInclude Include="Include\ECSFacade\MeshRenderer.h" />
+    <ClInclude Include="Include\ECSFacade\Transform.h" />
   </ItemGroup>
   <PropertyGroup Label="Globals">
     <VCProjectVersion>18.0</VCProjectVersion>
