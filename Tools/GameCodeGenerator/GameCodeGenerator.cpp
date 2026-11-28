@@ -16,6 +16,7 @@
 #include "ScriptGeneration.h"
 
 #include <algorithm>
+#include <chrono>
 #include <format>
 #include <fstream>
 #include <iomanip>
@@ -405,6 +406,8 @@ bool ScriptPathLess::operator()(const Path& left, const Path& right) const
 bool GenerateScripts(const ScriptGenerationPaths& paths, std::span<const Path> inputs,
     ScriptMetadataPreparation metadata, const ScriptPaths& changed)
 {
+    const auto started = std::chrono::steady_clock::now();
+
     // 監視とビルドの間で、メタデータ補完から出力の確定までを直列化する
     std::unique_ptr<void, decltype(&CloseHandle)> lock(nullptr, CloseHandle);
     if (!paths.m_cache.empty())
@@ -536,6 +539,10 @@ bool GenerateScripts(const ScriptGenerationPaths& paths, std::span<const Path> i
     if (!paths.m_cache.empty() &&
         (!RemoveObsoleteOutputs(paths.m_output, expected) || !WriteCache(paths.m_cache, identity, updatedCache)))
         return invalidateCache();
+
+    // 監視モードでも生成が完了した時点で表示する
+    const std::chrono::duration<double, std::milli> elapsed = std::chrono::steady_clock::now() - started;
+    std::cout << std::format("GameCodeGenerator: Script generation took {:.2f} ms\n", elapsed.count()) << std::flush;
     return true;
 }
 

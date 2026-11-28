@@ -56,7 +56,7 @@
     <!-- C++コンパイルの前に、メタデータと生成ソースを同じ入力順で揃える。 -->
     <MakeDir Directories="$(IntDir);@(_GameCppScript->'$([System.IO.Path]::GetDirectoryName(%(ObjectFileName)))')" />
     <WriteLinesToFile File="$(IntDir)GameScriptInputs.txt" Lines="@(_GameCppScript->'%(AssetPath)')" Encoding="UTF-8" Overwrite="true" WriteOnlyWhenDifferent="true" />
-    <Exec WorkingDirectory="$(GameRepositoryRoot)" UseUtf8Encoding="Always" Command="&quot;$(GameCodeGeneratorExe)&quot; --project &quot;$(IntDir)GameScriptInputs.txt&quot;" />
+    <Exec WorkingDirectory="$(GameRepositoryRoot)" UseUtf8Encoding="Always" StandardOutputImportance="High" Command="&quot;$(GameCodeGeneratorExe)&quot; --project &quot;$(IntDir)GameScriptInputs.txt&quot;" />
     <Touch Files="@(_GameScriptGeneration->'%(Outputs)')" AlwaysCreate="true" />
   </Target>
 </Project>
