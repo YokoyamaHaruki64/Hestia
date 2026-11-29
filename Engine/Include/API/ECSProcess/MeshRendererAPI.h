@@ -16,9 +16,9 @@
 #include <cassert>
 #include <cstddef>
 
-#include "Common/Include/EntityHandle.h"
-#include "Common/Include/Math/Vector4.h"
-#include "Engine/Include/Asset/AssetHandle.h"
+#include "Engine/Include/API/EntityHandle.h"
+#include "Utility/Include/Math/Vector4.h"
+#include "Engine/Include/API/AssetTypes.h"
 
 namespace Hestia
 {

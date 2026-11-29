@@ -13,7 +13,7 @@
 #ifndef _DX12_OBJECT_H_
 #define _DX12_OBJECT_H_
 
-#include "Common/Include/WindowsHeaders.h"
+#include "Utility/Include/WindowsHeaders.h"
 
 #include <d3d12.h>
 #include <dxgi1_6.h>
@@ -24,8 +24,10 @@
 #include <cstdint>
 #include <cstddef>
 
-#include "Asset/AssetType.h"
-#include "HMath.h"
+#include "Asset/AssetData.h"
+#include "Utility/Include/Math/Matrix4x4_SIMD.h"
+#include "Utility/Include/Math/Vector3.h"
+#include "Utility/Include/Math/Vector4.h"
 
 using Microsoft::WRL::ComPtr;
 

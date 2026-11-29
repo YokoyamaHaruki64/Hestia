@@ -1,0 +1,58 @@
+﻿/*=============================================================================
+
+ File   : H_Script.h
+ Desc   : Script が使う Facade と共有型をまとめる。
+
+------------------------------------------------------------------------------
+
+ Date   : 2026/11/27
+ Author : Yokoyama Haruki
+
+=============================================================================*/
+
+#ifndef _H_SCRIPT_H_
+#define _H_SCRIPT_H_
+
+#include "Engine/Include/API/AssetTypes.h"
+#include "Engine/Include/API/EntityHandle.h"
+#include "GameCore/Include/ECSFacade/MeshRenderer.h"
+#include "GameCore/Include/ECSFacade/Transform.h"
+#include "Utility/Include/H_Math.h"
+
+#include "API/GameAssets.h"
+#include "API/GameInput.h"
+#include "API/GameLogger.h"
+#include "API/GameScene.h"
+#include "API/GameTime.h"
+#include "Runtime/ScriptRef.h"
+#include "Runtime/World.h"
+
+namespace HestiaGame
+{
+    // DLL の境界で使う型のうち、Script の操作に必要な名前を公開する
+    using Hestia::EntityHandle;
+    using Hestia::ParentMode;
+    using Hestia::Space;
+
+    using Hestia::AssetGuid;
+    using Hestia::AssetHandle;
+    using Hestia::AssetRef;
+    using Hestia::Material;
+    using Hestia::Mesh;
+    using Hestia::Prefab;
+    using Hestia::Texture;
+
+    // 数学型は通常型を Script と共有する
+    using ::Matrix3x3;
+    using ::Matrix4x4;
+    using ::Quaternion;
+    using ::Vector2;
+    using ::Vector3;
+    using ::Vector4;
+    namespace Math = ::Math;
+}
+
+// Script の名前空間に関係なく、一括 include で Game 向けの名前を使えるようにする
+using namespace HestiaGame;
+
+#endif // _H_SCRIPT_H_

@@ -35,9 +35,6 @@
     <Filter Include="_Include\Transform">
       <UniqueIdentifier>{75e0a098-e072-4826-91ab-9d48865b407c}</UniqueIdentifier>
     </Filter>
-    <Filter Include="_Include\Game">
-      <UniqueIdentifier>{d8d63ad3-8e26-48a3-9eb5-4c75b5c10ef0}</UniqueIdentifier>
-    </Filter>
     <Filter Include="_Include\API">
       <UniqueIdentifier>{bb91ea4b-af02-48e7-908c-ee441979142a}</UniqueIdentifier>
     </Filter>
@@ -120,6 +117,9 @@
       <Filter>_Source\Asset</Filter>
     </ClCompile>
     <ClCompile Include="Source\Asset\AssetDB.cpp">
+      <Filter>_Source\Asset</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Asset\AssetMetadata.cpp">
       <Filter>_Source\Asset</Filter>
     </ClCompile>
     <ClCompile Include="Source\Asset\AssetLoader.cpp">
@@ -226,10 +226,19 @@
     <ClInclude Include="Include\Engine.h">
       <Filter>_Include</Filter>
     </ClInclude>
+    <ClInclude Include="Include\API\DllAPI.h">
+      <Filter>_Include\API</Filter>
+    </ClInclude>
     <ClInclude Include="Include\API\EngineAPI.h">
       <Filter>_Include\API</Filter>
     </ClInclude>
+    <ClInclude Include="Include\API\EntityHandle.h">
+      <Filter>_Include\API</Filter>
+    </ClInclude>
     <ClInclude Include="Include\API\EntityAPI.h">
+      <Filter>_Include\API</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\API\GameRuntimeAPI.h">
       <Filter>_Include\API</Filter>
     </ClInclude>
     <ClInclude Include="Include\ECS\ComponentRegistry.h">
@@ -313,10 +322,13 @@
     <ClInclude Include="Include\Input\InputSystem.h">
       <Filter>_Include\Input</Filter>
     </ClInclude>
-    <ClInclude Include="Include\Asset\AssetHandle.h">
+    <ClInclude Include="Include\API\AssetTypes.h">
+      <Filter>_Include\API</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\Asset\AssetMetadata.h">
       <Filter>_Include\Asset</Filter>
     </ClInclude>
-    <ClInclude Include="Include\Asset\AssetType.h">
+    <ClInclude Include="Include\Asset\AssetData.h">
       <Filter>_Include\Asset</Filter>
     </ClInclude>
     <ClInclude Include="Include\Asset\Material.h">
@@ -408,9 +420,6 @@
     <ClInclude Include="Include\Transform\TransformProcess.h">
       <Filter>_Include\Transform</Filter>
     </ClInclude>
-    <ClInclude Include="Include\Game\Transform.h">
-      <Filter>_Include\Game</Filter>
-    </ClInclude>
     <ClInclude Include="Include\API\GameEngineAPI.h">
       <Filter>_Include\API</Filter>
     </ClInclude>
@@ -423,16 +432,10 @@
     <ClInclude Include="Include\API\ECSProcess\MeshRendererAPI.h">
       <Filter>_Include\API</Filter>
     </ClInclude>
-    <ClInclude Include="Include\Game\MeshRenderer.h">
-      <Filter>_Include\Game</Filter>
-    </ClInclude>
     <ClInclude Include="Include\API\Generated\ECSProcessAPI.generated.h">
       <Filter>_Include\API</Filter>
     </ClInclude>
     <ClCompile Include="Source\Transform\TransformProcess.cpp">
-      <Filter>_Source\Transform</Filter>
-    </ClCompile>
-    <ClCompile Include="Source\Transform\TransformFacade.cpp">
       <Filter>_Source\Transform</Filter>
     </ClCompile>
     <ClCompile Include="Source\API\ECSProcess\TransformAPI.cpp">

@@ -14,4 +14,4 @@
 
 更新・通知用wrapperはnull Handleなら何もしない。Create時のnull APIは失敗になる。非null HandleについてはEngineへのcastを行うため、型・生成元・寿命が正しいことは利用側の前提となる。
 
-DLL の export/import は `DllAPI.h` で制御する。テーブルの寿命は DLL のロード期間に従う。GameRuntime との双方向の接続は [GameRuntime の型と API](../GameRuntime/Types.md) を参照する。 [DllAPI.h](../../../Common/Include/DllAPI.h)
+DLL の export/import は `DllAPI.h` で制御する。テーブルの寿命は DLL のロード期間に従う。GameRuntime との双方向の接続は [GameRuntime の型と API](../GameRuntime/Types.md) を参照する。 [DllAPI.h](../../../Engine/Include/API/DllAPI.h)

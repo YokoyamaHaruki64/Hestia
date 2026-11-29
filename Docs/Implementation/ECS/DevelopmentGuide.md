@@ -60,7 +60,7 @@ Engine 内からの通常操作は `ECSSystem` の static API を使う。
 ### 公開ProcessのAPIとFacade
 
 1. `Engine/Include/API/ECSProcess/` に `XxxAPI.h` を置き、Game に公開する個別操作を `Hestia::XxxAPI` の関数ポインタとして宣言する。`Engine/Source/API/ECSProcess/XxxAPI.cpp` の `XxxAPIImpl::CreateAPI()` で Engine 内の関数を割り当てる。個別操作は `EntityHandle` から Component を解決する。
-2. `Engine/Include/Game/` に Facade を置く。クラス内の `using API = Hestia::XxxAPI;` で対応する型を指定し、`World` から受け取った `EntityHandle` と API ポインタを保持する。Facade のメソッドは保持した Handle を渡して関数ポインタを呼ぶ。
+2. `GameCore/Include/ECSFacade/` に Facade を置く。クラス内の `using API = Hestia::XxxAPI;` で対応する型を指定し、`World` から受け取った `EntityHandle` と API ポインタを保持する。Facade のメソッドは保持した Handle を渡して関数ポインタを呼ぶ。
 3. `ECSSystem::RegisterECS()` に `REGISTER_GAME_PROCESS(XxxAPI, &XxxProcess::Run, Phase)` を追加する。`ECSSystem` は ECS の登録が成功した時点で `ECSProcessBinding<XxxAPI>` に `ProcessHandle` を設定する。同じ公開 API への再登録は拒否する。
 
 現行の `PreRender` では、以下の順序で Transform の更新と描画提出を登録している。 [ECS の登録箇所](../../../Engine/Source/ECS/ECSSystem.cpp)
@@ -70,7 +70,7 @@ REGISTER_GAME_PROCESS(TransformAPI, &TransformProcess::Run, PreRender);
 REGISTER_GAME_PROCESS(MeshRendererAPI, &MeshRendererProcess::Run, PreRender);
 ```
 
-`Common.vcxproj` のビルド中、PowerShell の生成器が `Engine/Include/API/ECSProcess/` 直下の `*API.h` をファイル名順に処理する。`ECSProcessBinding<XxxAPI>` の集約メンバ、型ごとの `Member` オーバーロード、`XxxAPIImpl::CreateAPI()` を呼ぶ初期化コードを `API/Generated/` に生成する。内容が同じ場合は既存ファイルを再利用する。 [生成スクリプト](../../../Tools/APIGenerator/GenerateECSProcessAPI.ps1) ・ [ビルドの生成ターゲット](../../../Common/Common.vcxproj) ・ [集約の入口](../../../Engine/Include/API/ECSProcessAPI.h)
+`Utility.vcxproj` のビルド中、PowerShell の生成器が `Engine/Include/API/ECSProcess/` 直下の `*API.h` をファイル名順に処理する。`ECSProcessBinding<XxxAPI>` の集約メンバ、型ごとの `Member` オーバーロード、`XxxAPIImpl::CreateAPI()` を呼ぶ初期化コードを `API/Generated/` に生成する。内容が同じ場合は既存ファイルを再利用する。 [生成スクリプト](../../../Tools/APIGenerator/GenerateECSProcessAPI.ps1) ・ [ビルドの生成ターゲット](../../../Utility/Utility.vcxproj) ・ [集約の入口](../../../Engine/Include/API/ECSProcessAPI.h)
 
 `ProcessHandle` は Engine の登録済み Process 配列の添字。EntityAPI は追加・検索時に範囲を確認し、解決した Process の呼び出し口を ECS に渡す。 [型付き登録](../../../Engine/Include/ECS/ECSSystem.h) ・ [EntityAPI の実装](../../../Engine/Source/API/EntityAPI.cpp)
 
@@ -87,7 +87,7 @@ EngineからPrefabを展開する場合は、Assetとして取得してからPro
 
 ### Gameから公開Processを操作する
 
-`World` は Facade の `API` 型に対応する集約メンバをコンパイル時に選ぶ。同じ登録から取得・追加・検索に必要な情報を得る。 [World の公開 API](../../../Game/Include/World.h)
+`World` は Facade の `API` 型に対応する集約メンバをコンパイル時に選ぶ。同じ登録から取得・追加・検索に必要な情報を得る。 [World の公開 API](../../../GameCore/Include/Runtime/World.h)
 
 | World の操作 | 呼び出し経路 |
 | --- | --- |

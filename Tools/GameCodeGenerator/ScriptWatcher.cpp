@@ -11,8 +11,8 @@
 =============================================================================*/
 
 #include "ScriptGeneration.h"
-#include "Common/Include/StringUtils.h"
-#include "Common/Include/WindowsHeaders.h"
+#include "Utility/Include/StringUtils.h"
+#include "Utility/Include/WindowsHeaders.h"
 #include "RapidYaml/rapidyaml.hpp"
 
 #include <array>

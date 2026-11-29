@@ -21,8 +21,8 @@
 #include <unordered_map>
 #include <vector>
 
-#include "Asset/AssetHandle.h"
-#include "Common/Include/StringUtils.h"
+#include "API/AssetTypes.h"
+#include "Utility/Include/StringUtils.h"
 
 namespace Hestia
 {

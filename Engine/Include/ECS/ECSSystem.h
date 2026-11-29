@@ -22,7 +22,7 @@
 #include "ECS/ComponentRegistry.h"
 #include "ECS/ECSWorld.h"
 
-#include "Common/Include/GameRuntimeAPI.h"
+#include "Engine/Include/API/GameRuntimeAPI.h"
 
 namespace Hestia
 {

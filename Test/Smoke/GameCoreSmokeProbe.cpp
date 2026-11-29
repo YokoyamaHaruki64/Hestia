@@ -12,9 +12,9 @@
 
 #include <fstream>
 
-#include "Game/Include/GameTime.h"
-#include "Game/Include/GameSetup.h"
-#include "Game/Include/World.h"
+#include "GameCore/Include/API/GameTime.h"
+#include "GameCore/Include/Runtime/GameSetup.h"
+#include "GameCore/Include/Runtime/World.h"
 
 namespace
 {

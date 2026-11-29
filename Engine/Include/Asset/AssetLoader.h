@@ -15,7 +15,7 @@
 
 #include <string_view>
 
-#include "Asset/AssetType.h"
+#include "Asset/AssetData.h"
 
 namespace Hestia
 {

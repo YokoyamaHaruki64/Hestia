@@ -27,7 +27,7 @@
 #include <memory>
 #include <span>
 
-#include "Common/Include/StringUtils.h"
+#include "Utility/Include/StringUtils.h"
 #endif
 
 namespace Hestia

@@ -13,9 +13,10 @@
 #include "pch.h"
 #include "Scene/SceneSystem.h"
 
+#include "Asset/AssetMetadata.h"
 #include "Asset/AssetSystem.h"
-#include "Common/Include/GameRuntimeAPI.h"
-#include "Common/Include/StringUtils.h"
+#include "Engine/Include/API/GameRuntimeAPI.h"
+#include "Utility/Include/StringUtils.h"
 #include "ECS/ECSSystem.h"
 #include "Log/Logger.h"
 #include "Serialize/EntityYamlReader.h"
@@ -182,10 +183,10 @@ namespace Hestia
             if (result == SceneScriptResult::UnknownType)
             {
                 Logger::Error("Scene '" + path + "': Entity " + std::to_string(script.m_entity.m_index) +
-                    " references unregistered Script " + script.m_guid.ToString());
+                    " references unregistered Script " + AssetMetadata::FormatGuid(script.m_guid));
             }
             else if (result == SceneScriptResult::Failed)
-                return fail("Could not attach Script " + script.m_guid.ToString());
+                return fail("Could not attach Script " + AssetMetadata::FormatGuid(script.m_guid));
         }
         if (!runtimeAPI.FlushScripts(runtime))
             return fail("Could not commit Script attachments");

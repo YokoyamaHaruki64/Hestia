@@ -4,13 +4,13 @@
 
 [AssetDBの設計](../../Design/Asset/AssetDB.md) ・ [Prefabの保存と展開](../ECS/README.md#prefabの保存と展開)
 
-[AssetSystem.cpp](../../../Engine/Source/Asset/AssetSystem.cpp) ・ [AssetLoader.cpp](../../../Engine/Source/Asset/AssetLoader.cpp) ・ [AssetDB.cpp](../../../Engine/Source/Asset/AssetDB.cpp) ・ [AssetType.h](../../../Engine/Include/Asset/AssetType.h)
+[AssetSystem.cpp](../../../Engine/Source/Asset/AssetSystem.cpp) ・ [AssetLoader.cpp](../../../Engine/Source/Asset/AssetLoader.cpp) ・ [AssetDB.cpp](../../../Engine/Source/Asset/AssetDB.cpp) ・ [AssetData.h](../../../Engine/Include/Asset/AssetData.h)
 
 ## 所有とAsset参照の解決
 
 AssetSystemはAssetDBと型別のLoader・Storageを所有し、GraphicsSystemを借用する。単一インスタンスでMesh、Texture、MaterialShader、Material、Prefabを保持する。Graphicsが未初期化の場合もCPU側は利用できる。
 
-AssetDBは初期化時にAssetルートを再帰的に走査し、対応する元ファイルと隣の `.meta` を突き合わせる。 `.meta` のない元ファイルには型と新しいGUIDを書き出す。拡張子の対応表は `Common.lib` にあり、MetaTool と共用する。対象は `.png`、`.matsh`、`.material`、`.prefab`、`.scene`、`.cpp`、`.fbx`、`.obj`、`.gltf`、`.glb`。型の不一致やGUIDの重複は初期化エラーになり、本体のない `.meta` は警告を出して索引から外す。エンジンが保存した新規ファイルはその場で索引へ登録し、ディスク上で行われたファイルの追加や改名は起動時に取り込む。 [拡張子とメタデータの契約](../../Design/Asset/MetaTool.md)
+AssetDBは初期化時にAssetルートを再帰的に走査し、対応する元ファイルと隣の `.meta` を突き合わせる。 `.meta` のない元ファイルには型と新しいGUIDを書き出す。拡張子の対応表、GUID の発行・文字列変換、`.meta` の読み書きは `AssetMetadata.cpp` にあり、Engine・MetaTool・GameCodeGenerator が同じソースをそれぞれコンパイルする。対象は `.png`、`.matsh`、`.material`、`.prefab`、`.scene`、`.cpp`、`.fbx`、`.obj`、`.gltf`、`.glb`。型の不一致やGUIDの重複は初期化エラーになり、本体のない `.meta` は警告を出して索引から外す。エンジンが保存した新規ファイルはその場で索引へ登録し、ディスク上で行われたファイルの追加や改名は起動時に取り込む。 [拡張子とメタデータの契約](../../Design/Asset/MetaTool.md)
 
 ファイルのパスはAssetルートからの相対パスで指定する。たとえば `Load<Texture>("Textures/Icon.png")`。パス指定はDBで主Assetの `AssetRef{guid, 0}` に解決する。 `Load<T>(AssetRef)` も同じ型別キャッシュを使い、ロード済みなら同じHandleを返す。ロード後は型付きHandleのIndexとGenerationでCPU・GPU資源を引く。手動登録には名前の索引を使う。
 

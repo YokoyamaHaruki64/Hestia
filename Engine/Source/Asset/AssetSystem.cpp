@@ -11,9 +11,10 @@
 =============================================================================*/
 
 #include "pch.h"
-#include "Common/Include/StringUtils.h"
+#include "Utility/Include/StringUtils.h"
 #include "Asset/AssetSystem.h"
 
+#include "Asset/AssetMetadata.h"
 #include "Graphics/GraphicsSystem.h"
 #include "Log/Logger.h"
 #include "Serialize/Serializer.h"
@@ -233,10 +234,10 @@ namespace Hestia
         {
             // SceneやPrefabが保持する永続IDなので、形状を修正しても変更しない
             static const std::array definitions{
-                PrimitiveMeshDefinition{ "cube", { AssetGuid::Parse("e9bba8da-8941-4ec8-9b7a-90ff8eee3708"), 0 }, &CreateCubeMesh },
-                PrimitiveMeshDefinition{ "plane", { AssetGuid::Parse("52454a7c-e91c-44c5-87b9-54f088acd1af"), 0 }, &CreatePlaneMesh },
-                PrimitiveMeshDefinition{ "quad", { AssetGuid::Parse("90dabd42-8892-454e-8ba3-8f69759f873e"), 0 }, &CreateQuadMesh },
-                PrimitiveMeshDefinition{ "sphere", { AssetGuid::Parse("d1e730d4-44f4-4897-bca2-8901c97c2684"), 0 }, &CreateSphereMesh }
+                PrimitiveMeshDefinition{ "cube", { AssetMetadata::ParseGuid("e9bba8da-8941-4ec8-9b7a-90ff8eee3708"), 0 }, &CreateCubeMesh },
+                PrimitiveMeshDefinition{ "plane", { AssetMetadata::ParseGuid("52454a7c-e91c-44c5-87b9-54f088acd1af"), 0 }, &CreatePlaneMesh },
+                PrimitiveMeshDefinition{ "quad", { AssetMetadata::ParseGuid("90dabd42-8892-454e-8ba3-8f69759f873e"), 0 }, &CreateQuadMesh },
+                PrimitiveMeshDefinition{ "sphere", { AssetMetadata::ParseGuid("d1e730d4-44f4-4897-bca2-8901c97c2684"), 0 }, &CreateSphereMesh }
             };
             return definitions;
         }
@@ -360,7 +361,7 @@ namespace Hestia
             info = m_assetDB.FindByGuid(ref.m_guid);
         if (info == nullptr)
         {
-            Logger::Error("Asset GUID is not registered: " + ref.m_guid.ToString());
+            Logger::Error("Asset GUID is not registered: " + AssetMetadata::FormatGuid(ref.m_guid));
             return {};
         }
 

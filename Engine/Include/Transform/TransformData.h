@@ -15,7 +15,7 @@
 
 #include <vector>
 
-#include "Common/Include/HMath.h"
+#include "Utility/Include/Math/H_SIMDMath.h"
 #include "API/ECSProcess/TransformAPI.h"
 #include "ECS/Entity.h"
 #include "Serialize/SerializeFields.h"

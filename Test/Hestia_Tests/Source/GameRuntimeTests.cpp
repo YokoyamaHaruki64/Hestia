@@ -17,23 +17,24 @@
 #include <string_view>
 #include <vector>
 
-#include "Common/Include/GameRuntimeAPI.h"
+#include "Engine/Include/API/GameRuntimeAPI.h"
 #include "Engine/Include/API/AssetAPI.h"
 #include "Engine/Include/API/SceneAPI.h"
+#include "Engine/Include/Asset/AssetMetadata.h"
 #include "Engine/Include/Asset/AssetSystem.h"
 #include "Engine/Include/ECS/ECSSystem.h"
-#include "Engine/Include/Game/MeshRenderer.h"
-#include "Engine/Include/Game/Transform.h"
+#include "GameCore/Include/ECSFacade/MeshRenderer.h"
+#include "GameCore/Include/ECSFacade/Transform.h"
 #include "Engine/Include/Graphics/GraphicsSystem.h"
 #include "Engine/Include/Graphics/MeshRenderer.h"
 #include "Engine/Include/Input/InputSystem.h"
 #include "Engine/Include/API/TimeAPI.h"
 #include "Engine/Include/Time/TimeSystem.h"
 #include "Engine/Include/Scene/SceneSystem.h"
-#include "Game/Include/GameInput.h"
-#include "Game/Include/GameScene.h"
-#include "Game/Include/GameTime.h"
-#include "Game/Include/World.h"
+#include "GameCore/Include/API/GameInput.h"
+#include "GameCore/Include/API/GameScene.h"
+#include "GameCore/Include/API/GameTime.h"
+#include "GameCore/Include/Runtime/World.h"
 
 namespace
 {
@@ -268,7 +269,7 @@ namespace
         const auto snapshot = ECSSystem::SaveEntity(generator);
         ASSERT_TRUE(snapshot);
         ASSERT_EQ(snapshot->m_scripts.size(), 1u);
-        EXPECT_EQ(snapshot->m_scripts.front().m_guid, AssetGuid::Parse("feb7a48d-7059-4edb-9dd3-646b29b6f37c"));
+        EXPECT_EQ(snapshot->m_scripts.front().m_guid, Hestia::AssetMetadata::ParseGuid("feb7a48d-7059-4edb-9dd3-646b29b6f37c"));
 
         // 全Cubeが組み込みMeshと同じMaterialを持つことを確認する
         const auto cubes = World::FindEntitiesWithProcess<HestiaGame::MeshRenderer>();

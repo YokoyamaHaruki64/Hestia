@@ -10,7 +10,7 @@
     { "id": "asset", "parent": "runtime", "title": "Asset", "description": ".metaによる索引、Asset参照の解決、CPU側の所有とGPU転送。" },
     { "id": "graphics", "parent": "runtime", "title": "Graphics・Shader", "description": "描画提出、DX12資源と同期、Shaderとのデータ受け渡し。" },
     { "id": "log", "parent": "runtime", "title": "Log", "description": "Logger、二つのpending、処理スレッドと出力の寿命。" },
-    { "id": "common", "parent": "runtime", "title": "共通ライブラリ", "description": "数学・色・曲線・乱数の型と演算規約。" },
+    { "id": "utility", "parent": "runtime", "title": "Utility", "description": "数学・色・曲線・乱数の型と演算規約。" },
     { "id": "guides", "title": "開発ガイド・観測記録", "description": "コーディング規約、ビルド時の対応と性能観測の記録。" },
     { "id": "design", "title": "設計参考資料", "description": "設計の背景、資料の出典と未確定事項。現在の実装仕様とは区別して読む。" },
     { "id": "legacy", "title": "旧設計", "description": "移行前の設計と仕様の経緯。" }
@@ -25,7 +25,7 @@
     { "directory": "Implementation/Asset", "category": "asset" },
     { "directory": "Implementation/Graphics", "category": "graphics" },
     { "directory": "Implementation/Log", "category": "log" },
-    { "directory": "Implementation/Common", "category": "common" },
+    { "directory": "Implementation/Utility", "category": "utility" },
     { "directory": "Design/GameRuntime", "category": "design" }
   ],
   "pages": {
@@ -77,8 +77,8 @@
   },
   "diagrams": {
     "ecs-process": { "title": "Processの生成・登録から実行まで", "caption": "RegisterProcessでProcessを生成してWorldへ登録し、要求Componentが揃うArchetypeをキャッシュする。Run(phase)は登録順・Chunk単位で関数を呼ぶ。AddProcessはEntityのComponent構成を変更する。RegisterECSはTransformProcessをPreRenderに登録する。", "sources": ["Docs/Implementation/ECS/Process.md", "Docs/Implementation/ECSProcess/Transform.md", "Engine/Include/ECS/ECSWorld.h", "Engine/Include/ECS/ECSProcess.h", "Engine/Include/ECS/ECSProcessExecution.h", "Engine/Source/ECS/ECSWorld.cpp", "Engine/Source/ECS/ECSProcess.cpp"] },
-    "system": { "title": "Systemの所有とDLL境界", "caption": "実線は所有、破線はAPI接続。EngineはGameRuntimeの生成・破棄を呼び、GameRuntimeはEngineから操作テーブルを借りる。", "sources": ["Docs/Implementation/README.md", "Engine/Include/Engine.h", "Application/Include/Application.h", "Game/Include/GameRuntime.h"] },
-    "frame": { "title": "コードに記述されたフレーム進行", "caption": "固定更新は蓄積時間に応じて0回以上。描画後はSceneの保存・切り替えを済ませてから、入力の遷移と差分をクリアする。", "sources": ["Docs/Implementation/Engine/README.md", "Application/Source/Application.cpp", "Engine/Source/Engine.cpp", "Engine/Source/Scene/SceneSystem.cpp", "Engine/Source/Input/InputSystem.cpp", "Game/Source/GameRuntime.cpp"] },
+    "system": { "title": "Systemの所有とDLL境界", "caption": "実線は所有、破線はAPI接続。EngineはGameRuntimeの生成・破棄を呼び、GameRuntimeはEngineから操作テーブルを借りる。", "sources": ["Docs/Implementation/README.md", "Engine/Include/Engine.h", "Application/Include/Application.h", "GameCore/Include/Runtime/GameRuntime.h"] },
+    "frame": { "title": "コードに記述されたフレーム進行", "caption": "固定更新は蓄積時間に応じて0回以上。描画後はSceneの保存・切り替えを済ませてから、入力の遷移と差分をクリアする。", "sources": ["Docs/Implementation/Engine/README.md", "Application/Source/Application.cpp", "Engine/Source/Engine.cpp", "Engine/Source/Scene/SceneSystem.cpp", "Engine/Source/Input/InputSystem.cpp", "GameCore/Source/Runtime/GameRuntime.cpp"] },
     "asset": { "title": "CPU登録とGPU転送", "caption": "CPU AssetのHandleが有効でもGPU転送成功とは限らない。GetはCPU実体を借用する。", "sources": ["Docs/Implementation/Asset/README.md", "Engine/Source/Asset/AssetSystem.cpp", "Engine/Source/Asset/AssetLoader.cpp"] },
     "ecs-layout": { "title": "HandleからSoA列への参照", "caption": "同じrowが同じEntityに対応する。構造変更で位置が変わるため、生ポインタを長期保持せずHandleから再取得する。", "sources": ["Docs/Implementation/ECS/README.md", "Engine/Include/ECS/Entity.h", "Engine/Source/ECS/Archetype.cpp", "Engine/Source/ECS/Chunk.cpp"] },
     "ecs-life": { "title": "Entityの生成と破棄", "caption": "破棄予約はAliveのEntityに付くbitで、独立したslot状態ではない。Process後の変更反映とEndFrameの破棄確定を区別する。", "sources": ["Docs/Implementation/ECS/README.md", "Engine/Include/ECS/Entity.h", "Engine/Source/ECS/ECSWorld.cpp"] }

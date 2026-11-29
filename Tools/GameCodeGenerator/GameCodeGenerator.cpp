@@ -10,12 +10,13 @@
 
 =============================================================================*/
 
-#include "Common/Include/AssetMetadata.h"
-#include "Common/Include/StringUtils.h"
-#include "Common/Include/WindowsHeaders.h"
+#include "Engine/Include/Asset/AssetMetadata.h"
+#include "Utility/Include/StringUtils.h"
+#include "Utility/Include/WindowsHeaders.h"
 #include "ScriptGeneration.h"
 
 #include <algorithm>
+#include <chrono>
 #include <format>
 #include <fstream>
 #include <iomanip>
@@ -274,7 +275,7 @@ namespace
                 !(record >> std::ws).eof() || key.empty() || !IsScriptType(script.m_type))
                 return {};
 
-            script.m_guid = Hestia::AssetGuid::Parse(guid);
+            script.m_guid = Hestia::AssetMetadata::ParseGuid(guid);
             if (!script.m_guid || !cache.emplace(std::move(key), std::move(script)).second)
                 return {};
         }
@@ -294,7 +295,7 @@ namespace
             manifest << std::quoted(relative) << ' '
                 << record.m_source.m_time << ' ' << record.m_source.m_size << ' '
                 << record.m_meta.m_time << ' ' << record.m_meta.m_size << ' '
-                << record.m_type << ' ' << record.m_guid.ToString() << '\n';
+                << record.m_type << ' ' << Hestia::AssetMetadata::FormatGuid(record.m_guid) << '\n';
         }
 
         return WriteChanged(path, manifest.str());
@@ -405,6 +406,8 @@ bool ScriptPathLess::operator()(const Path& left, const Path& right) const
 bool GenerateScripts(const ScriptGenerationPaths& paths, std::span<const Path> inputs,
     ScriptMetadataPreparation metadata, const ScriptPaths& changed)
 {
+    const auto started = std::chrono::steady_clock::now();
+
     // 監視とビルドの間で、メタデータ補完から出力の確定までを直列化する
     std::unique_ptr<void, decltype(&CloseHandle)> lock(nullptr, CloseHandle);
     if (!paths.m_cache.empty())
@@ -491,8 +494,8 @@ bool GenerateScripts(const ScriptGenerationPaths& paths, std::span<const Path> i
         return false;
     };
 
-    std::string includes = "#include \"Game/Include/GameSetup.h\"\n"
-        "#include \"Game/Include/World.h\"\n#include <type_traits>\n";
+    std::string includes = "#include \"GameCore/Include/Runtime/GameSetup.h\"\n"
+        "#include \"GameCore/Include/Runtime/World.h\"\n#include <type_traits>\n";
     std::string registrations;
     ScriptPaths expected;
     ScriptCache updatedCache;
@@ -519,7 +522,7 @@ bool GenerateScripts(const ScriptGenerationPaths& paths, std::span<const Path> i
             "        static_assert(std::is_default_constructible_v<{}>, "
             "\"Scene Script must be default constructible\");\n"
             "        if (!World::RegisterScript<{}>(Hestia::AssetGuid{{ {{ 0x{:016x}ull, 0x{:016x}ull }} }}))\n"
-            "            return false;\n", record.m_guid.ToString(), record.m_type, record.m_type,
+            "            return false;\n", Hestia::AssetMetadata::FormatGuid(record.m_guid), record.m_type, record.m_type,
             record.m_guid.m_words[0], record.m_guid.m_words[1]);
         if (!paths.m_cache.empty())
         {
@@ -536,6 +539,10 @@ bool GenerateScripts(const ScriptGenerationPaths& paths, std::span<const Path> i
     if (!paths.m_cache.empty() &&
         (!RemoveObsoleteOutputs(paths.m_output, expected) || !WriteCache(paths.m_cache, identity, updatedCache)))
         return invalidateCache();
+
+    // 監視モードでも生成が完了した時点で表示する
+    const std::chrono::duration<double, std::milli> elapsed = std::chrono::steady_clock::now() - started;
+    std::cout << std::format("GameCodeGenerator: Script generation took {:.2f} ms\n", elapsed.count()) << std::flush;
     return true;
 }
 

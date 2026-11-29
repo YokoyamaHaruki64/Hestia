@@ -15,7 +15,7 @@
 
 #include <cstdint>
 
-#include "Common/Include/Math/Vector2.h"
+#include "Utility/Include/Math/Vector2.h"
 
 namespace Hestia
 {

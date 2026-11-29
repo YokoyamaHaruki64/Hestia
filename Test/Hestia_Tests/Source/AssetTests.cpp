@@ -10,7 +10,7 @@
 
 =============================================================================*/
 
-#include "Common/Include/WindowsHeaders.h"
+#include "Utility/Include/WindowsHeaders.h"
 
 #include <gtest/gtest.h>
 #include <algorithm>
@@ -26,6 +26,7 @@
 
 #include "Asset/AssetDB.h"
 #include "Asset/AssetLoader.h"
+#include "Asset/AssetMetadata.h"
 #include "Asset/AssetStorage.h"
 #include "Asset/AssetSystem.h"
 #include "ECS/Component.h"
@@ -34,7 +35,7 @@
 #include "Graphics/MeshRenderer.h"
 #include "Log/Logger.h"
 #include "Log/LogStorage.h"
-#include "Game/Include/GameAssets.h"
+#include "GameCore/Include/API/GameAssets.h"
 #include "Serialize/EntityYamlReader.h"
 #include "Transform/TransformData.h"
 #include "Transform/TransformProcess.h"
@@ -348,7 +349,7 @@ MaterialShader "Tests/Material"
         const auto* restoredRenderer = ECSSystem::GetComponent<MeshRenderer>(restoredScripts.front().m_entity);
         ASSERT_TRUE(restoredRenderer && restoredRenderer->m_mesh);
         const auto* restoredMesh = restoredRenderer->m_mesh;
-        const AssetRef cubeRef{ AssetGuid::Parse("e9bba8da-8941-4ec8-9b7a-90ff8eee3708"), 0 };
+        const AssetRef cubeRef{ Hestia::AssetMetadata::ParseGuid("e9bba8da-8941-4ec8-9b7a-90ff8eee3708"), 0 };
         EXPECT_EQ(AssetSystem::GetReference(restoredMesh->m_handle), cubeRef);
         EXPECT_EQ(AssetSystem::Get(AssetSystem::Load<Mesh>("Cube")), restoredMesh);
         std::filesystem::remove_all(directory);
@@ -760,7 +761,7 @@ MaterialShader "Tests/Material"
             ASSERT_NO_FATAL_FAILURE(WriteShaderSource(source, sourcePath));
 
             // ディスクに用意したShaderをLoaderへ直接渡す
-            EXPECT_FALSE(Hestia::AssetLoader<Hestia::MaterialShader>{}.Load({ Hestia::AssetGuid::Parse("18f898be-8721-4ee2-a30e-7386a2bb9c2b"), 0 }, sourcePath).IsValid());
+            EXPECT_FALSE(Hestia::AssetLoader<Hestia::MaterialShader>{}.Load({ Hestia::AssetMetadata::ParseGuid("18f898be-8721-4ee2-a30e-7386a2bb9c2b"), 0 }, sourcePath).IsValid());
 
             // 意図した失敗経路を確認してから、通常のAssetパスから正常なファイルをロード
             std::vector<Hestia::LogEntry> entries;
@@ -894,7 +895,7 @@ MaterialShader "Test/NormalTangent"
 )", sourcePath));
 
         // どの Pass もバッファの要求は NormalTangent 1件
-        const auto handle = Hestia::AssetLoader<Hestia::MaterialShader>{}.Load({ Hestia::AssetGuid::Parse("18f898be-8721-4ee2-a30e-7386a2bb9c2b"), 0 }, sourcePath);
+        const auto handle = Hestia::AssetLoader<Hestia::MaterialShader>{}.Load({ Hestia::AssetMetadata::ParseGuid("18f898be-8721-4ee2-a30e-7386a2bb9c2b"), 0 }, sourcePath);
         ASSERT_TRUE(handle.IsValid());
         const auto* shader = Hestia::AssetSystem::Get(handle);
         ASSERT_NE(shader, nullptr);

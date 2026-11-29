@@ -14,7 +14,7 @@ Generatorは独立した行に書かれたディレクティブとブロック�
 
 ```text
 HEADER_BEGIN
-#include "Common/Include/EntityHandle.h"
+#include "Engine/Include/API/EntityHandle.h"
 
 namespace HestiaGame
 {
@@ -40,7 +40,7 @@ SOURCE_END
 ## ビルド時のデータフロー
 
 1. MSBuild は `Game.vcxproj` の `ClCompile` から、`Assets/` 配下の `.cpp` を `GameScripts.props` の `_GameCppScript` で選ぶ。`Assets/` 起点の相対パスをプロジェクトの登録順で入力一覧に出し、GameCodeGenerator の `--project <input-list>` に渡す。
-2. ビルド前は `MetaTool.exe --ext .cpp` でメタデータの検証と補完を行い、GameCodeGenerator で生成物を揃える。監視と共通の生成処理を使い、入力の照合から生成物とキャッシュの確定まで、同じプロジェクトへの書き込みを直列化する。`.meta` の補完もこの書き込み順序に含める。
+2. ビルド前は `MetaTool.exe --ext .cpp` でメタデータの検証と補完を行い、GameCodeGenerator が再生成対象の `.meta` を `AssetMetadata::Read` で読んで型登録用の GUID を取得する。監視と共通の生成処理を使い、入力の照合から生成物とキャッシュの確定まで、同じプロジェクトへの書き込みを直列化する。`.meta` の補完もこの書き込み順序に含める。 [メタデータの共用とビルド](../Asset/MetaTool.md#共通処理の責務)
 3. Game プロジェクトは生成完了後、現在の登録一覧に対応する生成ソースと `GameSetup.generated.cpp` を `ClCompile` でコンパイルし、GameCore とリンクする。DLL 構成では `Game.dll`、`Test` 構成では `Game.lib` に組み込む。
 
 MetaTool と GameCodeGenerator は、各ツールのフォルダに置いた `Release|x64` の exe を直接起動する。いずれかが見つからなければ MSBuild はビルドエラーを報告する。Game の Debug・Release と Editor・Game の四構成、および既存の `Test` 構成は維持する。
@@ -63,7 +63,7 @@ Script の追加・削除・移動を生成対象に反映するのは、`Game.v
 | `Enemy.generated.cpp` | 対応する生成ヘッダーの include と実装部分 |
 | `GameSetup.generated.cpp` | `HestiaGame::Setup::RegisterScripts()` の実装 |
 
-`RegisterScripts()` は生成ヘッダーを参照し、入力一覧の順に `World::RegisterScript<T>(guid)` を呼ぶ。GameRuntimeのStorage実行順が型登録順に従うため、登録順は `Game.vcxproj` の入力順で決める。アタッチ可能なScript型の登録にはGUIDを必須とする。 [Setup の宣言](../../../Game/Include/GameSetup.h) ・ [GameRuntimeの実行順](../../../Game/Source/GameRuntime.cpp)
+`RegisterScripts()` は生成ヘッダーを参照し、入力一覧の順に `World::RegisterScript<T>(guid)` を呼ぶ。GameRuntimeのStorage実行順が型登録順に従うため、登録順は `Game.vcxproj` の入力順で決める。アタッチ可能なScript型の登録にはGUIDを必須とする。 [Setup の宣言](../../../GameCore/Include/Runtime/GameSetup.h) ・ [GameRuntimeの実行順](../../../GameCore/Source/Runtime/GameRuntime.cpp)
 
 Scene保存では、Entityに付いているScriptの登録GUIDを `{guid, localId: 0}` で記録する。復元時はGameRuntimeがGUIDに対応する生成関数を引き、Entityの展開後にScriptを追加する。初版で保存するのは型参照であり、インスタンスは引数なしで生成して既定状態から始める。 [Sceneの保存・読み込み](../Serialize/SceneSerialization.md)
 

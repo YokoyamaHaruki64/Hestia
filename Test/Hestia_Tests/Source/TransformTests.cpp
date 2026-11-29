@@ -22,7 +22,12 @@
 
 #include "ECS/ECSSystem.h"
 #include "ECS/Component.h"
-#include "Game/Transform.h"
+#include "Engine/Include/API/GameEngineAPI.h"
+#include "Engine/Include/API/GameRuntimeAPI.h"
+#include "Engine/Include/API/TimeAPI.h"
+#include "GameCore/Include/ECSFacade/Transform.h"
+#include "GameCore/Include/Runtime/World.h"
+#include "Engine/Include/Time/TimeSystem.h"
 #include "Transform/TransformProcess.h"
 
 namespace
@@ -30,6 +35,7 @@ namespace
     using Hestia::ECSSystem;
     using Hestia::ParentMode;
     using HestiaGame::Transform;
+    using HestiaGame::World;
 
     constexpr float TOLERANCE = 2.0e-4f;
 
@@ -78,27 +84,48 @@ namespace
     protected:
         void SetUp() override
         {
+            m_timeSystem.Initialize();
+            m_time.Initialize(&m_timeSystem);
             ASSERT_TRUE(m_system.Initialize({ 1024 }));
+            m_ecsInitialized = true;
+            m_entityAPI = ECSSystem::CreateEntityAPI();
+            m_engineAPI = { &m_time, &m_entityAPI, &m_system.GetProcessAPI() };
+            m_runtimeAPI = GetGameRuntimeAPI();
+            ASSERT_NE(m_runtimeAPI, nullptr);
+            m_runtime = m_runtimeAPI->Create(&m_engineAPI);
+            ASSERT_NE(m_runtime, nullptr);
         }
 
         void TearDown() override
         {
-            m_system.Finalize();
+            if (m_runtime != nullptr)
+                m_runtimeAPI->Destroy(m_runtime);
+            if (m_ecsInitialized)
+                m_system.Finalize();
+            m_time.Finalize();
+            m_timeSystem.Finalize();
         }
 
         Transform Create()
         {
-            return Transform(ECSSystem::CreateEntity());
+            return World::GetProcess<Transform>(ECSSystem::CreateEntity());
         }
 
         Hestia::ECSSystem m_system;
+        Hestia::TimeSystem m_timeSystem;
+        Hestia::TimeAPI m_time;
+        Hestia::EntityAPI m_entityAPI;
+        Hestia::GameEngineAPI m_engineAPI;
+        const Hestia::GameRuntimeAPI* m_runtimeAPI = nullptr;
+        void* m_runtime = nullptr;
+        bool m_ecsInitialized = false;
     };
 
     TEST_F(TransformTests, EveryEntityStartsWithProtectedIdentityTransform)
     {
         RecordProperty("target", "ECSSystem::CreateEntity / RemoveProcess / Transform defaults");
         const auto handle = ECSSystem::CreateEntity();
-        Transform transform(handle);
+        Transform transform = World::GetProcess<Transform>(handle);
         ASSERT_TRUE(transform.IsValid());
         ASSERT_NE(ECSSystem::GetComponent<Hestia::Transform>(handle), nullptr);
         ASSERT_NE(ECSSystem::GetComponent<Hestia::TransformCache>(handle), nullptr);
@@ -143,8 +170,8 @@ namespace
         static_assert(sizeof(Hestia::TransformCache) == sizeof(Matrix4x4_SIMD));
         const auto parentHandle = ECSSystem::CreateEntity();
         const auto childHandle = ECSSystem::CreateEntity();
-        Transform parent(parentHandle);
-        Transform child(childHandle);
+        Transform parent = World::GetProcess<Transform>(parentHandle);
+        Transform child = World::GetProcess<Transform>(childHandle);
         ASSERT_TRUE(parent.SetLocalPosition({ 4, 0, 0 }));
         ASSERT_TRUE(child.SetLocalPosition({ 3, 0, 0 }));
         ASSERT_TRUE(child.SetParent(parent, ParentMode::KeepLocal));
@@ -240,7 +267,7 @@ namespace
         ExpectVector(child.GetLocalScale(), Vector3::One());
     }
 
-    TEST_F(TransformTests, ZeroScaleRetainsUnsolvableLocalPositionAndScaleUntilRestored)
+    TEST_F(TransformTests, ZeroScaleRejectsWorldPositionAndKeepsLocalScaleFallback)
     {
         RecordProperty("target", "Transform World setters under zero scale");
         Transform parent = Create();
@@ -250,22 +277,22 @@ namespace
         ASSERT_TRUE(child.SetLocalPosition({ 7, 8, 9 }));
         ASSERT_TRUE(child.SetLocalScale({ 4, 5, 6 }));
         ASSERT_TRUE(child.SetParent(parent, ParentMode::KeepLocal));
-        ASSERT_TRUE(child.SetWorldPosition({ 123, 20, 30 }));
+        EXPECT_FALSE(child.SetWorldPosition({ 123, 20, 30 }));
         ASSERT_TRUE(child.SetWorldScale({ 999, 8, 12 }));
-        ExpectVector(child.GetLocalPosition(), { 7, 9, 9 });
+        ExpectVector(child.GetLocalPosition(), { 7, 8, 9 });
         ExpectVector(child.GetLocalScale(), { 4, 4, 4 });
-        ExpectVector(child.GetWorldPosition(), { 10, 20, 30 });
+        ExpectVector(child.GetWorldPosition(), { 10, 18, 30 });
         ExpectVector(child.GetWorldScale(), { 0, 8, 12 });
         ExpectFinite(child.GetWorldMatrix());
 
         ASSERT_TRUE(parent.SetLocalScale({ 1, 2, 3 }));
-        ExpectVector(child.GetWorldPosition(), { 17, 20, 30 });
+        ExpectVector(child.GetWorldPosition(), { 17, 18, 30 });
         ExpectVector(child.GetWorldScale(), { 4, 8, 12 });
     }
 
-    TEST_F(TransformTests, SingularRotatedParentPreservesTheUnobservableLocalDirection)
+    TEST_F(TransformTests, SingularRotatedParentRejectsWorldPositionAndTranslate)
     {
-        RecordProperty("target", "Transform singular least squares position solve");
+        RecordProperty("target", "Transform::SetWorldPosition and Translate / singular parent");
         Transform root = Create();
         Transform parent = Create();
         Transform child = Create();
@@ -277,10 +304,13 @@ namespace
         ASSERT_TRUE(child.SetParent(parent, ParentMode::KeepLocal));
         const Vector3 before = child.GetWorldPosition();
         const Vector3 oldLocal = child.GetLocalPosition();
-        ASSERT_TRUE(child.SetWorldPosition({ 99, before.y + 6, before.z + 9 }));
-        ExpectVector(child.GetWorldPosition(), { 0, before.y + 6, before.z + 9 });
-        const Vector3 nullDirection(std::cos(ANGLE), -std::sin(ANGLE), 0);
-        EXPECT_NEAR(Vector3::Dot(child.GetLocalPosition() - oldLocal, nullDirection), 0.0f, TOLERANCE);
+        EXPECT_FALSE(child.SetWorldPosition({ 99, before.y + 6, before.z + 9 }));
+        EXPECT_EQ(child.GetLocalPosition(), oldLocal);
+        ExpectVector(child.GetWorldPosition(), before);
+
+        EXPECT_FALSE(child.Translate({ 0, 6, 9 }));
+        EXPECT_EQ(child.GetLocalPosition(), oldLocal);
+        ExpectVector(child.GetWorldPosition(), before);
         ExpectFinite(child.GetWorldMatrix());
     }
 
@@ -326,20 +356,28 @@ namespace
         ExpectFinite(child.GetWorldMatrix());
     }
 
-    TEST_F(TransformTests, KeepWorldAcceptsAZeroScaleParentWithoutClearingLocal)
+    TEST_F(TransformTests, KeepWorldRejectsAZeroScaleParentWithoutChangingParentOrLocal)
     {
-        RecordProperty("target", "Transform::SetParent KeepWorld under zero scale");
-        Transform parent = Create();
+        RecordProperty("target", "Transform::SetParent KeepWorld / reject singular new parent atomically");
+        Transform oldParent = Create();
+        Transform newParent = Create();
         Transform child = Create();
-        ASSERT_TRUE(parent.SetLocalScale({ 0, 2, 3 }));
+        ASSERT_TRUE(oldParent.SetLocalPosition({ 1, 2, 3 }));
+        ASSERT_TRUE(newParent.SetLocalScale({ 0, 2, 3 }));
         ASSERT_TRUE(child.SetLocalPosition({ 7, 8, 9 }));
+        ASSERT_TRUE(child.SetLocalRotation(Quaternion::FromAxisAngle(Vector3::Up(), 0.3f)));
         ASSERT_TRUE(child.SetLocalScale({ 4, 5, 6 }));
-        ASSERT_TRUE(child.SetParent(parent));
-        ExpectVector(child.GetLocalPosition(), { 7, 4, 3 });
-        ExpectVector(child.GetLocalScale(), { 4, 2.5f, 2 });
-        ExpectVector(child.GetWorldPosition(), { 0, 8, 9 });
-        ExpectVector(child.GetWorldScale(), { 0, 5, 6 });
-        ExpectFinite(child.GetWorldMatrix());
+        ASSERT_TRUE(child.SetParent(oldParent, ParentMode::KeepLocal));
+        const Matrix4x4_SIMD before = child.GetWorldMatrix();
+        const Quaternion localRotation = child.GetLocalRotation();
+
+        EXPECT_FALSE(child.SetParent(newParent));
+        ASSERT_TRUE(child.GetParent().IsValid());
+        ExpectVector(child.GetParent().GetWorldPosition(), oldParent.GetWorldPosition());
+        ExpectVector(child.GetLocalPosition(), { 7, 8, 9 });
+        ExpectRotation(child.GetLocalRotation(), localRotation);
+        ExpectVector(child.GetLocalScale(), { 4, 5, 6 });
+        ExpectMatrix(child.GetWorldMatrix(), before);
     }
 
     TEST_F(TransformTests, SetWorldMatrixPublishesCanonicalLocalTrsWithoutHiddenShear)
@@ -438,7 +476,10 @@ namespace
         const auto rootHandle = ECSSystem::CreateEntity();
         const auto childHandle = ECSSystem::CreateEntity();
         const auto leafHandle = ECSSystem::CreateEntity();
-        Transform anchor(anchorHandle), root(rootHandle), child(childHandle), leaf(leafHandle);
+        Transform anchor = World::GetProcess<Transform>(anchorHandle);
+        Transform root = World::GetProcess<Transform>(rootHandle);
+        Transform child = World::GetProcess<Transform>(childHandle);
+        Transform leaf = World::GetProcess<Transform>(leafHandle);
         ASSERT_TRUE(root.SetParent(anchor));
         ASSERT_TRUE(child.SetParent(root));
         ASSERT_TRUE(leaf.SetParent(child));
@@ -466,7 +507,7 @@ namespace
     {
         RecordProperty("target", "Transform::SetParent root / destruction ownership");
         const auto parentHandle = ECSSystem::CreateEntity();
-        Transform parent(parentHandle);
+        Transform parent = World::GetProcess<Transform>(parentHandle);
         Transform child = Create();
         ASSERT_TRUE(parent.SetLocalPosition({ 2, 0, 0 }));
         ASSERT_TRUE(child.SetLocalPosition({ 3, 0, 0 }));
@@ -482,7 +523,7 @@ namespace
     {
         RecordProperty("target", "TransformProcess::SetLocalTRS column operation");
         const auto handle = ECSSystem::CreateEntity();
-        Transform parent(handle);
+        Transform parent = World::GetProcess<Transform>(handle);
         Transform child = Create();
         ASSERT_TRUE(child.SetParent(parent));
         ASSERT_TRUE(Hestia::TransformProcess::SetLocalTRS(
@@ -536,18 +577,15 @@ namespace
             EXPECT_FLOAT_EQ(g_renderPositions[index], static_cast<float>(index));
     }
 
-    TEST(TransformLifetime, FacadeDoesNotKeepAnEcsAlive)
+    TEST_F(TransformTests, FacadeDoesNotOwnItsEntity)
     {
-        RecordProperty("target", "Transform::IsValid after ECS finalization");
-        Transform facade;
-        EXPECT_FALSE(facade.IsValid());
+        RecordProperty("target", "World::GetProcess facade lifetime / Entity ownership");
+        const auto entity = ECSSystem::CreateEntity();
         {
-            Hestia::ECSSystem system;
-            ASSERT_TRUE(system.Initialize());
-            facade = Transform(ECSSystem::CreateEntity());
-            EXPECT_TRUE(facade.IsValid());
+            Transform facade = World::GetProcess<Transform>(entity);
+            ASSERT_TRUE(facade.IsValid());
         }
-        EXPECT_FALSE(facade.IsValid());
-        EXPECT_FALSE(facade.SetLocalPosition(Vector3::Zero()));
+
+        EXPECT_NE(ECSSystem::GetEntity(entity), nullptr);
     }
 }

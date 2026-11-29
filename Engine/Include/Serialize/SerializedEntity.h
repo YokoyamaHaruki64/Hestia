@@ -19,8 +19,8 @@
 #include <variant>
 #include <vector>
 
-#include "Common/Include/EntityHandle.h"
-#include "Engine/Include/Asset/AssetHandle.h"
+#include "Engine/Include/API/EntityHandle.h"
+#include "Engine/Include/API/AssetTypes.h"
 
 namespace Hestia
 {

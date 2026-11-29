@@ -17,13 +17,13 @@
 #include <string>
 #include <variant>
 
-#include "Asset/AssetHandle.h"
-#include "Common/Include/Color.h"
-#include "Common/Include/Math/Matrix3x3.h"
-#include "Common/Include/Math/Matrix4x4.h"
-#include "Common/Include/Math/Vector2.h"
-#include "Common/Include/Math/Vector3.h"
-#include "Common/Include/Math/Vector4.h"
+#include "API/AssetTypes.h"
+#include "Utility/Include/Color.h"
+#include "Utility/Include/Math/Matrix3x3.h"
+#include "Utility/Include/Math/Matrix4x4.h"
+#include "Utility/Include/Math/Vector2.h"
+#include "Utility/Include/Math/Vector3.h"
+#include "Utility/Include/Math/Vector4.h"
 
 namespace Hestia
 {

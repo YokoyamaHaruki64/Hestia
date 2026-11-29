@@ -10,8 +10,8 @@
 
 =============================================================================*/
 
-#include "Common/Include/AssetMetadata.h"
-#include "Common/Include/StringUtils.h"
+#include "Engine/Include/Asset/AssetMetadata.h"
+#include "Utility/Include/StringUtils.h"
 
 #include <iostream>
 

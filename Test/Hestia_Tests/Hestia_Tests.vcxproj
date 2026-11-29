@@ -53,7 +53,7 @@
     <ClCompile Include="Source\TransformTests.cpp" />
     <ClCompile Include="Source\GameRuntimeTests.cpp" />
     <ClCompile Include="Source\MathTests.cpp">
-      <AdditionalIncludeDirectories>$(ProjectDir)..\..\Common\Include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(ProjectDir)..\..\Utility\Include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <ClCompile Include="..\ThirdParty\GoogleTest\googletest\src\gtest-all.cc" />
     <ClCompile Include="..\ThirdParty\GoogleTest\googletest\src\gtest_main.cc" />

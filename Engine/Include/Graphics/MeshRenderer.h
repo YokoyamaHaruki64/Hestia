@@ -15,7 +15,7 @@
 
 #include <cstddef>
 #include <vector>
-#include "Common/Include/Math/Vector4.h"
+#include "Utility/Include/Math/Vector4.h"
 #include "Serialize/SerializeFields.h"
 
 namespace Hestia

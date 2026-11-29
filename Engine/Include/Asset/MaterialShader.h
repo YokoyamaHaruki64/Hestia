@@ -20,7 +20,7 @@
 #include <vector>
 
 #include "Asset/MaterialProperty.h"
-#include "Asset/AssetType.h"
+#include "Asset/AssetData.h"
 
 namespace Hestia
 {

@@ -12,7 +12,8 @@
 
 #include "pch.h"
 #include "Serialize/YamlFile.h"
-#include "Common/Include/StringUtils.h"
+#include "Asset/AssetMetadata.h"
+#include "Utility/Include/StringUtils.h"
 #include "Log/Logger.h"
 
 #include <atomic>
@@ -148,7 +149,7 @@ namespace Hestia
             if (node.num_children() != 2 ||
                 !guid.readable() ||
                 !guid.has_val() ||
-                !(ref.m_guid = AssetGuid::Parse(View(guid.val()))) ||   // GUID文字列をAssetGuidへ変換する
+                !(ref.m_guid = AssetMetadata::ParseGuid(View(guid.val()))) ||   // GUID文字列をAssetGuidへ変換する
                 !ReadNumber(node.find_child("localId"), ref.m_localId))
                 return std::nullopt;
             return SerializedValue{ ref };
@@ -207,7 +208,7 @@ namespace Hestia
                 }
 
                 node |= ryml::MAP | ryml::FLOW_SL;
-                node["guid"].save(ryml::to_csubstr(item.m_guid.ToString()));
+                node["guid"].save(ryml::to_csubstr(AssetMetadata::FormatGuid(item.m_guid)));
                 node["localId"].save(item.m_localId);
             }
             else if constexpr (std::is_same_v<Value, double>)

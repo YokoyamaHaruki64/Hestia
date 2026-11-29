@@ -16,7 +16,7 @@
 #include "Graphics/DX12Object.h"
 #include <cstddef>
 #include <memory>
-#include "Common/Include/WindowsHeaders.h"
+#include "Utility/Include/WindowsHeaders.h"
 
 
 namespace Hestia
