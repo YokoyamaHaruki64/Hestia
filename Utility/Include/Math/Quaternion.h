@@ -86,6 +86,32 @@ struct Quaternion
         return Quaternion(normalizedAxis.x * sine, normalizedAxis.y * sine, normalizedAxis.z * sine, Math::Cos(halfAngle));
     }
 
+    /// @brief from を to の方向へ向ける最短回転を作る。いずれかがゼロなら単位回転
+    /// @note 正規化は不要。正反対の方向では from に直交する軸を一つ選ぶ
+    static Quaternion FromToRotation(const Vector3& from, const Vector3& to)
+    {
+        const Vector3 start = from.Normalized();
+        const Vector3 end = to.Normalized();
+        const Vector3 axis = Vector3::Cross(start, end);
+        const float sine = axis.Length();
+        const float cosine = Vector3::Dot(start, end);
+
+        // 外積がゼロのとき、正反対の方向だけは回転軸を別に選ぶ
+        if (sine == 0.0f)
+        {
+            if (cosine >= 0.0f)
+                return Identity();
+
+            const Vector3 perpendicular = Vector3::CreateRight(start);
+            return Quaternion(perpendicular.x, perpendicular.y, perpendicular.z, 0.0f);
+        }
+
+        // 内積だけで角度を求めるより、0 度や 180 度に近い回転を区別できる
+        const float halfAngle = 0.5f * Math::Atan2(sine, cosine);
+        const Vector3 imaginary = axis * (Math::Sin(halfAngle) / sine);
+        return Quaternion(imaginary.x, imaginary.y, imaginary.z, Math::Cos(halfAngle));
+    }
+
     /// @brief +Z を forward へ向ける回転を作る。ゼロ forward は単位回転
     static Quaternion LookRotation(const Vector3& forward, const Vector3& up = Vector3::Up())
     {
@@ -200,6 +226,24 @@ struct Quaternion
         const Vector3 axis(rotation.x, rotation.y, rotation.z);
         const Vector3 twiceCross = Vector3::Cross(axis, vector) * 2.0f;
         return vector + twiceCross * rotation.w + Vector3::Cross(axis, twiceCross);
+    }
+
+    /// @brief +Z を回転させた前方ベクトルを返す
+    Vector3 Forward() const
+    {
+        return RotateVector(Vector3::Forward());
+    }
+
+    /// @brief +Y を回転させた上方向を返す
+    Vector3 Up() const
+    {
+        return RotateVector(Vector3::Up());
+    }
+
+    /// @brief +X を回転させた右方向を返す
+    Vector3 Right() const
+    {
+        return RotateVector(Vector3::Right());
     }
 
 private:

@@ -263,11 +263,19 @@ struct Matrix4x4
         return rotZ * rotX * rotY; // ZXY順で回転
     }
 
+    /// @brief 注視点から左手系の View 行列を作る
     inline static Matrix4x4 LookAtLH(const Vector3& eye, const Vector3& target, const Vector3& up)
     {
-        Vector3 zAxis = (target - eye).Normalized();
-        Vector3 xAxis = up.Cross(zAxis).Normalized();
-        Vector3 yAxis = zAxis.Cross(xAxis);
+        return LookToLH(eye, target - eye, up);
+    }
+
+    /// @brief 視線方向から左手系の View 行列を作る
+    /// @pre forward と up は非ゼロかつ互いに非平行。正規化は不要
+    inline static Matrix4x4 LookToLH(const Vector3& eye, const Vector3& forward, const Vector3& up)
+    {
+        const Vector3 zAxis = forward.Normalized();
+        const Vector3 xAxis = up.Cross(zAxis).Normalized();
+        const Vector3 yAxis = zAxis.Cross(xAxis);
         return Matrix4x4(
             xAxis.x, yAxis.x, zAxis.x, 0.0f,
             xAxis.y, yAxis.y, zAxis.y, 0.0f,

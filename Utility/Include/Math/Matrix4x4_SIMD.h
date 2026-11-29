@@ -251,12 +251,20 @@ public:
         return result;
     }
 
-    /// @brief 左手系のビュー行列を作る。
+    /// @brief 注視点から左手系の View 行列を作る
     static Matrix4x4_SIMD LookAtLH(const Vector3_SIMD& eye, const Vector3_SIMD& target, const Vector3_SIMD& up)
     {
-        Vector3_SIMD zAxis = target;
-        zAxis -= eye;
-        zAxis.Normalize();
+        Vector3_SIMD forward = target;
+        forward -= eye;
+        return LookToLH(eye, forward, up);
+    }
+
+    /// @brief 視線方向から左手系の View 行列を作る
+    /// @pre forward と up は非ゼロかつ互いに非平行。正規化は不要
+    static Matrix4x4_SIMD LookToLH(const Vector3_SIMD& eye, const Vector3_SIMD& forward, const Vector3_SIMD& up)
+    {
+        Vector3_SIMD zAxis;
+        forward.Normalized(zAxis);
         Vector3_SIMD xAxis;
         Vector3_SIMD::Cross(up, zAxis, xAxis);
         xAxis.Normalize();
