@@ -24,7 +24,7 @@
 
 #include "Engine/Include/API/GameEngineAPI.h"
 #include "Engine/Include/API/EntityHandle.h"
-#include "API/GameLogger.h"
+#include "GameCore/Include/API/GameLogger.h"
 #include "ScriptRef.h"
 
 namespace HestiaGame::Detail
