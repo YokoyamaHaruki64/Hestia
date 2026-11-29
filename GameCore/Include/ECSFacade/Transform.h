@@ -85,6 +85,25 @@ namespace HestiaGame
         {
             return HasAPIForGet() ? m_api->GetWorldRotation(m_entity) : Quaternion::Identity();
         }
+
+        /// @brief World 回転に基づく前方の単位ベクトルを返す
+        Vector3 Forward() const
+        {
+            return HasAPIForGet() ? m_api->GetWorldForward(m_entity) : Vector3::Forward();
+        }
+
+        /// @brief World 回転に基づく上方向の単位ベクトルを返す
+        Vector3 Up() const
+        {
+            return HasAPIForGet() ? m_api->GetWorldUp(m_entity) : Vector3::Up();
+        }
+
+        /// @brief World 回転に基づく右方向の単位ベクトルを返す
+        Vector3 Right() const
+        {
+            return HasAPIForGet() ? m_api->GetWorldRight(m_entity) : Vector3::Right();
+        }
+
         /// @brief 変換後の基底長を使う符号付き近似World拡縮を取得する
         Vector3 GetWorldScale() const
         {
@@ -96,9 +115,9 @@ namespace HestiaGame
             return HasAPIForGet() ? m_api->GetWorldMatrix(m_entity) : Matrix4x4_SIMD::Identity();
         }
 
-        /// @brief World位置からLocal位置を求める。特異な親では解ける成分だけ補正する
+        /// @brief World 位置から Local 位置を求めて全成分を設定する
         /// @param position 有限なWorld位置
-        /// @return 成功: true / 対象・入力が無効: false
+        /// @return 成功: true / 対象・入力が無効、または逆算不能で位置を保持: false
         bool SetWorldPosition(const Vector3& position)
         {
             return m_api != nullptr && m_api->SetWorldPosition(m_entity, position);
@@ -119,10 +138,36 @@ namespace HestiaGame
         }
         /// @brief World行列をTRSへ近似し、Local TRSへ変換して設定する
         /// @param matrix 有限な行ベクトル用アフィン行列。せん断の完全維持は保証しない
-        /// @return 成功: true / 対象・入力が無効: false。ゼロスケールは失敗理由にしない
+        /// @return 成功: true / 対象・入力が無効、または親の変換を逆算できない場合: false。Local TRSを保持する
         bool SetWorldMatrix(const Matrix4x4_SIMD& matrix)
         {
             return m_api != nullptr && m_api->SetWorldMatrix(m_entity, matrix);
+        }
+
+        /// @brief World 軸または自身の回転軸に沿って移動する
+        /// @param delta ワールド単位の移動量
+        /// @param space 移動量の基準となる座標系
+        /// @return 成功: true / 対象・入力が無効、または逆算不能で位置を保持: false
+        bool Translate(const Vector3& delta, Hestia::Space space = Hestia::Space::World)
+        {
+            return m_api != nullptr && m_api->Translate(m_entity, delta, space);
+        }
+
+        /// @brief World 軸または自身の回転軸を基準に差分回転を適用する
+        /// @param delta 適用する差分回転
+        /// @param space 差分回転の基準となる座標系
+        /// @return 成功: true / 対象・入力・更新結果が無効: false
+        bool Rotate(const Quaternion& delta, Hestia::Space space = Hestia::Space::World)
+        {
+            return m_api != nullptr && m_api->Rotate(m_entity, delta, space);
+        }
+
+        /// @brief 現在の Local 拡縮に成分ごとに倍率を掛ける
+        /// @param factor 各軸に掛ける倍率
+        /// @return 成功: true / 対象・入力・更新結果が無効: false
+        bool Scale(const Vector3& factor)
+        {
+            return m_api != nullptr && m_api->Scale(m_entity, factor);
         }
 
         /// @brief 親のFacadeを値で取得する。rootなら空のFacade
@@ -130,10 +175,10 @@ namespace HestiaGame
         {
             return HasAPIForGet() ? Transform(m_api->GetParent(m_entity), m_api) : Transform{};
         }
-        /// @brief 親を変更する。KeepWorldはTRSで維持可能な範囲で維持する
+        /// @brief 親を変更する。KeepWorld は World 位置、回転、近似拡縮を維持する
         /// @param parent 新しい親。空のFacadeなら親解除
         /// @param mode KeepWorldまたはKeepLocal
-        /// @return 成功: true / 無効な対象・親・mode、自身または子孫への指定: false
+        /// @return 成功: true / 無効な対象・親・mode、循環、KeepWorld の逆算不能: false
         bool SetParent(const Transform& parent, Hestia::ParentMode mode = Hestia::ParentMode::KeepWorld)
         {
             return m_api != nullptr && m_api->SetParent(m_entity, parent.m_entity, mode);

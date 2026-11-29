@@ -1,7 +1,7 @@
 ﻿/*=============================================================================
 
  File   : TransformProcess.cpp
- Desc   : Transformの階層更新と、特異な親を許容するWorld操作を実装する
+ Desc   : Transformの階層更新とWorld変換を実装する
 
 ------------------------------------------------------------------------------
 
@@ -13,8 +13,9 @@
 #include "pch.h"
 #include "Transform/TransformProcess.h"
 
-#include <algorithm>
+#include <array>
 #include <cmath>
+#include <limits>
 
 #include "ECS/ECSSystem.h"
 #include "Log/Logger.h"
@@ -212,139 +213,91 @@ namespace Hestia
             transform.m_localScale.y * factors.y, transform.m_localScale.z * factors.z };
     }
 
-    Vector3 TransformProcess::LocalPosition(const Matrix4x4_SIMD& parentWorld,
-        const Vector3& oldLocal, const Vector3& worldPosition)
+    bool TransformProcess::TryLocalPosition(const Matrix4x4_SIMD& parentWorld,
+        const Vector3& worldPosition, Vector3& localPosition)
     {
-        // 現在のLocalで得られるWorld位置を引き、補正に必要な差分を求める
-        double linear[3][3];
-        double gram[3][3]{};
-        double eigenvectors[3][3]{};
-        double residual[3] = { worldPosition.x, worldPosition.y, worldPosition.z };
-        const double old[3] = { oldLocal.x, oldLocal.y, oldLocal.z };
-        for (size_t column = 0; column < 3; ++column)
+        using Row = std::array<double, 3>;
+        const auto readRow = [&parentWorld](size_t index)
         {
-            residual[column] -= parentWorld[3][column];
-            for (size_t row = 0; row < 3; ++row)
-            {
-                linear[row][column] = parentWorld[row][column];
-                residual[column] -= old[row] * linear[row][column];
-            }
-        }
-
-        // 親の線形部から、最小二乗の正規方程式に使う対称行列を作る
-        for (size_t row = 0; row < 3; ++row)
+            const auto row = parentWorld[index];
+            return Row{ row[0], row[1], row[2] };
+        };
+        const auto cross = [](const Row& a, const Row& b)
         {
-            eigenvectors[row][row] = 1.0;
-            for (size_t column = 0; column < 3; ++column)
-                for (size_t axis = 0; axis < 3; ++axis)
-                    gram[row][column] += linear[row][axis] * linear[column][axis];
-        }
-
-        // Jacobi法で対角化し、親の変換で潰れる方向を判定できるようにする
-        constexpr size_t MAX_JACOBI_STEPS = 32;
-        constexpr double RELATIVE_RANK_TOLERANCE_SQUARED = 1.0e-12;
-        for (size_t step = 0; step < MAX_JACOBI_STEPS; ++step)
+            return Row{ a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2],
+                a[0] * b[1] - a[1] * b[0] };
+        };
+        const auto dot = [](const Row& a, const Row& b)
         {
-            // 最大の非対角成分を選び、十分小さければ対角化を終える
-            size_t p = 0;
-            size_t q = 1;
-            for (size_t row = 0; row < 3; ++row)
-                for (size_t column = row + 1; column < 3; ++column)
-                    if (std::abs(gram[row][column]) > std::abs(gram[p][q]))
-                    {
-                        p = row;
-                        q = column;
-                    }
+            return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+        };
 
-            const double largest = std::max({ std::abs(gram[0][0]),
-                std::abs(gram[1][1]), std::abs(gram[2][2]) });
-            if (std::abs(gram[p][q]) <= largest * 1.0e-15)
-                break;
+        // 親の線形部の余因子から行ベクトル用の逆変換を作る
+        const Row x = readRow(0);
+        const Row y = readRow(1);
+        const Row z = readRow(2);
+        const Row inverseX = cross(y, z);
+        const Row inverseY = cross(z, x);
+        const Row inverseZ = cross(x, y);
+        const double determinant = dot(x, inverseX);
 
-            // 選んだ平面を回転し、補正の復元に使う固有ベクトルも更新する
-            const double tau = (gram[q][q] - gram[p][p]) / (2.0 * gram[p][q]);
-            const double tangent = std::copysign(1.0, tau) /
-                (std::abs(tau) + std::sqrt(1.0 + tau * tau));
-            const double cosine = 1.0 / std::sqrt(1.0 + tangent * tangent);
-            const double sine = tangent * cosine;
-            gram[p][p] -= tangent * gram[p][q];
-            gram[q][q] += tangent * gram[p][q];
-            gram[p][q] = gram[q][p] = 0.0;
-            for (size_t row = 0; row < 3; ++row)
-            {
-                if (row != p && row != q)
-                {
-                    const double a = gram[row][p];
-                    const double b = gram[row][q];
-                    gram[row][p] = gram[p][row] = cosine * a - sine * b;
-                    gram[row][q] = gram[q][row] = sine * a + cosine * b;
-                }
-                const double a = eigenvectors[row][p];
-                const double b = eigenvectors[row][q];
-                eigenvectors[row][p] = cosine * a - sine * b;
-                eigenvectors[row][q] = sine * a + cosine * b;
-            }
-        }
+        // 行列が一様に小さい場合と、ゼロ拡縮などで逆算が不安定な場合を区別する
+        constexpr double RELATIVE_INVERSE_TOLERANCE_SQUARED = 1.0e-12;
+        const double matrixNormSqr = dot(x, x) + dot(y, y) + dot(z, z);
+        const double adjugateNormSqr = dot(inverseX, inverseX) + dot(inverseY, inverseY) + dot(inverseZ, inverseZ);
+        if (!(determinant * determinant >
+            RELATIVE_INVERSE_TOLERANCE_SQUARED * matrixNormSqr * adjugateNormSqr))
+            return false;
 
-        // 最大固有値を基準に、逆算できない方向を判定する閾値を決める
-        const double cutoff = std::max({ gram[0][0], gram[1][1], gram[2][2] }) *
-            RELATIVE_RANK_TOLERANCE_SQUARED;
+        // 平行移動を除いてから逆変換し、全成分が格納可能な場合だけ結果を返す
+        const Row translation = readRow(3);
+        const Row offset{ worldPosition.x - translation[0], worldPosition.y - translation[1],
+            worldPosition.z - translation[2] };
+        const double inverseDeterminant = 1.0 / determinant;
+        const Row local{ dot(offset, inverseX) * inverseDeterminant, dot(offset, inverseY) * inverseDeterminant,
+            dot(offset, inverseZ) * inverseDeterminant };
+        constexpr double MAX_LOCAL = std::numeric_limits<float>::max();
+        if (!(std::abs(local[0]) <= MAX_LOCAL && std::abs(local[1]) <= MAX_LOCAL && std::abs(local[2]) <= MAX_LOCAL))
+            return false;
 
-        // Worldの差分を正規方程式の右辺へ写し、元のLocalを補正の基準にする
-        double right[3]{};
-        double result[3] = { old[0], old[1], old[2] };
-        for (size_t row = 0; row < 3; ++row)
-            for (size_t column = 0; column < 3; ++column)
-                right[row] += residual[column] * linear[row][column];
-
-        // 逆算できる方向だけを補正し、潰れた方向には元のLocal成分を残す
-        for (size_t axis = 0; axis < 3; ++axis)
-        {
-            if (gram[axis][axis] <= cutoff)
-                continue;
-
-            double amount = 0.0;
-            for (size_t row = 0; row < 3; ++row)
-                amount += right[row] * eigenvectors[row][axis];
-            amount /= gram[axis][axis];
-            for (size_t row = 0; row < 3; ++row)
-                result[row] += amount * eigenvectors[row][axis];
-        }
-        return { static_cast<float>(result[0]), static_cast<float>(result[1]),
-            static_cast<float>(result[2]) };
+        localPosition = { static_cast<float>(local[0]), static_cast<float>(local[1]), static_cast<float>(local[2]) };
+        return true;
     }
 
     bool TransformProcess::WriteWorld(ECSWorld& world, EntityHandle parent, Transform& transform,
         const TransformHierarchy& hierarchy, const Vector3& position,
         const Quaternion& rotation, const Vector3& scale)
     {
-        // 不正な入力では座標変換やLocalへの書き込みに進まない
-        if (!IsFinite(position) || !IsFinite(rotation) || !IsFinite(scale))
+        const auto warnAndFail = []
         {
-            Logger::Error("Transform received a non-finite World TRS");
+            Logger::Warning("Transform could not convert World TRS to finite Local TRS");
             return false;
-        }
+        };
 
-        // 親の回転を除き、拡縮の逆算にも使うLocal回転を先に求める
+        if (!IsFinite(position) || !IsFinite(rotation) || !IsFinite(scale))
+            return warnAndFail();
+
+        if (!parent.IsValid())
+            return WriteLocal(world, transform, hierarchy, position, rotation, scale);
+
+        // 親の変換を逆算できない場合は、どのLocal成分も変更しない
+        Vector3 localPosition;
+        if (!TryLocalPosition(EnsureWorld(world, parent), position, localPosition))
+            return warnAndFail();
+
+        // 親の回転を除いた基底から、Localの各軸にかかる倍率を求める
         const Quaternion worldRotation = rotation.Normalized();
-        const Quaternion parentRotation = parent.IsValid() ? WorldRotation(world, parent) :
-            Quaternion::Identity();
+        const Quaternion parentRotation = WorldRotation(world, parent);
         const Quaternion localRotation = (worldRotation * parentRotation.Inversed()).Normalized();
-
-        // 親のWorldから、維持できる範囲でLocal位置を求める
-        const Matrix4x4_SIMD parentWorld = parent.IsValid() ? EnsureWorld(world, parent) :
-            Matrix4x4_SIMD::Identity();
-        const Vector3 positionLocal = LocalPosition(parentWorld, transform.m_localPosition, position);
-
-        // 求めた回転の基底で拡縮を逆算し、潰れた軸は元のLocal値を残す
         const Vector3 factors = ScaleFactors(world, parent, localRotation, worldRotation);
-        const Vector3 scaleLocal = {
-            factors.x == 0.0f ? transform.m_localScale.x : scale.x / factors.x,
-            factors.y == 0.0f ? transform.m_localScale.y : scale.y / factors.y,
-            factors.z == 0.0f ? transform.m_localScale.z : scale.z / factors.z };
+        if (!IsFinite(factors) || factors.x == 0.0f || factors.y == 0.0f || factors.z == 0.0f)
+            return warnAndFail();
 
-        // 変換後のTRSをまとめて確定し、子孫のCacheも無効化する
-        return WriteLocal(world, transform, hierarchy, positionLocal, localRotation, scaleLocal);
+        const Vector3 localScale = scale / factors;
+        if (!IsFinite(localRotation) || !IsFinite(localScale))
+            return warnAndFail();
+
+        return WriteLocal(world, transform, hierarchy, localPosition, localRotation, localScale);
     }
 
     bool TransformProcess::DecomposeWorld(const Matrix4x4_SIMD& matrix,

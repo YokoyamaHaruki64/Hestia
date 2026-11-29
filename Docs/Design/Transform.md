@@ -127,6 +127,7 @@ Game は `World::GetProcess<HestiaGame::Transform>(entity)` で値を取得す�
 namespace Hestia
 {
     enum class ParentMode { KeepWorld, KeepLocal };
+    enum class Space { World, Self };
 }
 
 namespace HestiaGame
@@ -147,12 +148,19 @@ namespace HestiaGame
 
         Vector3 GetWorldPosition() const;
         Quaternion GetWorldRotation() const;
+        Vector3 Forward() const;
+        Vector3 Up() const;
+        Vector3 Right() const;
         Vector3 GetWorldScale() const;
         Matrix4x4_SIMD GetWorldMatrix() const;
         bool SetWorldPosition(const Vector3& position);
         bool SetWorldRotation(const Quaternion& rotation);
         bool SetWorldScale(const Vector3& scale);
         bool SetWorldMatrix(const Matrix4x4_SIMD& matrix);
+
+        bool Translate(const Vector3& delta, Hestia::Space space = Hestia::Space::World);
+        bool Rotate(const Quaternion& delta, Hestia::Space space = Hestia::Space::World);
+        bool Scale(const Vector3& factor);
 
         Transform GetParent() const;
         bool SetParent(const Transform& parent,
@@ -171,10 +179,24 @@ namespace HestiaGame
 
 Facade の inline 操作は `TransformAPI` の関数ポインタを呼ぶ。Getter は値を返し、親 Facade にも同じテーブルを渡す。Archetype 移行後も同じ Handle を解決し、破棄予約後の操作は無効になる。 [Engine と Game の API 構成](GameRuntime/APIArchitecture.md)
 
+**World の方向**
+
+`Forward()`、`Up()`、`Right()` は World 空間の単位ベクトルを返す。Engine の `GetWorldForward`、`GetWorldUp`、`GetWorldRight` が親子の合成回転を取得し、Quaternion でそれぞれ +Z、+Y、+X を回す。拡縮やせん断は方向に反映しない。assert 無効時の無効な Getter は対応する既定の軸を返す。
+
+**差分操作**
+
+- `Translate(delta, space)` は現在の World 位置に移動量を加え、移動先を `SetWorldPosition` に渡す。既定の `World` ではワールド軸、`Self` では自身の World 回転で向けた軸に沿ってワールド単位で移動する。
+- `Rotate(delta, space)` は Quaternion の差分を合成する。既定の `World` はワールド軸、`Self` は自身の軸を基準とする。ゼロ Quaternion は単位回転として扱う。
+- `Scale(factor)` は現在の Local 拡縮に倍率を成分ごとに掛ける。倍率 1 は変化なし、0 はその軸を潰し、負値は軸を反転する。
+
+各操作は Engine API を一度呼び、更新した Local TRS から子孫までの World Cache を無効にする。無効な対象や非有限の入力・結果、未知の `Space` では `false` を返す。
+
 **親の変更**
 
-`KeepLocal` はLocal TRSを維持する。既定の `KeepWorld` は付け替え前のWorld位置、親子Quaternionの合成回転、基底長による近似拡縮を、付け替え後に表現できる範囲で維持する。せん断を含む任意の行列はLocal TRSで表せる形へ近似する。新しい親のゼロ拡縮で逆算できない成分は元のLocal値を保持し、World側の潰れを許容する。
+`KeepLocal` は Local TRS を維持する。既定の `KeepWorld` は付け替え前の World 位置、親子 Quaternion の合成回転、基底長による近似拡縮を、新しい親の下で Local TRS に変換して維持する。ゼロ拡縮などで必要な値を逆算できない場合は Warning と `false` で通知し、元の親と Local TRS を維持する。せん断を含む World 行列全体の一致は保証しない。
 
 **失敗時の契約**
 
 `IsValid()` で操作対象の生存状態を確認できる。Setterは対象や入力が無効ならログと `false` を返す。無効なGetterはログを出し、assert有効時は契約違反として停止する。assert無効時はIdentity相当の値または空の親を返す。
+
+`SetWorldPosition` と `Translate` は Local 位置を全成分まとめて確定する。`SetWorldMatrix` は入力の World 行列を TRS に近似し、Local TRS をまとめて確定する。いずれも親がなければ World の値を直接使い、親があれば親の World 変換を逆算する。ゼロ拡縮などで逆算できない場合は Warning と `false` で通知し、元の Local TRS を保持する。

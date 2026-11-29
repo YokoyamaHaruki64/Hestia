@@ -27,6 +27,13 @@ namespace Hestia
         KeepLocal,
     };
 
+    /// @brief 移動量と回転差分の基準にする座標系
+    enum class Space
+    {
+        World,
+        Self,
+    };
+
     /// @brief Engineが提供するTransform操作の関数テーブル
     /// @note Handleと数学型を使い、ECS内の配置はEngine側で解決する
     struct TransformAPI
@@ -40,12 +47,18 @@ namespace Hestia
         bool (*SetLocalScale)(EntityHandle entity, const Vector3& scale);
         Vector3 (*GetWorldPosition)(EntityHandle entity);
         Quaternion (*GetWorldRotation)(EntityHandle entity);
+        Vector3 (*GetWorldForward)(EntityHandle entity);
+        Vector3 (*GetWorldUp)(EntityHandle entity);
+        Vector3 (*GetWorldRight)(EntityHandle entity);
         Vector3 (*GetWorldScale)(EntityHandle entity);
         Matrix4x4_SIMD (*GetWorldMatrix)(EntityHandle entity);
         bool (*SetWorldPosition)(EntityHandle entity, const Vector3& position);
         bool (*SetWorldRotation)(EntityHandle entity, const Quaternion& rotation);
         bool (*SetWorldScale)(EntityHandle entity, const Vector3& scale);
         bool (*SetWorldMatrix)(EntityHandle entity, const Matrix4x4_SIMD& matrix);
+        bool (*Translate)(EntityHandle entity, const Vector3& delta, Space space);
+        bool (*Rotate)(EntityHandle entity, const Quaternion& delta, Space space);
+        bool (*Scale)(EntityHandle entity, const Vector3& factor);
         EntityHandle (*GetParent)(EntityHandle entity);
         bool (*SetParent)(EntityHandle entity, EntityHandle parent, ParentMode mode);
     };
@@ -70,11 +83,17 @@ namespace Hestia
         static Matrix4x4_SIMD GetWorldMatrix(EntityHandle entity);
         static Vector3 GetWorldPosition(EntityHandle entity);
         static Quaternion GetWorldRotation(EntityHandle entity);
+        static Vector3 GetWorldForward(EntityHandle entity);
+        static Vector3 GetWorldUp(EntityHandle entity);
+        static Vector3 GetWorldRight(EntityHandle entity);
         static Vector3 GetWorldScale(EntityHandle entity);
         static bool SetWorldPosition(EntityHandle entity, const Vector3& position);
         static bool SetWorldRotation(EntityHandle entity, const Quaternion& rotation);
         static bool SetWorldScale(EntityHandle entity, const Vector3& scale);
         static bool SetWorldMatrix(EntityHandle entity, const Matrix4x4_SIMD& matrix);
+        static bool Translate(EntityHandle entity, const Vector3& delta, Space space);
+        static bool Rotate(EntityHandle entity, const Quaternion& delta, Space space);
+        static bool Scale(EntityHandle entity, const Vector3& factor);
         static EntityHandle GetParent(EntityHandle entity);
         static bool SetParent(EntityHandle entity, EntityHandle parent, Hestia::ParentMode mode);
 

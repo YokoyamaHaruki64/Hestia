@@ -54,8 +54,8 @@ namespace Hestia
         static Vector3 WorldScale(ECSWorld& world, EntityHandle handle);
         static Vector3 ScaleFactors(ECSWorld& world, EntityHandle parent,
             const Quaternion& localRotation, const Quaternion& worldRotation);
-        static Vector3 LocalPosition(const Matrix4x4_SIMD& parentWorld,
-            const Vector3& oldLocal, const Vector3& worldPosition);
+        static bool TryLocalPosition(const Matrix4x4_SIMD& parentWorld,
+            const Vector3& worldPosition, Vector3& localPosition);
         static bool WriteLocal(ECSWorld& world, Transform& transform,
             const TransformHierarchy& hierarchy, const Vector3& position,
             const Quaternion& rotation, const Vector3& scale);

@@ -32,6 +32,7 @@ namespace HestiaGame
     // DLL の境界で使う型のうち、Script の操作に必要な名前を公開する
     using Hestia::EntityHandle;
     using Hestia::ParentMode;
+    using Hestia::Space;
 
     using Hestia::AssetGuid;
     using Hestia::AssetHandle;

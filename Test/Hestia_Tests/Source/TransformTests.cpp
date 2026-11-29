@@ -267,7 +267,7 @@ namespace
         ExpectVector(child.GetLocalScale(), Vector3::One());
     }
 
-    TEST_F(TransformTests, ZeroScaleRetainsUnsolvableLocalPositionAndScaleUntilRestored)
+    TEST_F(TransformTests, ZeroScaleRejectsWorldPositionAndKeepsLocalScaleFallback)
     {
         RecordProperty("target", "Transform World setters under zero scale");
         Transform parent = Create();
@@ -277,22 +277,22 @@ namespace
         ASSERT_TRUE(child.SetLocalPosition({ 7, 8, 9 }));
         ASSERT_TRUE(child.SetLocalScale({ 4, 5, 6 }));
         ASSERT_TRUE(child.SetParent(parent, ParentMode::KeepLocal));
-        ASSERT_TRUE(child.SetWorldPosition({ 123, 20, 30 }));
+        EXPECT_FALSE(child.SetWorldPosition({ 123, 20, 30 }));
         ASSERT_TRUE(child.SetWorldScale({ 999, 8, 12 }));
-        ExpectVector(child.GetLocalPosition(), { 7, 9, 9 });
+        ExpectVector(child.GetLocalPosition(), { 7, 8, 9 });
         ExpectVector(child.GetLocalScale(), { 4, 4, 4 });
-        ExpectVector(child.GetWorldPosition(), { 10, 20, 30 });
+        ExpectVector(child.GetWorldPosition(), { 10, 18, 30 });
         ExpectVector(child.GetWorldScale(), { 0, 8, 12 });
         ExpectFinite(child.GetWorldMatrix());
 
         ASSERT_TRUE(parent.SetLocalScale({ 1, 2, 3 }));
-        ExpectVector(child.GetWorldPosition(), { 17, 20, 30 });
+        ExpectVector(child.GetWorldPosition(), { 17, 18, 30 });
         ExpectVector(child.GetWorldScale(), { 4, 8, 12 });
     }
 
-    TEST_F(TransformTests, SingularRotatedParentPreservesTheUnobservableLocalDirection)
+    TEST_F(TransformTests, SingularRotatedParentRejectsWorldPositionAndTranslate)
     {
-        RecordProperty("target", "Transform singular least squares position solve");
+        RecordProperty("target", "Transform::SetWorldPosition and Translate / singular parent");
         Transform root = Create();
         Transform parent = Create();
         Transform child = Create();
@@ -304,10 +304,13 @@ namespace
         ASSERT_TRUE(child.SetParent(parent, ParentMode::KeepLocal));
         const Vector3 before = child.GetWorldPosition();
         const Vector3 oldLocal = child.GetLocalPosition();
-        ASSERT_TRUE(child.SetWorldPosition({ 99, before.y + 6, before.z + 9 }));
-        ExpectVector(child.GetWorldPosition(), { 0, before.y + 6, before.z + 9 });
-        const Vector3 nullDirection(std::cos(ANGLE), -std::sin(ANGLE), 0);
-        EXPECT_NEAR(Vector3::Dot(child.GetLocalPosition() - oldLocal, nullDirection), 0.0f, TOLERANCE);
+        EXPECT_FALSE(child.SetWorldPosition({ 99, before.y + 6, before.z + 9 }));
+        EXPECT_EQ(child.GetLocalPosition(), oldLocal);
+        ExpectVector(child.GetWorldPosition(), before);
+
+        EXPECT_FALSE(child.Translate({ 0, 6, 9 }));
+        EXPECT_EQ(child.GetLocalPosition(), oldLocal);
+        ExpectVector(child.GetWorldPosition(), before);
         ExpectFinite(child.GetWorldMatrix());
     }
 
@@ -353,20 +356,28 @@ namespace
         ExpectFinite(child.GetWorldMatrix());
     }
 
-    TEST_F(TransformTests, KeepWorldAcceptsAZeroScaleParentWithoutClearingLocal)
+    TEST_F(TransformTests, KeepWorldRejectsAZeroScaleParentWithoutChangingParentOrLocal)
     {
-        RecordProperty("target", "Transform::SetParent KeepWorld under zero scale");
-        Transform parent = Create();
+        RecordProperty("target", "Transform::SetParent KeepWorld / reject singular new parent atomically");
+        Transform oldParent = Create();
+        Transform newParent = Create();
         Transform child = Create();
-        ASSERT_TRUE(parent.SetLocalScale({ 0, 2, 3 }));
+        ASSERT_TRUE(oldParent.SetLocalPosition({ 1, 2, 3 }));
+        ASSERT_TRUE(newParent.SetLocalScale({ 0, 2, 3 }));
         ASSERT_TRUE(child.SetLocalPosition({ 7, 8, 9 }));
+        ASSERT_TRUE(child.SetLocalRotation(Quaternion::FromAxisAngle(Vector3::Up(), 0.3f)));
         ASSERT_TRUE(child.SetLocalScale({ 4, 5, 6 }));
-        ASSERT_TRUE(child.SetParent(parent));
-        ExpectVector(child.GetLocalPosition(), { 7, 4, 3 });
-        ExpectVector(child.GetLocalScale(), { 4, 2.5f, 2 });
-        ExpectVector(child.GetWorldPosition(), { 0, 8, 9 });
-        ExpectVector(child.GetWorldScale(), { 0, 5, 6 });
-        ExpectFinite(child.GetWorldMatrix());
+        ASSERT_TRUE(child.SetParent(oldParent, ParentMode::KeepLocal));
+        const Matrix4x4_SIMD before = child.GetWorldMatrix();
+        const Quaternion localRotation = child.GetLocalRotation();
+
+        EXPECT_FALSE(child.SetParent(newParent));
+        ASSERT_TRUE(child.GetParent().IsValid());
+        ExpectVector(child.GetParent().GetWorldPosition(), oldParent.GetWorldPosition());
+        ExpectVector(child.GetLocalPosition(), { 7, 8, 9 });
+        ExpectRotation(child.GetLocalRotation(), localRotation);
+        ExpectVector(child.GetLocalScale(), { 4, 5, 6 });
+        ExpectMatrix(child.GetWorldMatrix(), before);
     }
 
     TEST_F(TransformTests, SetWorldMatrixPublishesCanonicalLocalTrsWithoutHiddenShear)
