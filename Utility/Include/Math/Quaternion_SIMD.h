@@ -314,8 +314,8 @@ public:
         Vector3_SIMD twiceCross;
         Vector3_SIMD::Cross(axis, vector, twiceCross);
         twiceCross *= 2.0f;
-        Vector3_SIMD scaledCross;
-        Vector3_SIMD::Multiply(twiceCross, Vector3_SIMD(q.w(), q.w(), q.w()), scaledCross);
+        auto scaledCross = twiceCross;
+        scaledCross *= q.w();
         Vector3_SIMD axisCross;
         Vector3_SIMD::Cross(axis, twiceCross, axisCross);
         Vector3_SIMD::Add(vector, scaledCross, result);

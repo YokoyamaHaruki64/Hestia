@@ -49,6 +49,11 @@ struct Vector4
         return Vector4(x - other.x, y - other.y, z - other.z, w - other.w);
     }
 
+    inline constexpr Vector4 operator-() const
+    {
+        return Vector4(-x, -y, -z, -w);
+    }
+
     inline constexpr Vector4& operator-=(const Vector4& other)
     {
         x -= other.x;
@@ -63,12 +68,30 @@ struct Vector4
         return Vector4(x * scalar, y * scalar, z * scalar, w * scalar);
     }
 
+    friend constexpr Vector4 operator*(float scalar, const Vector4& value)
+    {
+        return value * scalar;
+    }
+
     inline constexpr Vector4& operator*=(float scalar)
     {
         x *= scalar;
         y *= scalar;
         z *= scalar;
         w *= scalar;
+        return *this;
+    }
+
+    /// @brief 成分ごとの積を返す
+    inline constexpr Vector4 operator*(const Vector4& other) const
+    {
+        return Vector4(x * other.x, y * other.y, z * other.z, w * other.w);
+    }
+
+    /// @brief 成分ごとの積で更新する
+    inline constexpr Vector4& operator*=(const Vector4& other)
+    {
+        *this = *this * other;
         return *this;
     }
 
@@ -81,6 +104,26 @@ struct Vector4
             return *this; // 0除算の場合は元のベクトルを返す
         }
         return Vector4(x / scalar, y / scalar, z / scalar, w / scalar);
+    }
+
+    /// @brief 成分ごとの商を返す
+    /// @note 除数にゼロがあれば assert。assert 無効時はゼロベクトルを返す
+    inline constexpr Vector4 operator/(const Vector4& other) const
+    {
+        const bool canDivide = other.x != 0.0f && other.y != 0.0f && other.z != 0.0f && other.w != 0.0f;
+        assert(canDivide && "Division by zero in Vector4 operator/");
+        if (!canDivide)
+            return Zero();
+
+        return Vector4(x / other.x, y / other.y, z / other.z, w / other.w);
+    }
+
+    /// @brief 成分ごとの商で更新する
+    /// @note 除数にゼロがあれば assert。assert 無効時はゼロベクトルに更新する
+    inline constexpr Vector4& operator/=(const Vector4& other)
+    {
+        *this = *this / other;
+        return *this;
     }
 
     inline constexpr Vector4& operator/=(float scalar)
@@ -132,30 +175,6 @@ struct Vector4
     inline static constexpr Vector4 Lerp(const Vector4& a, const Vector4& b, float t)
     {
         return a + (b - a) * t;
-    }
-
-    /// @brief 2つのベクトルの要素ごとの積を計算する関数
-    /// @param a Vector4
-    /// @param b Vector4
-    /// @return ベクトルaとbの要素ごとの積
-    inline static constexpr Vector4 Multiply(const Vector4& a, const Vector4& b)
-    {
-        return Vector4(a.x * b.x, a.y * b.y, a.z * b.z, a.w * b.w);
-    }
-
-    /// @brief 2つのベクトルの要素ごとの商を計算する関数
-    /// @param a Vector4
-    /// @param b Vector4
-    /// @return ベクトルaとbの要素ごとの商
-    inline static constexpr Vector4 Divide(const Vector4& a, const Vector4& b)
-    {
-        // 0除算チェック
-        assert(b.x != 0.0f && b.y != 0.0f && b.z != 0.0f && b.w != 0.0f && "Division by zero in Vector4 Divide");
-        if (b.x == 0.0f || b.y == 0.0f || b.z == 0.0f || b.w == 0.0f)
-        {
-            return Vector4(0.0f, 0.0f, 0.0f, 0.0f); // 0除算の場合はゼロベクトルを返す
-        }
-        return Vector4(a.x / b.x, a.y / b.y, a.z / b.z, a.w / b.w);
     }
 
 };

@@ -46,6 +46,11 @@ struct Vector2
         return Vector2(x - other.x, y - other.y);
     }
 
+    inline constexpr Vector2 operator-() const
+    {
+        return Vector2(-x, -y);
+    }
+
     inline constexpr Vector2& operator-=(const Vector2& other)
     {
         x -= other.x;
@@ -58,10 +63,28 @@ struct Vector2
         return Vector2(x * scalar, y * scalar);
     }
 
+    friend constexpr Vector2 operator*(float scalar, const Vector2& value)
+    {
+        return value * scalar;
+    }
+
     inline constexpr Vector2& operator*=(float scalar)
     {
         x *= scalar;
         y *= scalar;
+        return *this;
+    }
+
+    /// @brief 成分ごとの積を返す
+    inline constexpr Vector2 operator*(const Vector2& other) const
+    {
+        return Vector2(x * other.x, y * other.y);
+    }
+
+    /// @brief 成分ごとの積で更新する
+    inline constexpr Vector2& operator*=(const Vector2& other)
+    {
+        *this = *this * other;
         return *this;
     }
 
@@ -74,6 +97,26 @@ struct Vector2
             return *this; // 0除算の場合は元のベクトルを返す
         }
         return Vector2(x / scalar, y / scalar);
+    }
+
+    /// @brief 成分ごとの商を返す
+    /// @note 除数にゼロがあれば assert。assert 無効時はゼロベクトルを返す
+    inline constexpr Vector2 operator/(const Vector2& other) const
+    {
+        const bool canDivide = other.x != 0.0f && other.y != 0.0f;
+        assert(canDivide && "Division by zero in Vector2 operator/");
+        if (!canDivide)
+            return Zero();
+
+        return Vector2(x / other.x, y / other.y);
+    }
+
+    /// @brief 成分ごとの商で更新する
+    /// @note 除数にゼロがあれば assert。assert 無効時はゼロベクトルに更新する
+    inline constexpr Vector2& operator/=(const Vector2& other)
+    {
+        *this = *this / other;
+        return *this;
     }
 
     inline constexpr Vector2& operator/=(float scalar)
@@ -144,6 +187,23 @@ struct Vector2
         return a.x * b.x + a.y * b.y;
     }
 
+    /// @brief axis 方向の成分を返す。axis がゼロならゼロベクトルを返す
+    /// @param axis 投影先の軸。正規化は不要
+    inline static constexpr Vector2 Project(const Vector2& value, const Vector2& axis)
+    {
+        const float lengthSqr = Dot(axis, axis);
+        if (lengthSqr == 0.0f)
+            return Zero();
+
+        return axis * (Dot(value, axis) / lengthSqr);
+    }
+
+    /// @brief normal に垂直な直線へ投影する。normal がゼロなら value を返す
+    inline static constexpr Vector2 ProjectOnLine(const Vector2& value, const Vector2& normal)
+    {
+        return value - Project(value, normal);
+    }
+
     /// @brief 2つのベクトルのクロス積を計算する関数
     /// @param a Vector2
     /// @param b Vector2
@@ -161,30 +221,6 @@ struct Vector2
     inline static constexpr Vector2 Lerp(const Vector2& a, const Vector2& b, float t)
     {
         return a + (b - a) * t;
-    }
-
-    /// @brief 2つのベクトルの要素ごとの積を計算する関数
-    /// @param a Vector2
-    /// @param b Vector2
-    /// @return ベクトルaとbの要素ごとの積
-    inline static constexpr Vector2 Multiply(const Vector2& a, const Vector2& b)
-    {
-        return Vector2(a.x * b.x, a.y * b.y);
-    }
-
-    /// @brief 2つのベクトルの要素ごとの商を計算する関数
-    /// @param a Vector2
-    /// @param b Vector2
-    /// @return ベクトルaとbの要素ごとの商
-    inline static constexpr Vector2 Divide(const Vector2& a, const Vector2& b)
-    {
-        // 0除算チェック
-        assert(b.x != 0.0f && b.y != 0.0f && "Division by zero in Vector2 Divide");
-        if (b.x == 0.0f || b.y == 0.0f)
-        {
-            return Vector2(0.0f, 0.0f); // 0除算の場合はゼロベクトルを返す
-        }
-        return Vector2(a.x / b.x, a.y / b.y);
     }
 
     /// @brief 2つのベクトル間の距離を計算する関数

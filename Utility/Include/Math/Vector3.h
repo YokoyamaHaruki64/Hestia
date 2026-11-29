@@ -52,6 +52,11 @@ struct Vector3
         return Vector3(x - other.x, y - other.y, z - other.z);
     }
 
+    inline constexpr Vector3 operator-() const
+    {
+        return Vector3(-x, -y, -z);
+    }
+
     inline constexpr Vector3& operator-=(const Vector3& other)
     {
         x -= other.x;
@@ -65,11 +70,29 @@ struct Vector3
         return Vector3(x * scalar, y * scalar, z * scalar);
     }
 
+    friend constexpr Vector3 operator*(float scalar, const Vector3& value)
+    {
+        return value * scalar;
+    }
+
     inline constexpr Vector3& operator*=(float scalar)
     {
         x *= scalar;
         y *= scalar;
         z *= scalar;
+        return *this;
+    }
+
+    /// @brief 成分ごとの積を返す
+    inline constexpr Vector3 operator*(const Vector3& other) const
+    {
+        return Vector3(x * other.x, y * other.y, z * other.z);
+    }
+
+    /// @brief 成分ごとの積で更新する
+    inline constexpr Vector3& operator*=(const Vector3& other)
+    {
+        *this = *this * other;
         return *this;
     }
 
@@ -82,6 +105,26 @@ struct Vector3
             return *this; // 0除算の場合は元のベクトルを返す
         }
         return Vector3(x / scalar, y / scalar, z / scalar);
+    }
+
+    /// @brief 成分ごとの商を返す
+    /// @note 除数にゼロがあれば assert。assert 無効時はゼロベクトルを返す
+    inline constexpr Vector3 operator/(const Vector3& other) const
+    {
+        const bool canDivide = other.x != 0.0f && other.y != 0.0f && other.z != 0.0f;
+        assert(canDivide && "Division by zero in Vector3 operator/");
+        if (!canDivide)
+            return Zero();
+
+        return Vector3(x / other.x, y / other.y, z / other.z);
+    }
+
+    /// @brief 成分ごとの商で更新する
+    /// @note 除数にゼロがあれば assert。assert 無効時はゼロベクトルに更新する
+    inline constexpr Vector3& operator/=(const Vector3& other)
+    {
+        *this = *this / other;
+        return *this;
     }
 
     inline constexpr Vector3& operator/=(float scalar)
@@ -172,6 +215,23 @@ struct Vector3
         return a.x * b.x + a.y * b.y + a.z * b.z;
     }
 
+    /// @brief axis 方向の成分を返す。axis がゼロならゼロベクトルを返す
+    /// @param axis 投影先の軸。正規化は不要
+    inline static constexpr Vector3 Project(const Vector3& value, const Vector3& axis)
+    {
+        const float lengthSqr = Dot(axis, axis);
+        if (lengthSqr == 0.0f)
+            return Zero();
+
+        return axis * (Dot(value, axis) / lengthSqr);
+    }
+
+    /// @brief normal に垂直な平面へ投影する。normal がゼロなら value を返す
+    inline static constexpr Vector3 ProjectOnPlane(const Vector3& value, const Vector3& normal)
+    {
+        return value - Project(value, normal);
+    }
+
     /// @brief 2つのベクトルのクロス積を計算する関数
     /// @param a Vector3
     /// @param b Vector3
@@ -193,30 +253,6 @@ struct Vector3
     inline static constexpr Vector3 Lerp(const Vector3& a, const Vector3& b, float t)
     {
         return a + (b - a) * t;
-    }
-
-    /// @brief 2つのベクトルの要素ごとの積を計算する関数
-    /// @param a Vector3
-    /// @param b Vector3
-    /// @return ベクトルaとbの要素ごとの積
-    inline static constexpr Vector3 Multiply(const Vector3& a, const Vector3& b)
-    {
-        return Vector3(a.x * b.x, a.y * b.y, a.z * b.z);
-    }
-
-    /// @brief 2つのベクトルの要素ごとの商を計算する関数
-    /// @param a Vector3
-    /// @param b Vector3
-    /// @return ベクトルaとbの要素ごとの商
-    inline static constexpr Vector3 Divide(const Vector3& a, const Vector3& b)
-    {
-        // 0除算チェック
-        assert(b.x != 0.0f && b.y != 0.0f && b.z != 0.0f && "Division by zero in Vector3 Divide");
-        if (b.x == 0.0f || b.y == 0.0f || b.z == 0.0f)
-        {
-            return Vector3(0.0f, 0.0f, 0.0f); // 0除算の場合はゼロベクトルを返す
-        }
-        return Vector3(a.x / b.x, a.y / b.y, a.z / b.z);
     }
 
     /// @brief 2つのベクトル間の距離を計算する関数

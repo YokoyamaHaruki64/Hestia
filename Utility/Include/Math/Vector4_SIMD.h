@@ -115,6 +115,39 @@ public:
         return *this;
     }
 
+    /// @brief 成分ごとの積を返す
+    Vector4_SIMD operator*(const Vector4_SIMD& other) const
+    {
+        return Vector4_SIMD(_mm_mul_ps(m_storage.value, other.m_storage.value));
+    }
+
+    /// @brief 成分ごとの積で更新する
+    Vector4_SIMD& operator*=(const Vector4_SIMD& other)
+    {
+        *this = *this * other;
+        return *this;
+    }
+
+    /// @brief 成分ごとの商を返す
+    /// @note 除数にゼロがあれば assert。assert 無効時はゼロベクトルを返す
+    Vector4_SIMD operator/(const Vector4_SIMD& other) const
+    {
+        const bool canDivide = other.x() != 0.0f && other.y() != 0.0f && other.z() != 0.0f && other.w() != 0.0f;
+        assert(canDivide && "Division by zero in Vector4_SIMD operator/");
+        if (!canDivide)
+            return Zero();
+
+        return Vector4_SIMD(_mm_div_ps(m_storage.value, other.m_storage.value));
+    }
+
+    /// @brief 成分ごとの商で更新する
+    /// @note 除数にゼロがあれば assert。assert 無効時はゼロベクトルに更新する
+    Vector4_SIMD& operator/=(const Vector4_SIMD& other)
+    {
+        *this = *this / other;
+        return *this;
+    }
+
     /// @brief 除算結果をこの値へ反映する。
     Vector4_SIMD& operator/=(const float scalar)
     {
@@ -249,41 +282,5 @@ public:
     static void Subtract(const Vector4_SIMD& a, const Vector4_SIMD& b, Vector4_SIMD& result)
     {
         result.m_storage.value = _mm_sub_ps(a.m_storage.value, b.m_storage.value);
-    }
-
-    /// @brief 要素ごとの積を返す。
-    static void Multiply(const Vector4_SIMD& a, const Vector4_SIMD& b, Vector4_SIMD& result)
-    {
-        result.m_storage.value = _mm_mul_ps(a.m_storage.value, b.m_storage.value);
-    }
-
-    /// @brief スカラー倍した結果を出力先へ格納する。
-    static void Multiply(const Vector4_SIMD& value, const float scalar, Vector4_SIMD& result)
-    {
-        result.m_storage.value = _mm_mul_ps(value.m_storage.value, _mm_set1_ps(scalar));
-    }
-
-    /// @brief 要素ごとの商を返す。
-    static void Divide(const Vector4_SIMD& a, const Vector4_SIMD& b, Vector4_SIMD& result)
-    {
-        assert(b.m_storage.lanes[0] != 0.0f && b.m_storage.lanes[1] != 0.0f && b.m_storage.lanes[2] != 0.0f && b.m_storage.lanes[3] != 0.0f && "Division by zero in Vector4_SIMD::Divide");
-        if (b.m_storage.lanes[0] == 0.0f || b.m_storage.lanes[1] == 0.0f || b.m_storage.lanes[2] == 0.0f || b.m_storage.lanes[3] == 0.0f)
-        {
-            result = Zero();
-            return;
-        }
-        result.m_storage.value = _mm_div_ps(a.m_storage.value, b.m_storage.value);
-    }
-
-    /// @brief スカラーで除算した結果を出力先へ格納する。
-    static void Divide(const Vector4_SIMD& value, const float scalar, Vector4_SIMD& result)
-    {
-        assert(scalar != 0.0f && "Division by zero in Vector4_SIMD::Divide");
-        if (scalar == 0.0f)
-        {
-            result = value;
-            return;
-        }
-        result.m_storage.value = _mm_div_ps(value.m_storage.value, _mm_set1_ps(scalar));
     }
 };
