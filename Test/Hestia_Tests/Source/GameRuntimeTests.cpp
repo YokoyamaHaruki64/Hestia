@@ -217,7 +217,7 @@ namespace
     {
         using namespace Hestia;
         const auto repository = std::filesystem::path(__FILE__).parent_path().parent_path().parent_path().parent_path();
-        const auto source = repository.empty() ? std::filesystem::path("../Assets") : repository / "Assets";
+        const auto source = repository.empty() ? std::filesystem::path("../Sandbox/Assets") : repository / "Sandbox" / "Assets";
         const auto directory = std::filesystem::temp_directory_path() /
             ("HestiaSceneStartup-" + std::to_string(GetCurrentProcessId()));
         const std::filesystem::path files[] = {

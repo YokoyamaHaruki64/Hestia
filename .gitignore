@@ -5,6 +5,9 @@ Build/
 /Tools/GameCodeGenerator/GameCodeGenerator.exe
 /Cache/
 /GeneratedScript/
+/Sandbox/Cache/
+/Sandbox/GeneratedScript/
+/Sandbox/Tools/MetaTool/MetaTool.exe
 /Library/
 /Engine/Include/API/Generated/ECSProcessAPI.generated.h
 /Engine/Source/API/Generated/ECSProcessAPI.generated.cpp

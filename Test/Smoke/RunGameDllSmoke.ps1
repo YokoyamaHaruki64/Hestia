@@ -149,9 +149,10 @@ function Invoke-AppCase {
     $process = $null
 
     try {
-        # App・DLL・ログをケースごとに分離し、Engineの相対Assetsパスを保つ。
+        # App・DLL・ログはケースごとに分離し、既定の相対パスから Sandbox の Assets を読む。
         [System.IO.Directory]::CreateDirectory($bin) | Out-Null
-        New-Item -ItemType Junction -Path (Join-Path $CaseRoot 'Assets') -Value (Join-Path $repositoryRoot 'Assets') | Out-Null
+        $sandboxAssets = Join-Path $repositoryRoot 'Sandbox\Assets'
+        New-Item -ItemType Junction -Path (Join-Path $CaseRoot 'Assets') -Value $sandboxAssets | Out-Null
         foreach ($file in @('App.exe', 'Engine.dll', 'dxcompiler.dll', 'dxil.dll', 'assimp-vc145-mt.dll')) {
             Copy-Item -LiteralPath (Join-Path $BinaryDirectory $file) -Destination $bin
         }

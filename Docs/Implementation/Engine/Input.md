@@ -28,7 +28,7 @@
 | `SetCursorLockMode`、`GetCursorLockMode` | 移動制限モードを設定・照会する。初期値は `None`。 |
 | `SetCursorVisible`、`GetCursorVisible` | 表示設定を指定・照会する。初期値は `true`。 |
 
-未接続時はボタン・キーの照会が `false`、座標と差分がゼロ、カーソル設定の照会が初期値を返す。Setter は未接続時に何も行わない。`Player::Update` は `KeyHold` で WASD を読む。 [GameInput.h](../../../GameCore/Include/API/GameInput.h) ・ [InputAPI.h](../../../Engine/Include/API/InputAPI.h) ・ [Player.cpp](../../../Assets/Gameplay/Player.cpp)
+未接続時はボタン・キーの照会が `false`、座標と差分がゼロ、カーソル設定の照会が初期値を返す。Setter は未接続時に何も行わない。Leir の `Player::Update` は `KeyHold` で WASD を読む。 [GameInput.h](../../../GameCore/Include/API/GameInput.h) ・ [InputAPI.h](../../../Engine/Include/API/InputAPI.h)
 
 ## カーソル制御
 
