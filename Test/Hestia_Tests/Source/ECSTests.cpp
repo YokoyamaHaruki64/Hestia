@@ -265,7 +265,7 @@ namespace
         EXPECT_FALSE(entity->IsDestroy());
         EXPECT_EQ(Hestia::ECSSystem::GetComponent<Hestia::Name>(handle)->m_value,
             "Entity0");
-        EXPECT_EQ(Hestia::ECSSystem::GetComponent<Hestia::Tag>(handle)->m_value, 0u);
+        EXPECT_TRUE(Hestia::ECSSystem::GetComponent<Hestia::Tag>(handle)->m_value.empty());
         EXPECT_EQ(Hestia::ECSSystem::GetComponent<Hestia::Layer>(handle)->m_value, 0u);
         EXPECT_FALSE(Hestia::ECSSystem::RegisterComponent<Position>("Test::Position"));
 

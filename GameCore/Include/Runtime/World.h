@@ -46,14 +46,15 @@ namespace HestiaGame
         /// @brief UTF-8 の Entity 名を設定する。成功時は true。
         static bool SetName(Hestia::EntityHandle entity, std::string_view name);
 
-        /// @brief 数値タグを設定する。成功時は true。
-        static bool SetTag(Hestia::EntityHandle entity, std::uint32_t tag);
+        /// @brief UTF-8 のタグを設定する。空文字列で解除し、成功時は true。
+        static bool SetTag(Hestia::EntityHandle entity, std::string_view tag);
 
         /// @brief 生存中の Entity から名前が一致する一件を返す。一致なしは無効 Handle。
         static Hestia::EntityHandle FindFirstEntityByName(std::string_view name);
 
         /// @brief 生存中でタグが一致する全 Entity を返す。非 Active も対象とする。
-        static std::vector<Hestia::EntityHandle> FindEntitiesByTag(std::uint32_t tag);
+        /// @param tag 完全一致で検索する UTF-8 のタグ。空文字列では空結果。
+        static std::vector<Hestia::EntityHandle> FindEntitiesByTag(std::string_view tag);
 
         /// @brief GameRuntime に具象 Script 型を登録する。成功時は true。
         /// @pre GameRuntime の初期化中の型登録工程で呼ぶ。T はコピー構築または noexcept なムーブ構築が可能で、コピーまたはムーブ代入が可能である。

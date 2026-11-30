@@ -299,6 +299,7 @@ namespace
 
         const auto original = World::CreateEntity();
         ASSERT_TRUE(World::SetName(original, "Saved spinner"));
+        ASSERT_TRUE(World::SetTag(original, "Spinner"));
         ASSERT_TRUE(World::AddScript<ValueScript>(original, 42));
         EndFrame();
         ASSERT_TRUE(SceneSystem::SaveScene());
@@ -307,6 +308,7 @@ namespace
         EXPECT_EQ(SceneSystem::GetLastSavedScenePath(), "NewScene.scene");
         ASSERT_NE(database.FindByPath("NewScene.scene"), nullptr);
         ASSERT_TRUE(World::SetName(original, "Unsaved change"));
+        ASSERT_TRUE(World::SetTag(original, "UnsavedTag"));
         ASSERT_TRUE(SceneSystem::SerializeScene());
 
         // 保存後に追加したScriptも、旧Entityの実体がある間に終了する
@@ -320,6 +322,8 @@ namespace
         EXPECT_EQ(ECSSystem::GetEntity(original), nullptr);
         const auto restored = World::FindFirstEntityByName("Saved spinner");
         ASSERT_TRUE(restored.IsValid());
+        EXPECT_EQ(World::FindEntitiesByTag("Spinner"), (std::vector<EntityHandle>{ restored }));
+        EXPECT_TRUE(World::FindEntitiesByTag("UnsavedTag").empty());
         ASSERT_TRUE(World::GetScript<ValueScript>(restored));
         EXPECT_EQ(World::GetScript<ValueScript>(restored)->m_value, 0);
 
@@ -685,16 +689,19 @@ namespace
         const auto entity = World::CreateEntity();
         const auto reserved = World::CreateEntity();
         ASSERT_TRUE(World::SetName(entity, "Player"));
-        ASSERT_TRUE(World::SetTag(entity, 24));
-        ASSERT_TRUE(World::SetTag(reserved, 24));
+        ASSERT_TRUE(World::SetTag(entity, std::string_view("Player.extra", 6)));
+        ASSERT_TRUE(World::SetTag(reserved, "Player"));
         ASSERT_TRUE(World::SetActive(entity, false));
         World::DestroyEntity(reserved);
 
         EXPECT_EQ(World::FindFirstEntityByName("Player"), entity);
         EXPECT_FALSE(World::FindFirstEntityByName("Missing").IsValid());
-        const auto tagged = World::FindEntitiesByTag(24);
+        const auto tagged = World::FindEntitiesByTag("Player");
         EXPECT_EQ(tagged, (std::vector<EntityHandle>{ entity }));
-        EXPECT_TRUE(World::FindEntitiesByTag(25).empty());
+        EXPECT_TRUE(World::FindEntitiesByTag("player").empty());
+        ASSERT_TRUE(World::SetTag(entity, {}));
+        EXPECT_TRUE(World::FindEntitiesByTag("Player").empty());
+        EXPECT_TRUE(World::FindEntitiesByTag({}).empty());
         ASSERT_TRUE(World::AddScript<ValueScript>(entity, 1));
         EXPECT_EQ(World::FindEntitiesWithScript<ValueScript>(), (std::vector<EntityHandle>{ entity }));
         ASSERT_TRUE(World::AddProcess<HestiaGame::Transform>(entity));

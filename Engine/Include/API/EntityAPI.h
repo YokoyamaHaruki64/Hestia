@@ -55,12 +55,12 @@ namespace Hestia
         bool (*SetActive)(EntityHandle, bool) = nullptr;
         /// @brief 名前を UTF-8 のポインタとバイト数で指定する。成功時は true。
         bool (*SetName)(EntityHandle, const char*, std::size_t) = nullptr;
-        /// @brief タグを設定する。成功時は true。
-        bool (*SetTag)(EntityHandle, uint32_t) = nullptr;
+        /// @brief UTF-8 のポインタとバイト数でタグを設定する。空文字列で解除し、成功時は true。
+        bool (*SetTag)(EntityHandle, const char*, std::size_t) = nullptr;
         /// @brief 名前に一致する最初の生存中の Entity を返す。一致なしは無効 Handle。
         EntityHandle (*FindFirstEntityByName)(const char*, std::size_t) = nullptr;
-        /// @brief タグが一致する全 Entity の検索結果を借用する。
-        EntitySearchResult (*FindEntitiesByTag)(uint32_t) = nullptr;
+        /// @brief UTF-8 のタグが一致する全 Entity の検索結果を借用する。空文字列では空結果。
+        EntitySearchResult (*FindEntitiesByTag)(const char*, std::size_t) = nullptr;
         /// @brief 登録済み Process の要求 Component を追加する。受付時は true。
         bool (*AddProcess)(ProcessHandle, EntityHandle) = nullptr;
         /// @brief Process に一致する全 Entity の検索結果を借用する。

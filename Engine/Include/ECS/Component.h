@@ -1,4 +1,4 @@
-/*=============================================================================
+﻿/*=============================================================================
 
  File   : Component.h
  Desc   : すべてのEntityが保持する基本Componentを定義する。
@@ -31,12 +31,20 @@ namespace Hestia
 
     struct Tag
     {
-        uint32_t m_value = 0;
+        std::string m_value;
+
+        SERIALIZE_FIELDS(
+            ("value", &Tag::m_value)
+        )
     };
 
     struct Layer
     {
         uint32_t m_value = 0;
+
+        SERIALIZE_FIELDS(
+            ("value", &Layer::m_value)
+        )
     };
 }
 

@@ -40,9 +40,13 @@ namespace Hestia
                 const auto view = size == 0 ? std::string_view{} : std::string_view(name, size);
                 return s_instance->m_world.SetName(handle, view);
             },
-            .SetTag = [](EntityHandle handle, uint32_t tag)
+            .SetTag = [](EntityHandle handle, const char* tag, size_t size)
             {
-                return s_instance != nullptr && s_instance->m_world.SetTag(handle, tag);
+                if (s_instance == nullptr || (tag == nullptr && size != 0))
+                    return false;
+
+                const auto view = size == 0 ? std::string_view{} : std::string_view(tag, size);
+                return s_instance->m_world.SetTag(handle, view);
             },
             .FindFirstEntityByName = [](const char* name, size_t size)
             {
@@ -52,9 +56,13 @@ namespace Hestia
                 const auto view = size == 0 ? std::string_view{} : std::string_view(name, size);
                 return s_instance->m_world.FindFirstEntityByName(view);
             },
-            .FindEntitiesByTag = [](uint32_t tag)
+            .FindEntitiesByTag = [](const char* tag, size_t size)
             {
-                return s_instance == nullptr ? EntitySearchResult{} : s_instance->m_world.FindEntitiesByTag(tag);
+                if (s_instance == nullptr || (tag == nullptr && size != 0))
+                    return EntitySearchResult{};
+
+                const auto view = size == 0 ? std::string_view{} : std::string_view(tag, size);
+                return s_instance->m_world.FindEntitiesByTag(view);
             },
             .AddProcess = [](ProcessHandle process, EntityHandle handle)
             {

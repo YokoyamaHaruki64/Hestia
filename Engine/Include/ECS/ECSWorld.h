@@ -197,9 +197,9 @@ namespace Hestia
         const EntitySlot* FindSlot(EntityHandle handle) const noexcept;    // 指定Handleに対応するSlotを返す。無効Handleはnullptr
 
         bool SetName(EntityHandle handle, std::string_view name);
-        bool SetTag(EntityHandle handle, uint32_t tag) noexcept;
+        bool SetTag(EntityHandle handle, std::string_view tag);
         EntityHandle FindFirstEntityByName(std::string_view name) const noexcept;
-        EntitySearchResult FindEntitiesByTag(uint32_t tag);
+        EntitySearchResult FindEntitiesByTag(std::string_view tag);
         EntitySearchResult FindEntitiesWithProcess(ECSProcessInvoke process);
         void ClearEntitySearchResults() noexcept { m_searchResults.clear(); }
         bool TryGetPendingDestroy(size_t index, EntityHandle& handle) const noexcept;

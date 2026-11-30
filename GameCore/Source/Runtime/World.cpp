@@ -56,10 +56,10 @@ namespace HestiaGame
         return api != nullptr && api->SetName(entity, name.data(), name.size());
     }
 
-    bool World::SetTag(Hestia::EntityHandle entity, std::uint32_t tag)
+    bool World::SetTag(Hestia::EntityHandle entity, std::string_view tag)
     {
         const auto* api = GetEntityAPI();
-        return api != nullptr && api->SetTag(entity, tag);
+        return api != nullptr && api->SetTag(entity, tag.data(), tag.size());
     }
 
     Hestia::EntityHandle World::FindFirstEntityByName(std::string_view name)
@@ -74,14 +74,14 @@ namespace HestiaGame
         return api != nullptr && api->AddProcess(process, entity);
     }
 
-    std::vector<Hestia::EntityHandle> World::FindEntitiesByTag(std::uint32_t tag)
+    std::vector<Hestia::EntityHandle> World::FindEntitiesByTag(std::string_view tag)
     {
         const auto* api = GetEntityAPI();
         if (api == nullptr)
             return {};
 
         // 同じスレッドで検索結果を借り、結果を受け取る配列は Game 側で確保する
-        const auto result = api->FindEntitiesByTag(tag);
+        const auto result = api->FindEntitiesByTag(tag.data(), tag.size());
         std::vector<Hestia::EntityHandle> entities;
         if (result.size != 0)
             entities.assign(result.data, result.data + result.size);
