@@ -38,4 +38,12 @@ Hestia のビルドは [検証バッチ](../../../Tools/Verify/README.md)、C++ 
 2. 各アセットと `.meta` を一組として扱い、相対ディレクトリ、GUID、モデルの SubAsset ID を維持する。Hestia 側に残る Sandbox とテストの参照を確認してから、移管済みのゲーム固有ファイルを Hestia 側の管理から外す。旧配置を参照する設計書・実装仕様書のリンクも移行時に確認する。
 3. `Leir/Assets/Gameplay/FieldGenerator.cpp` が作業ディレクトリ基準で開くフィールドデータと、Engine 内部の `AssetData.h` への依存を洗い出し、LEIR の Asset ルートおよび公開 API から必要なデータを取得できるようにする。主要 Scene の復元、Script の実行、フィールドのモデル・Material・Shader の解決を確認する。 [Asset の移動と GUID](../Asset/AssetDB.md#移動改名更新置き換え)
 
-分割と LEIR 本体の動作を確認した後に、ビルド構成と共通 props の再編を進める。複数ルート、およびゲーム配布用のパッケージングはそれぞれ後続作業とする。
+分割と LEIR 本体の動作を確認した後に、ビルド構成と共通 props の再編を進める。
+
+## 5. 標準アセットを SDK と共用する
+
+1. Hestia の標準シェーダーを対応する `.meta` とともに `BuiltinAssets/Shaders/` へ移す。
+2. Sandbox と LEIR の重複コピーを外し、LEIR 固有のシェーダーが共有 HLSL を SDK 側から読み込むようにする。
+3. Sandbox と LEIR のビルドで生成した `HestiaPaths.txt` を使って起動し、ゲームの起動 Scene と共有シェーダーの読み込みを確認する。相対ルートは実行ファイルに隣接する検証用の配置で確認する。
+
+ゲーム配布用のパッケージングは後続作業とする。

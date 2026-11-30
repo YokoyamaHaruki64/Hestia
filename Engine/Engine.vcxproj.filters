@@ -449,10 +449,10 @@
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
-    <None Include="..\Assets\Shaders\Common.hlsl">
+    <None Include="..\BuiltinAssets\Shaders\Common.hlsl">
       <Filter>Shader</Filter>
     </None>
-    <None Include="..\Assets\Shaders\MatShaders\Sprite.matsh">
+    <None Include="..\BuiltinAssets\Shaders\MatShaders\Sprite.matsh">
       <Filter>Shader</Filter>
     </None>
   </ItemGroup>

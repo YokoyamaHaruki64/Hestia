@@ -60,8 +60,10 @@ namespace Hestia
         void FrameExecute(float deltaTime);
 
     private:
-        bool LoadGame();
+        bool LoadGame(const std::filesystem::path& executableDirectory);
         void UnloadGame();
+        bool ReadRootPaths(const std::filesystem::path& executableDirectory);
+
 #if HESTIA_EDITOR
         void SaveSceneAs();
 #endif
@@ -90,6 +92,9 @@ namespace Hestia
         bool m_assetsInitialized = false;
         bool m_assetAPIInitialized = false;
         bool m_ecsInitialized = false;
+
+        std::filesystem::path m_sdkRoot;
+        std::filesystem::path m_gameProjectRoot;
 
         /*
         // System と Boundary API は各 System の設計・実装時に有効化する。

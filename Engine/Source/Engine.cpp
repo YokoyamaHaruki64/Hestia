@@ -14,11 +14,13 @@
 #include "Engine.h"
 
 #include <filesystem>
+#include <fstream>
 
 #include "API/SceneAPI.h"
 #include "Graphics/Camera.h"
 #include "Input/InputSystem.h"
 #include "Scene/SceneSystem.h"
+#include "Utility/Include/StringUtils.h"
 
 #if HESTIA_EDITOR
 #include <shobjidl.h>
@@ -26,15 +28,32 @@
 
 #include <memory>
 #include <span>
-
-#include "Utility/Include/StringUtils.h"
 #endif
 
 namespace Hestia
 {
-#if HESTIA_EDITOR
     namespace
     {
+        std::filesystem::path GetExecutableDirectory()
+        {
+            // 長い実行ファイルパスでも設定と Game.dll の配置を基準にできるようにする
+            std::wstring executablePath(MAX_PATH, L'\0');
+            for (;;)
+            {
+                const DWORD length = GetModuleFileNameW(nullptr, executablePath.data(),
+                    static_cast<DWORD>(executablePath.size()));
+                if (length == 0)
+                    return {};
+                if (length < executablePath.size())
+                {
+                    executablePath.resize(length);
+                    return std::filesystem::path(executablePath).parent_path();
+                }
+                executablePath.resize(executablePath.size() * 2);
+            }
+        }
+
+#if HESTIA_EDITOR
         constexpr const wchar_t* SCENE_EXTENSIONS[] = { L"scene" };
 
         std::string ShowFileDialog(HWND owner, REFCLSID dialogClass, const std::filesystem::path& root,
@@ -100,8 +119,8 @@ namespace Hestia
             }
             return PathToUtf8(relative);
         }
-    }
 #endif
+    }
 
     Engine::~Engine()
     {
@@ -115,6 +134,20 @@ namespace Hestia
 
         m_logInitialized = true;
         m_applicationAPI = applicationAPI;
+
+        // AssetDB と DXC が共有するルートを、System 初期化前に確定する
+        const auto executableDirectory = GetExecutableDirectory();
+        if (executableDirectory.empty())
+        {
+            Logger::Error("Could not resolve the executable directory");
+            Finalize();
+            return false;
+        }
+        if (!ReadRootPaths(executableDirectory))
+        {
+            Finalize();
+            return false;
+        }
 
         // GameRuntime が入力 API を使う前に、App の Window へマウス入力を登録する
         const HWND window = m_applicationAPI.GetWindowHandle();
@@ -135,7 +168,7 @@ namespace Hestia
         }
         m_graphicsInitialized = true;
 
-        if (!m_assets.Initialize(&m_graphics))
+        if (!m_assets.Initialize(&m_graphics, m_gameProjectRoot, m_sdkRoot))
         {
             Finalize();
             return false;
@@ -156,7 +189,7 @@ namespace Hestia
         m_ecsInitialized = true;
 
         // Game の初期化と Facade の接続は、参照先の System が揃ってから行う
-        if (!LoadGame())
+        if (!LoadGame(executableDirectory))
         {
             Finalize();
             return false;
@@ -203,6 +236,48 @@ namespace Hestia
         return true;
     }
 
+    bool Engine::ReadRootPaths(const std::filesystem::path& executableDirectory)
+    {
+        // ビルドや配布が記録したリポジトリルートを読み、相対パスは設定の位置から解決する
+        const auto filePath = executableDirectory / L"HestiaPaths.txt";
+        std::ifstream file(filePath);
+        std::string gameLine;
+        std::string sdkLine;
+        std::string extraLine;
+        if (!std::getline(file, gameLine) || !std::getline(file, sdkLine) ||
+            std::getline(file, extraLine) || file.bad())
+        {
+            Logger::Error("Expected two UTF-8 path lines in '" + PathToUtf8(filePath) + "'");
+            return false;
+        }
+
+        if (gameLine.starts_with("\xEF\xBB\xBF"))
+            gameLine.erase(0, 3);
+
+        const auto resolve = [&](std::string_view line)
+            {
+                if (line.empty() || line.size() > 32767 * 4 || line.contains('\0') ||
+                    MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+                        line.data(), static_cast<int>(line.size()), nullptr, 0) == 0)
+                    return std::filesystem::path{};
+                const auto root = PathFromUtf8(line);
+                if (root.has_root_path() && !root.is_absolute())
+                    return std::filesystem::path{};
+                return (executableDirectory / root).lexically_normal();
+            };
+
+        m_gameProjectRoot = resolve(gameLine);
+        m_sdkRoot = resolve(sdkLine);
+        if (m_gameProjectRoot.empty() || m_sdkRoot.empty())
+        {
+            Logger::Error("Invalid game or SDK root in '" + PathToUtf8(filePath) + "'");
+            return false;
+        }
+
+        return true;
+
+    }
+
 #if HESTIA_EDITOR
     void Engine::SaveSceneAs()
     {
@@ -213,29 +288,13 @@ namespace Hestia
     }
 #endif
 
-    bool Engine::LoadGame()
+    bool Engine::LoadGame([[maybe_unused]] const std::filesystem::path& executableDirectory)
     {
 #if defined(HESTIA_TEST) && HESTIA_TEST
         const GameRuntimeAPI* runtimeAPI = GetGameRuntimeAPI();
 #else
         // 作業ディレクトリから独立して、App と同じ場所の DLL を開く
-        std::wstring executablePath(MAX_PATH, L'\0');
-        DWORD pathLength = 0;
-        while(true)
-        {
-            pathLength = GetModuleFileNameW(nullptr, executablePath.data(),
-                static_cast<DWORD>(executablePath.size()));
-            if (pathLength == 0)
-            {
-                Logger::Error("Game.dll: could not resolve the executable path");
-                return false;
-            }
-            if (pathLength < executablePath.size())
-                break;
-            executablePath.resize(executablePath.size() * 2);
-        }
-        executablePath.resize(pathLength);
-        const auto gamePath = std::filesystem::path(executablePath).parent_path() / L"Game.dll";
+        const auto gamePath = executableDirectory / L"Game.dll";
         m_gameModule = LoadLibraryW(gamePath.c_str());
         if (m_gameModule == nullptr)
         {
@@ -307,6 +366,8 @@ namespace Hestia
             m_gameModule = nullptr;
         }
     }
+
+
 
     void Engine::Finalize()
     {

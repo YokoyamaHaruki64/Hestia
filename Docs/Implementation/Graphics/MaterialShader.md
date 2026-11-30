@@ -33,7 +33,7 @@ Property は Bool、Int、Float、Vector2/3/4、Color、Matrix3x3/4x4、Texture2
 
 ### インスタンシング
 
-`[InstancedStruct]` はShader直下に1つ指定できる。対応するフィールドは宣言順に `float4x4 worldMatrix` と `float4 color`。Compilerが名前付き構造体と `StructuredBuffer` の `Instances` を生成する。全PassのVSがこのBufferを参照し、各StageはObject定数の `b1, space0` を使用しない。VSは `SV_InstanceID` を使って各個体を参照する。 [Unlit_Inst.matsh](../../../Assets/Shaders/MatShaders/Unlit_Inst.matsh)
+`[InstancedStruct]` はShader直下に1つ指定できる。対応するフィールドは宣言順に `float4x4 worldMatrix` と `float4 color`。Compilerが名前付き構造体と `StructuredBuffer` の `Instances` を生成する。全PassのVSがこのBufferを参照し、各StageはObject定数の `b1, space0` を使用しない。VSは `SV_InstanceID` を使って各個体を参照する。 [Unlit_Inst.matsh](../../../BuiltinAssets/Shaders/MatShaders/Unlit_Inst.matsh)
 
 ## 提出から描画まで
 
@@ -63,7 +63,7 @@ Compiler は VS Reflection のシステム値を除外し、頂点入力のセ�
 ## ビルドと現在の制約
 
 - .matsh は実行時に DXC を使うため、実行ファイルと同じ出力フォルダに `dxcompiler.dll` と `dxil.dll` を配置する。
-- [Sprite.matsh](../../../Assets/Shaders/MatShaders/Sprite.matsh) は `Sprite` の名前でロードする。Position、UV、頂点色を要求し、頂点色と `_Tint` を `_BaseMap` のサンプルに乗算する。Transparent フェーズでアルファ合成し、両面描画、深度比較 `Less`、深度書き込み有効で描画する。
+- [Sprite.matsh](../../../BuiltinAssets/Shaders/MatShaders/Sprite.matsh) は `Sprite` の名前でロードする。Position、UV、頂点色を要求し、頂点色と `_Tint` を `_BaseMap` のサンプルに乗算する。Transparent フェーズでアルファ合成し、両面描画、深度比較 `Less`、深度書き込み有効で描画する。
 - GBuffer 描画、LightingShader、透明物の距離ソート、個別アンロード時の PSO 回収は未実装。現状の PSO Cache は Backend 終了時に解放する。
 
 ## 検証記録

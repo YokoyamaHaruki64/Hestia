@@ -32,4 +32,11 @@ Sandbox は Hestia の起動・描画・Script 検証用 Game を所有する。
 2. 外部ゲームで経路を確認した後、LEIR の本体を移す。移行中はゲームごとに単一の `Assets/` を使い、そのゲームが必要とするアセットと `.meta` を同じルートに揃える。
 3. パス、共通設定、構成別設定、SDK ファイルの同期を分ける。`Editor`、`Development`、`Shipping` と Hestia 専用の `Test` を [SDK の仕様](Specification.md) に従って構成する。
 
-標準アセットを SDK の `BuiltinAssets/` として共用する段階で、複数ルートのパス・GUID 解決、Scene 保存先、メタデータの書き込み先を定める。ゲーム配布用のパッケージングは、ゲームをビルドして起動する工程から独立した後続作業とする。 [AssetDB](../Asset/AssetDB.md) ・ [起動 Scene](../SceneSystem.md#起動scene)
+## ゲームと SDK のアセットルート
+
+- `Hestia_Paths.props` は `GameRepositoryRoot` と `HestiaRoot` を、該当プロジェクトで利用できる C++ のワイド文字列マクロ `HESTIA_GAME_REPOSITORY_ROOT` と `HESTIA_SDK_ROOT` に展開する。
+- Engine は実行ファイルに隣接する `HestiaPaths.txt` からゲームと SDK のルートを読み、`Assets` と `BuiltinAssets` をそれぞれ結合する。開発ビルドは各ルートの絶対パスを生成する。配布時は同じ設定に配布先で解決できる相対パスを記録する。 [起動とアセット](Specification.md#起動とアセット)
+- AssetDB は両ルートを一つの相対パス・GUID 索引として公開する。重複を検出すると両方のファイルを報告して起動を失敗させる。Scene の読み込みと保存、および実行時の `.meta` の作成・更新先はゲーム側に限定する。 [AssetDB](../Asset/AssetDB.md)
+- SDK が管理する標準シェーダーとその `.meta` は `BuiltinAssets/Shaders/` に置く。DXC はソースのディレクトリの後に、AssetDB と同じ `BuiltinAssets` をインクルードパスとして検索する。
+
+ゲーム配布用のパッケージングは後続作業とする。

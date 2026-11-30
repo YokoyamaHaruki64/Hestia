@@ -46,6 +46,7 @@ namespace Hestia
         uint32_t m_nextLocalId = 1;
         std::unordered_map<std::string, uint32_t> m_subAssets;
         std::unordered_map<std::string, uint32_t> m_materials;
+        bool m_builtin = false;
     };
 
     namespace AssetMetadata
@@ -63,8 +64,10 @@ namespace Hestia
         bool SaveModel(const std::filesystem::path& source, const AssetInfo& info, std::string& error);
         /// @brief 既存のメタデータを検証してから不足分を作り、索引の材料を返す。
         /// @param extensions 空なら全対応拡張子を対象とする。
+        /// @param createMissingMetadata false の場合は不足した .meta をエラーとする
         bool Scan(const std::filesystem::path& root, std::span<const std::string_view> extensions,
-            std::vector<AssetInfo>& entries, std::vector<std::string>& warnings, std::string& error);
+            std::vector<AssetInfo>& entries, std::vector<std::string>& warnings, std::string& error,
+            bool createMissingMetadata = true);
     }
 }
 

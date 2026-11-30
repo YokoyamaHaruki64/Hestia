@@ -6,5 +6,13 @@
     <HestiaLibDir>$(HestiaBuildRoot)lib\$(Platform)\</HestiaLibDir>
     <HestiaToolsDir>$(HestiaRoot)Tools\</HestiaToolsDir>
     <HestiaThirdPartyDir>$(HestiaRoot)ThirdParty\</HestiaThirdPartyDir>
+    <HestiaSdkRootLiteral>$(HestiaRoot.Replace('\', '/'))</HestiaSdkRootLiteral>
+    <HestiaGameRootLiteral Condition="'$(GameRepositoryRoot)' != ''">$(GameRepositoryRoot.Replace('\', '/'))</HestiaGameRootLiteral>
   </PropertyGroup>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <PreprocessorDefinitions>HESTIA_SDK_ROOT=L&quot;$(HestiaSdkRootLiteral)&quot;;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions Condition="'$(GameRepositoryRoot)' != ''">HESTIA_GAME_REPOSITORY_ROOT=L&quot;$(HestiaGameRootLiteral)&quot;;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+  </ItemDefinitionGroup>
 </Project>

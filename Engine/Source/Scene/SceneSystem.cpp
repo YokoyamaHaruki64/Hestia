@@ -163,8 +163,8 @@ namespace Hestia
 
         // AssetDBでは索引だけを引き、復元元は要求のたびにファイルから読み直す
         const auto* info = database.FindByPath(path);
-        if (!info || info->m_type != AssetType::Scene)
-            return fail("Scene path is not registered");
+        if (!info || info->m_type != AssetType::Scene || info->m_builtin)
+            return fail("Scene path is not registered in the game Assets");
         const auto scene = EntityYamlReader::LoadScene(PathFromUtf8(database.SourcePath(*info)));
         if (!scene)
             return fail("Invalid Scene data");

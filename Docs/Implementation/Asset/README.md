@@ -10,7 +10,7 @@
 
 AssetSystemはAssetDBと型別のLoader・Storageを所有し、GraphicsSystemを借用する。単一インスタンスでMesh、Texture、MaterialShader、Material、Prefabを保持する。Graphicsが未初期化の場合もCPU側は利用できる。
 
-AssetDBは初期化時にAssetルートを再帰的に走査し、対応する元ファイルと隣の `.meta` を突き合わせる。 `.meta` のない元ファイルには型と新しいGUIDを書き出す。拡張子の対応表、GUID の発行・文字列変換、`.meta` の読み書きは `AssetMetadata.cpp` にあり、Engine・MetaTool・GameCodeGenerator が同じソースをそれぞれコンパイルする。対象は `.png`、`.matsh`、`.material`、`.prefab`、`.scene`、`.cpp`、`.fbx`、`.obj`、`.gltf`、`.glb`。型の不一致やGUIDの重複は初期化エラーになり、本体のない `.meta` は警告を出して索引から外す。エンジンが保存した新規ファイルはその場で索引へ登録し、ディスク上で行われたファイルの追加や改名は起動時に取り込む。 [拡張子とメタデータの契約](../../Design/Asset/MetaTool.md)
+AssetDB は初期化時にゲームの `Assets/` と SDK の `BuiltinAssets/` を再帰走査し、相対パスと GUID を共通の索引に登録する。各索引項目は所属ルートを保持する。ゲーム側で `.meta` が不足すると型と新規 GUID を書き出す。SDK 側での `.meta` の不足、型の不一致、相対パスや GUID の重複は初期化エラーとする。本体のない `.meta` は警告して索引から外す。拡張子の対応と `.meta` の読み書きは、Engine・MetaTool・GameCodeGenerator が共有する `AssetMetadata.cpp` にある。エンジンが保存した新規ファイルはその場で登録し、ディスク上の追加や改名は起動時に取り込む。 [拡張子とメタデータの契約](../../Design/Asset/MetaTool.md)
 
 ファイルのパスはAssetルートからの相対パスで指定する。たとえば `Load<Texture>("Textures/Icon.png")`。パス指定はDBで主Assetの `AssetRef{guid, 0}` に解決する。 `Load<T>(AssetRef)` も同じ型別キャッシュを使い、ロード済みなら同じHandleを返す。ロード後は型付きHandleのIndexとGenerationでCPU・GPU資源を引く。手動登録には名前の索引を使う。
 
@@ -20,7 +20,7 @@ AssetDBは初期化時にAssetルートを再帰的に走査し、対応する�
 
 `AssetSystem::Save` は Material の Handle、Scene の複数ルート、Prefab のルートと名前をそれぞれ受け取る。共通処理がパスを確定し、型別の `Serializer<T>` が `ryml::Tree` を組み立て、`YamlWriter` が同じディレクトリの一時ファイルから書き出しを確定する。ファイル反映後に `AssetDB::RegisterFile()` を呼び、成功時は Asset ルートからの相対パスを返す。 [保存の入口](../../../Engine/Source/Asset/AssetSystem.cpp) ・ [型別 Serializer](../../../Engine/Include/Serialize/Serializer.h) ・ [YAML の読み書き](../../../Engine/Source/Serialize/YamlFile.cpp)
 
-明示パスは Asset ルート内かつ対象型の拡張子を条件とする。既存ファイルへの上書きでは GUID を維持する。元ファイルも指定先もない場合は Asset ルート直下に作り、使用済みの候補には連番を付ける。Scene・Prefab は `EntitySerializer.cpp` で階層の変換を共有する。 [保存先の契約](../../Design/AssetSystem.md#yaml-asset-の保存)
+明示パスはゲームの `Assets/` 内かつ対象型の拡張子を条件とする。既存ファイルへの上書きでは GUID を維持する。元ファイルも指定先もない場合はゲーム側のルート直下に作り、使用済みの候補には連番を付ける。Scene・Prefab は `EntitySerializer.cpp` で階層の変換を共有する。 [保存先の契約](../../Design/AssetSystem.md#yaml-asset-の保存)
 
 新規 Prefab は登録直後にロードできる。ロード済みの Prefab を別のスナップショットで上書きした場合、ファイルは更新され、ロード済みの実体は AssetSystem の再初期化まで保持される。
 
@@ -36,7 +36,7 @@ Importerは `.meta` のノードパスとMaterialキーから既存の `localId`
 
 ### モデル由来MaterialとDefaultPBR
 
-Importerは、使用された `mMaterialIndex` ごとに [DefaultPBR.matsh](../../../Assets/Shaders/MatShaders/DefaultPBR.matsh) からMaterialを一つ作る。複数ノードが同じ番号を参照する場合は同じMaterialを借用する。各ノードでは使用する元Materialの番号順でSlotを詰め、Prefabの `MeshRenderer.materials` にSlot順で `AssetRef` を格納する。保存済みPrefabの展開時も、同じ参照は同じロード済みMaterialに解決される。 [MeshLoader.cpp](../../../Engine/Source/Asset/MeshLoader.cpp) ・ [MeshRendererAPI.cpp](../../../Engine/Source/API/ECSProcess/MeshRendererAPI.cpp)
+Importerは、使用された `mMaterialIndex` ごとに [DefaultPBR.matsh](../../../BuiltinAssets/Shaders/MatShaders/DefaultPBR.matsh) からMaterialを一つ作る。複数ノードが同じ番号を参照する場合は同じMaterialを借用する。各ノードでは使用する元Materialの番号順でSlotを詰め、Prefabの `MeshRenderer.materials` にSlot順で `AssetRef` を格納する。保存済みPrefabの展開時も、同じ参照は同じロード済みMaterialに解決される。 [MeshLoader.cpp](../../../Engine/Source/Asset/MeshLoader.cpp) ・ [MeshRendererAPI.cpp](../../../Engine/Source/API/ECSProcess/MeshRendererAPI.cpp)
 
 | Property | 値の決め方 |
 | --- | --- |

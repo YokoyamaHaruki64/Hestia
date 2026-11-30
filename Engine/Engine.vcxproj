@@ -155,8 +155,8 @@
     <ClInclude Include="Include\pch.h" />
   </ItemGroup>
   <ItemGroup>
-    <None Include="..\Assets\Shaders\Common.hlsl" />
-    <None Include="..\Assets\Shaders\MatShaders\Sprite.matsh" />
+    <None Include="..\BuiltinAssets\Shaders\Common.hlsl" />
+    <None Include="..\BuiltinAssets\Shaders\MatShaders\Sprite.matsh" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Utility\Utility.vcxproj">

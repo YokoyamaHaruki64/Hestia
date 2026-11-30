@@ -10,9 +10,9 @@ Assetの永続参照に使うGUIDを元ファイルの隣の `.meta` に保存�
 
 ## 起動時の索引作成
 
-`AssetDB::Initialize(assetsRoot)` は `AssetMetadata::Scan` にAssetルートを渡し、対応拡張子すべてのメタデータを取得する。走査に失敗したらパスと理由をログに出して初期化を失敗させる。全件が揃い、相対パスの重複もない場合に索引を公開する。 [走査と作成の順序](MetaTool.md#走査と作成の順序)
+`AssetDB::Initialize` はゲームルートと SDK の読み取り専用アセットルートを走査する。ゲーム側では不足した `.meta` を作り、SDK 側では対応する `.meta` が揃っていることを求める。走査に失敗した場合や、いずれかの相対パスまたは GUID が重複した場合は、対象パスをログに出して初期化を失敗させる。全件が揃ってから索引を公開する。 [走査と作成の順序](MetaTool.md#走査と作成の順序) ・ [SDK の起動設定](../SDK/Specification.md#起動とアセット)
 
-`AssetInfo` は `AssetGuid`、`AssetType`、Assetルート起点の相対パスを持つ。DBは次の2つの索引をメモリ上に作る。モデルファイルも1ファイルにつき1件とする。
+`AssetInfo` は `AssetGuid`、`AssetType`、Assetルート起点の相対パスと、SDK 側にあるかどうかを持つ。元ファイルのパスは所属ルートと相対パスを結合して求める。DBは次の2つの索引をメモリ上に作る。モデルファイルも1ファイルにつき1件とする。
 
 - `GUID → AssetInfo` を `FindByGuid(guid)` で検索する。
 - `正規化した相対パス → GUID` を `FindByPath(path)` で検索し、同じ `AssetInfo` を返す。

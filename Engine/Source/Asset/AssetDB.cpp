@@ -15,36 +15,56 @@
 #include "Asset/AssetDB.h"
 #include "Log/Logger.h"
 
+#include <format>
+
 namespace Hestia
 {
-    bool AssetDB::Initialize(const std::filesystem::path& assetsRoot)
+    bool AssetDB::Initialize(const std::filesystem::path& assetsRoot, const std::filesystem::path& builtinRoot)
     {
-        // 走査の結果が揃ってから、検索用の索引を組み立てる
-        std::vector<AssetInfo> scanned;
-        std::vector<std::string> warnings;
-        std::string error;
-        const bool success = AssetMetadata::Scan(assetsRoot, {}, scanned, warnings, error);
-        for (const auto& warning : warnings)
-            Logger::Warning(warning);
-        if (!success)
-        {
-            Logger::Error("AssetDB " + error);
-            return false;
-        }
-
+        // 片方の走査や重複検査が失敗した場合は途中の索引を公開しない
         decltype(m_entries) entries;
         decltype(m_paths) paths;
-        for (auto& info : scanned)
+        const auto indexRoot = [&](const std::filesystem::path& root, bool builtin)
         {
-            if (!paths.emplace(ToLowerAscii(info.m_path), info.m_guid).second ||
-                !entries.emplace(info.m_guid, std::move(info)).second)
+            std::vector<AssetInfo> scanned;
+            std::vector<std::string> warnings;
+            std::string error;
+            const bool success = AssetMetadata::Scan(root, {}, scanned, warnings, error, !builtin);
+            for (const auto& warning : warnings)
+                Logger::Warning(warning);
+            if (!success)
             {
-                Logger::Error("AssetDB could not index duplicate asset metadata");
+                Logger::Error("AssetDB " + error);
                 return false;
             }
-        }
 
+            // SDK とゲームの両方を同じ相対パス・GUID 空間に登録する
+            for (auto& info : scanned)
+            {
+                auto key = ToLowerAscii(info.m_path);
+                const auto existingPath = paths.find(key);
+                const auto existingGuid = entries.find(existingPath == paths.end() ? info.m_guid : existingPath->second);
+                if (existingGuid != entries.end())
+                {
+                    const auto& existing = existingGuid->second;
+                    const auto& existingRoot = existing.m_builtin ? builtinRoot : assetsRoot;
+                    Logger::Error(std::format("AssetDB duplicate {}: '{}' and '{}'",
+                        existingPath == paths.end() ? "GUID" : "path",
+                        PathToUtf8(existingRoot / PathFromUtf8(existing.m_path)),
+                        PathToUtf8(root / PathFromUtf8(info.m_path))));
+                    return false;
+                }
+                info.m_builtin = builtin;
+                paths.emplace(std::move(key), info.m_guid);
+                entries.emplace(info.m_guid, std::move(info));
+            }
+            return true;
+        };
+
+        if ((!builtinRoot.empty() && !indexRoot(builtinRoot, true)) || !indexRoot(assetsRoot, false))
+            return false;
         m_root = assetsRoot;
+        m_builtinRoot = builtinRoot;
         m_entries.swap(entries);
         m_paths.swap(paths);
         return true;
@@ -65,7 +85,8 @@ namespace Hestia
 
     std::string AssetDB::SourcePath(const AssetInfo& info) const
     {
-        return PathToUtf8(m_root / PathFromUtf8(info.m_path));
+        const auto& root = info.m_builtin ? m_builtinRoot : m_root;
+        return PathToUtf8(root / PathFromUtf8(info.m_path));
     }
 
     std::filesystem::path AssetDB::SourcePath(std::string_view relativePath) const
@@ -84,8 +105,8 @@ namespace Hestia
             return false;
 
         const auto path = PathToUtf8(source.lexically_relative(m_root));
-        if (FindByPath(path))
-            return true;
+        if (const auto* existing = FindByPath(path))
+            return !existing->m_builtin;
 
         // メタデータを確定し、GUIDとパスの両方で引ける状態にする
         AssetInfo info;
@@ -112,6 +133,12 @@ namespace Hestia
     {
         if (previous.m_subAssets == updated.m_subAssets && previous.m_materials == updated.m_materials)
             return true;
+
+        if (previous.m_builtin)
+        {
+            Logger::Error("AssetDB cannot update SDK model metadata: " + SourcePath(previous));
+            return false;
+        }
 
         std::string error;
         if (AssetMetadata::SaveModel(PathFromUtf8(SourcePath(updated)), updated, error))

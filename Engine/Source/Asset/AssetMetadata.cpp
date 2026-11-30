@@ -300,7 +300,8 @@ namespace Hestia
     }
 
     bool AssetMetadata::Scan(const std::filesystem::path& root, std::span<const std::string_view> extensions,
-        std::vector<AssetInfo>& entries, std::vector<std::string>& warnings, std::string& error)
+        std::vector<AssetInfo>& entries, std::vector<std::string>& warnings, std::string& error,
+        bool createMissingMetadata)
     {
         // 空の絞り込みは全拡張子を対象にする
         std::vector<std::string> filter;
@@ -365,7 +366,12 @@ namespace Hestia
                     return false;
                 const auto [existing, inserted] = guids.emplace(info.m_guid, info.m_path);
                 if (!inserted)
-                    return MetaError(error, path, std::format("Duplicate GUID also used by '{}'", existing->second));
+                    return MetaError(error, path, std::format("Duplicate GUID also used by '{}'",
+                        PathToUtf8(root / PathFromUtf8(existing->second))));
+            }
+            else if (!createMissingMetadata)
+            {
+                return MetaError(error, meta, "Required SDK metadata is missing");
             }
 
             scanned.push_back(std::move(info));

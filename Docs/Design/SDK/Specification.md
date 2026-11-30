@@ -17,6 +17,7 @@ Development/
 │   ├── Props/
 │   ├── Tools/
 │   ├── Test/
+│   ├── BuiltinAssets/
 │   ├── Sandbox/
 │   │   ├── Sandbox.vcxproj
 │   │   └── Assets/
@@ -38,6 +39,7 @@ Development/
 | `GameRepositoryRoot` | LEIR の `Directory.Build.props` があるディレクトリ |
 | `HestiaRoot` | 開発用 SDK として参照する Hestia のルート。隣接配置ではゲームルートから `../Hestia` を解決する |
 | ゲームのアセットルート | `<GameRepositoryRoot>/Assets` |
+| SDK の共通アセットルート | `<HestiaRoot>/BuiltinAssets` |
 | 生成ソースと生成キャッシュ | ゲームルートの `GeneratedScript/` と `Cache/GameCodeGenerator/` |
 | ゲームの実行ファイルと DLL の配置 | ゲームルートの `Build/bin/<Platform>/<Configuration>/` |
 | ゲームの中間出力 | ゲームルートの `Build/obj/<Platform>/<Configuration>/<ProjectName>/` |
@@ -77,8 +79,10 @@ Hestia の内部プロジェクトは `Hestia_Internal.props`、ゲームは `He
 
 ## 起動とアセット
 
-1. Visual Studio は Game プロジェクトをビルドし、ゲームの実行用出力にある `App.exe` を起動する。Leir のデバッガの作業ディレクトリは `Game/` とする。
-2. Engine は作業ディレクトリから `../Assets` を参照する。Sandbox の作業ディレクトリは自身の `Assets/` に設定する。
-3. Engine は指定された単一ルートを索引化し、同じ実行用出力先の `Game.dll` をロードして Script を登録した後、そのルートの `Scenes/Startup.scene` を復元する。ルートが無効、または起動 Scene の読み込みに失敗した場合は、対象パスと原因を報告して起動を失敗させる。
+1. 開発ビルドは `App.exe` の出力先に `HestiaPaths.txt` を生成する。UTF-8 の2行で、1行目はゲームのリポジトリルート、2行目は SDK ルートとする。各行は空でないパスを1つ含む。Sandbox ではゲームのリポジトリルートに `<HestiaRoot>/Sandbox` を使う。
+2. Engine は `App.exe` と同じディレクトリにある設定を開く。絶対パスはそのまま使い、相対パスは設定ファイルのあるディレクトリから解決する。配布先で実行ファイルと `Assets/`、`BuiltinAssets/` を並べる場合は両行を `.` とする。
+3. Engine はゲームの `Assets/` と SDK の `BuiltinAssets/` を索引化し、同じ実行用出力先の `Game.dll` をロードして Script を登録した後、ゲーム側の `Scenes/Startup.scene` を復元する。設定、アセットルート、索引、起動 Scene のいずれかに不備があれば起動を失敗させる。
+
+ゲーム独自のシェーダーは、`#include "Shaders/Common.hlsl"` のように `BuiltinAssets/` 基準で共有 HLSL を参照できる。
 
 Scene・Prefab・Material のファイル参照は従来どおり `.meta` の GUID と Asset ルート相対パスを使う。Scene の保存や不足した `.meta` の作成は、起動したゲームの `Assets/` に対して行う。 [AssetDB](../Asset/AssetDB.md) ・ [Scene の保存と起動](../SceneSystem.md)

@@ -134,8 +134,9 @@ function Invoke-AppCase {
     )
 
     $bin = Join-Path $CaseRoot 'bin'
+    $workingDirectory = Join-Path $CaseRoot 'work'
     $logDirectory = Join-Path $CaseRoot 'Logs'
-    $probeLog = Join-Path $bin 'GameCoreProbe.log'
+    $probeLog = Join-Path $workingDirectory 'GameCoreProbe.log'
     $usesProbe = $CaseName -eq 'core-probe'
     $usesFileLog = $BuildConfiguration -ne 'Shipping'
     $row = [ordered]@{
@@ -150,10 +151,14 @@ function Invoke-AppCase {
     $process = $null
 
     try {
-        # App・DLL・ログはケースごとに分離し、既定の相対パスから Sandbox の Assets を読む。
+        # 実行ファイルの隣に両ルートを置き、別の作業ディレクトリから相対設定を検証する。
         [System.IO.Directory]::CreateDirectory($bin) | Out-Null
+        [System.IO.Directory]::CreateDirectory($workingDirectory) | Out-Null
         $sandboxAssets = Join-Path $repositoryRoot 'Sandbox\Assets'
-        New-Item -ItemType Junction -Path (Join-Path $CaseRoot 'Assets') -Value $sandboxAssets | Out-Null
+        $builtinAssets = Join-Path $repositoryRoot 'BuiltinAssets'
+        New-Item -ItemType Junction -Path (Join-Path $bin 'Assets') -Value $sandboxAssets | Out-Null
+        New-Item -ItemType Junction -Path (Join-Path $bin 'BuiltinAssets') -Value $builtinAssets | Out-Null
+        @('.', '.') | Set-Content -LiteralPath (Join-Path $bin 'HestiaPaths.txt') -Encoding UTF8
         foreach ($file in @('App.exe', 'Engine.dll', 'dxcompiler.dll', 'dxil.dll', 'assimp-vc145-mt.dll')) {
             Copy-Item -LiteralPath (Join-Path $BinaryDirectory $file) -Destination $bin
         }
@@ -170,7 +175,7 @@ function Invoke-AppCase {
         # フレーム完了を待ち、プローブでは EndFrame の記録を確認してから WM_CLOSE を送る。
         $launch = @{
             FilePath = Join-Path $bin 'App.exe'
-            WorkingDirectory = $bin
+            WorkingDirectory = $workingDirectory
             WindowStyle = 'Hidden'
             RedirectStandardOutput = Join-Path $CaseRoot 'stdout.log'
             RedirectStandardError = Join-Path $CaseRoot 'stderr.log'
