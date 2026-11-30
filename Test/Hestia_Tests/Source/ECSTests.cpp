@@ -251,6 +251,46 @@ namespace
         EXPECT_EQ(secondRegistry.Register<Position>("Test::Position"), first);
     }
 
+    TEST_F(ECSFixture, HiddenInspectorFieldRetainsSerializationAccess)
+    {
+        struct SavedSetting
+        {
+            int m_value = 17;
+            SERIALIZE_FIELDS(
+                ("value", &SavedSetting::m_value, Hestia::InspectorFieldMode::HideInspector)
+            )
+        };
+
+        const auto type = m_registry.Register<SavedSetting>("Test::SavedSetting");
+        ASSERT_TRUE(type);
+        const auto* info = m_registry.GetInfo(*type);
+        ASSERT_NE(info, nullptr);
+        ASSERT_EQ(info->serializeFields.size(), 1u);
+        const auto& field = info->serializeFields.front();
+        EXPECT_EQ(field.inspectorMode, Hestia::InspectorFieldMode::HideInspector);
+
+        const std::array types{
+            *m_registry.GetId<Hestia::Name>(),
+            *m_registry.GetId<Hestia::Tag>(),
+            *m_registry.GetId<Hestia::Layer>(),
+            *m_registry.GetId<Hestia::Transform>(),
+            *m_registry.GetId<Hestia::TransformCache>(),
+            *m_registry.GetId<Hestia::TransformHierarchy>(),
+            *type
+        };
+        const auto entity = m_world.CreateEntity(types);
+        ASSERT_TRUE(entity.IsValid());
+        auto* component = m_world.GetComponent<SavedSetting>(entity);
+        ASSERT_NE(component, nullptr);
+
+        // 表示を隠したフィールドにも保存用の読み書きが登録される
+        const auto saved = field.read(component, entity);
+        EXPECT_EQ(saved, (Hestia::SerializedValue{ int64_t{ 17 } }));
+        component->m_value = 0;
+        ASSERT_TRUE(field.write(component, entity, saved));
+        EXPECT_EQ(component->m_value, 17);
+    }
+
     TEST(ECSSystem, InitializesDefaultsAndCanFinalizeMoreThanOnce)
     {
         Hestia::ECSSystem system;

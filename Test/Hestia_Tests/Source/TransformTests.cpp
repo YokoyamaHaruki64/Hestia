@@ -249,6 +249,46 @@ namespace
         ExpectFinite(child.GetWorldMatrix());
     }
 
+    TEST_F(TransformTests, InspectorPositionUsesWorldAndPersistsLocal)
+    {
+        Transform parent = Create();
+        const auto handle = ECSSystem::CreateEntity();
+        Transform child = World::GetProcess<Transform>(handle);
+        ASSERT_TRUE(parent.SetLocalPosition({ 10, 0, 0 }));
+        ASSERT_TRUE(child.SetLocalPosition({ 2, 0, 0 }));
+        ASSERT_TRUE(child.SetParent(parent, ParentMode::KeepLocal));
+
+        const auto& registry = *ECSSystem::GetRegistry();
+        const auto type = registry.GetId<Hestia::Transform>();
+        ASSERT_TRUE(type);
+        const auto& info = *registry.GetInfo(*type);
+        const auto field = std::ranges::find(info.serializeFields, "position", &Hestia::SerializeFieldDescriptor::name);
+        ASSERT_NE(field, info.serializeFields.end());
+        EXPECT_EQ(field->inspectorMode, Hestia::InspectorFieldMode::Editable);
+        auto* component = ECSSystem::GetComponent<Hestia::Transform>(handle);
+        ASSERT_NE(component, nullptr);
+        const auto localBefore = field->read(component, handle);
+        EXPECT_EQ(field->ReadForInspector(component, handle),
+            Hestia::SerializeDetail::ToSerializedValue(Vector3{ 12, 0, 0 }));
+
+        ASSERT_TRUE(field->WriteForInspector(component, handle,
+            Hestia::SerializeDetail::ToSerializedValue(Vector3{ 26, 0, 0 })));
+        ExpectVector(child.GetWorldPosition(), { 26, 0, 0 });
+        const auto saved = ECSSystem::SaveEntity(handle);
+        ASSERT_TRUE(saved);
+        const auto entry = std::ranges::find(saved->m_components, info.name, &Hestia::SerializedComponent::m_typeName);
+        ASSERT_NE(entry, saved->m_components.end());
+        ASSERT_TRUE(entry->m_fields.contains("position"));
+        EXPECT_EQ(entry->m_fields.at("position"), Hestia::SerializeDetail::ToSerializedValue(Vector3{ 16, 0, 0 }));
+
+        // 親が移動した後も、履歴は記録した Local 値をそのまま適用できる
+        ASSERT_TRUE(parent.SetLocalPosition({ 20, 0, 0 }));
+        ASSERT_TRUE(field->write(component, handle, localBefore));
+        ExpectVector(child.GetWorldPosition(), { 22, 0, 0 });
+        ASSERT_TRUE(field->write(component, handle, entry->m_fields.at("position")));
+        ExpectVector(child.GetWorldPosition(), { 36, 0, 0 });
+    }
+
     TEST_F(TransformTests, WorldPositionSolvesAParentContainingShear)
     {
         RecordProperty("target", "Transform::SetWorldPosition / parent linear solve");

@@ -162,15 +162,47 @@ namespace Hestia
         }
     }
 
-    /// @brief 保存フィールドのキー・値型・読み書き操作
+    /// @brief 保存フィールドを Inspector でどう扱うかを指定する
+    enum class InspectorFieldMode { ReadOnly, Editable, HideInspector };
+
+    /// @brief 保存用の操作とは別に Inspector から使う Getter と Setter
+    template<class Value>
+    struct InspectorAccess
+    {
+        Value (*get)(EntityHandle) = nullptr;
+        bool (*set)(EntityHandle, const Value&) = nullptr;
+    };
+
+    template<class Value>
+    InspectorAccess(Value (*)(EntityHandle), bool (*)(EntityHandle, const Value&)) -> InspectorAccess<Value>;
+
+    /// @brief 保存フィールドのキー・値型・読み書き操作と Inspector 設定
     /// @note 呼び出し中だけ、同じ生存Entityの登録済みComponentとHandleを借用する
     struct SerializeFieldDescriptor
     {
+        using Reader = std::function<SerializedValue(const void*, EntityHandle)>;
+        using Writer = std::function<bool(void*, EntityHandle, const SerializedValue&)>;
+
         std::string_view name;
         std::type_index valueType;
-        std::function<SerializedValue(const void*, EntityHandle)> read;
+        Reader read;
         bool (*accepts)(const SerializedValue&);
-        std::function<bool(void*, EntityHandle, const SerializedValue&)> write;
+        Writer write;
+        InspectorFieldMode inspectorMode = InspectorFieldMode::ReadOnly;
+        Reader inspectorRead{};
+        Writer inspectorWrite{};
+
+        /// @brief Inspector の専用 Getter があれば、表示する値をそこから取得する
+        SerializedValue ReadForInspector(const void* component, EntityHandle entity) const
+        {
+            return (inspectorRead ? inspectorRead : read)(component, entity);
+        }
+
+        /// @brief Inspector の専用 Setter があれば、入力値をそこへ渡す
+        bool WriteForInspector(void* component, EntityHandle entity, const SerializedValue& value) const
+        {
+            return (inspectorWrite ? inspectorWrite : write)(component, entity, value);
+        }
     };
 
     /// @brief SerializeFieldDescriptorを1個作るラムダをフィールドごとに保持する
@@ -183,9 +215,10 @@ namespace Hestia
 
         /// @brief メンバポインタから読み書き操作を作る
         template<class Component, class Value>
-        constexpr auto operator()(std::string_view name, Value Component::* member) const
+        constexpr auto operator()(std::string_view name, Value Component::* member,
+            InspectorFieldMode mode = InspectorFieldMode::ReadOnly) const
         {
-            return Append([name, member]
+            return Append([name, member, mode]
             {
                 return SerializeFieldDescriptor{
                     name, typeid(Value),
@@ -202,7 +235,8 @@ namespace Hestia
 
                         static_cast<Component*>(component)->*member = std::move(*typed);
                         return true;
-                    }
+                    },
+                    mode
                 };
             });
         }
@@ -210,24 +244,54 @@ namespace Hestia
         /// @brief EntityHandleを取る既存のGetterとSetterを読み書きに使う
         template<class Value>
         constexpr auto operator()(std::string_view name, Value (*get)(EntityHandle),
-            bool (*set)(EntityHandle, const Value&)) const
+            bool (*set)(EntityHandle, const Value&), InspectorFieldMode mode = InspectorFieldMode::ReadOnly,
+            InspectorAccess<Value> inspector = {}) const
         {
-            return Append([name, get, set]
+            return Append([name, get, set, mode, inspector]
             {
-                return SerializeFieldDescriptor{
-                    name, typeid(Value),
-                    [get](const void*, EntityHandle entity) { return SerializeDetail::ToSerializedValue(get(entity)); },
+                // 保存と Inspector で同じ値変換を行い、アクセス先だけを切り替える
+                auto field = SerializeFieldDescriptor{
+                    name, typeid(Value), MakeReader(get),
                     [](const SerializedValue& value) { return SerializeDetail::FromSerializedValue<Value>(value).has_value(); },
-                    [set](void*, EntityHandle entity, const SerializedValue& value)
-                    {
-                        const auto typed = SerializeDetail::FromSerializedValue<Value>(value);
-                        return typed && set(entity, *typed);
-                    }
+                    MakeWriter(set), mode
                 };
+                if (inspector.get != nullptr && inspector.set != nullptr)
+                {
+                    field.inspectorRead = MakeReader(inspector.get);
+                    field.inspectorWrite = MakeWriter(inspector.set);
+                }
+                return field;
             });
         }
 
+        /// @brief Inspector 専用の読み書きでフィールドの編集を許可する
+        template<class Value>
+        constexpr auto operator()(std::string_view name, Value (*get)(EntityHandle),
+            bool (*set)(EntityHandle, const Value&), InspectorAccess<Value> inspector) const
+        {
+            return (*this)(name, get, set, InspectorFieldMode::Editable, inspector);
+        }
+
     private:
+        template<class Value>
+        static auto MakeReader(Value (*get)(EntityHandle))
+        {
+            return [get](const void*, EntityHandle entity)
+            {
+                return SerializeDetail::ToSerializedValue(get(entity));
+            };
+        }
+
+        template<class Value>
+        static auto MakeWriter(bool (*set)(EntityHandle, const Value&))
+        {
+            return [set](void*, EntityHandle entity, const SerializedValue& value)
+            {
+                const auto typed = SerializeDetail::FromSerializedValue<Value>(value);
+                return typed && set(entity, *typed);
+            };
+        }
+
         template<class Field>
         constexpr auto Append(Field field) const
         {
