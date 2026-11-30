@@ -15,11 +15,14 @@
 
 #include <algorithm>
 #include <exception>
+#include <utility>
 
 #include "imgui.h"
 #include "backends/imgui_impl_dx12.h"
 #include "backends/imgui_impl_win32.h"
 #include "implot.h"
+#include "ECS/ECSSystem.h"
+#include "Input/InputSystem.h"
 #include "Log/Logger.h"
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(
@@ -79,6 +82,7 @@ namespace Hestia
 
     void Editor::Finalize()
     {
+        ResetWorld();
         if (!m_imgui)
             return;
 
@@ -110,8 +114,17 @@ namespace Hestia
         ImGui_ImplWin32_NewFrame();
         ImGui::NewFrame();
         ImGui::DockSpaceOverViewport(0, nullptr, ImGuiDockNodeFlags_PassthruCentralNode);
+        // 前フレームに破棄された Entity の選択を解除してから、Hierarchy の入力を描画へ反映する
+        if (m_selectedEntity.IsValid() && ECSSystem::GetLiveEntitySlot(m_selectedEntity) == nullptr)
+            m_selectedEntity = {};
+        m_hierarchy.Draw(m_selectedEntity, m_commands);
+        m_inspector.Draw(m_selectedEntity, m_commands);
         ShowPerformanceWindow();
         ImGui::Render();
+
+        // メッセージ配送とゲームの更新に、今フレームの入力所有を引き継ぐ
+        const auto& io = ImGui::GetIO();
+        InputSystem::SetEditorCapture(io.WantCaptureMouse, io.WantCaptureKeyboard);
 
         // Scene の色ターゲット上に重ねる。Scene の描画記録はこの前に終えている
         ID3D12DescriptorHeap* heaps[] = { m_srvHeap.Get() };
@@ -123,6 +136,23 @@ namespace Hestia
     {
         ImGui::UpdatePlatformWindows();
         ImGui::RenderPlatformWindowsDefault();
+    }
+
+    void Editor::ApplyPendingCommands()
+    {
+        m_commands.ApplyPending();
+    }
+
+    void Editor::ResetWorld()
+    {
+        m_selectedEntity = {};
+        m_inspector.Reset();
+        m_commands.Reset();
+    }
+
+    void Editor::EnqueueCommand(std::unique_ptr<IEditorCommand> command, std::string name)
+    {
+        m_commands.Enqueue(std::move(command), std::move(name));
     }
 
     void Editor::ShowPerformanceWindow()

@@ -1,0 +1,166 @@
+﻿/*=============================================================================
+
+ File   : EditorCommands.h
+ Desc   : Editor の変更要求と Undo／Redo の履歴を管理する。
+
+------------------------------------------------------------------------------
+
+ Date   : 2026/11/30
+ Author : Yokoyama Haruki
+
+=============================================================================*/
+
+#ifndef _EDITOR_COMMANDS_H_
+#define _EDITOR_COMMANDS_H_
+
+#include <functional>
+#include <memory>
+#include <optional>
+#include <string>
+#include <variant>
+#include <vector>
+
+#include "ECS/ComponentRegistry.h"
+
+namespace Hestia
+{
+    /// @brief World への適用と履歴の処理結果
+    enum class EditorCommandResult
+    {
+        Applied,
+        NoChange,
+        Rejected,
+        Expired
+    };
+
+    /// @brief Editor が実行キューと履歴で所有する可逆操作
+    class IEditorCommand
+    {
+    public:
+        virtual ~IEditorCommand() = default;
+
+        /// @brief 対象と入力を確認し、変更を初回適用する
+        virtual EditorCommandResult Execute() = 0;
+        /// @brief 対象と現在値を確認し、記録した変更前の状態へ戻す
+        virtual EditorCommandResult Undo() = 0;
+        /// @brief 対象と現在値を確認し、記録した変更後の状態を適用する
+        virtual EditorCommandResult Redo() = 0;
+    };
+
+    /// @brief Component の登録済みフィールドを変更する
+    class SetComponentFieldCmd final : public IEditorCommand
+    {
+    public:
+        /// @brief 編集対象と Inspector で入力された値を保持する
+        SetComponentFieldCmd(EntityHandle entity, ComponentTypeId componentType, std::size_t fieldIndex,
+            SerializedValue value);
+        EditorCommandResult Execute() override;
+        EditorCommandResult Undo() override;
+        EditorCommandResult Redo() override;
+
+    private:
+        friend class EditorCommandHistory;
+
+        enum class FieldChange { FirstEdit, ContinueEdit, Undo, Redo };
+
+        EditorCommandResult Continue(const SetComponentFieldCmd& next);
+        bool HasChange() const;
+        EditorCommandResult ApplyValue(const SerializedValue& value, const SerializedValue* expected,
+            FieldChange change);
+
+        EntityHandle m_entity;
+        ComponentTypeId m_componentType;
+        std::size_t m_fieldIndex;
+        SerializedValue m_after;
+        std::optional<SerializedValue> m_before;
+    };
+
+    /// @brief Entity 本体の Active を通常の通知経路で変更する
+    class SetEntityActiveCmd final : public IEditorCommand
+    {
+    public:
+        /// @brief 対象 Entity と入力された Active を保持する
+        SetEntityActiveCmd(EntityHandle entity, bool active);
+        EditorCommandResult Execute() override;
+        EditorCommandResult Undo() override;
+        EditorCommandResult Redo() override;
+
+    private:
+        std::optional<bool> ReadActive() const;
+        EditorCommandResult WriteActive(bool current, bool value);
+
+        EntityHandle m_entity;
+        bool m_after;
+        std::optional<bool> m_before;
+    };
+
+    /// @brief ラムダが保持する状態を使って可逆操作を実行する
+    class LambdaEditorCommand final : public IEditorCommand
+    {
+    public:
+        using Action = std::function<EditorCommandResult()>;
+
+        /// @brief 各操作を担当する 3 つのラムダを所有する
+        /// @param execute 変更を初めて適用する処理
+        /// @param undo 記録しておいた変更前の状態に戻す処理
+        /// @param redo 記録しておいた変更後の状態を適用する処理
+        LambdaEditorCommand(Action execute, Action undo, Action redo);
+        EditorCommandResult Execute() override;
+        EditorCommandResult Undo() override;
+        EditorCommandResult Redo() override;
+
+    private:
+        Action m_execute;
+        Action m_undo;
+        Action m_redo;
+    };
+
+    /// @brief 操作のキューと現在の World に対する履歴を所有する
+    class EditorCommandHistory
+    {
+    public:
+        /// @brief コマンドの所有権を受け取り、実行を予約する
+        /// @param command 次の反映時点で実行する操作
+        /// @param name 失効や適用拒否の通知に添える操作名
+        void Enqueue(std::unique_ptr<IEditorCommand> command, std::string name = {});
+        /// @brief フィールド変更を積む。非 0 の dragId は同一ドラッグ内で共通
+        void EnqueueFieldEdit(std::unique_ptr<SetComponentFieldCmd> command, std::size_t dragId);
+        /// @brief Undo を予約する
+        void RequestUndo();
+        /// @brief Redo を予約する
+        void RequestRedo();
+        /// @brief World の読み取り終了後に保留キューを順に処理する
+        void ApplyPending();
+        /// @brief 現在の World に対する要求と履歴を破棄する
+        void Reset();
+
+        bool CanUndo() const noexcept { return !m_undo.empty(); }
+        bool CanRedo() const noexcept { return !m_redo.empty(); }
+        const std::string& GetStatus() const noexcept { return m_status; }
+
+    private:
+        struct Entry
+        {
+            std::unique_ptr<IEditorCommand> m_command;
+            std::size_t m_dragId = 0;
+            std::string m_name;
+        };
+
+        struct UndoRequest {};
+        struct RedoRequest {};
+        using Request = std::variant<Entry, UndoRequest, RedoRequest>;
+
+        void Execute(Entry entry);
+        void MoveHistory(bool undo);
+        void ShowResult(EditorCommandResult result, const std::string& name);
+
+        std::vector<Request> m_pending;
+        std::vector<Entry> m_undo;
+        std::vector<Entry> m_redo;
+        std::size_t m_dragId = 0;
+        std::size_t m_interruptedDragId = 0;
+        std::string m_status;
+    };
+}
+
+#endif // _EDITOR_COMMANDS_H_

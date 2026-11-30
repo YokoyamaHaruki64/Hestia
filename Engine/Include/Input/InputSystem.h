@@ -41,6 +41,12 @@ namespace Hestia
         static bool MouseHook(HWND window, UINT message, WPARAM wParam, LPARAM lParam, LRESULT& result) noexcept;
         /// @brief 現フレームの押下・解放の遷移とマウスの移動・スクロール量をクリアする。
         static void EndFrame() noexcept;
+#if HESTIA_EDITOR
+        /// @brief ImGui が操作中のデバイスをゲーム入力から外す
+        /// @param mouse Editor がマウスを使っている場合は true
+        /// @param keyboard Editor がキーボードを使っている場合は true
+        static void SetEditorCapture(bool mouse, bool keyboard) noexcept;
+#endif
         /// @brief GameRuntime へ渡す入力 API テーブルを取得する。
         static const InputAPI& GetAPI() noexcept;
 
@@ -94,6 +100,8 @@ namespace Hestia
         static bool s_cursorVisible;
         static bool s_hasFocus;
         static bool s_cursorClipped;
+        static bool s_editorCapturesMouse;
+        static bool s_editorCapturesKeyboard;
     };
 }
 

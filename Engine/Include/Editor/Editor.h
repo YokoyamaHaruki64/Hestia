@@ -14,11 +14,14 @@
 #define _EDITOR_H_
 
 #include <array>
+#include <memory>
+#include <string>
 
 #include "Utility/Include/WindowsHeaders.h"
 #include <d3d12.h>
 #include <wrl/client.h>
 
+#include "Editor/EditorWindows.h"
 #include "Editor/Profiler.h"
 
 struct ImGuiContext;
@@ -42,6 +45,13 @@ namespace Hestia
         void Render(ID3D12GraphicsCommandList* commandList);
         void RenderPlatformWindows();
 
+        /// @brief パネルの読み取り終了後に操作を World へ反映する
+        void ApplyPendingCommands();
+        /// @brief Scene の再構築・終了時に選択と履歴を破棄する
+        void ResetWorld();
+        /// @brief 可逆操作を現在の World に対して予約する
+        void EnqueueCommand(std::unique_ptr<IEditorCommand> command, std::string name = {});
+
     private:
         static void AllocateSrv(ImGui_ImplDX12_InitInfo* info, D3D12_CPU_DESCRIPTOR_HANDLE* cpu,
             D3D12_GPU_DESCRIPTOR_HANDLE* gpu);
@@ -57,6 +67,10 @@ namespace Hestia
         ImGuiContext* m_imgui = nullptr;
         ImPlotContext* m_implot = nullptr;
         std::array<bool, Profiler::SECTION_COUNT> m_visibleSeries{};
+        EntityHandle m_selectedEntity;
+        HierarchyWindow m_hierarchy;
+        InspectorWindow m_inspector;
+        EditorCommandHistory m_commands;
     };
 }
 

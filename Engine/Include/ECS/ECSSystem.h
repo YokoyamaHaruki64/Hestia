@@ -104,6 +104,13 @@ namespace Hestia
         /// @note 構造変更でポインタは無効になるため、長期保持にはHandleを使う
         static Entity* GetEntity(EntityHandle handle) noexcept;
 
+#if HESTIA_EDITOR
+        /// @brief 生存 Entity の現在行を Editor の走査・フィールド操作中だけ借用する
+        /// @param handle 対象 Entity
+        /// @return 破棄予約済み、生成待ち、無効 Handle の場合は nullptr
+        static const EntitySlot* GetLiveEntitySlot(EntityHandle handle) noexcept;
+#endif
+
         /// @brief 生存中のEntityからComponent構成と保存フィールドを取得する
         /// @param handle 現在のWorld内の対象Entity
         /// @return 取得したスナップショット。対象が無効か参照できない場合は空

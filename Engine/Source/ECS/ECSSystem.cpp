@@ -315,6 +315,14 @@ namespace Hestia
         return scripts;
     }
 
+#if HESTIA_EDITOR
+    const EntitySlot* ECSSystem::GetLiveEntitySlot(EntityHandle handle) noexcept
+    {
+        const auto* slot = s_instance == nullptr ? nullptr : s_instance->m_world.FindAliveSlot(handle);
+        return slot != nullptr && !slot->m_chunk->GetEntity(slot->m_row)->IsDestroy() ? slot : nullptr;
+    }
+#endif
+
     std::vector<const Archetype*> ECSSystem::QueryArchetypes(std::span<const ComponentTypeId> required)
     {
         return s_instance ? s_instance->m_world.QueryArchetypes(required) : std::vector<const Archetype*>{};

@@ -9,14 +9,13 @@ PrefabはEntityの親子関係、各EntityのComponent構成、復元するフ�
 ```cpp
 // Name の宣言内
 SERIALIZE_FIELDS(
-    ("value", &Name::m_value)
+    ("value", &Name::m_value, InspectorFieldMode::Editable)
 )
 
-// Transform の宣言内
+// Transform の position の宣言
 SERIALIZE_FIELDS(
-    ("position", &TransformAPIImpl::GetLocalPosition, &TransformAPIImpl::SetLocalPosition)
-    ("rotation", &TransformAPIImpl::GetLocalRotation, &TransformAPIImpl::SetLocalRotation)
-    ("scale",    &TransformAPIImpl::GetLocalScale,    &TransformAPIImpl::SetLocalScale)
+    ("position", &TransformAPIImpl::GetLocalPosition, &TransformAPIImpl::SetLocalPosition,
+        InspectorAccess{ &TransformAPIImpl::GetWorldPosition, &TransformAPIImpl::SetWorldPosition })
 )
 ```
 
@@ -27,9 +26,11 @@ SERIALIZE_FIELDS(
 
 マクロはフィールド一覧を返す `static constexpr SerializeFields()` に展開する。各項目は一覧を組み立てる連続した `operator()` 呼び出しとし、Component登録時に `requires` で関数の有無を確認する。Registryはキー、型、読み書き操作をComponent型ごとに保持する。登録と呼び出しは2つの宣言形式で共通化する。
 
-例えば `Transform` のSetterは既存のLocal TRS操作を通る。更新時は他のTRS要素を維持し、Local行列と子孫のWorld行列を無効化する。上の例で参照している `TransformAPIImpl` の関数は現状privateかつEngine内部にあるため、実装時はEngine内部での宣言とアクセス権を揃える。 [Transformの更新契約](../Transform.md) ・ [現行API](../../../Engine/Include/API/ECSProcess/TransformAPI.h)
+Inspector での扱いは末尾の引数で指定できる。`InspectorFieldMode::ReadOnly` が既定で、`Editable` は保存と同じ読み書きを使い、`HideInspector` は表示対象から外す。`InspectorAccess` に同じ値型の Getter と Setter を渡すと、Inspector の表示・編集時にその組を使う。Scene・Prefab の保存と復元は、各宣言のメンバまたは先に指定した Getter と Setter を使う。 [Editor のフィールド編集](../Editor.md#component-フィールド設定)
 
-フィールド情報は型単位で保持する。Componentには関数と宣言を置けるため、各インスタンスのデータサイズとChunk内の配列配置を維持できる。通常のProcessはChunkのComponent列を走査し、Registry経由のフィールド操作は保存・復元や将来のUIで使う。UIで編集できる範囲は別途決め、編集が許可されたフィールドには同じSetterを使う。
+例えば `Transform` は Local TRS を保存し、Inspector からは World TRS を読み書きする。既存の Setter を通じて Local 行列と子孫の World 行列を無効化する。 [Transformの更新契約](../Transform.md) ・ [現行API](../../../Engine/Include/API/ECSProcess/TransformAPI.h)
+
+フィールド情報は型単位で保持する。Componentには関数と宣言を置けるため、各インスタンスのデータサイズとChunk内の配列配置を維持できる。通常のProcessはChunkのComponent列を走査し、Registry経由のフィールド操作は保存・復元とInspectorで使う。
 
 ## メモリ上の保存データ
 

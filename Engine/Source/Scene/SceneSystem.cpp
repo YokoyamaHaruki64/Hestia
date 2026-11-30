@@ -149,8 +149,11 @@ namespace Hestia
         return true;
     }
 
-    bool SceneSystem::CheckScene(const AssetDB& database, const GameRuntimeAPI& runtimeAPI, void* runtime)
+    bool SceneSystem::CheckScene(const AssetDB& database, const GameRuntimeAPI& runtimeAPI, void* runtime,
+        bool* reloaded)
     {
+        if (reloaded != nullptr)
+            *reloaded = false;
         auto path = std::exchange(s_nextScenePath, {});
         if (path.empty())
             return true;
@@ -192,6 +195,8 @@ namespace Hestia
             return fail("Could not commit Script attachments");
 
         s_currentScenePath = std::move(path);
+        if (reloaded != nullptr)
+            *reloaded = true;
         return true;
     }
 }

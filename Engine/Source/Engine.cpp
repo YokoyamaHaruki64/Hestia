@@ -380,6 +380,10 @@ namespace Hestia
 
     void Engine::Finalize()
     {
+#if HESTIA_EDITOR
+        // 特殊操作が保持する値を World と GameRuntime より先に解放する
+        m_editor.ResetWorld();
+#endif
         // Facade の参照先を解放する前に Game を終了する
         UnloadGame();
         SceneSystem::Finalize();
@@ -438,7 +442,8 @@ namespace Hestia
 #if HESTIA_EDITOR
         // メイン HWND の UI が処理した結果は、既存の Engine API を通して App に返す
         const auto editorResult = m_editor.ProcessMessage(hwnd, message, wParam, lParam);
-        if (editorResult != 0)
+        // フォーカスの変更はキャプチャ中も入力状態とカーソル制限を更新する
+        if (editorResult != 0 && message != WM_KILLFOCUS && message != WM_SETFOCUS)
             return { true, editorResult };
 #endif
 
@@ -504,6 +509,10 @@ namespace Hestia
         m_graphics.Render();
         {
             HESTIA_PROFILE_SCOPE(Profiler::Section::FrameEnd);
+#if HESTIA_EDITOR
+            // Editor の走査終了後、Script 通知と Scene 保存までにコマンドを反映する
+            m_editor.ApplyPendingCommands();
+#endif
             // Script の終了処理が済んでから、破棄予約された Entity の実体を解放する
             if (m_gameRuntime != nullptr)
                 m_gameRuntimeAPI->EndFrame(m_gameRuntime);
@@ -513,8 +522,16 @@ namespace Hestia
 
                 // 反映済みWorldを保存してから、保留されたSceneを切り替える
                 SceneSystem::SerializeScene();
-                if (m_gameRuntime && !SceneSystem::CheckScene(m_assets.GetDatabase(), *m_gameRuntimeAPI, m_gameRuntime))
-                    m_applicationAPI.RequestQuit();
+                if (m_gameRuntime)
+                {
+                    bool reloaded = false;
+                    if (!SceneSystem::CheckScene(m_assets.GetDatabase(), *m_gameRuntimeAPI, m_gameRuntime, &reloaded))
+                        m_applicationAPI.RequestQuit();
+#if HESTIA_EDITOR
+                    else if (reloaded)
+                        m_editor.ResetWorld();
+#endif
+                }
             }
 
             // Scene 復元時の OnStart まで現フレームの遷移を参照できるようにする

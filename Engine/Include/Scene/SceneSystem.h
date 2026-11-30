@@ -36,8 +36,10 @@ namespace Hestia
         /// @brief フレーム末尾の反映後に、保留された保存を実行する。
         static bool SerializeScene();
         /// @brief 保留されたSceneを読み、旧Sceneと入れ替える。
+        /// @param reloaded 指定時は、Scene の再構築が完了した場合に true を返す。
         /// @return 要求なし、または復元成功時にtrue。
-        static bool CheckScene(const AssetDB& database, const GameRuntimeAPI& runtimeAPI, void* runtime);
+        static bool CheckScene(const AssetDB& database, const GameRuntimeAPI& runtimeAPI, void* runtime,
+            bool* reloaded = nullptr);
         /// @brief 現在の相対パスから拡張子を除いたファイル名を借用する。
         static std::string_view GetCurrentSceneName() noexcept;
         /// @brief 最後に復元まで完了したSceneのパス。
