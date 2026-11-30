@@ -34,30 +34,9 @@
 
 namespace
 {
-    std::filesystem::path FindRepositoryRoot()
-    {
-        std::array<wchar_t, 32768> modulePath{};
-        const DWORD pathLength = GetModuleFileNameW(
-            nullptr, modulePath.data(), static_cast<DWORD>(modulePath.size()));
-        if (pathLength == 0 || pathLength == modulePath.size())
-            return {};
-
-        std::filesystem::path candidate =
-            std::filesystem::path(modulePath.data()).parent_path();
-        while (!candidate.empty())
-        {
-            if (std::filesystem::exists(candidate / L"Engine" / L"Engine.vcxproj") &&
-                std::filesystem::exists(candidate / L"Assets" / L"Textures" / L"texture_test_2048_rgba.png"))
-                return candidate;
-
-            const auto parent = candidate.parent_path();
-            if (parent == candidate)
-                break;
-            candidate = parent;
-        }
-
-        return {};
-    }
+    const std::filesystem::path SDK_ROOT = HESTIA_SDK_ROOT;
+    const auto TEST_ASSETS_ROOT = SDK_ROOT / "Test" / "Hestia_Tests" / "Assets";
+    const auto BUILTIN_ASSETS_ROOT = SDK_ROOT / "BuiltinAssets";
 
     Hestia::Mesh MakePlane()
     {
@@ -85,11 +64,7 @@ namespace
             : m_originalWorkingDirectory(std::filesystem::current_path()),
               m_instance(GetModuleHandleW(nullptr))
         {
-            const auto repositoryRoot = FindRepositoryRoot();
-            if (repositoryRoot.empty())
-                return;
-
-            std::filesystem::current_path(repositoryRoot / L"Engine");
+            std::filesystem::current_path(SDK_ROOT / "Engine");
 
             WNDCLASSEXW windowClass{};
             windowClass.cbSize = sizeof(windowClass);
@@ -180,9 +155,7 @@ namespace
             ASSERT_TRUE(m_comInitialized || comResult == RPC_E_CHANGED_MODE);
 
             m_originalWorkingDirectory = std::filesystem::current_path();
-            const auto repositoryRoot = FindRepositoryRoot();
-            ASSERT_FALSE(repositoryRoot.empty());
-            std::filesystem::current_path(repositoryRoot / L"Engine");
+            std::filesystem::current_path(SDK_ROOT / "Engine");
             m_time.Initialize();
             m_timeInitialized = true;
 
@@ -213,7 +186,7 @@ namespace
             ASSERT_TRUE(m_graphics.Initialize(m_window, 1600, 900));
             m_graphicsInitialized = true;
 
-            ASSERT_TRUE(m_assets.Initialize(&m_graphics));
+            ASSERT_TRUE(m_assets.Initialize(&m_graphics, TEST_ASSETS_ROOT, BUILTIN_ASSETS_ROOT));
             m_assetsInitialized = true;
             m_assetAPI.Initialize(&m_assets);
             m_assetAPIInitialized = true;
@@ -317,7 +290,7 @@ namespace
         // NORMAL だけを要求する Pass をコンパイルし、Material を通常の Asset として登録
         Hestia::GraphicsSystem graphics;
         Hestia::AssetSystem assets;
-        ASSERT_TRUE(assets.Initialize(&graphics));
+        ASSERT_TRUE(assets.Initialize(&graphics, TEST_ASSETS_ROOT, BUILTIN_ASSETS_ROOT));
         Hestia::ParsedMaterialShader parsed;
         std::string error;
         ASSERT_TRUE(Hestia::ParseMaterialShader(R"(
@@ -452,7 +425,7 @@ MaterialShader "Test/ForwardSubMesh"
         // 提出で使う Material を解決し、Texture は Backend に直接登録した Handle を設定する。
         Hestia::GraphicsSystem graphics;
         Hestia::AssetSystem assets;
-        ASSERT_TRUE(assets.Initialize(&graphics));
+        ASSERT_TRUE(assets.Initialize(&graphics, TEST_ASSETS_ROOT, BUILTIN_ASSETS_ROOT));
         auto* shader = Hestia::AssetSystem::Get(
             Hestia::AssetSystem::Load<Hestia::MaterialShader>("Shaders/MatShaders/Sprite.matsh"));
         ASSERT_NE(shader, nullptr);

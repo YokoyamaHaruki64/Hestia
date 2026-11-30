@@ -720,7 +720,8 @@ namespace
         auto shader = Hestia::MaterialShader::Create("MeshRendererTestShader", {}, 0, {});
         ASSERT_NE(shader, nullptr);
         Hestia::AssetSystem assets;
-        ASSERT_TRUE(assets.Initialize(&graphics));
+        const std::filesystem::path sdkRoot = HESTIA_SDK_ROOT;
+        ASSERT_TRUE(assets.Initialize(&graphics, sdkRoot / "Test" / "Hestia_Tests" / "Assets"));
 
         auto mesh = std::make_unique<Hestia::Mesh>();
         mesh->m_positions = { { { 0.0f, 0.0f, 0.0f } }, { { 1.0f, 0.0f, 0.0f } }, { { 0.0f, 1.0f, 0.0f } } };

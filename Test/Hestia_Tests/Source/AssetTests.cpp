@@ -42,6 +42,10 @@
 
 namespace
 {
+    const std::filesystem::path SDK_ROOT = HESTIA_SDK_ROOT;
+    const auto TEST_ASSETS_ROOT = SDK_ROOT / "Test" / "Hestia_Tests" / "Assets";
+    const auto BUILTIN_ASSETS_ROOT = SDK_ROOT / "BuiltinAssets";
+
     void WriteAssetFile(const std::filesystem::path& path, std::string_view source)
     {
         std::ofstream file(path, std::ios::binary | std::ios::trunc);
@@ -592,7 +596,7 @@ MaterialShader "Tests/Material"
     {
         Hestia::GraphicsSystem graphics;
         Hestia::AssetSystem system;
-        ASSERT_TRUE(system.Initialize(&graphics));
+        ASSERT_TRUE(system.Initialize(&graphics, TEST_ASSETS_ROOT, BUILTIN_ASSETS_ROOT));
 
         EXPECT_FALSE(Hestia::AssetSystem::Register<Hestia::Mesh>(
             "Shaders/MatShaders/Unlit.matsh", new Hestia::Mesh(MakeValidMesh())).IsValid());
@@ -629,7 +633,7 @@ MaterialShader "Tests/Material"
     {
         Hestia::GraphicsSystem graphics;
         Hestia::AssetSystem system;
-        ASSERT_TRUE(system.Initialize(&graphics));
+        ASSERT_TRUE(system.Initialize(&graphics, TEST_ASSETS_ROOT));
 
         EXPECT_FALSE(Hestia::AssetSystem::Register<Hestia::Mesh>(
             "cUbE", new Hestia::Mesh(MakeValidMesh())).IsValid());
@@ -688,16 +692,16 @@ MaterialShader "Tests/Material"
     TEST(AssetSystem, RejectsNullGraphicsAndSecondActiveInstance)
     {
         Hestia::AssetSystem first;
-        EXPECT_FALSE(first.Initialize(nullptr));
+        EXPECT_FALSE(first.Initialize(nullptr, TEST_ASSETS_ROOT));
 
         Hestia::GraphicsSystem graphics;
-        ASSERT_TRUE(first.Initialize(&graphics));
+        ASSERT_TRUE(first.Initialize(&graphics, TEST_ASSETS_ROOT));
 
         Hestia::AssetSystem second;
-        EXPECT_FALSE(second.Initialize(&graphics));
+        EXPECT_FALSE(second.Initialize(&graphics, TEST_ASSETS_ROOT));
 
         first.Finalize();
-        EXPECT_TRUE(second.Initialize(&graphics));
+        EXPECT_TRUE(second.Initialize(&graphics, TEST_ASSETS_ROOT));
         second.Finalize();
     }
 
@@ -706,22 +710,11 @@ MaterialShader "Tests/Material"
     protected:
         void SetUp() override
         {
-            // AssetDB の相対パスを既存のテストランナーと同じ起点で解決
-            m_originalDirectory = std::filesystem::current_path();
-            auto repository = m_originalDirectory;
-            while (!std::filesystem::exists(repository / "Engine" / "Engine.vcxproj"))
-            {
-                const auto parent = repository.parent_path();
-                ASSERT_NE(parent, repository) << "Hestia repository root was not found";
-                repository = parent;
-            }
-            std::filesystem::current_path(repository / "Test");
-
             // GPU を起動せず、ロード時の診断を同期的に確認
             ASSERT_TRUE(m_logStorage.Initialize(16));
             m_logStorage.Open();
             ASSERT_TRUE(m_logger.Initialize(&m_logStorage));
-            ASSERT_TRUE(m_assets.Initialize(&m_graphics));
+            ASSERT_TRUE(m_assets.Initialize(&m_graphics, TEST_ASSETS_ROOT, BUILTIN_ASSETS_ROOT));
         }
 
         void TearDown() override
@@ -736,7 +729,6 @@ MaterialShader "Tests/Material"
                 std::filesystem::remove(m_tempDirectory / "Shader.matsh");
                 std::filesystem::remove(m_tempDirectory);
             }
-            std::filesystem::current_path(m_originalDirectory);
         }
 
         void WriteShaderSource(std::string_view source, std::string& sourcePath)
@@ -783,7 +775,6 @@ MaterialShader "Tests/Material"
         Hestia::AssetSystem m_assets;
         Hestia::LogStorage m_logStorage;
         Hestia::Logger m_logger;
-        std::filesystem::path m_originalDirectory;
         std::filesystem::path m_tempDirectory;
     };
 

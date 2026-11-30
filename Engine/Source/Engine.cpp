@@ -168,7 +168,7 @@ namespace Hestia
         }
         m_graphicsInitialized = true;
 
-        if (!m_assets.Initialize(&m_graphics, m_gameProjectRoot, m_sdkRoot))
+        if (!m_assets.Initialize(&m_graphics, m_gameProjectRoot / "Assets", m_sdkRoot / "BuiltinAssets"))
         {
             Finalize();
             return false;
