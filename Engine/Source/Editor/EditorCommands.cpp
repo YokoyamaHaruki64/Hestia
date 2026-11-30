@@ -16,7 +16,9 @@
 #include <cmath>
 #include <utility>
 
+#include "API/ECSProcess/TransformAPI.h"
 #include "ECS/ECSSystem.h"
+#include "Transform/TransformData.h"
 
 namespace Hestia
 {
@@ -203,6 +205,61 @@ namespace Hestia
         if (!actual)
             return EditorCommandResult::Expired;
         return *actual == value ? EditorCommandResult::Applied : EditorCommandResult::NoChange;
+    }
+
+    ReparentEntityCmd::ReparentEntityCmd(EntityHandle entity, EntityHandle parent)
+        : m_entity(entity), m_parent(parent)
+    {
+    }
+
+    EditorCommandResult ReparentEntityCmd::Execute()
+    {
+        // 現在の親を記録し、付け替える時点での World TRS を維持する
+        const auto previousParent = ReadParent();
+        if (!previousParent)
+            return EditorCommandResult::Expired;
+        if (*previousParent == m_parent)
+            return EditorCommandResult::NoChange;
+        if (!TransformAPIImpl::SetParent(m_entity, m_parent, ParentMode::KeepWorld))
+            return EditorCommandResult::Rejected;
+
+        m_previousParent = previousParent;
+        return EditorCommandResult::Applied;
+    }
+
+    EditorCommandResult ReparentEntityCmd::Undo()
+    {
+        if (!m_previousParent)
+            return EditorCommandResult::Rejected;
+        return RestoreParent(m_parent, *m_previousParent);
+    }
+
+    EditorCommandResult ReparentEntityCmd::Redo()
+    {
+        if (!m_previousParent)
+            return EditorCommandResult::Rejected;
+        return RestoreParent(*m_previousParent, m_parent);
+    }
+
+    std::optional<EntityHandle> ReparentEntityCmd::ReadParent() const
+    {
+        if (ECSSystem::GetLiveEntitySlot(m_entity) == nullptr)
+            return std::nullopt;
+
+        return ECSSystem::GetComponent<const TransformHierarchy>(m_entity)->m_parent;
+    }
+
+    EditorCommandResult ReparentEntityCmd::RestoreParent(EntityHandle expected, EntityHandle parent)
+    {
+        // ゲーム側で親が変わった場合や、復元先の親が消えた場合は履歴を失効させる
+        if (ReadParent() != expected)
+            return EditorCommandResult::Expired;
+        if (parent.IsValid() && ECSSystem::GetLiveEntitySlot(parent) == nullptr)
+            return EditorCommandResult::Expired;
+
+        // 付け替え以降の移動や回転を含め、その瞬間の World TRS を維持する
+        return TransformAPIImpl::SetParent(m_entity, parent, ParentMode::KeepWorld) ?
+            EditorCommandResult::Applied : EditorCommandResult::Rejected;
     }
 
     LambdaEditorCommand::LambdaEditorCommand(Action execute, Action undo, Action redo)

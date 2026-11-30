@@ -14,6 +14,7 @@
 #include "Editor/EditorWindows.h"
 
 #include <algorithm>
+#include <cstring>
 #include <memory>
 #include <numbers>
 #include <type_traits>
@@ -30,6 +31,8 @@ namespace Hestia
 {
     namespace
     {
+        constexpr char ENTITY_PAYLOAD_TYPE[] = "HestiaHierarchyEntity";
+
         void DrawHistoryShortcuts(EditorCommandHistory& commands)
         {
             // テキスト編集の Undo は ImGui の入力欄に任せる
@@ -84,9 +87,13 @@ namespace Hestia
         if (ImGui::Begin("Hierarchy"))
         {
             DrawHistoryShortcuts(commands);
+            // スクロール範囲の外にルートのドロップ先を表示する
             const auto scene = SceneSystem::GetCurrentSceneName();
-            if (!scene.empty())
-                ImGui::TextUnformatted(scene.data(), scene.data() + scene.size());
+            if (scene.empty())
+                ImGui::TextUnformatted("Scene Root");
+            else
+                ImGui::Text("Scene Root (%.*s)", static_cast<int>(scene.size()), scene.data());
+            AcceptParentDrop({}, commands);
 
             // 現フレームのルートだけを収集し、展開された子を描画時に辿る
             m_roots.clear();
@@ -116,7 +123,7 @@ namespace Hestia
             {
                 DrawHistoryShortcuts(commands);
                 for (const auto root : m_roots)
-                    DrawNode(root, selected);
+                    DrawNode(root, selected, commands);
                 if (ImGui::IsWindowHovered() && !ImGui::IsAnyItemHovered() &&
                     ImGui::IsMouseClicked(ImGuiMouseButton_Left))
                     selected = {};
@@ -126,7 +133,7 @@ namespace Hestia
         ImGui::End();
     }
 
-    void HierarchyWindow::DrawNode(EntityHandle handle, EntityHandle& selected)
+    void HierarchyWindow::DrawNode(EntityHandle handle, EntityHandle& selected, EditorCommandHistory& commands)
     {
         const auto* entity = ECSSystem::GetEntity(handle);
         if (entity == nullptr || entity->IsDestroy())
@@ -151,14 +158,45 @@ namespace Hestia
         if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen())
             selected = handle;
 
+        // ツリーの走査が終わるまで World を変更せず、Handle だけを渡す
+        AcceptParentDrop(handle, commands);
+        if (ImGui::BeginDragDropSource())
+        {
+            ImGui::SetDragDropPayload(ENTITY_PAYLOAD_TYPE, &handle, sizeof(handle));
+            ImGui::TextUnformatted(name.empty() ? "(Unnamed)" : name.c_str());
+            ImGui::EndDragDropSource();
+        }
+        if (hierarchy.m_parent.IsValid() && ImGui::BeginPopupContextItem("##EntityActions"))
+        {
+            if (ImGui::MenuItem("Move to Root"))
+                commands.Enqueue(std::make_unique<ReparentEntityCmd>(handle, EntityHandle{}), "Move to Root");
+            ImGui::EndPopup();
+        }
+
         if (open)
         {
             for (const auto child : hierarchy.m_children)
-                DrawNode(child, selected);
+                DrawNode(child, selected, commands);
             ImGui::TreePop();
         }
         ImGui::PopID();
         ImGui::PopID();
+    }
+
+    void HierarchyWindow::AcceptParentDrop(EntityHandle parent, EditorCommandHistory& commands)
+    {
+        if (!ImGui::BeginDragDropTarget())
+            return;
+
+        // ImGui が保持するバイト列から Handle を取り出し、ドロップを予約する
+        const auto* payload = ImGui::AcceptDragDropPayload(ENTITY_PAYLOAD_TYPE);
+        if (payload != nullptr && payload->DataSize == sizeof(EntityHandle))
+        {
+            EntityHandle child;
+            std::memcpy(&child, payload->Data, sizeof(child));
+            commands.Enqueue(std::make_unique<ReparentEntityCmd>(child, parent), "Change Parent");
+        }
+        ImGui::EndDragDropTarget();
     }
 
     void InspectorWindow::Draw(EntityHandle entity, EditorCommandHistory& commands)

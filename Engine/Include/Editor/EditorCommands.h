@@ -94,6 +94,27 @@ namespace Hestia
         std::optional<bool> m_before;
     };
 
+    /// @brief World TRS を維持して Hierarchy の親を変更する
+    class ReparentEntityCmd final : public IEditorCommand
+    {
+    public:
+        /// @brief 親の付け替えを準備する。空の parent はルートへの移動を表す
+        /// @param entity 移動する Entity
+        /// @param parent 設定する親
+        ReparentEntityCmd(EntityHandle entity, EntityHandle parent);
+        EditorCommandResult Execute() override;
+        EditorCommandResult Undo() override;
+        EditorCommandResult Redo() override;
+
+    private:
+        std::optional<EntityHandle> ReadParent() const;
+        EditorCommandResult RestoreParent(EntityHandle expected, EntityHandle parent);
+
+        EntityHandle m_entity;
+        EntityHandle m_parent;
+        std::optional<EntityHandle> m_previousParent;
+    };
+
     /// @brief ラムダが保持する状態を使って可逆操作を実行する
     class LambdaEditorCommand final : public IEditorCommand
     {

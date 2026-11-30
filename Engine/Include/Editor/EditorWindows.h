@@ -30,7 +30,8 @@ namespace Hestia
         void Draw(EntityHandle& selected, EditorCommandHistory& commands);
 
     private:
-        void DrawNode(EntityHandle entity, EntityHandle& selected);
+        void DrawNode(EntityHandle entity, EntityHandle& selected, EditorCommandHistory& commands);
+        void AcceptParentDrop(EntityHandle parent, EditorCommandHistory& commands);
 
         std::vector<EntityHandle> m_roots;
     };
