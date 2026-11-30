@@ -12,6 +12,7 @@
 
 #include "pch.h"
 #include "Engine.h"
+#include "Editor/Profiler.h"
 
 #include <filesystem>
 #include <fstream>
@@ -160,8 +161,16 @@ namespace Hestia
 
         m_time.Initialize();
         m_timeInitialized = true;
+#if HESTIA_EDITOR
+        Profiler::Reset();
+#endif
 
-        if (!m_graphics.Initialize(window, 1600, 900))
+#if HESTIA_EDITOR
+        const bool graphicsReady = m_graphics.Initialize(window, 1600, 900, &m_editor);
+#else
+        const bool graphicsReady = m_graphics.Initialize(window, 1600, 900);
+#endif
+        if (!graphicsReady)
         {
             Finalize();
             return false;
@@ -426,6 +435,13 @@ namespace Hestia
 
     WindowMessageResult Engine::ProcessMessage(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
     {
+#if HESTIA_EDITOR
+        // メイン HWND の UI が処理した結果は、既存の Engine API を通して App に返す
+        const auto editorResult = m_editor.ProcessMessage(hwnd, message, wParam, lParam);
+        if (editorResult != 0)
+            return { true, editorResult };
+#endif
+
         InputSystem::KeyboardHook(message, wParam, lParam);
         WindowMessageResult result;
         result.m_handled = InputSystem::MouseHook(hwnd, message, wParam, lParam, result.m_value);
@@ -436,6 +452,7 @@ namespace Hestia
     {
         if (m_timeInitialized)
         {
+            HESTIA_PROFILE_SCOPE(Profiler::Section::FixedUpdate);
             m_time.UpdateFixed(deltaTime);
             if (m_ecsInitialized)
                 ECSSystem::Run(ECSProcessPhase::FixedUpdate);
@@ -449,55 +466,62 @@ namespace Hestia
         if (!m_graphicsInitialized || !m_timeInitialized)
             return;
 
+#if HESTIA_EDITOR
+        // App の開始間隔は、描画・待機を終えた前フレームに対応する
+        Profiler::PublishPreviousFrame(deltaTime);
+#endif
         m_time.Update(deltaTime);
 
-#if HESTIA_DEVELOPMENT
-        auto start = std::chrono::high_resolution_clock::now();
-#endif
         if (m_ecsInitialized)
         {
             // phase順にProcessを実行し、各phase内は登録順を維持する
-            ECSSystem::Run(ECSProcessPhase::FrameBegin);
-            ECSSystem::Run(ECSProcessPhase::Update);
+            {
+                HESTIA_PROFILE_SCOPE(Profiler::Section::ECS);
+                ECSSystem::Run(ECSProcessPhase::FrameBegin);
+                ECSSystem::Run(ECSProcessPhase::Update);
+            }
             if (m_gameRuntime != nullptr)
+            {
+                HESTIA_PROFILE_SCOPE(Profiler::Section::Script);
                 m_gameRuntimeAPI->Update(m_gameRuntime);
-            ECSSystem::Run(ECSProcessPhase::LateUpdate);
+            }
+            {
+                HESTIA_PROFILE_SCOPE(Profiler::Section::ECS);
+                ECSSystem::Run(ECSProcessPhase::LateUpdate);
+            }
             if (m_gameRuntime != nullptr)
+            {
+                HESTIA_PROFILE_SCOPE(Profiler::Section::Script);
                 m_gameRuntimeAPI->LateUpdate(m_gameRuntime);
-            ECSSystem::Run(ECSProcessPhase::PreRender);
+            }
+            {
+                HESTIA_PROFILE_SCOPE(Profiler::Section::ECS);
+                ECSSystem::Run(ECSProcessPhase::PreRender);
+            }
         }
-#if HESTIA_DEVELOPMENT
-        auto end = std::chrono::high_resolution_clock::now();
-        auto duration = std::chrono::duration_cast<std::chrono::microseconds>(end - start);
-        Logger::Log("FrameExecute: DeltaTime= " + std::to_string(TimeSystem::DeltaTime()));
-        OutputDebugString((L"FPS = " + std::to_wstring(static_cast<int>(1.0f / TimeSystem::DeltaTime())) + L"\n").c_str());
-        OutputDebugString((L"Process Time = " + std::to_wstring(duration.count()) + L" us\n").c_str());
-        start = std::chrono::high_resolution_clock::now();
-#endif
 
         // PreRenderで収集した描画提出を記録
         m_graphics.Render();
-#if HESTIA_DEVELOPMENT
-        end = std::chrono::high_resolution_clock::now();
-        duration = std::chrono::duration_cast<std::chrono::microseconds>(end - start
-        );
-        OutputDebugString((L"Render Time = " + std::to_wstring(duration.count()) + L" us\n").c_str());
-#endif
-
-        // Script の終了処理が済んでから、破棄予約された Entity の実体を解放する
-        if (m_gameRuntime != nullptr)
-            m_gameRuntimeAPI->EndFrame(m_gameRuntime);
-        if (m_ecsInitialized)
         {
-            ECSSystem::EndFrame();
+            HESTIA_PROFILE_SCOPE(Profiler::Section::FrameEnd);
+            // Script の終了処理が済んでから、破棄予約された Entity の実体を解放する
+            if (m_gameRuntime != nullptr)
+                m_gameRuntimeAPI->EndFrame(m_gameRuntime);
+            if (m_ecsInitialized)
+            {
+                ECSSystem::EndFrame();
 
-            // 反映済みWorldを保存してから、保留されたSceneを切り替える
-            SceneSystem::SerializeScene();
-            if (m_gameRuntime && !SceneSystem::CheckScene(m_assets.GetDatabase(), *m_gameRuntimeAPI, m_gameRuntime))
-                m_applicationAPI.RequestQuit();
+                // 反映済みWorldを保存してから、保留されたSceneを切り替える
+                SceneSystem::SerializeScene();
+                if (m_gameRuntime && !SceneSystem::CheckScene(m_assets.GetDatabase(), *m_gameRuntimeAPI, m_gameRuntime))
+                    m_applicationAPI.RequestQuit();
+            }
+
+            // Scene 復元時の OnStart まで現フレームの遷移を参照できるようにする
+            InputSystem::EndFrame();
         }
-
-        // Scene 復元時の OnStart まで現フレームの遷移を参照できるようにする
-        InputSystem::EndFrame();
+#if HESTIA_EDITOR
+        Profiler::CompleteFrame();
+#endif
     }
 }

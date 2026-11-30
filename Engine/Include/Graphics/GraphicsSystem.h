@@ -22,6 +22,7 @@
 namespace Hestia
 {
     class DX12Backend;
+    class Editor;
 
     class GraphicsSystem
     {
@@ -80,8 +81,9 @@ namespace Hestia
         /// @param hWnd ウィンドウのハンドル
         /// @param width ウィンドウの幅
         /// @param height ウィンドウの高さ
+        /// @param editor Editor 構成で初期化から終了まで借用する Editor。省略時は Scene の描画だけを行う
         /// @note 同じスレッドで初期化・資源登録・描画・終了する。Resize は未対応
-        bool Initialize(HWND hWnd, int width, int height);
+        bool Initialize(HWND hWnd, int width, int height, Editor* editor = nullptr);
         void Finalize();
         void Render();
 

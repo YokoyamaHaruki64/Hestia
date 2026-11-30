@@ -25,7 +25,7 @@ namespace Hestia
         Finalize();
     }
 
-    bool GraphicsSystem::Initialize(HWND hWnd, int width, int height)
+    bool GraphicsSystem::Initialize(HWND hWnd, int width, int height, Editor* editor)
     {
         if (s_instance != nullptr)
             return false;
@@ -34,7 +34,7 @@ namespace Hestia
             return false;
 
         auto backend = std::make_unique<DX12Backend>();
-        if (!backend->Initialize(hWnd, width, height))
+        if (!backend->Initialize(hWnd, width, height, editor))
             return false;
 
         // 既存の正射影生成を使い、初期値を作るときだけSIMD版へ変換する

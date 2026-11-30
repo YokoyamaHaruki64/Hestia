@@ -172,7 +172,7 @@ function Invoke-AppCase {
             Copy-Item -LiteralPath (Join-Path $BinaryDirectory 'Engine.dll') -Destination (Join-Path $bin 'Game.dll')
         }
 
-        # フレーム完了を待ち、プローブでは EndFrame の記録を確認してから WM_CLOSE を送る。
+        # Sandbox の更新、またはプローブの EndFrame の記録を確認してから WM_CLOSE を送る。
         $launch = @{
             FilePath = Join-Path $bin 'App.exe'
             WorkingDirectory = $workingDirectory
@@ -189,9 +189,12 @@ function Invoke-AppCase {
             $closePosted = $false
             while (-not $process.HasExited -and $timer.Elapsed.TotalSeconds -lt $TimeoutSeconds) {
                 $logText = Read-EngineLog -Directory $logDirectory
-                $probeReady = -not $usesProbe -or
+                $frameReady = if ($usesProbe) {
                     (Get-Content -LiteralPath $probeLog -ErrorAction SilentlyContinue) -contains 'Frame probe passed'
-                if ($probeReady -and (-not $usesFileLog -or $logText.Contains('FrameExecute: DeltaTime=')) -and
+                } else {
+                    -not $usesFileLog -or $logText.Contains('cubes pending rotation')
+                }
+                if ($frameReady -and
                     [HestiaGameDllSmokeWindow]::TryClose([uint32]$process.Id)) {
                     $closePosted = $true
                     break
@@ -199,7 +202,11 @@ function Invoke-AppCase {
                 Start-Sleep -Milliseconds 50
             }
             if (-not $closePosted) {
-                $waitTarget = if ($usesProbe) { "a rendered frame and the EndFrame marker in $probeLog" } else { 'a rendered frame' }
+                $waitTarget = if ($usesProbe) { "the EndFrame marker in $probeLog" } elseif ($usesFileLog) {
+                    'a Sandbox update'
+                } else {
+                    'the App window'
+                }
                 throw "App exited or timed out while waiting for $waitTarget before WM_CLOSE"
             }
         }

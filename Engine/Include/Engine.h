@@ -24,6 +24,10 @@
 #include "API/AssetAPI.h"
 #include "ECS/ECSSystem.h"
 
+#if HESTIA_EDITOR
+#include "Editor/Editor.h"
+#endif
+
 namespace Hestia
 {
     /// @brief System の更新と Application からの通知を取りまとめる Engine。
@@ -75,6 +79,9 @@ namespace Hestia
 
         TimeSystem m_time;
         TimeAPI m_timeAPI;
+#if HESTIA_EDITOR
+        Editor m_editor;
+#endif
         GraphicsSystem m_graphics;
         AssetSystem m_assets;
         AssetAPI m_assetAPI;

@@ -190,6 +190,26 @@
     <Import Project="$(HestiaRoot)Props\Hestia_Internal.props" />
   </ImportGroup>
   <PropertyGroup Label="UserMacros" />
+  <ItemGroup Condition="'$(Configuration)'=='Editor'">
+    <ClInclude Include="Include\Editor\Editor.h" />
+    <ClInclude Include="Include\Editor\Profiler.h" />
+    <ClCompile Include="Source\Editor\Editor.cpp" />
+    <ClCompile Include="Source\Editor\Profiler.cpp" />
+    <ClCompile Include="..\ThirdParty\Source\ImGui\imgui.cpp;..\ThirdParty\Source\ImGui\imgui_draw.cpp;..\ThirdParty\Source\ImGui\imgui_tables.cpp;..\ThirdParty\Source\ImGui\imgui_widgets.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="..\ThirdParty\Source\ImGui\backends\imgui_impl_win32.cpp;..\ThirdParty\Source\ImGui\backends\imgui_impl_dx12.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="..\ThirdParty\Source\ImPlot\implot.cpp;..\ThirdParty\Source\ImPlot\implot_items.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+  </ItemGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)'=='Editor'">
+    <ClCompile>
+      <AdditionalIncludeDirectories>$(HestiaThirdPartyDir)Include\ImGui;$(HestiaThirdPartyDir)Include\ImGui\backends;$(HestiaThirdPartyDir)Include\ImPlot;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+  </ItemDefinitionGroup>
   <ItemDefinitionGroup>
     <ClCompile>
       <PreprocessorDefinitions>_WINDOWS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
