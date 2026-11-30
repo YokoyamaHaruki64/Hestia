@@ -1,6 +1,6 @@
 ﻿param(
-    [ValidateSet('Debug_Editor', 'Release_Game')]
-    [string[]]$Configuration = @('Debug_Editor', 'Release_Game'),
+    [ValidateSet('Editor', 'Development', 'Shipping')]
+    [string[]]$Configuration = @('Editor', 'Development', 'Shipping'),
 
     [ValidateRange(1, 600)]
     [int]$TimeoutSeconds = 60
@@ -99,7 +99,7 @@ function Build-GameCoreProbe {
     # 本番 Game.dll と同じ Runtime を Test 構成の静的ライブラリから組み込む。
     $gameLibrary = Join-Path $repositoryRoot 'Test\Build\lib\x64\Test\Game.lib'
     if (-not (Test-Path -LiteralPath $gameLibrary)) {
-        throw 'Build the Test x64 configuration to generate Game.lib before running the Debug_Editor smoke cases'
+        throw 'Build the Test x64 configuration to generate Game.lib before running the Editor smoke cases'
     }
 
     $source = Join-Path $PSScriptRoot 'GameCoreSmokeProbe.cpp'
@@ -137,6 +137,7 @@ function Invoke-AppCase {
     $logDirectory = Join-Path $CaseRoot 'Logs'
     $probeLog = Join-Path $bin 'GameCoreProbe.log'
     $usesProbe = $CaseName -eq 'core-probe'
+    $usesFileLog = $BuildConfiguration -ne 'Shipping'
     $row = [ordered]@{
         configuration = $BuildConfiguration
         case = $CaseName
@@ -185,7 +186,7 @@ function Invoke-AppCase {
                 $logText = Read-EngineLog -Directory $logDirectory
                 $probeReady = -not $usesProbe -or
                     (Get-Content -LiteralPath $probeLog -ErrorAction SilentlyContinue) -contains 'Frame probe passed'
-                if ($probeReady -and $logText.Contains('FrameExecute: DeltaTime=') -and
+                if ($probeReady -and (-not $usesFileLog -or $logText.Contains('FrameExecute: DeltaTime=')) -and
                     [HestiaGameDllSmokeWindow]::TryClose([uint32]$process.Id)) {
                     $closePosted = $true
                     break
@@ -208,9 +209,13 @@ function Invoke-AppCase {
 
         $logText = Read-EngineLog -Directory $logDirectory
         foreach ($message in $ExpectedMessages) {
-            if (-not $logText.Contains($message)) {
+            if ($usesFileLog -and -not $logText.Contains($message)) {
                 throw "Missing Engine log message: $message"
             }
+        }
+
+        if (-not $usesFileLog -and (Test-Path -LiteralPath $logDirectory)) {
+            throw "Shipping created a file log directory: $logDirectory"
         }
 
         # WM_CLOSE 後は Runtime の終了まで残した Script の OnDestroy を確認する。
@@ -263,7 +268,7 @@ foreach ($buildConfiguration in $Configuration) {
         @{ name = 'missing-dll'; exitCode = -1; messages = @('Game.dll: load failed') }
         @{ name = 'missing-export'; exitCode = -1; messages = @('Game.dll: GetGameRuntimeAPI export is missing') }
     )
-    if ($buildConfiguration -eq 'Debug_Editor') {
+    if ($buildConfiguration -eq 'Editor') {
         $cases += @{ name = 'core-probe'; exitCode = 0; messages = @('GameRuntime initialized', 'GameRuntime finalized') }
     }
     foreach ($case in $cases) {

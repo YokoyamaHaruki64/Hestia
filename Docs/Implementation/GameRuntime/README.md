@@ -9,7 +9,7 @@
 | GameCore | DLL 入口、GameRuntime、World などの共通部分 | `Build/lib/x64/<構成>/GameCore.lib`。Test では `Test/Build/lib/x64/Test/GameCore.lib` |
 | Game | Script の生成済み C++ と `GameSetup.generated.cpp`。GameCore と Utility を参照する | `Build/bin/x64/<構成>/Game.dll`。Test では GameCore の内容を含む `Test/Build/lib/x64/Test/Game.lib` |
 
-Editor・Game 構成では Game のリンク時に `GetGameRuntimeAPI` を参照させ、入口を含むオブジェクトを `GameCore.lib` から取り込む。実行時は App と同じ場所に Engine.dll・Game.dll を置く。Engine の Game への参照はビルド順を指定する。 [GameCore.vcxproj](../../../GameCore/GameCore.vcxproj) ・ [Game.vcxproj](../../../Game/Game.vcxproj) ・ [Engine.vcxproj](../../../Engine/Engine.vcxproj)
+実行用の3構成では Game のリンク時に `GetGameRuntimeAPI` を参照させ、入口を含むオブジェクトを `GameCore.lib` から取り込む。実行時は App と同じ場所に Engine.dll・Game.dll を置く。Hestia の Solution では App のビルド順に Sandbox を含める。 [GameCore.vcxproj](../../../GameCore/GameCore.vcxproj) ・ [Sandbox.vcxproj](../../../Sandbox/Sandbox.vcxproj) ・ [SDK の仕様](../../Design/SDK/Specification.md)
 
 ## DLL 接続と初期化
 

@@ -8,14 +8,14 @@
 2. `Hestia.sln` に Sandbox を置く。現行 Game のうち検証に必要なコードとアセットを `Sandbox/` に集め、`DebugCubeGenerator` と回転 Script、起動 Scene、描画用の依存アセットを揃える。現在の `Game.vcxproj` とルートの `Assets/` を指すテスト・スモーク・IDE 項目の参照を洗い出す。Sandbox 用の参照は新しい配置へ切り替える。
 3. Engine のプロジェクト参照から Game を外す。Hestia の起動時に App・Engine・Sandbox の DLL が揃うよう、起動側のビルド順を設定する。`Test` 構成は引き続き Hestia 内の静的 Game と検証用アセットで実行できるようにする。
 4. [初回分割の仕様](Specification.md) に沿って、ゲームルートとツールの参照先を分け、引数でゲームの Asset ルートを受け取れるようにする。コード生成・保存監視、リンク、起動設定に必要な箇所を更新する。
-5. MetaTool と GameCodeGenerator の `Release|x64` を用意してから、`Hestia.sln` の `Debug_Editor|x64` をビルドする。Sandbox の起動 Scene と Script の実行を確認する。
+5. MetaTool と GameCodeGenerator の `Release|x64` を用意してから、`Hestia.sln` の `Editor|x64` をビルドする。Sandbox の起動 Scene と Script の実行を確認する。
 
 既存の起動 Scene 復元テストと DLL スモークを、移行時に参照先を確認する起点とする。 [GameRuntime テスト](../../../Test/Hestia_Tests/Source/GameRuntimeTests.cpp) ・ [DLL スモーク](../../../Test/Smoke/RunGameDllSmoke.ps1)
 
 ## 2. LEIR のローカルリポジトリを作成
 
 1. Hestia の隣に LEIR の開発用ルートを用意し、ローカル Git リポジトリとして初期化する。既に LEIR の作業用フォルダがある場合は、その用途と既存の Git 管理範囲を確認してから置き場所を決める。
-2. `LEIR.sln`、`Game.vcxproj` と `.filters`、`Directory.Build.props` を置く。現行の `Debug_Editor|x64` を使い、`HestiaRoot` は `../Hestia`、ゲームルートは LEIR に設定する。Git の除外には `GeneratedScript/`、`Cache/`、`Build/` を含める。
+2. `Leir.slnx`、`Game/Game.vcxproj` と `.filters`、`Directory.Build.props` を置く。最初の起動は `Editor|x64` で行い、`HestiaRoot` は `../Hestia`、ゲームルートは Leir に設定する。Git の除外には `GeneratedScript/`、`Cache/`、`Build/` を含める。
 3. LEIR 側に固有の起動 Scene と Script を 1 組置く。Scene に Script の型 GUID を記録し、`OnStart` のログなどで LEIR の Script が動いたことを確認できるようにする。生成前に Script を Game プロジェクトへ登録する。
 4. Hestia をビルド済みの状態で `LEIR.sln` だけをビルドし、Game プロジェクトから起動する。SDK 側の App、Engine、依存 DLL と、LEIR が生成した `Game.dll` が同じ実行用出力先にあることを確認する。
 

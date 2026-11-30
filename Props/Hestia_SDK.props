@@ -1,12 +1,10 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
-  <Import Project="Hestia_Editor.props" />
-  <Import Project="Hestia_Debug.props" />
+  <Import Project="Hestia_Configuration.props" />
+  <Import Project="Hestia_Paths.props" />
   <Import Project="Hestia_Common.props" />
 
   <PropertyGroup>
-    <HestiaSdkBinDir>$(HestiaRoot)Build\bin\$(Platform)\$(Configuration)\</HestiaSdkBinDir>
-    <HestiaSdkGameCore>$(HestiaRoot)Build\lib\$(Platform)\$(Configuration)\GameCore.lib</HestiaSdkGameCore>
     <OutDir>$(GameRepositoryRoot)Build\bin\$(Platform)\$(Configuration)\</OutDir>
     <IntDir>$(GameRepositoryRoot)Build\obj\$(Platform)\$(Configuration)\$(MSBuildProjectName)\</IntDir>
     <TargetName>Game</TargetName>
@@ -18,26 +16,13 @@
   <ItemDefinitionGroup>
     <ClCompile>
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
-      <PreprocessorDefinitions>_DEBUG;HESTIA_GAME_EXPORTS;_WINDOWS;_USRDLL;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>HESTIA_GAME_EXPORTS;_WINDOWS;_USRDLL;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <Link>
-      <AdditionalDependencies>$(HestiaSdkGameCore);%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>$(HestiaLibDir)$(Configuration)\GameCore.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <ForceSymbolReferences>GetGameRuntimeAPI;%(ForceSymbolReferences)</ForceSymbolReferences>
-      <GenerateDebugInformation>true</GenerateDebugInformation>
     </Link>
   </ItemDefinitionGroup>
 
   <Import Project="GameScripts.props" />
-
-  <Target Name="PrepareHestiaSdkGame" BeforeTargets="PrepareForBuild" Condition="'$(DesignTimeBuild)' != 'true'">
-    <ItemGroup>
-      <_HestiaSdkRuntime Include="$(HestiaSdkBinDir)App.exe;$(HestiaSdkBinDir)Engine.dll;$(HestiaSdkBinDir)dxcompiler.dll;$(HestiaSdkBinDir)dxil.dll;$(HestiaSdkBinDir)assimp-vc145-mt.dll" />
-      <_HestiaSdkSymbols Include="$(HestiaSdkBinDir)App.pdb" Condition="Exists('$(HestiaSdkBinDir)App.pdb')" />
-      <_HestiaSdkSymbols Include="$(HestiaSdkBinDir)Engine.pdb" Condition="Exists('$(HestiaSdkBinDir)Engine.pdb')" />
-      <_HestiaSdkRequired Include="@(_HestiaSdkRuntime);$(HestiaSdkGameCore);$(HestiaRoot)Library\Debug\Utility.lib;$(HestiaRoot)ThirdParty\Library\DirectXTex\DirectXTex_Debug.lib" />
-    </ItemGroup>
-    <Error Condition="!Exists('%(_HestiaSdkRequired.Identity)')" Text="%(_HestiaSdkRequired.Identity) が見つかりません。Hestia の $(Configuration)|$(Platform) を先にビルドしてください。" />
-    <MakeDir Directories="$(GameAssetRoot)" />
-    <Copy SourceFiles="@(_HestiaSdkRuntime);@(_HestiaSdkSymbols)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
-  </Target>
 </Project>

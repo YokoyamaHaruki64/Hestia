@@ -28,8 +28,8 @@ Sandbox は Hestia の起動・描画・Script 検証用 Game を所有する。
 
 ## 導入順
 
-1. Solution とフォルダの所有を分け、現行の `Debug_Editor|x64` で Sandbox と外部ゲームを起動できるようにする。この段階で必要な props の変更は、既存の構成を別リポジトリから参照するためのパス、リンク、コード生成、同期、起動設定に限る。
+1. Solution とフォルダの所有を分け、Sandbox と外部ゲームを独立して起動できるようにする。
 2. 外部ゲームで経路を確認した後、LEIR の本体を移す。移行中はゲームごとに単一の `Assets/` を使い、そのゲームが必要とするアセットと `.meta` を同じルートに揃える。
-3. 分割後の実際の設定をもとに、`Editor / Development / Shipping` への再編と props の責務分割を設計する。CRT・最適化・PDB・診断機能・`Test` への影響は構成の再編時に決める。
+3. パス、共通設定、構成別設定、SDK ファイルの同期を分ける。`Editor`、`Development`、`Shipping` と Hestia 専用の `Test` を [SDK の仕様](Specification.md) に従って構成する。
 
 標準アセットを SDK の `BuiltinAssets/` として共用する段階で、複数ルートのパス・GUID 解決、Scene 保存先、メタデータの書き込み先を定める。ゲーム配布用のパッケージングは、ゲームをビルドして起動する工程から独立した後続作業とする。 [AssetDB](../Asset/AssetDB.md) ・ [起動 Scene](../SceneSystem.md#起動scene)

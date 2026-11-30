@@ -18,7 +18,7 @@ Editor・Game 構成では App、Engine.dll、Game.dll を同じ出力先に置�
 
 ## SDK 化の計画
 
-Hestia とゲームのリポジトリ・Solution を分ける。ゲームのビルドは Hestia のビルド済み成果物を利用し、既存の DLL 接続で実行する。初回は `Debug_Editor|x64` で LEIR の独立ビルドと起動を確認する。 [SDK の設計](Design/SDK/Design.md) ・ [初回分割の仕様](Design/SDK/Specification.md) ・ [移行手順](Design/SDK/Migration.md)
+Hestia とゲームのリポジトリ・Solution を分ける。ゲームは `Editor`、`Development`、`Shipping` の各 x64 構成に対応する Hestia のビルド済み成果物を参照し、既存の DLL 接続で実行する。 [SDK の設計](Design/SDK/Design.md) ・ [SDK の仕様](Design/SDK/Specification.md) ・ [移行手順](Design/SDK/Migration.md)
 
 ## System の分担
 

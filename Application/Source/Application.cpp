@@ -46,8 +46,10 @@ bool Application::Initialize(int nCmdShow)
 
 int Application::Run()
 {
+#if HESTIA_DEVELOPMENT
     double titleSampleSeconds = 0.0;
     unsigned int titleFrameCount = 0;
+#endif
 
     while (m_running)
     {
@@ -75,6 +77,7 @@ int Application::Run()
 
         // Engineの更新処理
         m_engineAPI->FrameExecute(m_engine, static_cast<float>(deltaTime));
+#if HESTIA_DEVELOPMENT
         OutputDebugString((L"DeltaTime= " + std::to_wstring(deltaTime) + L"\n").c_str());
         // Editorの更新処理
 
@@ -91,6 +94,7 @@ int Application::Run()
             titleSampleSeconds = 0.0;
             titleFrameCount = 0;
         }
+#endif
 
         // フレームレート制御
         if (!m_unlimitedFrameRate)

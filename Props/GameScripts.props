@@ -5,8 +5,8 @@
     <GameAssetRoot>$(GameRepositoryRoot)\Assets</GameAssetRoot>
     <_GameScriptAssetDirectory>$([MSBuild]::NormalizeDirectory('$(GameAssetRoot)'))</_GameScriptAssetDirectory>
     <GameGeneratedRoot>$(GameRepositoryRoot)\GeneratedScript</GameGeneratedRoot>
-    <GameMetaToolExe>$(MSBuildThisFileDirectory)..\Tools\MetaTool\MetaTool.exe</GameMetaToolExe>
-    <GameCodeGeneratorExe>$(MSBuildThisFileDirectory)..\Tools\GameCodeGenerator\GameCodeGenerator.exe</GameCodeGeneratorExe>
+    <GameMetaToolExe>$(HestiaToolsDir)MetaTool\MetaTool.exe</GameMetaToolExe>
+    <GameCodeGeneratorExe>$(HestiaToolsDir)GameCodeGenerator\GameCodeGenerator.exe</GameCodeGeneratorExe>
     <ComputeCompileInputsTargets>AddGeneratedGameSources;$(ComputeCompileInputsTargets)</ComputeCompileInputsTargets>
   </PropertyGroup>
   <ItemGroup>
@@ -18,7 +18,7 @@
     <!-- IDEでは元の.cppを解析し、通常ビルドでは生成側の.cppをコンパイルする。 -->
     <ClCompile Update="@(_GameCppScript)">
       <ExcludedFromBuild Condition="'$(DesignTimeBuild)' != 'true'">true</ExcludedFromBuild>
-      <ForcedIncludeFiles>$(MSBuildThisFileDirectory)..\Tools\GameCodeGenerator\CppScriptIntelliSense.h;%(ForcedIncludeFiles)</ForcedIncludeFiles>
+      <ForcedIncludeFiles>$(HestiaToolsDir)GameCodeGenerator\CppScriptIntelliSense.h;%(ForcedIncludeFiles)</ForcedIncludeFiles>
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
@@ -32,7 +32,7 @@
   </ItemGroup>
   <ItemDefinitionGroup>
     <ClCompile>
-      <AdditionalIncludeDirectories>$(GameGeneratedRoot)\Scripts;$(GameRepositoryRoot);$(MSBuildThisFileDirectory)..\GameCore\Include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(GameGeneratedRoot)\Scripts;$(GameRepositoryRoot);$(HestiaRoot)GameCore\Include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
   </ItemDefinitionGroup>
   <Target Name="AddGeneratedGameSources" Condition="'$(DesignTimeBuild)' != 'true'">

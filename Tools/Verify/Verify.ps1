@@ -17,7 +17,7 @@ $OutputEncoding = $utf8
 $root = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 $results = [System.Collections.Generic.List[object]]::new()
 $logDirectory = $null
-$allowedConfigurations = @('Debug_Editor', 'Debug_Game', 'Release_Editor', 'Release_Game')
+$allowedConfigurations = @('Editor', 'Development', 'Shipping')
 
 function Invoke-LoggedCommand {
     param([string]$Executable, [string[]]$Arguments, [string]$LogName)
@@ -186,8 +186,8 @@ function Invoke-Build {
 
 if ($Help) {
     Write-Host 'VerifyDocs.cmd [-Paths "Docs;AGENTS.md"]'
-    Write-Host 'VerifyProject.cmd -Project App [-Configuration Debug_Editor] [-Rebuild] [-Paths "additional/path"]'
-    Write-Host 'BuildSolution.cmd [-Configuration All|Debug_Editor|Debug_Game|Release_Editor|Release_Game] [-Rebuild]'
+    Write-Host 'VerifyProject.cmd -Project App [-Configuration Editor] [-Rebuild] [-Paths "additional/path"]'
+    Write-Host 'BuildSolution.cmd [-Configuration All|Editor|Development|Shipping] [-Rebuild]'
     Write-Host 'Project accepts a unique vcxproj filename stem or a repository-relative vcxproj path. See Tools/Verify/README.md.'
     exit 0
 }
@@ -199,7 +199,7 @@ try {
     if ($Mode -eq 'Solution' -and ($Project -or $Paths)) { throw 'Solution は Hestia.sln のビルドだけを行います。' }
     if ($Mode -eq 'Project' -and -not $Project) { throw '対象を -Project App または -Project Engine の形式で指定してください。' }
     if ($Mode -ne 'Docs') {
-        if (-not $Configuration) { $Configuration = if ($Mode -eq 'Solution') { 'All' } else { 'Debug_Editor' } }
+        if (-not $Configuration) { $Configuration = if ($Mode -eq 'Solution') { 'All' } else { 'Editor' } }
         if ($Configuration -notin ($allowedConfigurations + 'All') -or ($Mode -eq 'Project' -and $Configuration -eq 'All')) { throw "構成が不正です: $Configuration" }
     }
     $stamp = Get-Date -Format 'yyyyMMdd-HHmmss-fff'

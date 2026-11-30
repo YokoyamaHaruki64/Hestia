@@ -24,7 +24,7 @@ bool DX12Device::CreateDevice(ComPtr<IDXGIFactory7>& dxgiFactory)
     HRESULT hr = S_OK;
 
     // デバッグレイヤーの有効化
-#ifdef _DEBUG
+#if HESTIA_DEVELOPMENT
 
     ComPtr<ID3D12Debug> debugController;
     if (SUCCEEDED(

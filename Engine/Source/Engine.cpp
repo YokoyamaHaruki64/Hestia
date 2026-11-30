@@ -390,7 +390,9 @@ namespace Hestia
 
         m_time.Update(deltaTime);
 
+#if HESTIA_DEVELOPMENT
         auto start = std::chrono::high_resolution_clock::now();
+#endif
         if (m_ecsInitialized)
         {
             // phase順にProcessを実行し、各phase内は登録順を維持する
@@ -403,18 +405,24 @@ namespace Hestia
                 m_gameRuntimeAPI->LateUpdate(m_gameRuntime);
             ECSSystem::Run(ECSProcessPhase::PreRender);
         }
+#if HESTIA_DEVELOPMENT
         auto end = std::chrono::high_resolution_clock::now();
         auto duration = std::chrono::duration_cast<std::chrono::microseconds>(end - start);
         Logger::Log("FrameExecute: DeltaTime= " + std::to_string(TimeSystem::DeltaTime()));
         OutputDebugString((L"FPS = " + std::to_wstring(static_cast<int>(1.0f / TimeSystem::DeltaTime())) + L"\n").c_str());
         OutputDebugString((L"Process Time = " + std::to_wstring(duration.count()) + L" us\n").c_str());
-        // PreRenderで収集した描画提出を記録
         start = std::chrono::high_resolution_clock::now();
+#endif
+
+        // PreRenderで収集した描画提出を記録
         m_graphics.Render();
+#if HESTIA_DEVELOPMENT
         end = std::chrono::high_resolution_clock::now();
         duration = std::chrono::duration_cast<std::chrono::microseconds>(end - start
         );
         OutputDebugString((L"Render Time = " + std::to_wstring(duration.count()) + L" us\n").c_str());
+#endif
+
         // Script の終了処理が済んでから、破棄予約された Entity の実体を解放する
         if (m_gameRuntime != nullptr)
             m_gameRuntimeAPI->EndFrame(m_gameRuntime);

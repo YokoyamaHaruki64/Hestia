@@ -1,6 +1,6 @@
 param(
-    [ValidateSet('Debug_Editor', 'Release_Editor')]
-    [string[]]$Configuration = @('Debug_Editor', 'Release_Editor')
+    [ValidateSet('Test', 'Editor')]
+    [string[]]$Configuration = @('Test', 'Editor')
 )
 
 Set-StrictMode -Version Latest
@@ -23,8 +23,9 @@ foreach ($buildConfiguration in $Configuration) {
     $object = Join-Path $directory 'TransformFacadeConsumer.obj'
     $pdb = Join-Path $directory 'TransformFacadeConsumer.pdb'
     $include = Join-Path $repositoryRoot 'Engine\Include'
-    $options = if ($buildConfiguration -eq 'Debug_Editor') { '/MDd /Od /D_DEBUG' } else { '/MD /O2 /DNDEBUG' }
-    $command = 'call "{0}" -no_logo -arch=x64 -host_arch=x64 && cl.exe /nologo /std:c++latest /EHsc /utf-8 {1} /I"{2}" /I"{3}" "{4}" /Fo"{5}" /Fd"{6}" /Fe"{7}"' -f $developerCommand, $options, $repositoryRoot, $include, $source, $object, $pdb, $binary
+    $utilityInclude = Join-Path $repositoryRoot 'Utility\Include'
+    $options = if ($buildConfiguration -eq 'Test') { '/MDd /Od /D_DEBUG' } else { '/MD /O2 /DNDEBUG' }
+    $command = 'call "{0}" -no_logo -arch=x64 -host_arch=x64 && cl.exe /nologo /std:c++latest /EHsc /utf-8 {1} /I"{2}" /I"{3}" /I"{4}" "{5}" /Fo"{6}" /Fd"{7}" /Fe"{8}"' -f $developerCommand, $options, $repositoryRoot, $include, $utilityInclude, $source, $object, $pdb, $binary
     $compileLog = Join-Path $directory 'compile.log'
     & $env:ComSpec /d /s /c $command > $compileLog 2>&1
     $compileExitCode = $LASTEXITCODE
@@ -37,7 +38,7 @@ foreach ($buildConfiguration in $Configuration) {
     $row = [ordered]@{ configuration = $buildConfiguration; compileExitCode = $compileExitCode; exitCode = $process.ExitCode; debugAssertExitCode = $null }
     if ($process.ExitCode -ne 0) { throw "Consumer failed: $stderr (exit $($process.ExitCode))" }
 
-    if ($buildConfiguration -eq 'Debug_Editor') {
+    if ($buildConfiguration -eq 'Test') {
         $assertError = Join-Path $directory 'assert-stderr.log'
         $assertProcess = Start-Process -FilePath $binary -ArgumentList '--assert' -WorkingDirectory $directory -WindowStyle Hidden `
             -RedirectStandardOutput (Join-Path $directory 'assert-stdout.log') -RedirectStandardError $assertError -Wait -PassThru

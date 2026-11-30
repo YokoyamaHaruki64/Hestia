@@ -1,0 +1,10 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <HestiaBuildRoot>$(HestiaRoot)Build\</HestiaBuildRoot>
+    <HestiaBinDir>$(HestiaBuildRoot)bin\$(Platform)\$(Configuration)\</HestiaBinDir>
+    <HestiaLibDir>$(HestiaBuildRoot)lib\$(Platform)\</HestiaLibDir>
+    <HestiaToolsDir>$(HestiaRoot)Tools\</HestiaToolsDir>
+    <HestiaThirdPartyDir>$(HestiaRoot)ThirdParty\</HestiaThirdPartyDir>
+  </PropertyGroup>
+</Project>
