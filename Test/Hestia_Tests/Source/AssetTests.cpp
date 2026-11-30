@@ -24,6 +24,7 @@
 #include <variant>
 #include <vector>
 
+#include "API/ECSProcess/TransformAPI.h"
 #include "Asset/AssetDB.h"
 #include "Asset/AssetLoader.h"
 #include "Asset/AssetMetadata.h"
@@ -174,6 +175,39 @@ MaterialShader "Tests/Material"
         ASSERT_NE(updated, nullptr);
         EXPECT_EQ(AssetSystem::GetReference(reopened), ref);
         EXPECT_FLOAT_EQ(updated->GetFloat("_Roughness"), 0.75f);
+    }
+
+    TEST(Prefab, ExposesTheInstantiatedMeshChildThroughTransform)
+    {
+        using namespace Hestia;
+        const auto directory = std::filesystem::temp_directory_path() /
+            ("HestiaPrefabChildren-" + std::to_string(GetCurrentProcessId()));
+        std::filesystem::create_directory(directory);
+        ASSERT_NO_FATAL_FAILURE(WriteAssetFile(directory / "Triangle.obj",
+            "o Triangle\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n"));
+
+        GraphicsSystem graphics;
+        AssetSystem assets;
+        ECSSystem ecs;
+        ASSERT_TRUE(ecs.Initialize());
+        ASSERT_TRUE(assets.Initialize(&graphics, directory));
+        const auto root = ECSSystem::Instantiate(AssetSystem::Load<Prefab>("Triangle.obj"));
+        ASSERT_TRUE(root.IsValid());
+
+        // 展開後の直属の子から描画対象を見つけ、破棄予約後の一覧から外れることを確認する
+        const auto transform = TransformAPIImpl::CreateAPI();
+        ASSERT_NE(transform.GetChildren, nullptr);
+        const auto children = transform.GetChildren(root);
+        ASSERT_EQ(children.size(), 1u);
+        const auto* renderer = ECSSystem::GetComponent<MeshRenderer>(children.front());
+        ASSERT_NE(renderer, nullptr);
+        EXPECT_NE(renderer->m_mesh, nullptr);
+        ECSSystem::DestroyEntity(children.front());
+        EXPECT_TRUE(transform.GetChildren(root).empty());
+
+        std::filesystem::remove(directory / "Triangle.obj.meta");
+        std::filesystem::remove(directory / "Triangle.obj");
+        std::filesystem::remove(directory);
     }
 
     TEST(Prefab, SavesLoadsAndInstantiatesIndependentHierarchies)

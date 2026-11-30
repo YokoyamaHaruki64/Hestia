@@ -13,6 +13,8 @@
 #ifndef _TRANSFORM_API_H_
 #define _TRANSFORM_API_H_
 
+#include <vector>
+
 #include "Engine/Include/API/EntityHandle.h"
 #include "Utility/Include/Math/Matrix4x4_SIMD.h"
 #include "Utility/Include/Math/Quaternion.h"
@@ -61,6 +63,7 @@ namespace Hestia
         bool (*Scale)(EntityHandle entity, const Vector3& factor);
         EntityHandle (*GetParent)(EntityHandle entity);
         bool (*SetParent)(EntityHandle entity, EntityHandle parent, ParentMode mode);
+        std::vector<EntityHandle> (*GetChildren)(EntityHandle entity) = nullptr;
     };
 
     class ECSWorld;
@@ -96,6 +99,7 @@ namespace Hestia
         static bool Scale(EntityHandle entity, const Vector3& factor);
         static EntityHandle GetParent(EntityHandle entity);
         static bool SetParent(EntityHandle entity, EntityHandle parent, Hestia::ParentMode mode);
+        static std::vector<EntityHandle> GetChildren(EntityHandle entity);
 
     private:
         static ECSWorld* ResolveForGet(EntityHandle entity);

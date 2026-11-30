@@ -175,6 +175,14 @@ namespace HestiaGame
         {
             return HasAPIForGet() ? Transform(m_api->GetParent(m_entity), m_api) : Transform{};
         }
+
+        /// @brief 生存中の直属の子を階層順で取得する。未接続・無効な親の場合は空
+        std::vector<Hestia::EntityHandle> GetChildren() const
+        {
+            return m_api != nullptr && m_api->GetChildren != nullptr ? m_api->GetChildren(m_entity) :
+                std::vector<Hestia::EntityHandle>{};
+        }
+
         /// @brief 親を変更する。KeepWorld は World 位置、回転、近似拡縮を維持する
         /// @param parent 新しい親。空のFacadeなら親解除
         /// @param mode KeepWorldまたはKeepLocal
