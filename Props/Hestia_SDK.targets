@@ -1,0 +1,19 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <Import Project="Hestia_RuntimePaths.targets" />
+
+  <Target Name="PrepareHestiaSdkGame" BeforeTargets="PrepareForBuild" Condition="'$(DesignTimeBuild)' != 'true'">
+    <ItemGroup>
+      <_HestiaSdkRuntime Include="$(HestiaBinDir)App.exe;$(HestiaBinDir)Engine.dll;$(HestiaBinDir)dxcompiler.dll;$(HestiaBinDir)dxil.dll;$(HestiaBinDir)assimp-vc145-mt.dll" />
+      <_HestiaSdkSymbols Include="$(HestiaBinDir)App.pdb" Condition="Exists('$(HestiaBinDir)App.pdb')" />
+      <_HestiaSdkSymbols Include="$(HestiaBinDir)Engine.pdb" Condition="Exists('$(HestiaBinDir)Engine.pdb')" />
+      <_HestiaSdkRequired Include="@(_HestiaSdkRuntime)" />
+      <_HestiaSdkRequired Include="$(HestiaLibDir)$(Configuration)\GameCore.lib" />
+      <_HestiaSdkRequired Include="$(HestiaLibDir)$(HestiaLibraryConfiguration)\Utility.lib" />
+      <_HestiaSdkRequired Include="$(HestiaThirdPartyDir)Library\DirectXTex\DirectXTex_$(HestiaLibraryConfiguration).lib" />
+    </ItemGroup>
+    <Error Condition="!Exists('%(_HestiaSdkRequired.Identity)')" Text="%(_HestiaSdkRequired.Identity) が見つかりません。Hestia の $(Configuration)|$(Platform) を先にビルドしてください。" />
+    <MakeDir Directories="$(GameAssetRoot)" />
+    <Copy SourceFiles="@(_HestiaSdkRuntime);@(_HestiaSdkSymbols)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+  </Target>
+</Project>

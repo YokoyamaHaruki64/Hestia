@@ -27,6 +27,7 @@ namespace Hestia
     class DX12Descriptors;
     class DX12Pipelines;
     class DX12Resources;
+    class Editor;
 
     /// @brief フレームのフェンスと同じ寿命を持つコマンド記録・定数・Descriptor を保持する。
     class DX12Frames
@@ -37,7 +38,7 @@ namespace Hestia
         bool CreateConstants(ID3D12Device* device);
         bool BeginDraw(DX12Device& device, DX12Presentation& presentation, const DX12Descriptors& descriptors,
             const DX12Pipelines& pipelines, const Matrix4x4_SIMD& view, const Matrix4x4_SIMD& projection);
-        bool EndDraw(DX12Device& device, DX12Presentation& presentation);
+        bool EndDraw(DX12Device& device, DX12Presentation& presentation, Editor* editor = nullptr);
         D3D12_GPU_VIRTUAL_ADDRESS UploadDrawData(ID3D12Device* device, std::span<const std::byte> bytes);
         void Finalize();
 

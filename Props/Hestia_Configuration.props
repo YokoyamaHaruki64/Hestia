@@ -1,0 +1,37 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <HestiaEditor>0</HestiaEditor>
+    <HestiaEditor Condition="'$(Configuration)'=='Editor'">1</HestiaEditor>
+    <HestiaDevelopment>1</HestiaDevelopment>
+    <HestiaDevelopment Condition="'$(Configuration)'=='Shipping' Or '$(Configuration)'=='Release'">0</HestiaDevelopment>
+    <HestiaTest>0</HestiaTest>
+    <HestiaTest Condition="'$(Configuration)'=='Test'">1</HestiaTest>
+    <HestiaLibraryConfiguration>Release</HestiaLibraryConfiguration>
+    <HestiaLibraryConfiguration Condition="'$(Configuration)'=='Test' Or '$(Configuration)'=='Debug'">Debug</HestiaLibraryConfiguration>
+  </PropertyGroup>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <PreprocessorDefinitions>HESTIA_EDITOR=$(HestiaEditor);HESTIA_DEVELOPMENT=$(HestiaDevelopment);HESTIA_TEST=$(HestiaTest);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(HestiaLibraryConfiguration)'=='Release'">
+    <ClCompile>
+      <RuntimeLibrary>MultiThreadedDLL</RuntimeLibrary>
+      <Optimization>MaxSpeed</Optimization>
+      <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
+      <FunctionLevelLinking>true</FunctionLevelLinking>
+      <IntrinsicFunctions>true</IntrinsicFunctions>
+      <PreprocessorDefinitions>NDEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <Link>
+      <GenerateDebugInformation>true</GenerateDebugInformation>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(HestiaLibraryConfiguration)'=='Debug'">
+    <ClCompile>
+      <RuntimeLibrary>MultiThreadedDebugDLL</RuntimeLibrary>
+      <PreprocessorDefinitions>_DEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+  </ItemDefinitionGroup>
+</Project>

@@ -1,0 +1,63 @@
+﻿/*=============================================================================
+
+ File   : Editor.h
+ Desc   : Editor 構成の UI コンテキストと DX12 描画資源を管理する。
+
+------------------------------------------------------------------------------
+
+ Date   : 2026/11/30
+ Author : Yokoyama Haruki
+
+=============================================================================*/
+
+#ifndef _EDITOR_H_
+#define _EDITOR_H_
+
+#include <array>
+
+#include "Utility/Include/WindowsHeaders.h"
+#include <d3d12.h>
+#include <wrl/client.h>
+
+#include "Editor/Profiler.h"
+
+struct ImGuiContext;
+struct ImPlotContext;
+struct ImGui_ImplDX12_InitInfo;
+
+namespace Hestia
+{
+    /// @brief Win32／DX12 バックエンドと Editor パネルの寿命をまとめる
+    class Editor
+    {
+    public:
+        Editor() = default;
+        Editor(const Editor&) = delete;
+        Editor& operator=(const Editor&) = delete;
+
+        bool Initialize(HWND window, ID3D12Device* device, ID3D12CommandQueue* queue,
+            DXGI_FORMAT format, int framesInFlight);
+        void Finalize();
+        LRESULT ProcessMessage(HWND window, UINT message, WPARAM wParam, LPARAM lParam);
+        void Render(ID3D12GraphicsCommandList* commandList);
+        void RenderPlatformWindows();
+
+    private:
+        static void AllocateSrv(ImGui_ImplDX12_InitInfo* info, D3D12_CPU_DESCRIPTOR_HANDLE* cpu,
+            D3D12_GPU_DESCRIPTOR_HANDLE* gpu);
+        static void FreeSrv(ImGui_ImplDX12_InitInfo* info, D3D12_CPU_DESCRIPTOR_HANDLE cpu,
+            D3D12_GPU_DESCRIPTOR_HANDLE gpu);
+        void ShowPerformanceWindow();
+
+        static constexpr unsigned int SRV_CAPACITY = 64;
+
+        Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> m_srvHeap;
+        std::array<bool, SRV_CAPACITY> m_srvUsed{};
+        unsigned int m_srvStride = 0;
+        ImGuiContext* m_imgui = nullptr;
+        ImPlotContext* m_implot = nullptr;
+        std::array<bool, Profiler::SECTION_COUNT> m_visibleSeries{};
+    };
+}
+
+#endif // _EDITOR_H_

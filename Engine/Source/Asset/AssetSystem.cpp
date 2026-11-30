@@ -264,13 +264,15 @@ namespace Hestia
         Finalize();
     }
 
-    bool AssetSystem::Initialize(GraphicsSystem* graphics, const std::filesystem::path& assetsRoot)
+    bool AssetSystem::Initialize(GraphicsSystem* graphics, const std::filesystem::path& assetsRoot,
+        const std::filesystem::path& builtinRoot)
     {
         if (graphics == nullptr || s_instance != nullptr)
             return false;
 
+        // 指定されたアセットディレクトリを索引化してから Loader を準備する
         AssetDB assetDB;
-        if (!assetDB.Initialize(assetsRoot))
+        if (!assetDB.Initialize(assetsRoot, builtinRoot))
             return false;
 
         // Loader を初期化
@@ -396,7 +398,12 @@ namespace Hestia
         else if constexpr (std::is_same_v<T, Texture> || std::is_same_v<T, MaterialShader>)
         {
             if (ref.m_localId == 0 && info->m_type == GetAssetType<T>())
-                return GetLoader<T>().Load(ref, m_assetDB.SourcePath(*info));
+            {
+                if constexpr (std::is_same_v<T, MaterialShader>)
+                    return GetLoader<T>().Load(ref, m_assetDB.SourcePath(*info), m_assetDB.GetBuiltinRoot());
+                else
+                    return GetLoader<T>().Load(ref, m_assetDB.SourcePath(*info));
+            }
         }
 
         Logger::Error("Asset type or local ID does not match the request: " + info->m_path);
@@ -419,6 +426,11 @@ namespace Hestia
             }
 
             const auto* info = m_assetDB.FindByPath(relative);
+            if (info != nullptr && info->m_builtin)
+            {
+                Logger::Error("Cannot save over SDK Asset: " + relative);
+                return std::nullopt;
+            }
             return info != nullptr ? info->m_path : relative;
         }
 

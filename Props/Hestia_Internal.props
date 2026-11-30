@@ -1,0 +1,11 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <Import Project="Hestia_Configuration.props" />
+  <Import Project="Hestia_Paths.props" />
+  <Import Project="Hestia_Common.props" />
+  <PropertyGroup>
+    <OutDir>$(HestiaBinDir)</OutDir>
+    <IntDir>$(HestiaBuildRoot)obj\$(Platform)\$(Configuration)\$(MSBuildProjectName)\</IntDir>
+  </PropertyGroup>
+  <Import Project="$(HestiaRoot)Test\Test_Common.props" Condition="'$(Configuration)'=='Test'" />
+</Project>

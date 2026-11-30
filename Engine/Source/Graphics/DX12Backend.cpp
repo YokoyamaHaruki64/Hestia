@@ -12,10 +12,15 @@
 
 #include "pch.h"
 #include "Graphics/DX12Backend.h"
+#include "Editor/Profiler.h"
+
+#if HESTIA_EDITOR
+#include "Editor/Editor.h"
+#endif
 
 using namespace Hestia;
 
-bool DX12Backend::Initialize(HWND hWnd, int width, int height)
+bool DX12Backend::Initialize(HWND hWnd, int width, int height, [[maybe_unused]] Editor* editor)
 {
     if (m_device.GetDevice() || !hWnd || width <= 0 || height <= 0)
         return false;
@@ -41,6 +46,14 @@ bool DX12Backend::Initialize(HWND hWnd, int width, int height)
         !m_frames.CreateConstants(m_device.GetDevice()))
         return false;
 
+#if HESTIA_EDITOR
+    // UI は Scene と同じ Queue とターゲット形式を使うため、描画資源が揃ってから開始する
+    if (editor && !editor->Initialize(hWnd, m_device.GetDevice(), m_device.GetQueue(),
+            DXGI_FORMAT_R8G8B8A8_UNORM, DX12_FRAME_COUNT))
+        return false;
+    m_editor = editor;
+#endif
+
     m_IsInitialized = true;
     return true;
 }
@@ -51,6 +64,14 @@ void DX12Backend::Finalize()
     m_IsInitialized = false;
     if (!m_device.WaitForGPU())
         return;
+
+#if HESTIA_EDITOR
+    if (m_editor)
+    {
+        m_editor->Finalize();
+        m_editor = nullptr;
+    }
+#endif
 
     m_forwardPass.ClearFrame();
     m_submissions.clear();
@@ -82,6 +103,7 @@ bool DX12Backend::BeginDraw(std::vector<RenderData>& renderData, const Matrix4x4
 
 void DX12Backend::Draw()
 {
+    HESTIA_PROFILE_SCOPE(Profiler::Section::DrawCPU);
     // 同じ提出列をBuildとRecordで参照し、Sortで記録順とバッチを確定
     IRenderPass& pass = m_forwardPass;
     pass.Build(m_submissions, m_resources);
@@ -94,7 +116,12 @@ void DX12Backend::EndDraw()
     // CPU側の記録が終わったので、フレームの送信結果にかかわらず借用参照を解除する
     m_forwardPass.ClearFrame();
     m_submissions.clear();
-    if (!m_frames.EndDraw(m_device, m_presentation))
+#if HESTIA_EDITOR
+    const bool submitted = m_frames.EndDraw(m_device, m_presentation, m_editor);
+#else
+    const bool submitted = m_frames.EndDraw(m_device, m_presentation);
+#endif
+    if (!submitted)
         m_IsInitialized = false;
 }
 

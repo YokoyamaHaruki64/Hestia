@@ -1,6 +1,6 @@
 ﻿param(
-    [ValidateSet('Debug_Editor', 'Release_Game')]
-    [string[]]$Configuration = @('Debug_Editor', 'Release_Game'),
+    [ValidateSet('Editor', 'Development', 'Shipping')]
+    [string[]]$Configuration = @('Editor', 'Development', 'Shipping'),
 
     [ValidateRange(1, 600)]
     [int]$TimeoutSeconds = 60
@@ -99,7 +99,7 @@ function Build-GameCoreProbe {
     # 本番 Game.dll と同じ Runtime を Test 構成の静的ライブラリから組み込む。
     $gameLibrary = Join-Path $repositoryRoot 'Test\Build\lib\x64\Test\Game.lib'
     if (-not (Test-Path -LiteralPath $gameLibrary)) {
-        throw 'Build the Test x64 configuration to generate Game.lib before running the Debug_Editor smoke cases'
+        throw 'Build the Test x64 configuration to generate Game.lib before running the Editor smoke cases'
     }
 
     $source = Join-Path $PSScriptRoot 'GameCoreSmokeProbe.cpp'
@@ -134,9 +134,11 @@ function Invoke-AppCase {
     )
 
     $bin = Join-Path $CaseRoot 'bin'
+    $workingDirectory = Join-Path $CaseRoot 'work'
     $logDirectory = Join-Path $CaseRoot 'Logs'
-    $probeLog = Join-Path $bin 'GameCoreProbe.log'
+    $probeLog = Join-Path $workingDirectory 'GameCoreProbe.log'
     $usesProbe = $CaseName -eq 'core-probe'
+    $usesFileLog = $BuildConfiguration -ne 'Shipping'
     $row = [ordered]@{
         configuration = $BuildConfiguration
         case = $CaseName
@@ -149,9 +151,14 @@ function Invoke-AppCase {
     $process = $null
 
     try {
-        # App・DLL・ログをケースごとに分離し、Engineの相対Assetsパスを保つ。
+        # 実行ファイルの隣に両ルートを置き、別の作業ディレクトリから相対設定を検証する。
         [System.IO.Directory]::CreateDirectory($bin) | Out-Null
-        New-Item -ItemType Junction -Path (Join-Path $CaseRoot 'Assets') -Value (Join-Path $repositoryRoot 'Assets') | Out-Null
+        [System.IO.Directory]::CreateDirectory($workingDirectory) | Out-Null
+        $sandboxAssets = Join-Path $repositoryRoot 'Sandbox\Assets'
+        $builtinAssets = Join-Path $repositoryRoot 'BuiltinAssets'
+        New-Item -ItemType Junction -Path (Join-Path $bin 'Assets') -Value $sandboxAssets | Out-Null
+        New-Item -ItemType Junction -Path (Join-Path $bin 'BuiltinAssets') -Value $builtinAssets | Out-Null
+        @('.', '.') | Set-Content -LiteralPath (Join-Path $bin 'HestiaPaths.txt') -Encoding UTF8
         foreach ($file in @('App.exe', 'Engine.dll', 'dxcompiler.dll', 'dxil.dll', 'assimp-vc145-mt.dll')) {
             Copy-Item -LiteralPath (Join-Path $BinaryDirectory $file) -Destination $bin
         }
@@ -165,10 +172,10 @@ function Invoke-AppCase {
             Copy-Item -LiteralPath (Join-Path $BinaryDirectory 'Engine.dll') -Destination (Join-Path $bin 'Game.dll')
         }
 
-        # フレーム完了を待ち、プローブでは EndFrame の記録を確認してから WM_CLOSE を送る。
+        # Sandbox の更新、またはプローブの EndFrame の記録を確認してから WM_CLOSE を送る。
         $launch = @{
             FilePath = Join-Path $bin 'App.exe'
-            WorkingDirectory = $bin
+            WorkingDirectory = $workingDirectory
             WindowStyle = 'Hidden'
             RedirectStandardOutput = Join-Path $CaseRoot 'stdout.log'
             RedirectStandardError = Join-Path $CaseRoot 'stderr.log'
@@ -182,9 +189,12 @@ function Invoke-AppCase {
             $closePosted = $false
             while (-not $process.HasExited -and $timer.Elapsed.TotalSeconds -lt $TimeoutSeconds) {
                 $logText = Read-EngineLog -Directory $logDirectory
-                $probeReady = -not $usesProbe -or
+                $frameReady = if ($usesProbe) {
                     (Get-Content -LiteralPath $probeLog -ErrorAction SilentlyContinue) -contains 'Frame probe passed'
-                if ($probeReady -and $logText.Contains('FrameExecute: DeltaTime=') -and
+                } else {
+                    -not $usesFileLog -or $logText.Contains('cubes pending rotation')
+                }
+                if ($frameReady -and
                     [HestiaGameDllSmokeWindow]::TryClose([uint32]$process.Id)) {
                     $closePosted = $true
                     break
@@ -192,7 +202,11 @@ function Invoke-AppCase {
                 Start-Sleep -Milliseconds 50
             }
             if (-not $closePosted) {
-                $waitTarget = if ($usesProbe) { "a rendered frame and the EndFrame marker in $probeLog" } else { 'a rendered frame' }
+                $waitTarget = if ($usesProbe) { "the EndFrame marker in $probeLog" } elseif ($usesFileLog) {
+                    'a Sandbox update'
+                } else {
+                    'the App window'
+                }
                 throw "App exited or timed out while waiting for $waitTarget before WM_CLOSE"
             }
         }
@@ -207,9 +221,13 @@ function Invoke-AppCase {
 
         $logText = Read-EngineLog -Directory $logDirectory
         foreach ($message in $ExpectedMessages) {
-            if (-not $logText.Contains($message)) {
+            if ($usesFileLog -and -not $logText.Contains($message)) {
                 throw "Missing Engine log message: $message"
             }
+        }
+
+        if (-not $usesFileLog -and (Test-Path -LiteralPath $logDirectory)) {
+            throw "Shipping created a file log directory: $logDirectory"
         }
 
         # WM_CLOSE 後は Runtime の終了まで残した Script の OnDestroy を確認する。
@@ -262,7 +280,7 @@ foreach ($buildConfiguration in $Configuration) {
         @{ name = 'missing-dll'; exitCode = -1; messages = @('Game.dll: load failed') }
         @{ name = 'missing-export'; exitCode = -1; messages = @('Game.dll: GetGameRuntimeAPI export is missing') }
     )
-    if ($buildConfiguration -eq 'Debug_Editor') {
+    if ($buildConfiguration -eq 'Editor') {
         $cases += @{ name = 'core-probe'; exitCode = 0; messages = @('GameRuntime initialized', 'GameRuntime finalized') }
     }
     foreach ($case in $cases) {

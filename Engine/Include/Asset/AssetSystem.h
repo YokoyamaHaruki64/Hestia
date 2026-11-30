@@ -48,10 +48,12 @@ namespace Hestia
 
         /// @brief GraphicsSystem を借用して Asset 管理を開始する。
         /// @param graphics 本 System より長く生存する非所有 GraphicsSystem。未初期化でも受理する。
-        /// @param assetsRoot 元ファイルと.metaを走査するディレクトリ
+        /// @param assetsRoot 保存先を兼ねるゲーム側のアセットディレクトリ
+        /// @param builtinRoot SDK の読み取り専用アセットディレクトリ。空なら SDK 側の走査を省略
         /// @return 初期化成功: true / null Graphics または別の稼働中 instance: false。
         /// @note Graphics が未初期化の場合も CPU Cache を利用できる。GPU Upload は失敗する。
-        bool Initialize(GraphicsSystem* graphics, const std::filesystem::path& assetsRoot = "../Assets");
+        bool Initialize(GraphicsSystem* graphics, const std::filesystem::path& assetsRoot,
+            const std::filesystem::path& builtinRoot = {});
 
         /// @brief Asset を破棄して singleton 接続を解除する。
         void Finalize();

@@ -1,0 +1,14 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <Target Name="WriteHestiaRuntimePaths" BeforeTargets="PrepareForBuild" Condition="'$(DesignTimeBuild)' != 'true'">
+    <ItemGroup>
+      <_HestiaRuntimePath Include="$([MSBuild]::Escape('$(GameRepositoryRoot)'))" />
+      <_HestiaRuntimePath Include="$([MSBuild]::Escape('$(HestiaRoot)'))" />
+    </ItemGroup>
+    <MakeDir Directories="$(OutDir)" />
+    <WriteLinesToFile File="$(OutDir)HestiaPaths.txt" Lines="@(_HestiaRuntimePath)" Encoding="UTF-8" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <FileWrites Include="$(OutDir)HestiaPaths.txt" />
+    </ItemGroup>
+  </Target>
+</Project>

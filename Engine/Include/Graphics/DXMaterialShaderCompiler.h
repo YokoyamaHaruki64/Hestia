@@ -40,9 +40,10 @@ namespace Hestia
         /// @param parsed DSL の解析結果
         /// @param out 成功時にコンパイル結果を格納する
         /// @param error 失敗理由。成功時は空
+        /// @param builtinRoot 追加の共有インクルードディレクトリ
         /// @return コンパイルと Reflection の統合に成功した場合 true
         static bool Compile(const std::filesystem::path& sourcePath, const ParsedMaterialShader& parsed,
-            Result& out, std::string& error);
+            Result& out, std::string& error, const std::filesystem::path& builtinRoot = {});
     };
 }
 

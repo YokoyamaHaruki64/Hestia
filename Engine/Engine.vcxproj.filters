@@ -1,6 +1,15 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup>
+    <Filter Include="_Include\Editor">
+      <UniqueIdentifier>{223553B7-2ECA-4212-8934-C329DC0EB911}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="_Source\Editor">
+      <UniqueIdentifier>{14F16B85-CE23-4384-832F-462B80506D4B}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="ThirdParty">
+      <UniqueIdentifier>{2BC3C0D8-6BC4-4923-9652-0BE22F288A52}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Shader">
       <UniqueIdentifier>{c55028f7-d8ca-4d4c-b230-209de01120a8}</UniqueIdentifier>
     </Filter>
@@ -449,14 +458,49 @@
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
-    <None Include="..\Assets\Shaders\Common.hlsl">
+    <None Include="..\BuiltinAssets\Shaders\Common.hlsl">
       <Filter>Shader</Filter>
     </None>
-    <None Include="..\Assets\Shaders\MatShaders\Sprite.matsh">
+    <None Include="..\BuiltinAssets\Shaders\MatShaders\Sprite.matsh">
       <Filter>Shader</Filter>
     </None>
-    <None Include="..\Assets\Shaders\MatShaders\Unlit_Inst.matsh">
-      <Filter>Shader</Filter>
-    </None>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="Include\Editor\Editor.h">
+      <Filter>_Include\Editor</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\Editor\Profiler.h">
+      <Filter>_Include\Editor</Filter>
+    </ClInclude>
+    <ClCompile Include="Source\Editor\Editor.cpp">
+      <Filter>_Source\Editor</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Editor\Profiler.cpp">
+      <Filter>_Source\Editor</Filter>
+    </ClCompile>
+    <ClCompile Include="..\ThirdParty\Source\ImGui\imgui.cpp">
+      <Filter>ThirdParty</Filter>
+    </ClCompile>
+    <ClCompile Include="..\ThirdParty\Source\ImGui\imgui_draw.cpp">
+      <Filter>ThirdParty</Filter>
+    </ClCompile>
+    <ClCompile Include="..\ThirdParty\Source\ImGui\imgui_tables.cpp">
+      <Filter>ThirdParty</Filter>
+    </ClCompile>
+    <ClCompile Include="..\ThirdParty\Source\ImGui\imgui_widgets.cpp">
+      <Filter>ThirdParty</Filter>
+    </ClCompile>
+    <ClCompile Include="..\ThirdParty\Source\ImGui\backends\imgui_impl_win32.cpp">
+      <Filter>ThirdParty</Filter>
+    </ClCompile>
+    <ClCompile Include="..\ThirdParty\Source\ImGui\backends\imgui_impl_dx12.cpp">
+      <Filter>ThirdParty</Filter>
+    </ClCompile>
+    <ClCompile Include="..\ThirdParty\Source\ImPlot\implot.cpp">
+      <Filter>ThirdParty</Filter>
+    </ClCompile>
+    <ClCompile Include="..\ThirdParty\Source\ImPlot\implot_items.cpp">
+      <Filter>ThirdParty</Filter>
+    </ClCompile>
   </ItemGroup>
 </Project>

@@ -16,6 +16,10 @@
 #include "Graphics/DX12Device.h"
 #include "Graphics/DX12Descriptors.h"
 #include "Graphics/DX12Presentation.h"
+#include "Editor/Profiler.h"
+#if HESTIA_EDITOR
+#include "Editor/Editor.h"
+#endif
 #include "Graphics/DX12Pipelines.h"
 #include "Graphics/DX12Resources.h"
 #include "Asset/Material.h"
@@ -117,6 +121,7 @@ bool DX12Frames::BeginDraw(DX12Device& device, DX12Presentation& presentation, c
     // この Frame の前回の利用が終わるまで、Allocator や定数を書き換えない。
     if (frame.fenceValue != 0 && device.GetFence()->GetCompletedValue() < frame.fenceValue)
     {
+        HESTIA_PROFILE_SCOPE(Profiler::Section::GPUWait);
         if (FAILED(device.GetFence()->SetEventOnCompletion(frame.fenceValue, device.GetFenceEvent())) ||
             WaitForSingleObject(device.GetFenceEvent(), INFINITE) != WAIT_OBJECT_0)
             return false;
@@ -159,18 +164,38 @@ bool DX12Frames::BeginDraw(DX12Device& device, DX12Presentation& presentation, c
     frame.drawDataOffset = 0;
     return true;
 }
-bool DX12Frames::EndDraw(DX12Device& device, DX12Presentation& presentation)
+bool DX12Frames::EndDraw(DX12Device& device, DX12Presentation& presentation, [[maybe_unused]] Editor* editor)
 {
     ID3D12GraphicsCommandList* commandList = m_FrameContexts[m_frameIndex].commandList.Get();
 
+#if HESTIA_EDITOR
+    // Scene の色ターゲットが描画可能な間に UI を重ね、まとめて BackBuffer へ転送する
+    if (editor)
+    {
+        HESTIA_PROFILE_SCOPE(Profiler::Section::EditorUI);
+        editor->Render(commandList);
+    }
+#endif
     presentation.RecordBackBufferCopy(commandList);
 
     // コマンドリストのクローズ
     commandList->Close();
 
-    // BackBuffer へのコピーを含めて送信し、同じ Queue へ完了を表す Signal を積む。
-    ID3D12CommandList* commandLists[] = { commandList };
-    device.GetQueue()->ExecuteCommandLists(_countof(commandLists), commandLists);
+    {
+        // 送信時間は GPU フェンス待ちや Present と切り分ける
+        HESTIA_PROFILE_SCOPE(Profiler::Section::DrawCPU);
+        ID3D12CommandList* commandLists[] = { commandList };
+        device.GetQueue()->ExecuteCommandLists(_countof(commandLists), commandLists);
+    }
+
+#if HESTIA_EDITOR
+    // 同じフレームの外部 Window の描画も、完了を示す Signal より前に送る
+    if (editor)
+    {
+        HESTIA_PROFILE_SCOPE(Profiler::Section::EditorUI);
+        editor->RenderPlatformWindows();
+    }
+#endif
 
     // シグナルの送信
     const UINT64 fenceValue = device.NextFenceValue();

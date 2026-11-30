@@ -4,7 +4,7 @@
 
 | 分野 | 決めること |
 | --- | --- |
-| Editor | 編集対象、描画との接続、構成ごとの配置、初期化・終了順を決める |
+| Editor | 編集対象、パネル構成、レイアウトの保存先、ゲーム入力の抑止規則を決める。UI 基盤は [Editor の設計](Design/Editor.md) に定める |
 | Game から Application への操作 | FPS 設定や終了要求など、用途に応じた公開範囲と API を決める |
 | Game 向けサブシステム | Audio、Physics の利用ケースと公開操作を決める |
 | Input の拡張 | ゲームパッドと操作割り当ての公開範囲を決める。キーボードとマウスは [InputSystem の設計](Design/InputSystem.md) に定める |

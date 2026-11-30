@@ -50,6 +50,7 @@ namespace Hestia
             .Scale = &Scale,
             .GetParent = &GetParent,
             .SetParent = &SetParent,
+            .GetChildren = &GetChildren,
         };
     }
 
@@ -360,6 +361,24 @@ namespace Hestia
         ECSWorld* world = ResolveForGet(entity);
         return world != nullptr ? world->GetComponent<TransformHierarchy>(entity)->m_parent :
             EntityHandle{};
+    }
+
+    std::vector<EntityHandle> TransformAPIImpl::GetChildren(EntityHandle entity)
+    {
+        ECSWorld* world = TransformProcess::Resolve(entity);
+        if (world == nullptr)
+            return {};
+
+        // 破棄予約からフレーム末尾までは階層に残るため、生存中の子だけを返す
+        const auto& children = world->GetComponent<TransformHierarchy>(entity)->m_children;
+        std::vector<EntityHandle> result;
+        result.reserve(children.size());
+        for (const auto child : children)
+        {
+            if (TransformProcess::Resolve(child) != nullptr)
+                result.push_back(child);
+        }
+        return result;
     }
 
     bool TransformAPIImpl::SetParent(EntityHandle entity, EntityHandle parent, ParentMode mode)

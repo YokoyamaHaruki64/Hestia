@@ -85,11 +85,16 @@ namespace Hestia
 
     bool LogSystem::Initialize()
     {
+#if HESTIA_DEVELOPMENT
+        // 開発用構成ではファイルログの出力先を用意する
         LogSettings settings;
         if (!CreateDefaultSettings(settings))
             return false;
 
         return Initialize(settings);
+#else
+        return true;
+#endif
     }
 
     bool LogSystem::Initialize(const LogSettings& settings)

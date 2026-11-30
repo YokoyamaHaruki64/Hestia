@@ -47,7 +47,9 @@ MetaTool と GameCodeGenerator は、各ツールのフォルダに置いた `Re
 
 ## 保存監視
 
-1. Visual Studio の Developer PowerShell でリポジトリルートから `Tools/GameCodeGenerator/GameCodeGenerator.exe --watch` を起動する。MSBuild の `-getItem:_GameCppScript` でビルド時と同じ対象一覧を取得し、初回生成する。監視で一覧を取得する際の構成は `Debug_Editor|x64` とする。`Game.vcxproj` や `GameScripts.props` の保存後は一覧を取り直す。 [MSBuild の項目取得](https://learn.microsoft.com/en-us/visualstudio/msbuild/evaluate-items-and-properties)
+`--watch` は分割前の同一リポジトリ配置を前提とする。Sandbox と外部ゲームのビルドは現行の SDK 配置で単発生成を行う。 [SDK の仕様](../SDK/Specification.md#script-の生成)
+
+1. Visual Studio の Developer PowerShell でリポジトリルートから `Tools/GameCodeGenerator/GameCodeGenerator.exe --watch` を起動する。MSBuild の `-getItem:_GameCppScript` でビルド時と同じ対象一覧を取得し、初回生成する。監視で一覧を取得する際の構成は `Editor|x64` とする。`Game.vcxproj` や `GameScripts.props` の保存後は一覧を取り直す。 [MSBuild の項目取得](https://learn.microsoft.com/en-us/visualstudio/msbuild/evaluate-items-and-properties)
 2. `ReadDirectoryChangesW` で `Assets/` 配下と、プロジェクト・プロパティファイルがあるディレクトリを監視する。登録対象の `.cpp` と対応する `.cpp.meta` の保存、一時ファイルからのリネームを拾い、連続する通知は最後の通知から約 200 ms を目安にまとめる。`.cpp.meta` の通知は末尾の `.meta` を外し、対応する Script のパスに結び付ける。ディレクトリの移動や通知の取りこぼしがあれば、現在の登録一覧とファイルの状態を照合し直す。 [Windows のディレクトリ変更通知](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-readdirectorychangesw)
 3. 登録済み Script のうち `.meta` が欠けたものがあれば、MetaTool で補完してから同じ生成処理を呼ぶ。変更を検出した Script はキャッシュの更新時刻とサイズが一致しても読み直す。生成中に受けた変更通知は次回の生成に回す。
 

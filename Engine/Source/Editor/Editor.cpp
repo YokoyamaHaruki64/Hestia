@@ -1,0 +1,234 @@
+﻿/*=============================================================================
+
+ File   : Editor.cpp
+ Desc   : ImGui／ImPlot を初期化し、Editor のドックとパネルを描画する。
+
+------------------------------------------------------------------------------
+
+ Date   : 2026/11/30
+ Author : Yokoyama Haruki
+
+=============================================================================*/
+
+#include "pch.h"
+#include "Editor/Editor.h"
+
+#include <algorithm>
+#include <exception>
+
+#include "imgui.h"
+#include "backends/imgui_impl_dx12.h"
+#include "backends/imgui_impl_win32.h"
+#include "implot.h"
+#include "Log/Logger.h"
+
+extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(
+    HWND window, UINT message, WPARAM wParam, LPARAM lParam);
+
+namespace Hestia
+{
+    bool Editor::Initialize(HWND window, ID3D12Device* device, ID3D12CommandQueue* queue,
+        DXGI_FORMAT format, int framesInFlight)
+    {
+        // Scene 用 Descriptor から独立させ、切り離したウィンドウとも同じ UI 用ヒープを使う
+        D3D12_DESCRIPTOR_HEAP_DESC heapDesc{};
+        heapDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
+        heapDesc.NumDescriptors = SRV_CAPACITY;
+        heapDesc.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
+        if (FAILED(device->CreateDescriptorHeap(&heapDesc, IID_PPV_ARGS(m_srvHeap.GetAddressOf()))))
+        {
+            Logger::Error("Could not create the Editor SRV heap");
+            return false;
+        }
+        m_srvStride = device->GetDescriptorHandleIncrementSize(heapDesc.Type);
+
+        // メインの HWND に Win32 バックエンドを結び、外部ウィンドウの管理も委ねる
+        IMGUI_CHECKVERSION();
+        m_imgui = ImGui::CreateContext();
+        m_implot = ImPlot::CreateContext();
+        auto& io = ImGui::GetIO();
+        io.ConfigFlags |= ImGuiConfigFlags_DockingEnable | ImGuiConfigFlags_ViewportsEnable;
+        io.IniFilename = nullptr;
+        if (!ImGui_ImplWin32_Init(window))
+        {
+            Logger::Error("Could not initialize the ImGui Win32 backend");
+            Finalize();
+            return false;
+        }
+
+        // 主画面と Viewport は、同じ Device と Direct Queue に描画を送る
+        ImGui_ImplDX12_InitInfo info{};
+        info.Device = device;
+        info.CommandQueue = queue;
+        info.NumFramesInFlight = framesInFlight;
+        info.RTVFormat = format;
+        info.DSVFormat = DXGI_FORMAT_UNKNOWN;
+        info.UserData = this;
+        info.SrvDescriptorHeap = m_srvHeap.Get();
+        info.SrvDescriptorAllocFn = &AllocateSrv;
+        info.SrvDescriptorFreeFn = &FreeSrv;
+        if (!ImGui_ImplDX12_Init(&info))
+        {
+            Logger::Error("Could not initialize the ImGui Direct3D 12 backend");
+            Finalize();
+            return false;
+        }
+        m_visibleSeries.fill(true);
+        return true;
+    }
+
+    void Editor::Finalize()
+    {
+        if (!m_imgui)
+            return;
+
+        // Queue の完了後、DX12 バックエンドの終了処理で外部ウィンドウも解放する
+        const auto& io = ImGui::GetIO();
+        if (io.BackendRendererUserData)
+            ImGui_ImplDX12_Shutdown();
+        if (io.BackendPlatformUserData)
+            ImGui_ImplWin32_Shutdown();
+        ImPlot::DestroyContext(m_implot);
+        ImGui::DestroyContext(m_imgui);
+        m_implot = nullptr;
+        m_imgui = nullptr;
+
+        // フォントなどの Descriptor がすべて返却されてからヒープを解放する
+        m_srvHeap.Reset();
+        m_srvUsed.fill(false);
+    }
+
+    LRESULT Editor::ProcessMessage(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
+    {
+        return m_imgui ? ImGui_ImplWin32_WndProcHandler(window, message, wParam, lParam) : 0;
+    }
+
+    void Editor::Render(ID3D12GraphicsCommandList* commandList)
+    {
+        // 主画面と切り離し先の DrawData を作る。グラフは確定済みのフレームを参照する
+        ImGui_ImplDX12_NewFrame();
+        ImGui_ImplWin32_NewFrame();
+        ImGui::NewFrame();
+        ImGui::DockSpaceOverViewport(0, nullptr, ImGuiDockNodeFlags_PassthruCentralNode);
+        ShowPerformanceWindow();
+        ImGui::Render();
+
+        // Scene の色ターゲット上に重ねる。Scene の描画記録はこの前に終えている
+        ID3D12DescriptorHeap* heaps[] = { m_srvHeap.Get() };
+        commandList->SetDescriptorHeaps(1, heaps);
+        ImGui_ImplDX12_RenderDrawData(ImGui::GetDrawData(), commandList);
+    }
+
+    void Editor::RenderPlatformWindows()
+    {
+        ImGui::UpdatePlatformWindows();
+        ImGui::RenderPlatformWindowsDefault();
+    }
+
+    void Editor::ShowPerformanceWindow()
+    {
+        // 設計書の系列順と配色を、チェックボックスと線の両方で使う
+        static constexpr struct { const char* m_name; ImU32 m_color; } series[] =
+        {
+            { "Fixed Update",   IM_COL32(218, 128, 177, 255) },
+            { "ECS",            IM_COL32(86, 180, 233, 255) },
+            { "Script",         IM_COL32(245, 158, 66, 255) },
+            { "Draw CPU",       IM_COL32(82, 200, 142, 255) },
+            { "Editor UI",      IM_COL32(183, 160, 245, 255) },
+            { "GPU Wait",       IM_COL32(255, 107, 107, 255) },
+            { "Frame End",      IM_COL32(232, 222, 104, 255) },
+        };
+        static_assert(std::size(series) == Profiler::SECTION_COUNT);
+
+        const auto position = ImGui::GetMainViewport()->WorkPos;
+        ImGui::SetNextWindowPos(ImVec2(position.x + 24.0f, position.y + 24.0f), ImGuiCond_FirstUseEver);
+        ImGui::SetNextWindowSize(ImVec2(420.0f, 330.0f), ImGuiCond_FirstUseEver);
+        if (ImGui::Begin("Performance"))
+        {
+            // 最新の確定フレームから、FPS と FrameTime を同じ値で表示する
+            const auto count = Profiler::GetFrameCount();
+            const float frameTime = count > 0 ? Profiler::GetFrame(count - 1).m_frameTimeMilliseconds : 0.0f;
+            if (frameTime > 0.0f)
+                ImGui::Text("FPS: %.1f   FrameTime: %.2f ms", 1000.0f / frameTime, frameTime);
+            else
+                ImGui::TextUnformatted("FPS: --   FrameTime: -- ms");
+
+            if (ImGui::BeginTable("##ProfilerSeries", 2))
+            {
+                for (std::size_t index = 0; index < std::size(series); ++index)
+                {
+                    ImGui::TableNextColumn();
+                    ImGui::PushStyleColor(ImGuiCol_Text, series[index].m_color);
+                    ImGui::Checkbox(series[index].m_name, &m_visibleSeries[index]);
+                    ImGui::PopStyleColor();
+                }
+                ImGui::EndTable();
+            }
+
+            // 履歴から同じフレーム番号を引き、各区間を同じゼロ基準の軸に描く
+            if (count > 0 && ImPlot::BeginPlot("##Profiler", ImVec2(-1.0f, -1.0f),
+                ImPlotFlags_NoLegend | ImPlotFlags_NoMouseText | ImPlotFlags_NoInputs))
+            {
+                float peak = 1.0f;
+                for (std::size_t frame = 0; frame < count; ++frame)
+                {
+                    const auto& sample = Profiler::GetFrame(frame);
+                    for (std::size_t index = 0; index < std::size(series); ++index)
+                    {
+                        if (m_visibleSeries[index])
+                            peak = std::max(peak, sample.m_milliseconds[index]);
+                    }
+                }
+                const auto first = Profiler::GetFrame(0).m_number;
+                const auto end = first + Profiler::HISTORY_SIZE - 1;
+                ImPlot::SetupAxes("Frame", "ms");
+                ImPlot::SetupAxisLimits(ImAxis_X1, static_cast<double>(first), static_cast<double>(end), ImPlotCond_Always);
+                ImPlot::SetupAxisLimits(ImAxis_Y1, 0, peak * 1.1f, ImPlotCond_Always);
+
+                for (std::size_t index = 0; index < std::size(series); ++index)
+                {
+                    if (!m_visibleSeries[index])
+                        continue;
+
+                    ImPlotSpec spec;
+                    spec.LineColor = ImGui::ColorConvertU32ToFloat4(series[index].m_color);
+                    spec.LineWeight = 2.0f;
+                    ImPlot::PlotLineG(series[index].m_name, [](int frame, void* context)
+                    {
+                        const auto seriesIndex = *static_cast<const std::size_t*>(context);
+                        const auto& sample = Profiler::GetFrame(static_cast<std::size_t>(frame));
+                        return ImPlotPoint(static_cast<double>(sample.m_number), sample.m_milliseconds[seriesIndex]);
+                    }, &index, static_cast<int>(count), spec);
+                }
+                ImPlot::EndPlot();
+            }
+        }
+        ImGui::End();
+    }
+
+    void Editor::AllocateSrv(ImGui_ImplDX12_InitInfo* info, D3D12_CPU_DESCRIPTOR_HANDLE* cpu,
+        D3D12_GPU_DESCRIPTOR_HANDLE* gpu)
+    {
+        auto& editor = *static_cast<Editor*>(info->UserData);
+        const auto slot = std::ranges::find(editor.m_srvUsed, false);
+        if (slot == editor.m_srvUsed.end())
+        {
+            Logger::Error("Editor SRV heap is full");
+            std::terminate();
+        }
+
+        // CPU と GPU に同じスロットを返し、バックエンドが返却するまで再利用しない
+        *slot = true;
+        const auto offset = static_cast<SIZE_T>(slot - editor.m_srvUsed.begin()) * editor.m_srvStride;
+        cpu->ptr = editor.m_srvHeap->GetCPUDescriptorHandleForHeapStart().ptr + offset;
+        gpu->ptr = editor.m_srvHeap->GetGPUDescriptorHandleForHeapStart().ptr + offset;
+    }
+
+    void Editor::FreeSrv(ImGui_ImplDX12_InitInfo* info, D3D12_CPU_DESCRIPTOR_HANDLE cpu,
+        D3D12_GPU_DESCRIPTOR_HANDLE /*gpu*/)
+    {
+        auto& editor = *static_cast<Editor*>(info->UserData);
+        const auto base = editor.m_srvHeap->GetCPUDescriptorHandleForHeapStart().ptr;
+        editor.m_srvUsed[(cpu.ptr - base) / editor.m_srvStride] = false;
+    }
+}

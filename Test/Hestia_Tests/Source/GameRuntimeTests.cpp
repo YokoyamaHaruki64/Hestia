@@ -216,14 +216,13 @@ namespace
     TEST(SceneStartup, GeneratesCubesWithSharedInstancedMaterialWithoutRendering)
     {
         using namespace Hestia;
-        const auto repository = std::filesystem::path(__FILE__).parent_path().parent_path().parent_path().parent_path();
-        const auto source = repository.empty() ? std::filesystem::path("../Assets") : repository / "Assets";
+        const std::filesystem::path repository = HESTIA_SDK_ROOT;
+        const auto source = repository / "Sandbox" / "Assets";
         const auto directory = std::filesystem::temp_directory_path() /
             ("HestiaSceneStartup-" + std::to_string(GetCurrentProcessId()));
         const std::filesystem::path files[] = {
-            "Scenes/Startup.scene", "Scenes/Startup.scene.meta", "Shaders/Common.hlsl",
-            "Materials/DebugCube.material", "Materials/DebugCube.material.meta",
-            "Shaders/MatShaders/Unlit_Inst.matsh", "Shaders/MatShaders/Unlit_Inst.matsh.meta"
+            "Scenes/Startup.scene", "Scenes/Startup.scene.meta",
+            "Materials/DebugCube.material", "Materials/DebugCube.material.meta"
         };
         for (const auto& file : files)
         {
@@ -236,7 +235,7 @@ namespace
         GraphicsSystem graphics;
         AssetSystem assets;
         ECSSystem ecs;
-        ASSERT_TRUE(assets.Initialize(&graphics, directory));
+        ASSERT_TRUE(assets.Initialize(&graphics, directory, repository / "BuiltinAssets"));
         const auto* sharedMaterial = AssetSystem::Get(AssetSystem::Load<Material>("Materials/DebugCube.material"));
         ASSERT_TRUE(sharedMaterial && sharedMaterial->GetShader() && sharedMaterial->GetShader()->IsInstancing());
 
@@ -721,7 +720,8 @@ namespace
         auto shader = Hestia::MaterialShader::Create("MeshRendererTestShader", {}, 0, {});
         ASSERT_NE(shader, nullptr);
         Hestia::AssetSystem assets;
-        ASSERT_TRUE(assets.Initialize(&graphics));
+        const std::filesystem::path sdkRoot = HESTIA_SDK_ROOT;
+        ASSERT_TRUE(assets.Initialize(&graphics, sdkRoot / "Test" / "Hestia_Tests" / "Assets"));
 
         auto mesh = std::make_unique<Hestia::Mesh>();
         mesh->m_positions = { { { 0.0f, 0.0f, 0.0f } }, { { 1.0f, 0.0f, 0.0f } }, { { 0.0f, 1.0f, 0.0f } } };

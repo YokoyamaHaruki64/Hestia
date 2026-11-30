@@ -56,7 +56,7 @@ properties:
 
 ## 起動デモへの適用
 
-`Assets/Materials/DebugCube.material` を作り、既存の [Unlit_Inst.matsh](../../../Assets/Shaders/MatShaders/Unlit_Inst.matsh) を GUID で参照する。Property は空でよい。Material 本体と対応する `.meta` は Git 管理対象にする。
+`Assets/Materials/DebugCube.material` を作り、既存の [Unlit_Inst.matsh](../../../BuiltinAssets/Shaders/MatShaders/Unlit_Inst.matsh) を GUID で参照する。Property は空でよい。Material 本体と対応する `.meta` は Git 管理対象にする。
 
 `DebugCubeGenerator` は既存の `Assets::LoadMaterial()` に `Materials/DebugCube.material` を渡し、取得した Handle を全 Cube で共有する。これで `Engine::Initialize()` のデモ専用 Material 登録を外せる。参照の失敗は生成 Script が報告し、Cube の生成を中断する。InstanceColor は引き続き Cube ごとのデータとして扱い、最終的な保持先は描画システム側の設計で決める。
 

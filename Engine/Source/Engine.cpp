@@ -12,13 +12,16 @@
 
 #include "pch.h"
 #include "Engine.h"
+#include "Editor/Profiler.h"
 
 #include <filesystem>
+#include <fstream>
 
 #include "API/SceneAPI.h"
 #include "Graphics/Camera.h"
 #include "Input/InputSystem.h"
 #include "Scene/SceneSystem.h"
+#include "Utility/Include/StringUtils.h"
 
 #if HESTIA_EDITOR
 #include <shobjidl.h>
@@ -26,15 +29,32 @@
 
 #include <memory>
 #include <span>
-
-#include "Utility/Include/StringUtils.h"
 #endif
 
 namespace Hestia
 {
-#if HESTIA_EDITOR
     namespace
     {
+        std::filesystem::path GetExecutableDirectory()
+        {
+            // 長い実行ファイルパスでも設定と Game.dll の配置を基準にできるようにする
+            std::wstring executablePath(MAX_PATH, L'\0');
+            for (;;)
+            {
+                const DWORD length = GetModuleFileNameW(nullptr, executablePath.data(),
+                    static_cast<DWORD>(executablePath.size()));
+                if (length == 0)
+                    return {};
+                if (length < executablePath.size())
+                {
+                    executablePath.resize(length);
+                    return std::filesystem::path(executablePath).parent_path();
+                }
+                executablePath.resize(executablePath.size() * 2);
+            }
+        }
+
+#if HESTIA_EDITOR
         constexpr const wchar_t* SCENE_EXTENSIONS[] = { L"scene" };
 
         std::string ShowFileDialog(HWND owner, REFCLSID dialogClass, const std::filesystem::path& root,
@@ -100,8 +120,8 @@ namespace Hestia
             }
             return PathToUtf8(relative);
         }
-    }
 #endif
+    }
 
     Engine::~Engine()
     {
@@ -116,6 +136,20 @@ namespace Hestia
         m_logInitialized = true;
         m_applicationAPI = applicationAPI;
 
+        // AssetDB と DXC が共有するルートを、System 初期化前に確定する
+        const auto executableDirectory = GetExecutableDirectory();
+        if (executableDirectory.empty())
+        {
+            Logger::Error("Could not resolve the executable directory");
+            Finalize();
+            return false;
+        }
+        if (!ReadRootPaths(executableDirectory))
+        {
+            Finalize();
+            return false;
+        }
+
         // GameRuntime が入力 API を使う前に、App の Window へマウス入力を登録する
         const HWND window = m_applicationAPI.GetWindowHandle();
         if (!InputSystem::Initialize(window))
@@ -127,15 +161,23 @@ namespace Hestia
 
         m_time.Initialize();
         m_timeInitialized = true;
+#if HESTIA_EDITOR
+        Profiler::Reset();
+#endif
 
-        if (!m_graphics.Initialize(window, 1600, 900))
+#if HESTIA_EDITOR
+        const bool graphicsReady = m_graphics.Initialize(window, 1600, 900, &m_editor);
+#else
+        const bool graphicsReady = m_graphics.Initialize(window, 1600, 900);
+#endif
+        if (!graphicsReady)
         {
             Finalize();
             return false;
         }
         m_graphicsInitialized = true;
 
-        if (!m_assets.Initialize(&m_graphics))
+        if (!m_assets.Initialize(&m_graphics, m_gameProjectRoot / "Assets", m_sdkRoot / "BuiltinAssets"))
         {
             Finalize();
             return false;
@@ -156,7 +198,7 @@ namespace Hestia
         m_ecsInitialized = true;
 
         // Game の初期化と Facade の接続は、参照先の System が揃ってから行う
-        if (!LoadGame())
+        if (!LoadGame(executableDirectory))
         {
             Finalize();
             return false;
@@ -203,6 +245,48 @@ namespace Hestia
         return true;
     }
 
+    bool Engine::ReadRootPaths(const std::filesystem::path& executableDirectory)
+    {
+        // ビルドや配布が記録したリポジトリルートを読み、相対パスは設定の位置から解決する
+        const auto filePath = executableDirectory / L"HestiaPaths.txt";
+        std::ifstream file(filePath);
+        std::string gameLine;
+        std::string sdkLine;
+        std::string extraLine;
+        if (!std::getline(file, gameLine) || !std::getline(file, sdkLine) ||
+            std::getline(file, extraLine) || file.bad())
+        {
+            Logger::Error("Expected two UTF-8 path lines in '" + PathToUtf8(filePath) + "'");
+            return false;
+        }
+
+        if (gameLine.starts_with("\xEF\xBB\xBF"))
+            gameLine.erase(0, 3);
+
+        const auto resolve = [&](std::string_view line)
+            {
+                if (line.empty() || line.size() > 32767 * 4 || line.contains('\0') ||
+                    MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+                        line.data(), static_cast<int>(line.size()), nullptr, 0) == 0)
+                    return std::filesystem::path{};
+                const auto root = PathFromUtf8(line);
+                if (root.has_root_path() && !root.is_absolute())
+                    return std::filesystem::path{};
+                return (executableDirectory / root).lexically_normal();
+            };
+
+        m_gameProjectRoot = resolve(gameLine);
+        m_sdkRoot = resolve(sdkLine);
+        if (m_gameProjectRoot.empty() || m_sdkRoot.empty())
+        {
+            Logger::Error("Invalid game or SDK root in '" + PathToUtf8(filePath) + "'");
+            return false;
+        }
+
+        return true;
+
+    }
+
 #if HESTIA_EDITOR
     void Engine::SaveSceneAs()
     {
@@ -213,29 +297,13 @@ namespace Hestia
     }
 #endif
 
-    bool Engine::LoadGame()
+    bool Engine::LoadGame([[maybe_unused]] const std::filesystem::path& executableDirectory)
     {
 #if defined(HESTIA_TEST) && HESTIA_TEST
         const GameRuntimeAPI* runtimeAPI = GetGameRuntimeAPI();
 #else
         // 作業ディレクトリから独立して、App と同じ場所の DLL を開く
-        std::wstring executablePath(MAX_PATH, L'\0');
-        DWORD pathLength = 0;
-        while(true)
-        {
-            pathLength = GetModuleFileNameW(nullptr, executablePath.data(),
-                static_cast<DWORD>(executablePath.size()));
-            if (pathLength == 0)
-            {
-                Logger::Error("Game.dll: could not resolve the executable path");
-                return false;
-            }
-            if (pathLength < executablePath.size())
-                break;
-            executablePath.resize(executablePath.size() * 2);
-        }
-        executablePath.resize(pathLength);
-        const auto gamePath = std::filesystem::path(executablePath).parent_path() / L"Game.dll";
+        const auto gamePath = executableDirectory / L"Game.dll";
         m_gameModule = LoadLibraryW(gamePath.c_str());
         if (m_gameModule == nullptr)
         {
@@ -308,6 +376,8 @@ namespace Hestia
         }
     }
 
+
+
     void Engine::Finalize()
     {
         // Facade の参照先を解放する前に Game を終了する
@@ -365,6 +435,13 @@ namespace Hestia
 
     WindowMessageResult Engine::ProcessMessage(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
     {
+#if HESTIA_EDITOR
+        // メイン HWND の UI が処理した結果は、既存の Engine API を通して App に返す
+        const auto editorResult = m_editor.ProcessMessage(hwnd, message, wParam, lParam);
+        if (editorResult != 0)
+            return { true, editorResult };
+#endif
+
         InputSystem::KeyboardHook(message, wParam, lParam);
         WindowMessageResult result;
         result.m_handled = InputSystem::MouseHook(hwnd, message, wParam, lParam, result.m_value);
@@ -375,6 +452,7 @@ namespace Hestia
     {
         if (m_timeInitialized)
         {
+            HESTIA_PROFILE_SCOPE(Profiler::Section::FixedUpdate);
             m_time.UpdateFixed(deltaTime);
             if (m_ecsInitialized)
                 ECSSystem::Run(ECSProcessPhase::FixedUpdate);
@@ -388,47 +466,62 @@ namespace Hestia
         if (!m_graphicsInitialized || !m_timeInitialized)
             return;
 
+#if HESTIA_EDITOR
+        // App の開始間隔は、描画・待機を終えた前フレームに対応する
+        Profiler::PublishPreviousFrame(deltaTime);
+#endif
         m_time.Update(deltaTime);
 
-        auto start = std::chrono::high_resolution_clock::now();
         if (m_ecsInitialized)
         {
             // phase順にProcessを実行し、各phase内は登録順を維持する
-            ECSSystem::Run(ECSProcessPhase::FrameBegin);
-            ECSSystem::Run(ECSProcessPhase::Update);
+            {
+                HESTIA_PROFILE_SCOPE(Profiler::Section::ECS);
+                ECSSystem::Run(ECSProcessPhase::FrameBegin);
+                ECSSystem::Run(ECSProcessPhase::Update);
+            }
             if (m_gameRuntime != nullptr)
+            {
+                HESTIA_PROFILE_SCOPE(Profiler::Section::Script);
                 m_gameRuntimeAPI->Update(m_gameRuntime);
-            ECSSystem::Run(ECSProcessPhase::LateUpdate);
+            }
+            {
+                HESTIA_PROFILE_SCOPE(Profiler::Section::ECS);
+                ECSSystem::Run(ECSProcessPhase::LateUpdate);
+            }
             if (m_gameRuntime != nullptr)
+            {
+                HESTIA_PROFILE_SCOPE(Profiler::Section::Script);
                 m_gameRuntimeAPI->LateUpdate(m_gameRuntime);
-            ECSSystem::Run(ECSProcessPhase::PreRender);
+            }
+            {
+                HESTIA_PROFILE_SCOPE(Profiler::Section::ECS);
+                ECSSystem::Run(ECSProcessPhase::PreRender);
+            }
         }
-        auto end = std::chrono::high_resolution_clock::now();
-        auto duration = std::chrono::duration_cast<std::chrono::microseconds>(end - start);
-        Logger::Log("FrameExecute: DeltaTime= " + std::to_string(TimeSystem::DeltaTime()));
-        OutputDebugString((L"FPS = " + std::to_wstring(static_cast<int>(1.0f / TimeSystem::DeltaTime())) + L"\n").c_str());
-        OutputDebugString((L"Process Time = " + std::to_wstring(duration.count()) + L" us\n").c_str());
+
         // PreRenderで収集した描画提出を記録
-        start = std::chrono::high_resolution_clock::now();
         m_graphics.Render();
-        end = std::chrono::high_resolution_clock::now();
-        duration = std::chrono::duration_cast<std::chrono::microseconds>(end - start
-        );
-        OutputDebugString((L"Render Time = " + std::to_wstring(duration.count()) + L" us\n").c_str());
-        // Script の終了処理が済んでから、破棄予約された Entity の実体を解放する
-        if (m_gameRuntime != nullptr)
-            m_gameRuntimeAPI->EndFrame(m_gameRuntime);
-        if (m_ecsInitialized)
         {
-            ECSSystem::EndFrame();
+            HESTIA_PROFILE_SCOPE(Profiler::Section::FrameEnd);
+            // Script の終了処理が済んでから、破棄予約された Entity の実体を解放する
+            if (m_gameRuntime != nullptr)
+                m_gameRuntimeAPI->EndFrame(m_gameRuntime);
+            if (m_ecsInitialized)
+            {
+                ECSSystem::EndFrame();
 
-            // 反映済みWorldを保存してから、保留されたSceneを切り替える
-            SceneSystem::SerializeScene();
-            if (m_gameRuntime && !SceneSystem::CheckScene(m_assets.GetDatabase(), *m_gameRuntimeAPI, m_gameRuntime))
-                m_applicationAPI.RequestQuit();
+                // 反映済みWorldを保存してから、保留されたSceneを切り替える
+                SceneSystem::SerializeScene();
+                if (m_gameRuntime && !SceneSystem::CheckScene(m_assets.GetDatabase(), *m_gameRuntimeAPI, m_gameRuntime))
+                    m_applicationAPI.RequestQuit();
+            }
+
+            // Scene 復元時の OnStart まで現フレームの遷移を参照できるようにする
+            InputSystem::EndFrame();
         }
-
-        // Scene 復元時の OnStart まで現フレームの遷移を参照できるようにする
-        InputSystem::EndFrame();
+#if HESTIA_EDITOR
+        Profiler::CompleteFrame();
+#endif
     }
 }

@@ -24,6 +24,10 @@
 #include "API/AssetAPI.h"
 #include "ECS/ECSSystem.h"
 
+#if HESTIA_EDITOR
+#include "Editor/Editor.h"
+#endif
+
 namespace Hestia
 {
     /// @brief System の更新と Application からの通知を取りまとめる Engine。
@@ -60,8 +64,10 @@ namespace Hestia
         void FrameExecute(float deltaTime);
 
     private:
-        bool LoadGame();
+        bool LoadGame(const std::filesystem::path& executableDirectory);
         void UnloadGame();
+        bool ReadRootPaths(const std::filesystem::path& executableDirectory);
+
 #if HESTIA_EDITOR
         void SaveSceneAs();
 #endif
@@ -73,6 +79,9 @@ namespace Hestia
 
         TimeSystem m_time;
         TimeAPI m_timeAPI;
+#if HESTIA_EDITOR
+        Editor m_editor;
+#endif
         GraphicsSystem m_graphics;
         AssetSystem m_assets;
         AssetAPI m_assetAPI;
@@ -90,6 +99,9 @@ namespace Hestia
         bool m_assetsInitialized = false;
         bool m_assetAPIInitialized = false;
         bool m_ecsInitialized = false;
+
+        std::filesystem::path m_sdkRoot;
+        std::filesystem::path m_gameProjectRoot;
 
         /*
         // System と Boundary API は各 System の設計・実装時に有効化する。

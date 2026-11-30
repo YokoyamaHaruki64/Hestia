@@ -1,12 +1,12 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <PropertyGroup>
-    <GameRepositoryRoot>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '..'))</GameRepositoryRoot>
+    <GameRepositoryRoot Condition="'$(GameRepositoryRoot)' == ''">$(MSBuildProjectDirectory)</GameRepositoryRoot>
     <GameAssetRoot>$(GameRepositoryRoot)\Assets</GameAssetRoot>
     <_GameScriptAssetDirectory>$([MSBuild]::NormalizeDirectory('$(GameAssetRoot)'))</_GameScriptAssetDirectory>
     <GameGeneratedRoot>$(GameRepositoryRoot)\GeneratedScript</GameGeneratedRoot>
-    <GameMetaToolExe>$(GameRepositoryRoot)\Tools\MetaTool\MetaTool.exe</GameMetaToolExe>
-    <GameCodeGeneratorExe>$(GameRepositoryRoot)\Tools\GameCodeGenerator\GameCodeGenerator.exe</GameCodeGeneratorExe>
+    <GameMetaToolExe>$(HestiaToolsDir)MetaTool\MetaTool.exe</GameMetaToolExe>
+    <GameCodeGeneratorExe>$(HestiaToolsDir)GameCodeGenerator\GameCodeGenerator.exe</GameCodeGeneratorExe>
     <ComputeCompileInputsTargets>AddGeneratedGameSources;$(ComputeCompileInputsTargets)</ComputeCompileInputsTargets>
   </PropertyGroup>
   <ItemGroup>
@@ -18,7 +18,7 @@
     <!-- IDEでは元の.cppを解析し、通常ビルドでは生成側の.cppをコンパイルする。 -->
     <ClCompile Update="@(_GameCppScript)">
       <ExcludedFromBuild Condition="'$(DesignTimeBuild)' != 'true'">true</ExcludedFromBuild>
-      <ForcedIncludeFiles>$(MSBuildProjectDirectory)\Include\CppScriptIntelliSense.h;%(ForcedIncludeFiles)</ForcedIncludeFiles>
+      <ForcedIncludeFiles>$(HestiaToolsDir)GameCodeGenerator\CppScriptIntelliSense.h;%(ForcedIncludeFiles)</ForcedIncludeFiles>
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
@@ -32,7 +32,7 @@
   </ItemGroup>
   <ItemDefinitionGroup>
     <ClCompile>
-      <AdditionalIncludeDirectories>$(GameGeneratedRoot)\Scripts;$(GameRepositoryRoot)\GameCore\Include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(GameGeneratedRoot)\Scripts;$(GameRepositoryRoot);$(HestiaRoot)GameCore\Include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
   </ItemDefinitionGroup>
   <Target Name="AddGeneratedGameSources" Condition="'$(DesignTimeBuild)' != 'true'">
@@ -56,6 +56,8 @@
     <!-- C++コンパイルの前に、メタデータと生成ソースを同じ入力順で揃える。 -->
     <MakeDir Directories="$(IntDir);@(_GameCppScript->'$([System.IO.Path]::GetDirectoryName(%(ObjectFileName)))')" />
     <WriteLinesToFile File="$(IntDir)GameScriptInputs.txt" Lines="@(_GameCppScript->'%(AssetPath)')" Encoding="UTF-8" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <!-- Generator が作業ディレクトリから探す相対配置に既存の MetaTool を揃える。 -->
+    <Copy SourceFiles="$(GameMetaToolExe)" DestinationFolder="$(GameRepositoryRoot)\Tools\MetaTool" SkipUnchangedFiles="true" />
     <Exec WorkingDirectory="$(GameRepositoryRoot)" UseUtf8Encoding="Always" StandardOutputImportance="High" Command="&quot;$(GameCodeGeneratorExe)&quot; --project &quot;$(IntDir)GameScriptInputs.txt&quot;" />
     <Touch Files="@(_GameScriptGeneration->'%(Outputs)')" AlwaysCreate="true" />
   </Target>

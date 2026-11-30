@@ -25,7 +25,8 @@
 
 namespace Hestia
 {
-    AssetHandle<MaterialShader> AssetLoader<MaterialShader>::Load(const AssetRef& ref, std::string_view path)
+    AssetHandle<MaterialShader> AssetLoader<MaterialShader>::Load(const AssetRef& ref, std::string_view path,
+        const std::filesystem::path& builtinRoot)
     {
         // エラー報告用のラムダ。呼び出し元に AssetHandle<MaterialShader>{} を返す
         const auto fail = [path](std::string_view message)
@@ -56,7 +57,7 @@ namespace Hestia
 
         // 解析済みのPassをコンパイルしMaterialの共通レイアウトを取得
         DXMaterialShaderCompiler::Result compiled;
-        if (!DXMaterialShaderCompiler::Compile(filePath, parsed, compiled, error))
+        if (!DXMaterialShaderCompiler::Compile(filePath, parsed, compiled, error, builtinRoot))
             return fail(error);
 
         // 名前付きTextureはAssetDBで解決し、whiteは既定Texture用に空Handleを保持

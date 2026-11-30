@@ -13,6 +13,7 @@
 #ifndef _ASSET_LOADER_H_
 #define _ASSET_LOADER_H_
 
+#include <filesystem>
 #include <string_view>
 
 #include "Asset/AssetData.h"
@@ -66,8 +67,10 @@ namespace Hestia
         /// @brief AssetDB の情報で .matsh をロードする。
         /// @param ref 登録するAssetの永続参照
         /// @param path .matsh ファイルへの UTF-8 パス。
+        /// @param builtinRoot 共有 HLSL を検索する SDK Asset ルート
         /// @return CPU Asset の Handle。読込、解析、コンパイル、登録失敗時は無効。
-        AssetHandle<MaterialShader> Load(const AssetRef& ref, std::string_view path);
+        AssetHandle<MaterialShader> Load(const AssetRef& ref, std::string_view path,
+            const std::filesystem::path& builtinRoot = {});
     };
 
     /// @brief 単独の.materialを読み込み、検証済みのMaterialを登録する

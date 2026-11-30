@@ -26,9 +26,11 @@ namespace Hestia
     class AssetDB
     {
     public:
-        /// @brief 元ファイルと.metaを走査し、欠けている.metaを作成する
+        /// @brief ゲームと SDK の Asset を走査し、ゲーム側で不足した .meta を作成する
+        /// @param builtinRoot 読み取り専用の SDK Asset ルート。空ならゲーム側だけを走査する
         /// @return 成功: true / 読み込み・検証・作成失敗: false
-        bool Initialize(const std::filesystem::path& assetsRoot = "Assets");
+        bool Initialize(const std::filesystem::path& assetsRoot = "Assets",
+            const std::filesystem::path& builtinRoot = {});
 
         /// @brief 永続IDから元ファイルの情報を取得する。未登録ならnullptr
         const AssetInfo* FindByGuid(const AssetGuid& guid) const;
@@ -36,8 +38,10 @@ namespace Hestia
         const AssetInfo* FindByPath(std::string_view path) const;
         /// @brief Loaderへ渡す元ファイルのUTF-8パスを組み立てる
         std::string SourcePath(const AssetInfo& info) const;
-        /// @brief Assetルート相対のパスを物理パスへ解決する。
+        /// @brief ゲーム Asset ルート相対の保存先を物理パスへ解決する
         std::filesystem::path SourcePath(std::string_view relativePath) const;
+        /// @brief シェーダーの共有インクルードに使う SDK Asset ルート
+        const std::filesystem::path& GetBuiltinRoot() const { return m_builtinRoot; }
         /// @brief 保存したファイルのメタデータを揃え、索引を1件追加する。
         bool RegisterFile(std::string_view relativePath);
         /// @brief 変換済みモデルの新しいID割り当てを、差分がある場合だけ保存する
@@ -45,6 +49,7 @@ namespace Hestia
 
     private:
         std::filesystem::path m_root;
+        std::filesystem::path m_builtinRoot;
         std::unordered_map<AssetGuid, AssetInfo, AssetGuid::Hash> m_entries;
         std::unordered_map<std::string, AssetGuid> m_paths;
 

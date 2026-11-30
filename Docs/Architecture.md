@@ -16,6 +16,10 @@ Application は `GetEngineAPI`、Engine は `GetGameRuntimeAPI` を動的に取�
 
 Editor・Game 構成では App、Engine.dll、Game.dll を同じ出力先に置く。Game は Engine.lib に、Engine は Game.lib にリンクしない。両 DLL は Utility.lib を利用する。Game は共通 Runtime を静的 GameCore.lib として取り込み、具象 Script と Setup を加えて Game.dll を生成する。Test 構成ではテスト exe が GameCore を含む静的 Game.lib をリンクし、同じ Runtime API を直接呼ぶ。共有境界型は `Hestia`、Script 用 Facade は `HestiaGame` に置く。 [Game.dll](Design/GameRuntime/GameDLL.md) ・ [API 構成](Design/GameRuntime/APIArchitecture.md)
 
+## SDK 化の計画
+
+Hestia とゲームのリポジトリ・Solution を分ける。ゲームは `Editor`、`Development`、`Shipping` の各 x64 構成に対応する Hestia のビルド済み成果物を参照し、既存の DLL 接続で実行する。 [SDK の設計](Design/SDK/Design.md) ・ [SDK の仕様](Design/SDK/Specification.md) ・ [移行手順](Design/SDK/Migration.md)
+
 ## System の分担
 
 | System | 契約 |

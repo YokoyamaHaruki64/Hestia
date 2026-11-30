@@ -75,18 +75,15 @@ namespace Hestia
                 std::string_view source,
                 const std::string& entry,
                 const wchar_t* profile, // "vs_6_0" or "ps_6_0"
-                CompiledShaderStage& stage
+                CompiledShaderStage& stage,
+                const std::filesystem::path& builtinRoot
             )
             {
-
-                // entrypointとincludeDirをワイド文字列に変換
+                // ソースと同じディレクトリを優先し、共有 HLSL を SDK 側からも探す
                 const std::wstring entryPoint(entry.begin(), entry.end());
                 const std::wstring includeDir = path.parent_path().native();
-
-                // コンパイルフラグ
-                // -Zpr : 行列をrow-majorにする
-                // -I   : includeDir を指定する
-                LPCWSTR flags[] = { L"-Zpr", L"-I", includeDir.c_str() };
+                LPCWSTR flags[] = { L"-Zpr", L"-I", includeDir.c_str(), L"-I", builtinRoot.c_str() };
+                const UINT32 flagCount = builtinRoot.empty() ? 3 : static_cast<UINT32>(std::size(flags));
 
                 // コンパイルオプションを構築
                 ComPtr<IDxcCompilerArgs> args;
@@ -94,7 +91,7 @@ namespace Hestia
                     path.c_str(),
                     entryPoint.c_str(),
                     profile,                                        
-                    flags, static_cast<UINT32>(std::size(flags)),   // flags
+                    flags, flagCount,
                     nullptr, 0,                                     // defines
                     args.GetAddressOf())))
                     return false;
@@ -419,7 +416,7 @@ namespace Hestia
     }
 
     bool DXMaterialShaderCompiler::Compile(const std::filesystem::path& sourcePath,
-        const ParsedMaterialShader& parsed, Result& out, std::string& error)
+        const ParsedMaterialShader& parsed, Result& out, std::string& error, const std::filesystem::path& builtinRoot)
     {
         // エラー報告用のラムダ。呼び出し元に false を返す
         const auto fail = [&error](std::string_view message)
@@ -472,8 +469,8 @@ namespace Hestia
             const std::string passSource = sharedSource + pass.m_hlsl;
             CompiledShaderStage vertex;
             CompiledShaderStage pixel;
-            if (!compiler.Compile(sourcePath, passSource, pass.m_vertexEntry, L"vs_6_0", vertex) ||
-                !compiler.Compile(sourcePath, passSource, pass.m_pixelEntry, L"ps_6_0", pixel))
+            if (!compiler.Compile(sourcePath, passSource, pass.m_vertexEntry, L"vs_6_0", vertex, builtinRoot) ||
+                !compiler.Compile(sourcePath, passSource, pass.m_pixelEntry, L"ps_6_0", pixel, builtinRoot))
                 return fail("could not compile or reflect Pass '" + pass.m_passDesc.m_info.m_name + "'");
 
             MaterialShaderPass passDesc = pass.m_passDesc;

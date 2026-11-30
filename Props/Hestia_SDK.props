@@ -1,0 +1,28 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <Import Project="Hestia_Configuration.props" />
+  <Import Project="Hestia_Paths.props" />
+  <Import Project="Hestia_Common.props" />
+
+  <PropertyGroup>
+    <OutDir>$(GameRepositoryRoot)Build\bin\$(Platform)\$(Configuration)\</OutDir>
+    <IntDir>$(GameRepositoryRoot)Build\obj\$(Platform)\$(Configuration)\$(MSBuildProjectName)\</IntDir>
+    <TargetName>Game</TargetName>
+    <LocalDebuggerCommand>$(OutDir)App.exe</LocalDebuggerCommand>
+    <LocalDebuggerWorkingDirectory>$(MSBuildProjectDirectory)</LocalDebuggerWorkingDirectory>
+    <DebuggerFlavor>WindowsLocalDebugger</DebuggerFlavor>
+  </PropertyGroup>
+
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <PreprocessorDefinitions>HESTIA_GAME_EXPORTS;_WINDOWS;_USRDLL;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <Link>
+      <AdditionalDependencies>$(HestiaLibDir)$(Configuration)\GameCore.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <ForceSymbolReferences>GetGameRuntimeAPI;%(ForceSymbolReferences)</ForceSymbolReferences>
+    </Link>
+  </ItemDefinitionGroup>
+
+  <Import Project="GameScripts.props" />
+</Project>

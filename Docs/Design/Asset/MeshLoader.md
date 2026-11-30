@@ -16,7 +16,7 @@ FBX、OBJ、glTF 2.0（`.gltf`、`.glb`）をAssimp 6.0.5のC APIで読む。OBJ
 
 ## Materialの共有
 
-Import時に使用する `aiMaterial` ごとに [DefaultPBR](../../../Assets/Shaders/MatShaders/DefaultPBR.matsh) のMaterialを生成する。同じモデル内で `mMaterialIndex` が同じSubMeshは、ノードをまたいで同じMaterialを参照する。ベースカラーはAssimpのBase Color、未設定ならDiffuse Colorを使う。MetallicとRoughnessは元データにある値を使い、取得できない項目はシェーダーの既定値を使う。既定シェーダーを取得できないAssetルートでは、警告を出してPrefabとMeshを生成する。
+Import時に使用する `aiMaterial` ごとに [DefaultPBR](../../../BuiltinAssets/Shaders/MatShaders/DefaultPBR.matsh) のMaterialを生成する。同じモデル内で `mMaterialIndex` が同じSubMeshは、ノードをまたいで同じMaterialを参照する。ベースカラーはAssimpのBase Color、未設定ならDiffuse Colorを使う。MetallicとRoughnessは元データにある値を使い、取得できない項目はシェーダーの既定値を使う。既定シェーダーを取得できないAssetルートでは、警告を出してPrefabとMeshを生成する。
 
 Prefabの `MeshRenderer` は `materials` にMaterialの `AssetRef` をSlot順で保存する。YAMLから復元するときも、同じ参照は同じMaterialへ解決する。
 

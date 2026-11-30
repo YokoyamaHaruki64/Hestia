@@ -112,6 +112,8 @@ namespace Hestia
 
 ChunkはComponentを所有し、親子は互いのEntityをHandleで非所有参照する。親と子の関係は `SetParent` で一緒に更新する。空の親はrootを表し、自身や子孫を親にする指定は拒否する。
 
+`Transform::GetChildren()` は、生存中の直属の子を階層順に Handle の配列で返す。破棄予約済みの子は除外する。親が無効、未接続、または子がない場合は空の配列を返す。Prefab の展開後は、この操作で子の MeshRenderer などを取得できる。
+
 **寿命**
 
 初版のEntityには `Transform`、`TransformCache`、`TransformHierarchy` を必須として付与する。親の破棄要求で子孫も予約し、EndFrameで行を解放する前に親の子一覧から参照を外す。
@@ -163,6 +165,7 @@ namespace HestiaGame
         bool Scale(const Vector3& factor);
 
         Transform GetParent() const;
+        std::vector<Hestia::EntityHandle> GetChildren() const;
         bool SetParent(const Transform& parent,
             Hestia::ParentMode mode = Hestia::ParentMode::KeepWorld);
 

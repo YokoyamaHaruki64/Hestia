@@ -10,7 +10,7 @@
 
 ## 動作確認用シーン
 
-`Scenes/Startup.scene` は生成役の Entity と型 GUID を持つ。`DebugCubeGenerator::OnStart` が、組み込み Cube と `Materials/DebugCube.material` を共有する立方体を `100 × 25 × 40` の格子に生成する。位置とインスタンス色は個体ごとに設定し、固定のカメラ行列は Engine の起動処理で設定する。 [生成Script](../../../Assets/Gameplay/DebugCubeGenerator.cpp) ・ [共有Material](../../../Assets/Materials/DebugCube.material) ・ [Unlit_Inst.matsh](../../../Assets/Shaders/MatShaders/Unlit_Inst.matsh)
+`Scenes/Startup.scene` は生成役の Entity と型 GUID を持つ。`DebugCubeGenerator::OnStart` が、組み込み Cube と `Materials/DebugCube.material` を共有する立方体を `100 × 25 × 40` の格子に生成する。位置とインスタンス色は個体ごとに設定し、固定のカメラ行列は Engine の起動処理で設定する。 [生成Script](../../../Sandbox/Assets/Gameplay/DebugCubeGenerator.cpp) ・ [共有Material](../../../Sandbox/Assets/Materials/DebugCube.material) ・ [Unlit_Inst.matsh](../../../BuiltinAssets/Shaders/MatShaders/Unlit_Inst.matsh)
 
 Scene・Prefab では `mesh` と `materials` を永続参照として保存する。InstanceColor は生成 Script や Game Facade が実行時に設定する。 [保存フィールドの定義](../../../Engine/Include/Graphics/MeshRenderer.h)
 

@@ -119,7 +119,7 @@ namespace
     {
         // プロジェクトの評価結果を使い、ビルド時と同じ一覧と登録順を得る
         constexpr wchar_t command[] = L"MSBuild.exe Game\\Game.vcxproj -nologo -getItem:_GameCppScript "
-            L"-p:Configuration=Debug_Editor -p:Platform=x64 2>&1";
+            L"-p:Configuration=Editor -p:Platform=x64 2>&1";
         std::unique_ptr<FILE, decltype(&_pclose)> pipe(_wpopen(command, L"rb"), _pclose);
         if (!pipe)
         {

@@ -54,7 +54,7 @@ Game Script は `HestiaGame::Scene` の3つの操作を使う。`SceneAPI` は�
 
 初版の起動パスは `Engine::Initialize()` 内に `Assets/` 基準の相対パスとして記述する。Asset・ECSを初期化し、GameRuntimeの生成とScript型の登録を済ませてから、`SceneSystem` で最初のSceneを復元する。起動時は最初の更新前に完了させ、失敗は `Engine::Initialize()` の失敗として返す。[Engineの起動実装](../../Engine/Source/Engine.cpp)
 
-起動用の `Scenes/Startup.scene` は生成役のEntityとScript参照を保持する。`DebugCubeGenerator::OnStart` が組み込みCubeとファイル由来の共有Materialを取得し、立方体を生成する。描画のView・ProjectionはEngineの起動処理で設定する。将来的には起動パスの取得元を `ProjectSettings` に移す。 [起動Scene](../../Assets/Scenes/Startup.scene) ・ [生成Script](../../Assets/Gameplay/DebugCubeGenerator.cpp)
+Sandbox の起動用 `Scenes/Startup.scene` は生成役のEntityとScript参照を保持する。`DebugCubeGenerator::OnStart` が組み込みCubeとファイル由来の共有Materialを取得し、立方体を生成する。描画のView・ProjectionはEngineの起動処理で設定する。将来的には起動パスの取得元を `ProjectSettings` に移す。 [起動Scene](../../Sandbox/Assets/Scenes/Startup.scene) ・ [生成Script](../../Sandbox/Assets/Gameplay/DebugCubeGenerator.cpp)
 
 ## 初版の確認項目
 
