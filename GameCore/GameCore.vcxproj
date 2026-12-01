@@ -33,6 +33,7 @@
     <ClInclude Include="Include\Runtime\GameSetup.h" />
     <ClInclude Include="Include\Runtime\ScriptRef.h" />
     <ClInclude Include="Include\Runtime\ScriptStorage.h" />
+    <ClInclude Include="Include\Runtime\SerializeController.h" />
     <ClInclude Include="Include\API\GameTime.h" />
     <ClInclude Include="Include\API\GameLogger.h" />
     <ClInclude Include="Include\API\GameAssets.h" />

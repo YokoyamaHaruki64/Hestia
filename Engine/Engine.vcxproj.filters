@@ -250,6 +250,9 @@
     <ClInclude Include="Include\API\GameRuntimeAPI.h">
       <Filter>_Include\API</Filter>
     </ClInclude>
+    <ClInclude Include="Include\API\ScriptFieldValue.h">
+      <Filter>_Include\API</Filter>
+    </ClInclude>
     <ClInclude Include="Include\ECS\ComponentRegistry.h">
       <Filter>_Include\ECS</Filter>
     </ClInclude>

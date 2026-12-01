@@ -125,8 +125,15 @@ namespace HestiaGame::Detail
         FlushScripts();
     }
 
-    bool GameRuntime::FlushScripts()
+    bool GameRuntime::FlushScripts(bool startScripts)
     {
+        // Scene の値をすべて書き込んだ後で、実行開始を通知する
+        if (startScripts)
+        {
+            for (auto& storage : m_storages)
+                storage->StartPending();
+        }
+
         // フレーム境界でStorageの反映と逆引き索引を同期する
         bool success = true;
         for (std::size_t index = 0; index < m_storages.size(); ++index)
@@ -147,13 +154,14 @@ namespace HestiaGame::Detail
         m_initialized = true;
     }
 
-    bool GameRuntime::QueryScriptAttachments(const Hestia::EntityHandle* entities, std::size_t count,
-        void* context, Hestia::ScriptAttachmentVisitor visitor) const
+    bool GameRuntime::QueryAttachedScripts(const Hestia::EntityHandle* entities, std::size_t count,
+        Hestia::ScriptQueryMode mode, void* context, Hestia::ScriptAttachmentVisitor visitor) const
     {
         if (!m_initialized || !visitor || (!entities && count != 0))
             return false;
 
-        // 対象Handleから反映済みのStorageを引き、GUIDだけを返す
+        // 保存時の既定値は照会の間だけ型ごとに共有する
+        std::unordered_map<std::size_t, std::vector<Hestia::ScriptFieldValue>> defaultsByStorage;
         for (std::size_t index = 0; index < count; ++index)
         {
             const auto entity = entities[index];
@@ -162,9 +170,66 @@ namespace HestiaGame::Detail
                 continue;
 
             for (const auto storageIndex : found->second)
-                visitor(context, entity, m_storageGuids[storageIndex]);
+            {
+                auto& storage = *m_storages[storageIndex];
+                std::vector<Hestia::ScriptFieldValue> fields;
+                if (mode != Hestia::ScriptQueryMode::AttachmentsOnly && storage.HasFields())
+                {
+                    if (const auto* instance = storage.FindInstance(entity))
+                        fields = storage.ReadFields(instance);
+                }
+
+                if (mode == Hestia::ScriptQueryMode::Overrides && !fields.empty())
+                {
+                    auto [entry, inserted] = defaultsByStorage.try_emplace(storageIndex);
+                    if (inserted)
+                        entry->second = storage.ReadDefaultFields();
+
+                    const auto& defaults = entry->second;
+                    std::size_t overrideCount = 0;
+                    for (std::size_t fieldIndex = 0; fieldIndex < fields.size(); ++fieldIndex)
+                    {
+                        if (fields[fieldIndex].m_value == defaults[fieldIndex].m_value)
+                            continue;
+                        if (overrideCount != fieldIndex)
+                            fields[overrideCount] = std::move(fields[fieldIndex]);
+                        ++overrideCount;
+                    }
+                    fields.resize(overrideCount);
+                }
+
+                visitor(context, entity, m_storageGuids[storageIndex], storage.GetClassName(),
+                    fields.data(), fields.size());
+            }
         }
         return true;
+    }
+
+    bool GameRuntime::ReadScriptField(Hestia::EntityHandle entity, Hestia::AssetGuid guid,
+        std::string_view name, void* context, Hestia::ScriptFieldVisitor visitor) const
+    {
+        const auto found = m_guidStorageIndices.find(guid);
+        if (!m_initialized || !visitor || found == m_guidStorageIndices.end())
+            return false;
+
+        auto& storage = *m_storages[found->second];
+        const auto field = storage.ReadField(storage.FindInstance(entity), name);
+        if (!field)
+            return false;
+
+        visitor(context, *field);
+        return true;
+    }
+
+    bool GameRuntime::WriteScriptField(Hestia::EntityHandle entity, Hestia::AssetGuid guid,
+        std::string_view name, const Hestia::SerializedValue& value)
+    {
+        const auto found = m_guidStorageIndices.find(guid);
+        if (!m_initialized || found == m_guidStorageIndices.end())
+            return false;
+
+        auto& storage = *m_storages[found->second];
+        return storage.WriteField(storage.FindInstance(entity), name, value);
     }
 
     Hestia::SceneScriptResult GameRuntime::AttachSceneScript(Hestia::EntityHandle entity, Hestia::AssetGuid guid)

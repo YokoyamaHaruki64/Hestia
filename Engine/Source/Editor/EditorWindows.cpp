@@ -23,6 +23,7 @@
 
 #include "imgui.h"
 #include "Asset/AssetMetadata.h"
+#include "Engine/Include/API/ScriptFieldValue.h"
 #include "ECS/Component.h"
 #include "ECS/ECSSystem.h"
 #include "Scene/SceneSystem.h"
@@ -72,37 +73,126 @@ namespace Hestia
                 commands.RequestRedo();
         }
 
-        void DrawReadOnlyValue(const SerializedValue& value)
+        struct DrawReadOnlyValueVisitor
         {
-            std::visit([](const auto& item)
+            void operator()(bool item) const { ImGui::TextUnformatted(item ? "true" : "false"); }
+            void operator()(int64_t item) const { ImGui::Text("%lld", static_cast<long long>(item)); }
+            void operator()(uint64_t item) const { ImGui::Text("%llu", static_cast<unsigned long long>(item)); }
+            void operator()(double item) const { ImGui::Text("%.6g", item); }
+            void operator()(const std::string& item) const
             {
-                using Value = std::decay_t<decltype(item)>;
-                if constexpr (std::is_same_v<Value, bool>)
-                    ImGui::TextUnformatted(item ? "true" : "false");
-                else if constexpr (std::is_same_v<Value, int64_t>)
-                    ImGui::Text("%lld", static_cast<long long>(item));
-                else if constexpr (std::is_same_v<Value, uint64_t>)
-                    ImGui::Text("%llu", static_cast<unsigned long long>(item));
-                else if constexpr (std::is_same_v<Value, double>)
-                    ImGui::Text("%.6g", item);
-                else if constexpr (std::is_same_v<Value, std::string>)
-                    ImGui::TextUnformatted(item.data(), item.data() + item.size());
-                else if constexpr (std::is_same_v<Value, AssetRef>)
-                    ImGui::Text("%s:%u", AssetMetadata::FormatGuid(item.m_guid).c_str(), item.m_localId);
-                else if constexpr (std::is_same_v<Value, SerializedValue::Array>)
+                ImGui::TextUnformatted(item.data(), item.data() + item.size());
+            }
+            void operator()(const AssetRef& item) const
+            {
+                ImGui::Text("%s:%u", AssetMetadata::FormatGuid(item.m_guid).c_str(), item.m_localId);
+            }
+            void operator()(const SerializedValue::Array& items) const
+            {
+                if (!ImGui::TreeNode("Items", "%zu items", items.size()))
+                    return;
+                for (std::size_t index = 0; index < items.size(); ++index)
                 {
-                    if (ImGui::TreeNode("Items", "%zu items", item.size()))
-                    {
-                        for (std::size_t index = 0; index < item.size(); ++index)
-                        {
-                            ImGui::PushID(static_cast<int>(index));
-                            DrawReadOnlyValue(item[index]);
-                            ImGui::PopID();
-                        }
-                        ImGui::TreePop();
-                    }
+                    ImGui::PushID(static_cast<int>(index));
+                    std::visit(*this, items[index].m_value);
+                    ImGui::PopID();
                 }
-            }, value.m_value);
+                ImGui::TreePop();
+            }
+        };
+
+        int ResizeText(ImGuiInputTextCallbackData* data)
+        {
+            auto& text = *static_cast<std::string*>(data->UserData);
+            text.resize(data->BufTextLen);
+            data->Buf = text.data();
+            return 0;
+        }
+
+        struct DrawScriptValueVisitor
+        {
+            static constexpr auto INPUT_FLAGS = ImGuiInputTextFlags_EnterReturnsTrue;
+
+            bool operator()(bool& item) const { return ImGui::Checkbox("##Value", &item); }
+            bool operator()(int64_t& item) const
+            {
+                return ImGui::InputScalar("##Value", ImGuiDataType_S64, &item, nullptr, nullptr, nullptr, INPUT_FLAGS);
+            }
+            bool operator()(uint64_t& item) const
+            {
+                return ImGui::InputScalar("##Value", ImGuiDataType_U64, &item, nullptr, nullptr, nullptr, INPUT_FLAGS);
+            }
+            bool operator()(double& item) const
+            {
+                return ImGui::InputScalar("##Value", ImGuiDataType_Double, &item, nullptr, nullptr, "%.6g", INPUT_FLAGS);
+            }
+            bool operator()(std::string& item) const
+            {
+                return ImGui::InputText("##Value", item.data(), item.capacity() + 1,
+                    INPUT_FLAGS | ImGuiInputTextFlags_CallbackResize, ResizeText, &item);
+            }
+            bool operator()(const AssetRef& item) const
+            {
+                DrawReadOnlyValueVisitor{}(item);
+                return false;
+            }
+            bool operator()(SerializedValue::Array& items) const
+            {
+                bool changed = false;
+                if (ImGui::TreeNode("Items", "%zu items", items.size()))
+                {
+                    for (std::size_t index = 0; index < items.size(); ++index)
+                    {
+                        ImGui::PushID(static_cast<int>(index));
+                        ImGui::Text("%zu", index);
+                        ImGui::SameLine();
+                        changed |= std::visit(*this, items[index].m_value);
+                        ImGui::PopID();
+                    }
+                    ImGui::TreePop();
+                }
+                return changed;
+            }
+        };
+
+        bool DrawEditableScriptField(InspectorFieldKind kind, SerializedValue& value)
+        {
+            if (kind == InspectorFieldKind::Default)
+                return std::visit(DrawScriptValueVisitor{}, value.m_value);
+
+            constexpr auto flags = DrawScriptValueVisitor::INPUT_FLAGS;
+            if (kind == InspectorFieldKind::Quaternion)
+            {
+                constexpr float degreesPerRadian = 180.0f / std::numbers::pi_v<float>;
+                const auto euler = SerializeDetail::FromSerializedValue<Quaternion>(value)->QuatToEuler() * degreesPerRadian;
+                float axes[]{ euler.x, euler.y, euler.z };
+                if (!ImGui::InputFloat3("##Value", axes, "%.3f deg", flags))
+                    return false;
+                value = SerializeDetail::ToSerializedValue(
+                    Quaternion::EulerToQuat(Vector3{ axes[0], axes[1], axes[2] } / degreesPerRadian));
+                return true;
+            }
+
+            auto& items = std::get<SerializedValue::Array>(value.m_value);
+            float axes[4]{};
+            for (std::size_t index = 0; index < items.size(); ++index)
+                axes[index] = static_cast<float>(std::get<double>(items[index].m_value));
+
+            bool changed = false;
+            switch (kind)
+            {
+            case InspectorFieldKind::Vector2: changed = ImGui::InputFloat2("##Value", axes, "%.3f", flags); break;
+            case InspectorFieldKind::Vector3: changed = ImGui::InputFloat3("##Value", axes, "%.3f", flags); break;
+            case InspectorFieldKind::Vector4: changed = ImGui::InputFloat4("##Value", axes, "%.3f", flags); break;
+            case InspectorFieldKind::Color:   changed = ImGui::ColorEdit4("##Value", axes); break;
+            default: return false;
+            }
+            if (changed)
+            {
+                for (std::size_t index = 0; index < items.size(); ++index)
+                    items[index].m_value = static_cast<double>(axes[index]);
+            }
+            return changed;
         }
     }
 
@@ -226,7 +316,8 @@ namespace Hestia
         ImGui::EndDragDropTarget();
     }
 
-    void InspectorWindow::Draw(EntityHandle entity, EditorCommandHistory& commands)
+    void InspectorWindow::Draw(EntityHandle entity, EditorCommandHistory& commands,
+        const GameRuntimeAPI* scriptAPI, void* scriptRuntime)
     {
         if (m_entity != entity)
         {
@@ -259,7 +350,7 @@ namespace Hestia
             ImGui::Separator();
 
             if (entity.IsValid())
-                DrawEntity(entity, commands);
+                DrawEntity(entity, commands, scriptAPI, scriptRuntime);
             else
                 ImGui::TextDisabled("No Entity selected");
         }
@@ -278,7 +369,8 @@ namespace Hestia
         m_numericEdit.reset();
     }
 
-    void InspectorWindow::DrawEntity(EntityHandle entity, EditorCommandHistory& commands)
+    void InspectorWindow::DrawEntity(EntityHandle entity, EditorCommandHistory& commands,
+        const GameRuntimeAPI* scriptAPI, void* scriptRuntime)
     {
         const auto* slot = ECSSystem::GetLiveEntitySlot(entity);
         if (slot == nullptr)
@@ -316,7 +408,7 @@ namespace Hestia
                 ImGui::PushID(static_cast<int>(fieldIndex));
                 ImGui::TextUnformatted(field.name.data(), field.name.data() + field.name.size());
                 if (field.inspectorMode != InspectorFieldMode::Editable)
-                    DrawReadOnlyValue(current);
+                    std::visit(DrawReadOnlyValueVisitor{}, current.m_value);
                 else if (auto* text = std::get_if<std::string>(&current.m_value))
                     DrawText(entity, componentType, fieldIndex, std::move(*text), commands);
                 else if (field.valueType == typeid(uint32_t))
@@ -332,13 +424,65 @@ namespace Hestia
                 else if (field.valueType == typeid(Vector3) || field.valueType == typeid(Quaternion))
                     DrawNumeric(entity, componentType, fieldIndex, field, current, commands);
                 else
-                    DrawReadOnlyValue(current);
+                    std::visit(DrawReadOnlyValueVisitor{}, current.m_value);
                 ImGui::PopID();
             }
             ImGui::PopID();
         }
+        if (scriptAPI)
+            DrawScripts(entity, commands, *scriptAPI, scriptRuntime);
         ImGui::PopID();
         ImGui::PopID();
+    }
+
+    void InspectorWindow::DrawScripts(EntityHandle entity, EditorCommandHistory& commands,
+        const GameRuntimeAPI& api, void* runtime)
+    {
+        // 選択中の Entity だけを照会し、DLL が借用する値は変更コマンドにコピーする
+        struct DrawContext
+        {
+            EditorCommandHistory& m_commands;
+            const GameRuntimeAPI& m_api;
+            void* m_runtime;
+        } context{ commands, api, runtime };
+        api.QueryAttachedScripts(runtime, &entity, 1, ScriptQueryMode::All, &context,
+            [](void* context, EntityHandle entity, AssetGuid guid, std::string_view className,
+                const ScriptFieldValue* fields, std::size_t count)
+            {
+                auto& draw = *static_cast<DrawContext*>(context);
+                const auto id = AssetMetadata::FormatGuid(guid);
+                const std::string label = className.empty() ? id : std::string(className);
+                ImGui::PushID(id.c_str());
+                if (ImGui::CollapsingHeader(label.c_str(), ImGuiTreeNodeFlags_DefaultOpen))
+                {
+                    for (std::size_t index = 0; index < count; ++index)
+                    {
+                        const auto& field = fields[index];
+                        if (field.m_options.m_mode == InspectorMode::Hide)
+                            continue;
+
+                        const auto name = field.m_name;
+                        ImGui::PushID(name.data(), name.data() + name.size());
+                        ImGui::TextUnformatted(name.data(), name.data() + name.size());
+                        if (field.m_options.m_mode == InspectorMode::Editable)
+                        {
+                            auto value = field.m_value;
+                            if (DrawEditableScriptField(field.m_kind, value))
+                            {
+                                draw.m_commands.Enqueue(std::make_unique<SetScriptFieldCmd>(
+                                    draw.m_api, draw.m_runtime, entity, guid, std::string(name), std::move(value)));
+                            }
+                        }
+                        else
+                            std::visit(DrawReadOnlyValueVisitor{}, field.m_value.m_value);
+                        ImGui::PopID();
+                    }
+                }
+                ImGui::PopID();
+            });
+
+        for (const auto guid : SceneSystem::GetMissingScriptGuids(entity))
+            ImGui::TextDisabled("Missing Script (%s)", AssetMetadata::FormatGuid(guid).c_str());
     }
 
     void InspectorWindow::DrawText(EntityHandle entity, ComponentTypeId componentType, std::size_t fieldIndex,
@@ -350,15 +494,8 @@ namespace Hestia
         auto buffer = continuing ? std::move(m_textEdit->m_buffer) : std::move(current);
 
         // ImGui から増量を求められた時点で String の入力バッファを伸ばす
-        const auto resize = [](ImGuiInputTextCallbackData* data)
-        {
-            auto& text = *static_cast<std::string*>(data->UserData);
-            text.resize(data->BufTextLen);
-            data->Buf = text.data();
-            return 0;
-        };
         if (ImGui::InputText("##Value", buffer.data(), buffer.capacity() + 1,
-            ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CallbackResize, resize, &buffer))
+            ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CallbackResize, ResizeText, &buffer))
         {
             commands.Enqueue(std::make_unique<SetComponentFieldCmd>(
                 entity, componentType, fieldIndex, SerializedValue{ buffer }));

@@ -23,11 +23,26 @@
 #include <utility>
 
 #include "Utility/Include/Math/Quaternion.h"
+#include "Utility/Include/Math/Vector2.h"
 #include "Utility/Include/Math/Vector3.h"
-#include "Serialize/SerializedEntity.h"
+#include "Utility/Include/Math/Vector4.h"
+#include "Utility/Include/Color.h"
+#include "Engine/Include/API/ScriptFieldValue.h"
 
 namespace Hestia
 {
+    /// @brief Script の具象フィールド型から DLL 境界で使う表示種別を得る。
+    template<class T>
+    constexpr InspectorFieldKind InspectorFieldKindOf()
+    {
+        if constexpr (std::is_same_v<T, Vector2>) return InspectorFieldKind::Vector2;
+        if constexpr (std::is_same_v<T, Vector3>) return InspectorFieldKind::Vector3;
+        if constexpr (std::is_same_v<T, Vector4>) return InspectorFieldKind::Vector4;
+        if constexpr (std::is_same_v<T, Quaternion>) return InspectorFieldKind::Quaternion;
+        if constexpr (std::is_same_v<T, Color>) return InspectorFieldKind::Color;
+        return InspectorFieldKind::Default;
+    }
+
     namespace SerializeDetail
     {
         template<class T>
@@ -57,12 +72,19 @@ namespace Hestia
                 return { static_cast<double>(value) };
 
             // 数学型の成分順を固定し、vectorの要素は同じ変換に戻す
+            else if constexpr (std::is_same_v<Value, Vector2>)
+                return { SerializedValue::Array{ {double{value.x}}, {double{value.y}} } };
+
             else if constexpr (std::is_same_v<Value, Vector3>)
                 return { SerializedValue::Array{ {double{value.x}}, {double{value.y}}, {double{value.z}} } };
 
-            else if constexpr (std::is_same_v<Value, Quaternion>)
+            else if constexpr (std::is_same_v<Value, Vector4> || std::is_same_v<Value, Quaternion>)
                 return { SerializedValue::Array{
                     {double{value.x}}, {double{value.y}}, {double{value.z}}, {double{value.w}} } };
+
+            else if constexpr (std::is_same_v<Value, Color>)
+                return { SerializedValue::Array{
+                    {double{value.r}}, {double{value.g}}, {double{value.b}}, {double{value.a}} } };
 
             else if constexpr (IsVector<Value>)
             {
@@ -120,7 +142,7 @@ namespace Hestia
                 if (const auto* item = std::get_if<uint64_t>(&value.m_value))
                     return static_cast<T>(*item);
             }
-            else if constexpr (std::is_same_v<T, Vector3> || std::is_same_v<T, Quaternion> || IsVector<T>)
+            else if constexpr (InspectorFieldKindOf<T>() != InspectorFieldKind::Default || IsVector<T>)
             {
                 const auto* items = std::get_if<SerializedValue::Array>(&value.m_value);
                 if (!items)
@@ -141,7 +163,7 @@ namespace Hestia
                 }
                 else
                 {
-                    constexpr size_t count = std::is_same_v<T, Vector3> ? 3 : 4;
+                    constexpr size_t count = std::is_same_v<T, Vector2> ? 2 : std::is_same_v<T, Vector3> ? 3 : 4;
                     if (items->size() != count)
                         return std::nullopt;
                     float values[count];
@@ -152,7 +174,9 @@ namespace Hestia
                             return std::nullopt;
                         values[i] = *decoded;
                     }
-                    if constexpr (count == 3)
+                    if constexpr (count == 2)
+                        return T(values[0], values[1]);
+                    else if constexpr (count == 3)
                         return T(values[0], values[1], values[2]);
                     else
                         return T(values[0], values[1], values[2], values[3]);

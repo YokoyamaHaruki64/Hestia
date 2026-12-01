@@ -340,7 +340,8 @@ namespace Hestia
             runtimeAPI->FixedUpdate == nullptr ||
             runtimeAPI->Update == nullptr ||
             runtimeAPI->LateUpdate == nullptr ||
-            runtimeAPI->EndFrame == nullptr || runtimeAPI->QueryScriptAttachments == nullptr ||
+            runtimeAPI->EndFrame == nullptr || runtimeAPI->QueryAttachedScripts == nullptr ||
+            runtimeAPI->ReadScriptField == nullptr || runtimeAPI->WriteScriptField == nullptr ||
             runtimeAPI->AttachSceneScript == nullptr || runtimeAPI->FlushScripts == nullptr ||
             runtimeAPI->ClearSceneScripts == nullptr)
         {
@@ -361,7 +362,10 @@ namespace Hestia
 
         // Active 設定の通知先を含む Runtime の初期化が済んでから、更新用 API を保持する
         m_gameRuntimeAPI = runtimeAPI;
-        ECSSystem::BindScriptAttachmentQuery(m_gameRuntime, runtimeAPI->QueryScriptAttachments);
+        ECSSystem::BindScriptAttachmentQuery(m_gameRuntime, runtimeAPI->QueryAttachedScripts);
+#if HESTIA_EDITOR
+        m_editor.BindScriptRuntime(runtimeAPI, m_gameRuntime);
+#endif
         Logger::Log("GameRuntime initialized");
         return true;
     }
@@ -369,6 +373,9 @@ namespace Hestia
     void Engine::UnloadGame()
     {
         // GameRuntimeの借用は終了処理より前に解除する
+#if HESTIA_EDITOR
+        m_editor.BindScriptRuntime(nullptr, nullptr);
+#endif
         ECSSystem::BindScriptAttachmentQuery(nullptr, nullptr);
         if (m_gameRuntime != nullptr)
         {

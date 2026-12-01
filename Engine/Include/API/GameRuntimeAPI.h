@@ -16,13 +16,25 @@
 #include "DllAPI.h"
 #include "EntityHandle.h"
 
+#include <cstddef>
+#include <cstdint>
+#include <string_view>
+
 namespace Hestia
 {
     struct AssetGuid;
     struct GameEngineAPI;
+    struct ScriptFieldValue;
+    struct SerializedValue;
 
-    using ScriptAttachmentVisitor = void (*)(void*, EntityHandle, AssetGuid);
-    using ScriptAttachmentQuery = bool (*)(void*, const EntityHandle*, size_t, void*, ScriptAttachmentVisitor);
+    /// @brief アタッチ照会で各 Script に含めるフィールドの範囲。
+    enum class ScriptQueryMode : std::uint8_t { AttachmentsOnly = 0, All = 1, Overrides = 2 };
+
+    using ScriptFieldVisitor = void (*)(void*, const ScriptFieldValue&);
+    using ScriptAttachmentVisitor = void (*)(void*, EntityHandle, AssetGuid,
+        std::string_view, const ScriptFieldValue*, std::size_t);
+    using ScriptAttachmentQuery = bool (*)(void*, const EntityHandle*, std::size_t, ScriptQueryMode,
+        void*, ScriptAttachmentVisitor);
 
     enum class SceneScriptResult { Attached, UnknownType, Failed };
 
@@ -38,12 +50,16 @@ namespace Hestia
         void (*LateUpdate)(void*) = nullptr;
         /// @brief ECS の実体破棄前に Script の寿命と次フレームの実行対象を確定する。
         void (*EndFrame)(void*) = nullptr;
-        /// @brief Engine所有の出力に、反映済みのScript型参照を渡す。
-        ScriptAttachmentQuery QueryScriptAttachments = nullptr;
+        /// @brief アタッチ済み Script を列挙する。名前と値は visitor の間だけ有効。
+        ScriptAttachmentQuery QueryAttachedScripts = nullptr;
+        /// @brief 指定フィールドがあれば visitor に値を渡す。値は visitor の間だけ有効。
+        bool (*ReadScriptField)(void*, EntityHandle, AssetGuid, std::string_view, void*, ScriptFieldVisitor) = nullptr;
+        /// @brief 指定フィールドに変換可能な値を書き込む。未確定の Scene Script も対象。
+        bool (*WriteScriptField)(void*, EntityHandle, AssetGuid, std::string_view, const SerializedValue&) = nullptr;
         /// @brief GUIDから既定のScriptを生成し、追加を予約する。
         SceneScriptResult (*AttachSceneScript)(void*, EntityHandle, AssetGuid) = nullptr;
         /// @brief 新SceneのScriptの追加を確定する。
-        bool (*FlushScripts)(void*) = nullptr;
+        bool (*FlushScripts)(void*, bool startScripts) = nullptr;
         /// @brief 登録を維持したまま旧SceneのScriptを終了して解放する。
         void (*ClearSceneScripts)(void*) = nullptr;
     };

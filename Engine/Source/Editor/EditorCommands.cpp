@@ -17,6 +17,8 @@
 #include <utility>
 
 #include "API/ECSProcess/TransformAPI.h"
+#include "Engine/Include/API/GameRuntimeAPI.h"
+#include "Engine/Include/API/ScriptFieldValue.h"
 #include "ECS/ECSSystem.h"
 #include "Transform/TransformData.h"
 
@@ -46,6 +48,64 @@ namespace Hestia
                 std::abs(a->z - sign * b->z) <= tolerance &&
                 std::abs(a->w - sign * b->w) <= tolerance;
         }
+    }
+
+    SetScriptFieldCmd::SetScriptFieldCmd(const GameRuntimeAPI& api, void* runtime, EntityHandle entity,
+        AssetGuid script, std::string name, SerializedValue value)
+        : m_api(api), m_runtime(runtime), m_entity(entity), m_script(script), m_name(std::move(name)),
+          m_after(std::move(value))
+    {
+    }
+
+    EditorCommandResult SetScriptFieldCmd::Execute()
+    {
+        return Apply(m_after, nullptr);
+    }
+
+    EditorCommandResult SetScriptFieldCmd::Undo()
+    {
+        return m_before ? Apply(*m_before, &m_after) : EditorCommandResult::Rejected;
+    }
+
+    EditorCommandResult SetScriptFieldCmd::Redo()
+    {
+        return m_before ? Apply(m_after, &*m_before) : EditorCommandResult::Rejected;
+    }
+
+    EditorCommandResult SetScriptFieldCmd::Apply(const SerializedValue& value, const SerializedValue* expected)
+    {
+        if (!ECSSystem::GetLiveEntitySlot(m_entity))
+            return EditorCommandResult::Expired;
+
+        // 同じフィールドをゲーム側が変更していたら、その変更を履歴で上書きしない
+        struct FieldState { SerializedValue m_value; InspectorMode m_mode; };
+        auto collect = [](void* context, const ScriptFieldValue& field)
+        {
+            *static_cast<FieldState*>(context) = { field.m_value, field.m_options.m_mode };
+        };
+        FieldState current{};
+        if (!m_api.ReadScriptField(m_runtime, m_entity, m_script, m_name, &current, collect) ||
+            (expected && current.m_value != *expected))
+            return EditorCommandResult::Expired;
+        if (current.m_mode != InspectorMode::Editable)
+            return EditorCommandResult::Rejected;
+        if (current.m_value == value)
+            return EditorCommandResult::NoChange;
+        if (!m_api.WriteScriptField(m_runtime, m_entity, m_script, m_name, value))
+            return EditorCommandResult::Rejected;
+
+        // 型変換後の値を履歴へ残し、float などの丸めを次の比較で許容する
+        if (!expected)
+        {
+            FieldState actual{};
+            if (!m_api.ReadScriptField(m_runtime, m_entity, m_script, m_name, &actual, collect))
+                return EditorCommandResult::Expired;
+            if (actual.m_value == current.m_value)
+                return EditorCommandResult::NoChange;
+            m_before = std::move(current.m_value);
+            m_after = std::move(actual.m_value);
+        }
+        return EditorCommandResult::Applied;
     }
 
     SetComponentFieldCmd::SetComponentFieldCmd(EntityHandle entity, ComponentTypeId componentType,

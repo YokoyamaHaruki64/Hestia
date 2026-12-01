@@ -36,10 +36,14 @@ namespace HestiaGame::Detail
         void Finalize();
         void Run(ScriptPhase phase);
         void EndFrame();
-        bool FlushScripts();
+        bool FlushScripts(bool startScripts = true);
         void ClearSceneScripts();
-        bool QueryScriptAttachments(const Hestia::EntityHandle* entities, std::size_t count,
-            void* context, Hestia::ScriptAttachmentVisitor visitor) const;
+        bool QueryAttachedScripts(const Hestia::EntityHandle* entities, std::size_t count,
+            Hestia::ScriptQueryMode mode, void* context, Hestia::ScriptAttachmentVisitor visitor) const;
+        bool ReadScriptField(Hestia::EntityHandle entity, Hestia::AssetGuid guid, std::string_view name,
+            void* context, Hestia::ScriptFieldVisitor visitor) const;
+        bool WriteScriptField(Hestia::EntityHandle entity, Hestia::AssetGuid guid, std::string_view name,
+            const Hestia::SerializedValue& value);
         Hestia::SceneScriptResult AttachSceneScript(Hestia::EntityHandle entity, Hestia::AssetGuid guid);
         void OnEntityActiveChanged(Hestia::EntityHandle entity, bool active);
 
@@ -48,15 +52,21 @@ namespace HestiaGame::Detail
         /// @brief 初期化の型登録工程で具象 Script 型を登録する。
         /// @tparam T 登録する Script 型。
         /// @param guid Script Assetの永続GUID。
+        /// @param className Game の生存中に有効な型名。手動登録では省略できる。
+        /// @param read,readAll,write 生成されたフィールド操作。保存フィールドなしなら省略する。
         /// @return 登録成功時は true。
         template<class T>
-        bool RegisterScript(Hestia::AssetGuid guid)
+        bool RegisterScript(Hestia::AssetGuid guid, std::string_view className = {},
+            SerializeController::Reader read = nullptr, SerializeController::ReadAllFields readAll = nullptr,
+            SerializeController::Writer write = nullptr)
         {
             if (!m_initializing || !guid || FindStorage<T>() != nullptr || m_guidStorageIndices.contains(guid))
                 return false;
+            if (readAll && !std::is_default_constructible_v<T>)
+                return false;
 
             // C++型と永続GUIDを同じStorageの添字に結び付ける
-            auto storage = std::make_unique<ScriptStorage<T>>(m_engineAPI);
+            auto storage = std::make_unique<ScriptStorage<T>>(m_engineAPI, className, read, readAll, write);
             const auto index = m_storages.size();
             m_storages.reserve(index + 1);
             m_storageGuids.reserve(index + 1);
@@ -79,7 +89,7 @@ namespace HestiaGame::Detail
 
             try
             {
-                return storage->Add(entity, ++m_lastAttachment, std::forward<Args>(args)...);
+                return storage->Add(entity, ++m_lastAttachment, true, std::forward<Args>(args)...);
             }
             catch (...)
             {

@@ -58,6 +58,8 @@ namespace Hestia
 
         /// @brief パネルの読み取り終了後に操作を World へ反映する
         void ApplyPendingCommands();
+        /// @brief Script の照会先を設定する。切断時は Runtime を借用する履歴も破棄する。
+        void BindScriptRuntime(const GameRuntimeAPI* api, void* runtime);
         /// @brief Scene の再構築・終了時に選択と履歴を破棄する
         void ResetWorld();
         /// @brief 可逆操作を現在の World に対して予約する
@@ -84,6 +86,8 @@ namespace Hestia
         InspectorWindow m_inspector;
         GameWindow m_gameWindow;
         EditorCommandHistory m_commands;
+        const GameRuntimeAPI* m_scriptAPI = nullptr;
+        void* m_scriptRuntime = nullptr;
     };
 }
 

@@ -36,16 +36,29 @@ extern "C" HESTIA_GAME_API const Hestia::GameRuntimeAPI* GetGameRuntimeAPI()
         .Update = [](void* handle) { static_cast<GameRuntime*>(handle)->Run(ScriptPhase::Update); },
         .LateUpdate = [](void* handle) { static_cast<GameRuntime*>(handle)->Run(ScriptPhase::LateUpdate); },
         .EndFrame = [](void* handle) { static_cast<GameRuntime*>(handle)->EndFrame(); },
-        .QueryScriptAttachments = [](void* handle, const Hestia::EntityHandle* entities, size_t count,
-            void* context, Hestia::ScriptAttachmentVisitor visitor)
+        .QueryAttachedScripts = [](void* handle, const Hestia::EntityHandle* entities, size_t count,
+            Hestia::ScriptQueryMode mode, void* context, Hestia::ScriptAttachmentVisitor visitor)
         {
-            return static_cast<GameRuntime*>(handle)->QueryScriptAttachments(entities, count, context, visitor);
+            return static_cast<GameRuntime*>(handle)->QueryAttachedScripts(entities, count, mode, context, visitor);
+        },
+        .ReadScriptField = [](void* handle, Hestia::EntityHandle entity, Hestia::AssetGuid guid,
+            std::string_view name, void* context, Hestia::ScriptFieldVisitor visitor)
+        {
+            return static_cast<GameRuntime*>(handle)->ReadScriptField(entity, guid, name, context, visitor);
+        },
+        .WriteScriptField = [](void* handle, Hestia::EntityHandle entity, Hestia::AssetGuid guid,
+            std::string_view name, const Hestia::SerializedValue& value)
+        {
+            return static_cast<GameRuntime*>(handle)->WriteScriptField(entity, guid, name, value);
         },
         .AttachSceneScript = [](void* handle, Hestia::EntityHandle entity, Hestia::AssetGuid guid)
         {
             return static_cast<GameRuntime*>(handle)->AttachSceneScript(entity, guid);
         },
-        .FlushScripts = [](void* handle) { return static_cast<GameRuntime*>(handle)->FlushScripts(); },
+        .FlushScripts = [](void* handle, bool startScripts)
+        {
+            return static_cast<GameRuntime*>(handle)->FlushScripts(startScripts);
+        },
         .ClearSceneScripts = [](void* handle) { static_cast<GameRuntime*>(handle)->ClearSceneScripts(); },
     };
     return &api;

@@ -355,8 +355,8 @@ MaterialShader "Tests/Material"
         renderer->m_mesh = AssetSystem::Get(AssetSystem::Load<Mesh>("Cube"));
         ASSERT_NE(renderer->m_mesh, nullptr);
         const AssetGuid guid{ { 8, 1 } };
-        const ScriptGuidsByEntity scriptGuids{ { child, { guid } } };
-        auto first = ECSSystem::SaveEntity(parent, scriptGuids);
+        const SerializedScriptsByEntity scripts{ { child, { { guid, { { "m_speed", SerializedValue{ 4.25 } } } } } } };
+        auto first = ECSSystem::SaveEntity(parent, scripts);
         auto second = ECSSystem::SaveEntity(other);
         ASSERT_TRUE(first && second);
         const std::array roots{ std::move(*first), std::move(*second) };
@@ -377,7 +377,8 @@ MaterialShader "Tests/Material"
         const auto& savedChild = loaded->at(0).m_children.front();
         EXPECT_FALSE(savedChild.m_active);
         ASSERT_EQ(savedChild.m_scripts.size(), 1u);
-        EXPECT_EQ(savedChild.m_scripts.front(), (AssetRef{ guid, 0 }));
+        EXPECT_EQ(savedChild.m_scripts.front().m_guid, guid);
+        EXPECT_EQ(savedChild.m_scripts.front().m_fields.at("m_speed"), (SerializedValue{ 4.25 }));
         EXPECT_FALSE(savedChild.m_source.IsValid());
         EXPECT_TRUE(loaded->at(1).m_children.empty());
 

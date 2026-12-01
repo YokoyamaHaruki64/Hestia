@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include "API/ECSProcess/TransformAPI.h"
+#include "Engine/Include/API/ScriptFieldValue.h"
 #include "Asset/AssetSystem.h"
 #include "ECS/Component.h"
 #include "Graphics/Camera.h"
@@ -27,15 +28,11 @@ namespace Hestia
 {
     namespace
     {
-        void SaveScriptGuids(SerializedEntity& entity, const ScriptGuidsByEntity& scripts)
+        void SaveScripts(SerializedEntity& entity, const SerializedScriptsByEntity& scripts)
         {
             const auto found = scripts.find(entity.m_source);
-            if (found == scripts.end())
-                return;
-
-            entity.m_scripts.reserve(found->second.size());
-            for (const auto guid : found->second)
-                entity.m_scripts.push_back({ guid, 0 });
+            if (found != scripts.end())
+                entity.m_scripts = found->second;
         }
     }
 
@@ -247,11 +244,11 @@ namespace Hestia
             return std::nullopt;
         }
         for (auto* node : nodes)
-            SaveScriptGuids(*node, *scripts);
+            SaveScripts(*node, *scripts);
         return snapshot;
     }
 
-    std::optional<SerializedEntity> ECSSystem::SaveEntity(EntityHandle root, const ScriptGuidsByEntity& scripts)
+    std::optional<SerializedEntity> ECSSystem::SaveEntity(EntityHandle root, const SerializedScriptsByEntity& scripts)
     {
         if (s_instance == nullptr || !s_instance->m_isInitialized)
         {
@@ -270,7 +267,7 @@ namespace Hestia
                 return std::nullopt;
             }
 
-            SaveScriptGuids(*snapshot, scripts);
+            SaveScripts(*snapshot, scripts);
             const auto* hierarchy = world.GetComponent<const TransformHierarchy>(handle);
             snapshot->m_children.reserve(hierarchy->m_children.size());
             for (const auto child : hierarchy->m_children)
@@ -298,18 +295,22 @@ namespace Hestia
         }
     }
 
-    std::optional<ScriptGuidsByEntity> ECSSystem::QueryScriptAttachments(std::span<const EntityHandle> entities)
+    std::optional<SerializedScriptsByEntity> ECSSystem::QueryScriptAttachments(std::span<const EntityHandle> entities,
+        ScriptQueryMode mode)
     {
-        ScriptGuidsByEntity scripts;
+        SerializedScriptsByEntity scripts;
         if (s_instance && s_instance->m_scriptQuery)
         {
-            // 出力のmapはEngine側が所有し、DLL境界ではHandleとGUIDだけを受け取る
-            const auto collect = [](void* context, EntityHandle entity, AssetGuid guid)
+            // visitor が借用する名前と値を、Engine 所有の保存データへコピーする
+            const auto collect = [](void* context, EntityHandle entity, AssetGuid guid, std::string_view,
+                const ScriptFieldValue* fields, std::size_t count)
             {
-                (*static_cast<ScriptGuidsByEntity*>(context))[entity].push_back(guid);
+                auto& script = (*static_cast<SerializedScriptsByEntity*>(context))[entity].emplace_back(guid);
+                for (std::size_t index = 0; index < count; ++index)
+                    script.m_fields.emplace(fields[index].m_name, fields[index].m_value);
             };
             if (!s_instance->m_scriptQuery(s_instance->m_scriptRuntime, entities.data(), entities.size(),
-                &scripts, collect))
+                mode, &scripts, collect))
                 return std::nullopt;
         }
         return scripts;
@@ -457,8 +458,8 @@ namespace Hestia
         {
             if (!m_world.SetActive(handle, source.m_active))
                 return FailPrefabNode(handle, "could not restore Entity Active state");
-            for (const auto& ref : source.m_scripts)
-                sceneScripts->push_back({ handle, ref.m_guid });
+            for (const auto& script : source.m_scripts)
+                sceneScripts->push_back({ handle, &script });
         }
 
         // 子を再帰的に生成する

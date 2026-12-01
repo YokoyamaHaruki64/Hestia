@@ -156,7 +156,7 @@ namespace Hestia
         if (m_selectedEntity.IsValid() && ECSSystem::GetLiveEntitySlot(m_selectedEntity) == nullptr)
             m_selectedEntity = {};
         m_hierarchy.Draw(m_selectedEntity, m_commands);
-        m_inspector.Draw(m_selectedEntity, m_commands);
+        m_inspector.Draw(m_selectedEntity, m_commands, m_scriptAPI, m_scriptRuntime);
         ShowPerformanceWindow();
         ImGui::Render();
 
@@ -208,6 +208,14 @@ namespace Hestia
     void Editor::ApplyPendingCommands()
     {
         m_commands.ApplyPending();
+    }
+
+    void Editor::BindScriptRuntime(const GameRuntimeAPI* api, void* runtime)
+    {
+        if (!api)
+            ResetWorld();
+        m_scriptAPI = api;
+        m_scriptRuntime = runtime;
     }
 
     void Editor::ResetWorld()

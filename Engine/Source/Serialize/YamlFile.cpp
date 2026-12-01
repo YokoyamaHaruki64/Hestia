@@ -183,51 +183,59 @@ namespace Hestia
         return SerializedValue{ std::string(text) };
     }
 
-    void WriteYamlValue(ryml::NodeRef node, const SerializedValue& value)
+    namespace
     {
-        // 配列は要素を再帰的に展開し、文字列は数値や真偽値と区別する
-        std::visit([node](const auto& item) mutable
+        struct WriteYamlValueVisitor
         {
-            using Value = std::decay_t<decltype(item)>;
-            if constexpr (std::is_same_v<Value, SerializedValue::Array>)
+            ryml::NodeRef m_node;
+
+            void operator()(const SerializedValue::Array& items)
             {
-                node |= ryml::SEQ | ryml::FLOW_SL;
-                for (const auto& element : item)
-                    WriteYamlValue(node.append_child(), element);
+                m_node |= ryml::SEQ | ryml::FLOW_SL;
+                for (const auto& element : items)
+                    std::visit(WriteYamlValueVisitor{ m_node.append_child() }, element.m_value);
             }
-            else if constexpr (std::is_same_v<Value, std::string>)
-                node.save(ryml::csubstr(item.data(), item.size()), ryml::VAL_DQUO);
-            else if constexpr (std::is_same_v<Value, bool>)
-                node.set_val(item ? "true" : "false");
-            else if constexpr (std::is_same_v<Value, AssetRef>)
+            void operator()(const std::string& item)
+            {
+                m_node.save(ryml::csubstr(item.data(), item.size()), ryml::VAL_DQUO);
+            }
+            void operator()(bool item) { m_node.set_val(item ? "true" : "false"); }
+            void operator()(int64_t item) { m_node.save(item); }
+            void operator()(uint64_t item) { m_node.save(item); }
+
+            void operator()(const AssetRef& item)
             {
                 if (!item.m_guid)
                 {
-                    node.set_val("null");
+                    m_node.set_val("null");
                     return;
                 }
 
-                node |= ryml::MAP | ryml::FLOW_SL;
-                node["guid"].save(ryml::to_csubstr(AssetMetadata::FormatGuid(item.m_guid)));
-                node["localId"].save(item.m_localId);
+                m_node |= ryml::MAP | ryml::FLOW_SL;
+                m_node["guid"].save(ryml::to_csubstr(AssetMetadata::FormatGuid(item.m_guid)));
+                m_node["localId"].save(item.m_localId);
             }
-            else if constexpr (std::is_same_v<Value, double>)
+
+            void operator()(double item)
             {
                 // 指数表記で精度を保ち、整数に見える値も浮動小数として保存する
                 if (std::isnan(item))
-                    node.set_val(".nan");
+                    m_node.set_val(".nan");
                 else if (std::isinf(item))
-                    node.set_val(std::signbit(item) ? "-.inf" : ".inf");
+                    m_node.set_val(std::signbit(item) ? "-.inf" : ".inf");
                 else
                 {
                     char buffer[32];
                     const auto result = std::to_chars(buffer, buffer + sizeof(buffer), item,
                         std::chars_format::scientific);
-                    node.save(ryml::csubstr(buffer, static_cast<size_t>(result.ptr - buffer)));
+                    m_node.save(ryml::csubstr(buffer, static_cast<size_t>(result.ptr - buffer)));
                 }
             }
-            else
-                node.save(item);
-        }, value.m_value);
+        };
+    }
+
+    void WriteYamlValue(ryml::NodeRef node, const SerializedValue& value)
+    {
+        std::visit(WriteYamlValueVisitor{ node }, value.m_value);
     }
 }

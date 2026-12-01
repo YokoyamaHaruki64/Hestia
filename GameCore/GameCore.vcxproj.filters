@@ -74,6 +74,9 @@
     <ClInclude Include="Include\Runtime\ScriptStorage.h">
       <Filter>Runtime</Filter>
     </ClInclude>
+    <ClInclude Include="Include\Runtime\SerializeController.h">
+      <Filter>Runtime</Filter>
+    </ClInclude>
     <ClInclude Include="Include\Runtime\World.h">
       <Filter>Runtime</Filter>
     </ClInclude>

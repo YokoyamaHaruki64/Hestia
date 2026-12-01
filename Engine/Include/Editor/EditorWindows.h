@@ -56,7 +56,8 @@ namespace Hestia
     {
     public:
         /// @brief Entity の現在値を表示し、World の変更を保留キューへ積む
-        void Draw(EntityHandle entity, EditorCommandHistory& commands);
+        void Draw(EntityHandle entity, EditorCommandHistory& commands,
+            const GameRuntimeAPI* scriptAPI, void* scriptRuntime);
         /// @brief 選択変更や Scene 切り替えで編集中の値を破棄する
         void Reset();
 
@@ -76,7 +77,10 @@ namespace Hestia
             std::array<float, 3> m_axes;
         };
 
-        void DrawEntity(EntityHandle entity, EditorCommandHistory& commands);
+        void DrawEntity(EntityHandle entity, EditorCommandHistory& commands,
+            const GameRuntimeAPI* scriptAPI, void* scriptRuntime);
+        void DrawScripts(EntityHandle entity, EditorCommandHistory& commands,
+            const GameRuntimeAPI& api, void* runtime);
         void DrawText(EntityHandle entity, ComponentTypeId componentType, std::size_t fieldIndex,
             std::string current, EditorCommandHistory& commands);
         void DrawNumeric(EntityHandle entity, ComponentTypeId componentType, std::size_t fieldIndex,

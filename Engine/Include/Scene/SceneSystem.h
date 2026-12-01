@@ -16,6 +16,8 @@
 #include <string>
 #include <string_view>
 
+#include "Engine/Include/Serialize/SerializedEntity.h"
+
 namespace Hestia
 {
     class AssetDB;
@@ -47,6 +49,11 @@ namespace Hestia
         /// @brief 最後に保存が成功したSceneの相対パス。保存前は空。
         static std::string_view GetLastSavedScenePath() noexcept { return s_lastSavedScenePath; }
 
+#if HESTIA_EDITOR
+        /// @brief 対象 Entity に保存されている未登録 Script の GUID を返す。
+        static std::vector<AssetGuid> GetMissingScriptGuids(EntityHandle entity);
+#endif
+
     private:
         SceneSystem() = delete;
 
@@ -55,6 +62,14 @@ namespace Hestia
         static std::string s_saveScenePath;
         static std::string s_lastSavedScenePath;
         static bool s_saveRequested;
+
+        struct UnappliedScript
+        {
+            SerializedScript m_data;
+            bool m_missing = false;
+        };
+
+        static std::unordered_map<EntityHandle, std::vector<UnappliedScript>, EntityHandleHash> s_unappliedScripts;
     };
 }
 

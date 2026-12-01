@@ -38,6 +38,15 @@ namespace Hestia
         std::unordered_map<std::string, SerializedValue> m_fields;
     };
 
+    /// @brief Script 型の永続 GUID と .scene に保存する値の差分。
+    struct SerializedScript
+    {
+        AssetGuid m_guid;
+        std::unordered_map<std::string, SerializedValue> m_fields;
+    };
+
+    using SerializedScriptsByEntity = std::unordered_map<EntityHandle, std::vector<SerializedScript>, EntityHandleHash>;
+
     /// @brief EntityのComponent構成と保存フィールド。階層を保持する場合は子を所有する
     struct SerializedEntity
     {
@@ -45,7 +54,7 @@ namespace Hestia
         std::vector<SerializedComponent> m_components;
         std::vector<SerializedEntity> m_children;
         bool m_active = true;
-        std::vector<AssetRef> m_scripts;
+        std::vector<SerializedScript> m_scripts;
     };
 }
 

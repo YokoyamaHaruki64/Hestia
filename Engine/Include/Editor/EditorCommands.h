@@ -24,6 +24,8 @@
 
 namespace Hestia
 {
+    struct GameRuntimeAPI;
+
     /// @brief World への適用と履歴の処理結果
     enum class EditorCommandResult
     {
@@ -71,6 +73,29 @@ namespace Hestia
         EntityHandle m_entity;
         ComponentTypeId m_componentType;
         std::size_t m_fieldIndex;
+        SerializedValue m_after;
+        std::optional<SerializedValue> m_before;
+    };
+
+    /// @brief Script の一項目を、Entity・型 GUID・名前で指定して変更する。
+    class SetScriptFieldCmd final : public IEditorCommand
+    {
+    public:
+        /// @brief 編集対象と書き込む値を保持する。Runtime は Editor の履歴より長く生存する。
+        SetScriptFieldCmd(const GameRuntimeAPI& api, void* runtime, EntityHandle entity, AssetGuid script,
+            std::string name, SerializedValue value);
+        EditorCommandResult Execute() override;
+        EditorCommandResult Undo() override;
+        EditorCommandResult Redo() override;
+
+    private:
+        EditorCommandResult Apply(const SerializedValue& value, const SerializedValue* expected);
+
+        const GameRuntimeAPI& m_api;
+        void* m_runtime;
+        EntityHandle m_entity;
+        AssetGuid m_script;
+        std::string m_name;
         SerializedValue m_after;
         std::optional<SerializedValue> m_before;
     };
