@@ -23,6 +23,7 @@
 #include "Engine/Include/Asset/AssetMetadata.h"
 #include "Engine/Include/Asset/AssetSystem.h"
 #include "Engine/Include/ECS/ECSSystem.h"
+#include "Engine/Include/Editor/EditorState.h"
 #include "GameCore/Include/ECSFacade/MeshRenderer.h"
 #include "GameCore/Include/ECSFacade/Transform.h"
 #include "Engine/Include/Graphics/GraphicsSystem.h"
@@ -80,8 +81,16 @@ namespace
     {
         int m_value;
         int m_valueAtStart = -1;
+        int m_updates = 0;
+        int* m_destroyCount = nullptr;
 
         void OnStart(EntityHandle) { m_valueAtStart = m_value; }
+        void Update(EntityHandle) { ++m_updates; }
+        void OnDestroy(EntityHandle)
+        {
+            if (m_destroyCount)
+                ++*m_destroyCount;
+        }
 
         Hestia::ScriptFieldValue ReadValue() const
         {
@@ -535,6 +544,62 @@ namespace
         EndFrame();
         ASSERT_TRUE(m_runtimeAPI->QueryAttachedScripts(m_runtime, &selected, 1, mode, &results, collect));
         EXPECT_TRUE(results.empty());
+    }
+
+    TEST_F(GameRuntimeTests, EditSceneScriptsHaveValuesWithoutLifecycleCallbacks)
+    {
+        using namespace Hestia;
+        const AssetGuid guid{ { 5, 0 } };
+        const auto editEntity = World::CreateEntity();
+        ASSERT_EQ(m_runtimeAPI->AttachSceneScript(m_runtime, editEntity, guid), SceneScriptResult::Attached);
+        ASSERT_TRUE(m_runtimeAPI->WriteScriptField(m_runtime, editEntity, guid, "m_value", SerializedValue{ int64_t{ 27 } }));
+        ASSERT_TRUE(m_runtimeAPI->FlushScripts(m_runtime, false));
+
+        const auto editScript = World::GetScript<ValueScript>(editEntity);
+        ASSERT_TRUE(editScript);
+        int destroyed = 0;
+        editScript->m_destroyCount = &destroyed;
+        m_runtimeAPI->Update(m_runtime);
+        EndFrame();
+        EXPECT_EQ(editScript->m_value, 27);
+        EXPECT_EQ(editScript->m_valueAtStart, -1);
+        EXPECT_EQ(editScript->m_updates, 0);
+        m_runtimeAPI->ClearSceneScripts(m_runtime);
+        EXPECT_EQ(destroyed, 0);
+        EXPECT_FALSE(editScript);
+
+        // Play として復元した実体は、開始時に書き戻し済みの値を読む
+        const auto playEntity = World::CreateEntity();
+        ASSERT_EQ(m_runtimeAPI->AttachSceneScript(m_runtime, playEntity, guid), SceneScriptResult::Attached);
+        ASSERT_TRUE(m_runtimeAPI->WriteScriptField(m_runtime, playEntity, guid, "m_value", SerializedValue{ int64_t{ 27 } }));
+        ASSERT_TRUE(m_runtimeAPI->FlushScripts(m_runtime, true));
+        const auto playScript = World::GetScript<ValueScript>(playEntity);
+        ASSERT_TRUE(playScript);
+        playScript->m_destroyCount = &destroyed;
+        m_runtimeAPI->Update(m_runtime);
+        EXPECT_EQ(playScript->m_valueAtStart, 27);
+        EXPECT_EQ(playScript->m_updates, 1);
+        m_runtimeAPI->ClearSceneScripts(m_runtime);
+        EXPECT_EQ(destroyed, 1);
+    }
+
+    TEST(EditorFrameStep, PermitsOnePausedAppFrameIncludingItsFixedUpdates)
+    {
+        using namespace Hestia;
+        EditorFrameStep step;
+        EXPECT_FALSE(step.ShouldUpdate(EditorState::Edit));
+        EXPECT_TRUE(step.ShouldUpdate(EditorState::Play));
+        EXPECT_FALSE(step.ShouldUpdate(EditorState::Pause));
+
+        step.Request();
+        EXPECT_FALSE(step.ShouldUpdate(EditorState::Edit));
+        // 同一 App フレームの固定更新二回と通常更新一回で予約を共有する
+        EXPECT_TRUE(step.ShouldUpdate(EditorState::Pause));
+        EXPECT_TRUE(step.ShouldUpdate(EditorState::Pause));
+        EXPECT_TRUE(step.ShouldUpdate(EditorState::Pause));
+        step.FinishFrame();
+        EXPECT_FALSE(step.ShouldUpdate(EditorState::Pause));
+        EXPECT_TRUE(step.ShouldUpdate(EditorState::Play));
     }
 
     TEST_F(GameRuntimeTests, TimeReadsEngineClockAndChangesScaleThroughCallback)

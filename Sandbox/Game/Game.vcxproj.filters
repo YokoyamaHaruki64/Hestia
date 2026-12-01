@@ -6,10 +6,10 @@
     </Filter>
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="Assets\Gameplay\DebugCubeGenerator.cpp">
+    <ClCompile Include="..\Assets\Gameplay\DebugCubeGenerator.cpp">
       <Filter>Scripts</Filter>
     </ClCompile>
-    <ClCompile Include="Assets\Gameplay\RotateTransformScript.cpp">
+    <ClCompile Include="..\Assets\Gameplay\RotateTransformScript.cpp">
       <Filter>Scripts</Filter>
     </ClCompile>
   </ItemGroup>

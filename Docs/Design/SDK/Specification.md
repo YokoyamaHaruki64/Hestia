@@ -19,7 +19,8 @@ Development/
 │   ├── Test/
 │   ├── BuiltinAssets/
 │   ├── Sandbox/
-│   │   ├── Sandbox.vcxproj
+│   │   ├── Game/
+│   │   │   └── Game.vcxproj
 │   │   └── Assets/
 │   └── Build/
 └── LEIR/
@@ -69,6 +70,7 @@ Hestia の内部プロジェクトは `Hestia_Internal.props`、ゲームは `He
 - LEIR は Game プロジェクトを持ち、Hestia の `.vcxproj` は `ProjectReference` に含めない。`Game.dll` は `Engine.lib` をリンクせず、`GetGameRuntimeAPI` を export する。Sandbox も実行用 DLL 名は `Game.dll` とし、LEIR には LEIR が生成した DLL を配置する。
 - ゲームに使う SDK ヘッダー・ライブラリ・ランタイムは同じ Hestia リビジョンから揃える。対象は v145・x64 で、対応する実行構成の成果物を参照する。
 - ゲームのビルド時に SDK の必須成果物を検査する。欠けている場合は対象のファイルと Hestia 側で必要なビルド構成を表示し、ビルドを失敗させる。
+- Editor 構成は `Game_raw.dll` にリンクし、起動前のビルドで `Game.dll` を配置する。Editor 内の Compile／Play では raw DLL だけを更新し、Engine が読み込み中の DLL を差し替える。 [Edit／Play](../EditorPlayMode.md#gamedll-の差し替え)
 - 生成をコンパイル前に実行し、ヘッダーの変更は再コンパイル、静的ライブラリの変更は再リンクに反映する。実行用ファイルは変更のあるものをゲーム出力先へ同期する。Game の再コンパイルが不要な場合も、起動前のビルドで SDK の更新を取り込む。
 
 ## Script の生成

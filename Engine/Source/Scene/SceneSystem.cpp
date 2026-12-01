@@ -174,7 +174,7 @@ namespace Hestia
     }
 
     bool SceneSystem::CheckScene(const AssetDB& database, const GameRuntimeAPI& runtimeAPI, void* runtime,
-        bool* reloaded)
+        bool* reloaded, bool startScripts)
     {
         if (reloaded != nullptr)
             *reloaded = false;
@@ -233,7 +233,7 @@ namespace Hestia
             if (!unapplied.m_fields.empty())
                 s_unappliedScripts[script.m_entity].push_back({ std::move(unapplied), false });
         }
-        if (!runtimeAPI.FlushScripts(runtime, true))
+        if (!runtimeAPI.FlushScripts(runtime, startScripts))
             return fail("Could not commit Script attachments");
 
         s_currentScenePath = std::move(path);

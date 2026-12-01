@@ -76,8 +76,8 @@ namespace HestiaGame::Detail
         /// @brief 既定状態のScriptを生成して追加を予約する。
         virtual bool AddDefault(Hestia::EntityHandle entity, std::size_t attachment) = 0;
 
-        /// @brief 予約した Scene Script の値が揃った後に開始を通知する。
-        virtual void StartPending() = 0;
+        /// @brief Scene Script の追加と値の反映が完了した後に開始を通知する。
+        virtual void StartSceneScripts() = 0;
 
         /// @brief 確定済みまたは追加予約中の Script を借用する。
         virtual void* FindInstance(Hestia::EntityHandle entity) noexcept = 0;
@@ -317,10 +317,13 @@ namespace HestiaGame::Detail
             return false;
         }
 
-        void StartPending() override
+        void StartSceneScripts() override
         {
-            for (auto& pending : m_pending)
-                Start(pending.m_state);
+            for (const auto& page : m_pages)
+            {
+                for (auto& state : page->m_states)
+                    Start(state);
+            }
         }
 
         void* FindInstance(Hestia::EntityHandle entity) noexcept override

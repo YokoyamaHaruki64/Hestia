@@ -62,7 +62,7 @@
     <ProjectReference Include="..\..\Engine\Engine.vcxproj">
       <Project>{fe1d5632-593c-43bf-8047-219b71dd2c0e}</Project>
     </ProjectReference>
-    <ProjectReference Include="..\..\Sandbox\Sandbox.vcxproj">
+    <ProjectReference Include="..\..\Sandbox\Game\Game.vcxproj">
       <Project>{949f5289-ac37-4a66-af85-500d108f2083}</Project>
     </ProjectReference>
   </ItemGroup>

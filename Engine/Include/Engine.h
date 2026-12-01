@@ -69,7 +69,12 @@ namespace Hestia
         bool ReadRootPaths(const std::filesystem::path& executableDirectory);
 
 #if HESTIA_EDITOR
-        void SaveSceneAs();
+        bool CanEditScene() const noexcept;
+        bool SaveSceneAs();
+        bool ProcessEditorRequests();
+        bool StartGameBuild(EditorState target);
+        void PollGameBuild();
+        bool RestoreEditorScene(EditorState state);
 #endif
 
         ApplicationAPI m_applicationAPI;
@@ -81,6 +86,11 @@ namespace Hestia
         TimeAPI m_timeAPI;
 #if HESTIA_EDITOR
         Editor m_editor;
+        EditorFrameStep m_editorStep;
+        HANDLE m_gameBuildProcess = nullptr;
+        EditorState m_gameBuildTarget = EditorState::Edit;
+        std::string m_editScenePath;
+        std::filesystem::path m_editorExecutableDirectory;
 #endif
         GraphicsSystem m_graphics;
         AssetSystem m_assets;

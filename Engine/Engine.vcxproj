@@ -91,6 +91,7 @@
     <ClInclude Include="Include\API\EntityAPI.h" />
     <ClInclude Include="Include\API\GameRuntimeAPI.h" />
     <ClInclude Include="Include\API\ScriptFieldValue.h" />
+    <ClInclude Include="Include\Editor\EditorState.h" />
     <ClInclude Include="Include\ECS\ComponentRegistry.h" />
     <ClInclude Include="Include\Serialize\SerializeFields.h" />
     <ClInclude Include="Include\Serialize\SerializedEntity.h" />

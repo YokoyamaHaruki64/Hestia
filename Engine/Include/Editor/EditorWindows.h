@@ -42,7 +42,7 @@ namespace Hestia
     {
     public:
         /// @brief ツリーに対する入力を選択 Handle に反映する
-        void Draw(EntityHandle& selected, EditorCommandHistory& commands);
+        void Draw(EntityHandle& selected, EditorCommandHistory& commands, bool editing);
 
     private:
         void DrawNode(EntityHandle entity, EntityHandle& selected, EditorCommandHistory& commands);
@@ -57,7 +57,7 @@ namespace Hestia
     public:
         /// @brief Entity の現在値を表示し、World の変更を保留キューへ積む
         void Draw(EntityHandle entity, EditorCommandHistory& commands,
-            const GameRuntimeAPI* scriptAPI, void* scriptRuntime);
+            const GameRuntimeAPI* scriptAPI, void* scriptRuntime, bool editing);
         /// @brief 選択変更や Scene 切り替えで編集中の値を破棄する
         void Reset();
 

@@ -23,6 +23,7 @@
 #include <wrl/client.h>
 
 #include "Editor/EditorWindows.h"
+#include "Editor/EditorState.h"
 #include "Editor/Profiler.h"
 
 struct ImGuiContext;
@@ -65,12 +66,23 @@ namespace Hestia
         /// @brief 可逆操作を現在の World に対して予約する
         void EnqueueCommand(std::unique_ptr<IEditorCommand> command, std::string name = {});
 
+        /// @brief フレーム末尾に処理する要求を更新する。同じフレームでは最後の要求を使う。
+        void RequestAction(EditorRequest request);
+        /// @brief 要求を一件取り出し、保持欄を空にする。
+        std::optional<EditorRequest> TakeAction();
+        EditorState GetEditorState() const noexcept { return m_state; }
+        /// @brief Engine が確定したモードとビルド状態を反映する。
+        void SetStatus(EditorState state, bool building) noexcept;
+        /// @brief ツールバーに直近の処理結果を表示する。
+        void SetActionMessage(std::string message);
+
     private:
         static void AllocateSrv(ImGui_ImplDX12_InitInfo* info, D3D12_CPU_DESCRIPTOR_HANDLE* cpu,
             D3D12_GPU_DESCRIPTOR_HANDLE* gpu);
         static void FreeSrv(ImGui_ImplDX12_InitInfo* info, D3D12_CPU_DESCRIPTOR_HANDLE cpu,
             D3D12_GPU_DESCRIPTOR_HANDLE gpu);
         void ShowPerformanceWindow();
+        void DrawToolbar();
 
         static constexpr unsigned int SRV_CAPACITY = 64;
 
@@ -88,6 +100,10 @@ namespace Hestia
         EditorCommandHistory m_commands;
         const GameRuntimeAPI* m_scriptAPI = nullptr;
         void* m_scriptRuntime = nullptr;
+        EditorState m_state = EditorState::Edit;
+        std::optional<EditorRequest> m_request;
+        std::string m_actionMessage;
+        bool m_building = false;
     };
 }
 

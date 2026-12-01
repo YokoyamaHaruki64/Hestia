@@ -196,14 +196,16 @@ namespace Hestia
         }
     }
 
-    void HierarchyWindow::Draw(EntityHandle& selected, EditorCommandHistory& commands)
+    void HierarchyWindow::Draw(EntityHandle& selected, EditorCommandHistory& commands, bool editing)
     {
         const auto position = ImGui::GetMainViewport()->WorkPos;
         ImGui::SetNextWindowPos({ position.x + 24.0f, position.y + 370.0f }, ImGuiCond_FirstUseEver);
         ImGui::SetNextWindowSize({ 280.0f, 420.0f }, ImGuiCond_FirstUseEver);
         if (ImGui::Begin("Hierarchy"))
         {
-            DrawHistoryShortcuts(commands);
+            ImGui::BeginDisabled(!editing);
+            if (editing)
+                DrawHistoryShortcuts(commands);
             // スクロール範囲の外にルートのドロップ先を表示する
             const auto scene = SceneSystem::GetCurrentSceneName();
             if (scene.empty())
@@ -238,7 +240,8 @@ namespace Hestia
             // 子ウィンドウの空白だけを選択解除に使う
             if (ImGui::BeginChild("EntityTree"))
             {
-                DrawHistoryShortcuts(commands);
+                if (editing)
+                    DrawHistoryShortcuts(commands);
                 for (const auto root : m_roots)
                     DrawNode(root, selected, commands);
                 if (ImGui::IsWindowHovered() && !ImGui::IsAnyItemHovered() &&
@@ -246,6 +249,7 @@ namespace Hestia
                     selected = {};
             }
             ImGui::EndChild();
+            ImGui::EndDisabled();
         }
         ImGui::End();
     }
@@ -317,7 +321,7 @@ namespace Hestia
     }
 
     void InspectorWindow::Draw(EntityHandle entity, EditorCommandHistory& commands,
-        const GameRuntimeAPI* scriptAPI, void* scriptRuntime)
+        const GameRuntimeAPI* scriptAPI, void* scriptRuntime, bool editing)
     {
         if (m_entity != entity)
         {
@@ -334,7 +338,9 @@ namespace Hestia
         ImGui::SetNextWindowSize({ 340.0f, 520.0f }, ImGuiCond_FirstUseEver);
         if (ImGui::Begin("Inspector"))
         {
-            DrawHistoryShortcuts(commands);
+            ImGui::BeginDisabled(!editing);
+            if (editing)
+                DrawHistoryShortcuts(commands);
 
             ImGui::BeginDisabled(!commands.CanUndo());
             if (ImGui::Button("Undo"))
@@ -353,6 +359,7 @@ namespace Hestia
                 DrawEntity(entity, commands, scriptAPI, scriptRuntime);
             else
                 ImGui::TextDisabled("No Entity selected");
+            ImGui::EndDisabled();
         }
         ImGui::End();
 

@@ -18,6 +18,7 @@
 #include <utility>
 
 #include "imgui.h"
+#include "imgui_internal.h"
 #include "backends/imgui_impl_dx12.h"
 #include "backends/imgui_impl_win32.h"
 #include "implot.h"
@@ -148,6 +149,7 @@ namespace Hestia
         ImGui_ImplDX12_NewFrame();
         ImGui_ImplWin32_NewFrame();
         ImGui::NewFrame();
+        DrawToolbar();
         const auto dockSpace = ImGui::DockSpaceOverViewport(0, nullptr, ImGuiDockNodeFlags_PassthruCentralNode);
         ImGui::SetNextWindowDockID(dockSpace, ImGuiCond_FirstUseEver);
         m_gameWindow.Draw(gameSrv.ptr);
@@ -155,8 +157,9 @@ namespace Hestia
         // 前フレームに破棄された Entity の選択を解除してから、Hierarchy の入力を描画へ反映する
         if (m_selectedEntity.IsValid() && ECSSystem::GetLiveEntitySlot(m_selectedEntity) == nullptr)
             m_selectedEntity = {};
-        m_hierarchy.Draw(m_selectedEntity, m_commands);
-        m_inspector.Draw(m_selectedEntity, m_commands, m_scriptAPI, m_scriptRuntime);
+        const bool editing = !m_building && m_scriptRuntime != nullptr;
+        m_hierarchy.Draw(m_selectedEntity, m_commands, editing);
+        m_inspector.Draw(m_selectedEntity, m_commands, m_scriptAPI, m_scriptRuntime, editing);
         ShowPerformanceWindow();
         ImGui::Render();
 
@@ -172,6 +175,109 @@ namespace Hestia
         ID3D12DescriptorHeap* heaps[] = { m_srvHeap.Get() };
         commandList->SetDescriptorHeaps(1, heaps);
         ImGui_ImplDX12_RenderDrawData(ImGui::GetDrawData(), commandList);
+    }
+
+    void Editor::RequestAction(EditorRequest request)
+    {
+        m_request = request;
+    }
+
+    std::optional<EditorRequest> Editor::TakeAction()
+    {
+        return std::exchange(m_request, std::nullopt);
+    }
+
+    void Editor::SetStatus(EditorState state, bool building) noexcept
+    {
+        m_state = state;
+        m_building = building;
+    }
+
+    void Editor::SetActionMessage(std::string message)
+    {
+        m_actionMessage = std::move(message);
+    }
+
+    void Editor::DrawToolbar()
+    {
+        const auto& style = ImGui::GetStyle();
+        const float buttonSize = ImGui::GetFrameHeight();
+        const float toolbarHeight = buttonSize + style.WindowPadding.y * 2.0f;
+        if (ImGui::BeginViewportSideBar("##EditorToolbar", ImGui::GetMainViewport(), ImGuiDir_Up, toolbarHeight,
+            ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse |
+            ImGuiWindowFlags_NoBringToFrontOnFocus))
+        {
+            // Compile は左、再生ボタンは同じ幅で中央に並べる
+            const bool editing = m_state == EditorState::Edit;
+            const bool paused = m_state == EditorState::Pause;
+            ImGui::BeginDisabled(!editing || m_building);
+            if (ImGui::Button("Compile"))
+                RequestAction(EditorAction::Compile);
+            ImGui::EndDisabled();
+            ImGui::SameLine();
+            const float groupWidth = buttonSize * 3.0f + style.ItemSpacing.x * 2.0f;
+            ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), (ImGui::GetWindowWidth() - groupWidth) * 0.5f));
+
+            enum class Icon { Play, Stop, Pause, Step };
+            const auto drawButton = [&](const char* label, Icon icon, bool enabled, bool selected, EditorRequest request)
+            {
+                ImGui::PushID(label);
+                ImGui::BeginDisabled(!enabled || m_building);
+                if (selected)
+                    ImGui::PushStyleColor(ImGuiCol_Button, style.Colors[ImGuiCol_ButtonActive]);
+                if (ImGui::Button("##Action", { buttonSize, buttonSize }))
+                    RequestAction(request);
+                if (selected)
+                    ImGui::PopStyleColor();
+
+                // アイコンはボタン中央を基準に描き、フォントの記号幅に依存しない
+                const auto min = ImGui::GetItemRectMin();
+                const auto max = ImGui::GetItemRectMax();
+                const ImVec2 center{ (min.x + max.x) * 0.5f, (min.y + max.y) * 0.5f };
+                const float radius = buttonSize * 0.23f;
+                const auto color = ImGui::GetColorU32(ImGuiCol_Text);
+                auto* draw = ImGui::GetWindowDrawList();
+                const auto rectangle = [&](float left, float right)
+                {
+                    draw->AddRectFilled({ center.x + radius * left, center.y - radius },
+                        { center.x + radius * right, center.y + radius }, color);
+                };
+                if (icon == Icon::Stop)
+                    rectangle(-1.0f, 1.0f);
+                else if (icon == Icon::Pause)
+                {
+                    rectangle(-0.9f, -0.25f);
+                    rectangle(0.25f, 0.9f);
+                }
+                else
+                {
+                    if (icon == Icon::Step)
+                        rectangle(-1.2f, -0.8f);
+                    const float left = icon == Icon::Step ? -0.4f : -0.75f;
+                    draw->AddTriangleFilled({ center.x + radius * left, center.y - radius },
+                        { center.x + radius, center.y }, { center.x + radius * left, center.y + radius }, color);
+                }
+                ImGui::EndDisabled();
+                if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                    ImGui::SetTooltip("%s", label);
+                ImGui::PopID();
+            };
+            drawButton(editing ? "Play" : "Stop", editing ? Icon::Play : Icon::Stop, true, false,
+                editing ? EditorState::Play : EditorState::Edit);
+            ImGui::SameLine();
+            drawButton(paused ? "Resume" : "Pause", Icon::Pause, !editing, paused,
+                paused ? EditorState::Play : EditorState::Pause);
+            ImGui::SameLine();
+            drawButton("Step", Icon::Step, paused, false, EditorAction::Step);
+
+            if (m_building || !m_actionMessage.empty())
+            {
+                ImGui::SameLine();
+                ImGui::AlignTextToFramePadding();
+                ImGui::TextUnformatted(m_building ? "Building Game..." : m_actionMessage.c_str());
+            }
+        }
+        ImGui::End();
     }
 
     void Editor::RenderPlatformWindows()

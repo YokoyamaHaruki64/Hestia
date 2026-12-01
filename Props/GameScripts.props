@@ -61,4 +61,9 @@
     <Exec WorkingDirectory="$(GameRepositoryRoot)" UseUtf8Encoding="Always" StandardOutputImportance="High" Command="&quot;$(GameCodeGeneratorExe)&quot; --project &quot;$(IntDir)GameScriptInputs.txt&quot;" />
     <Touch Files="@(_GameScriptGeneration->'%(Outputs)')" AlwaysCreate="true" />
   </Target>
+  <!-- 起動用 DLL の配置は通常ビルドで行い、起動中は Engine が差し替える。 -->
+  <Target Name="PublishEditorGame" AfterTargets="Build"
+    Condition="'$(Configuration)' == 'Editor' and '$(HestiaEditorReload)' != 'true'">
+    <Copy SourceFiles="$(TargetPath)" DestinationFiles="$(OutDir)Game.dll" SkipUnchangedFiles="true" />
+  </Target>
 </Project>

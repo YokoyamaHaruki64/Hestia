@@ -9,7 +9,7 @@
 | GameCore | DLL 入口、GameRuntime、World などの共通部分 | `Build/lib/x64/<構成>/GameCore.lib`。Test では `Test/Build/lib/x64/Test/GameCore.lib` |
 | Game | Script の生成済み C++ と `GameSetup.generated.cpp`。GameCore と Utility を参照する | `Build/bin/x64/<構成>/Game.dll`。Test では GameCore の内容を含む `Test/Build/lib/x64/Test/Game.lib` |
 
-実行用の3構成では Game のリンク時に `GetGameRuntimeAPI` を参照させ、入口を含むオブジェクトを `GameCore.lib` から取り込む。実行時は App と同じ場所に Engine.dll・Game.dll を置く。Hestia の Solution では App のビルド順に Sandbox を含める。 [GameCore.vcxproj](../../../GameCore/GameCore.vcxproj) ・ [Sandbox.vcxproj](../../../Sandbox/Sandbox.vcxproj) ・ [SDK の仕様](../../Design/SDK/Specification.md)
+実行用の3構成では Game のリンク時に `GetGameRuntimeAPI` を参照させ、入口を含むオブジェクトを `GameCore.lib` から取り込む。実行時は App と同じ場所に Engine.dll・Game.dll を置く。Editor 構成は `Game_raw.dll` をリンクし、通常のビルドでは起動用の `Game.dll` も配置する。 [GameCore.vcxproj](../../../GameCore/GameCore.vcxproj) ・ [Sandbox の Game.vcxproj](../../../Sandbox/Game/Game.vcxproj) ・ [SDK の仕様](../../Design/SDK/Specification.md)
 
 ## DLL 接続と初期化
 
@@ -17,8 +17,8 @@ Editor・Game 構成では、Engine が App と同じディレクトリの `Game
 
 `Create` は `GameEngineAPI` と Time・Entity・ECSProcess のポインタ、および EntityAPI の必須関数を確認する。同じ Game 側で Runtime がすでに接続済みの場合も `nullptr` を返す。生成後は `World`、`Time`、`Logger`、`Assets`、`Scene`、`Input` を接続し、ECS の Active 変更通知を購読する。Game で借りる API の寿命は Engine が管理する。 [GameRuntime の生成](../../../GameCore/Source/Runtime/GameRuntime.cpp) ・ [GameEngineAPI](../../../Engine/Include/API/GameEngineAPI.h)
 
-1. GameCore の DLL 入口は `GameRuntime::Create` に生成された `HestiaGame::Setup::RegisterScripts` を渡す。GameRuntime はこの呼び出し中だけ `World::RegisterScript<T>(guid)` を受け付け、重複する型や GUID、空の GUID を拒否する。
-2. Engine は Runtime の生成後に `QueryScriptAttachments` を ECS に接続し、起動 Scene を復元する。SceneSystem が Entity を展開し、`AttachSceneScript` と `FlushScripts` で Script の追加を反映してから最初のフレームへ進む。 [DLL 入口](../../../GameCore/Source/Bootstrap/GameEntry.cpp) ・ [Scene の保存と切り替え](../Engine/README.md#scene-の保存と切り替え)
+1. GameCore の DLL 入口は `GameRuntime::Create` に生成された `HestiaGame::Setup::RegisterScripts` を渡す。GameRuntime はこの呼び出し中だけ `World::RegisterScript<T>()` を受け付け、型 GUID とクラス名、フィールドのアクセス関数を Storage に登録する。 [Script のシリアライズ](../../Design/Serialize/ScriptSerialization.md)
+2. Engine は Runtime の生成後に `QueryAttachedScripts` を接続し、起動 Scene を復元する。SceneSystem は `AttachSceneScript` で追加を予約し、保存値を適用してから `FlushScripts` で確定する。Edit では追加の確定まで行い、Play と実行用構成では開始コールバックも呼ぶ。 [DLL 入口](../../../GameCore/Source/Bootstrap/GameEntry.cpp) ・ [Edit／Play](../../Design/EditorPlayMode.md)
 
 スモーク用 DLL は公開テーブルの `Create` と `FlushScripts` を差し替え、起動 Scene の展開後に検証用 Script を追加する。 [スモーク用 Script](../../../Test/Smoke/GameCoreSmokeProbe.cpp)
 
@@ -28,7 +28,7 @@ Game ビルド前に `Props/GameScripts.props` が、`Game.vcxproj` の `ClCompi
 
 Visual Studio の Developer PowerShell から `Tools/GameCodeGenerator/GameCodeGenerator.exe --watch` を起動できる。`.cpp`・`.meta` の通知を約200msでまとめ、プロジェクト設定が変わったときは MSBuild で登録一覧を評価し直す。監視とビルドは同じ生成先、差分キャッシュ、書き込みロックを使う。 [監視実装](../../../Tools/GameCodeGenerator/ScriptWatcher.cpp)
 
-キャッシュは Script の相対パスごとに入力の更新時刻・サイズ、型名・GUID を保持する。変更通知や生成物の欠損があれば対象を読み直し、重複は登録一覧全体で検証する。生成ファイルは内容が変わったときだけ置き換える。監視が反映するのは生成済みソースまでで、Game.dll の読み直しは今後の機能。 [入力形式、ビルド、キャッシュの設計](../../Design/GameRuntime/CppScript.md)
+キャッシュは Script の相対パスごとに入力の更新時刻・サイズ、型名・GUID、保存フィールドの有無を保持する。変更通知や生成物の欠損があれば対象を読み直し、重複は登録一覧全体で検証する。生成ファイルは内容が変わったときだけ置き換える。DLL の読み直しは Editor の Compile／Play 操作で行う。 [入力形式、ビルド、キャッシュの設計](../../Design/GameRuntime/CppScript.md) ・ [Edit／Play](../../Design/EditorPlayMode.md)
 
 ## Script の登録と実行
 
@@ -53,4 +53,4 @@ Script の削除要求はその場で `ScriptRef<T>` を無効にし、`OnDestro
 
 ## Scene 用の Script 参照
 
-`FlushScripts` の反映に合わせて、Entity Handle から Storage 添字列を引く索引を更新する。`QueryScriptAttachments` は指定された Handle の反映済み Script について、GUID をコールバックで Engine に返す。Scene の保存データは型参照を持ち、復元時は既定構築した Script が `OnStart` を迎える。Scene 切り替え時の `ClearSceneScripts` は実体と Entity 側の索引を消し、型登録と GUID 索引を維持する。 [GameRuntime.cpp](../../../GameCore/Source/Runtime/GameRuntime.cpp) ・ [Scene の保存形式](../../Design/Serialize/SceneSerialization.md)
+`FlushScripts` の反映に合わせて、Entity Handle から Storage 添字列を引く索引を更新する。`QueryAttachedScripts` は指定された Handle の反映済み Script について、GUID、クラス名、照会モードに応じたフィールドをコールバックで Engine に渡す。Scene 切り替え時の `ClearSceneScripts` は実体と Entity 側の索引を消し、型登録と GUID 索引を維持する。 [GameRuntime.cpp](../../../GameCore/Source/Runtime/GameRuntime.cpp) ・ [Scene の保存形式](../../Design/Serialize/SceneSerialization.md)

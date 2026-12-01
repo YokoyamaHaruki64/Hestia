@@ -20,8 +20,13 @@ namespace Hestia
     void TimeSystem::Initialize()
     {
         assert(s_instance == nullptr);
-        m_data = TimeData{};
+        Reset();
         s_instance = this;
+    }
+
+    void TimeSystem::Reset() noexcept
+    {
+        m_data = TimeData{};
     }
 
     void TimeSystem::Finalize()

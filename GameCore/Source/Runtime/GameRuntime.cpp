@@ -122,18 +122,25 @@ namespace HestiaGame::Detail
                 storage->Remove(entity);
         }
 
-        FlushScripts();
+        CommitAttachments();
     }
 
     bool GameRuntime::FlushScripts(bool startScripts)
     {
-        // Scene の値をすべて書き込んだ後で、実行開始を通知する
-        if (startScripts)
-        {
-            for (auto& storage : m_storages)
-                storage->StartPending();
-        }
+        m_startScripts = startScripts;
+        if (!CommitAttachments())
+            return false;
+        if (!startScripts)
+            return true;
 
+        // 全 Script の実体と索引を確定してから開始する。OnStart で増えた動的追加も反映する
+        for (auto& storage : m_storages)
+            storage->StartSceneScripts();
+        return CommitAttachments();
+    }
+
+    bool GameRuntime::CommitAttachments()
+    {
         // フレーム境界でStorageの反映と逆引き索引を同期する
         bool success = true;
         for (std::size_t index = 0; index < m_storages.size(); ++index)
@@ -151,6 +158,7 @@ namespace HestiaGame::Detail
         for (auto& storage : m_storages)
             storage->DestroyAll();
         m_entityScripts.clear();
+        m_startScripts = false;
         m_initialized = true;
     }
 

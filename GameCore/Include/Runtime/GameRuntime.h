@@ -36,7 +36,7 @@ namespace HestiaGame::Detail
         void Finalize();
         void Run(ScriptPhase phase);
         void EndFrame();
-        bool FlushScripts(bool startScripts = true);
+        bool FlushScripts(bool startScripts);
         void ClearSceneScripts();
         bool QueryAttachedScripts(const Hestia::EntityHandle* entities, std::size_t count,
             Hestia::ScriptQueryMode mode, void* context, Hestia::ScriptAttachmentVisitor visitor) const;
@@ -89,7 +89,7 @@ namespace HestiaGame::Detail
 
             try
             {
-                return storage->Add(entity, ++m_lastAttachment, true, std::forward<Args>(args)...);
+                return storage->Add(entity, ++m_lastAttachment, m_startScripts, std::forward<Args>(args)...);
             }
             catch (...)
             {
@@ -138,6 +138,7 @@ namespace HestiaGame::Detail
 
     private:
         explicit GameRuntime(const Hestia::GameEngineAPI& api) : m_engineAPI(api) {}
+        bool CommitAttachments();
 
         struct ActiveChange
         {
@@ -164,6 +165,7 @@ namespace HestiaGame::Detail
         std::size_t m_lastAttachment = 0;
         bool m_initializing = false;
         bool m_initialized = false;
+        bool m_startScripts = true;
     };
 }
 

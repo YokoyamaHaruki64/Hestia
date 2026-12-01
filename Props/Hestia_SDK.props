@@ -8,6 +8,7 @@
     <OutDir>$(GameRepositoryRoot)Build\bin\$(Platform)\$(Configuration)\</OutDir>
     <IntDir>$(GameRepositoryRoot)Build\obj\$(Platform)\$(Configuration)\$(MSBuildProjectName)\</IntDir>
     <TargetName>Game</TargetName>
+    <TargetName Condition="'$(Configuration)'=='Editor'">Game_raw</TargetName>
     <LocalDebuggerCommand>$(OutDir)App.exe</LocalDebuggerCommand>
     <LocalDebuggerWorkingDirectory>$(MSBuildProjectDirectory)</LocalDebuggerWorkingDirectory>
     <DebuggerFlavor>WindowsLocalDebugger</DebuggerFlavor>
