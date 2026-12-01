@@ -112,7 +112,8 @@ bool DX12Frames::CreateConstants(ID3D12Device* device)
 }
 
 bool DX12Frames::BeginDraw(DX12Device& device, DX12Presentation& presentation, const DX12Descriptors& descriptors,
-    const DX12Pipelines& pipelines, const Matrix4x4_SIMD& view, const Matrix4x4_SIMD& projection)
+    const DX12Pipelines& pipelines, const Matrix4x4_SIMD& view, const Matrix4x4_SIMD& projection,
+    bool drawScene)
 {
     m_frameIndex = (m_frameIndex + 1) % DX12_FRAME_COUNT;
     FrameContext& frame = m_FrameContexts[m_frameIndex];
@@ -132,7 +133,9 @@ bool DX12Frames::BeginDraw(DX12Device& device, DX12Presentation& presentation, c
         FAILED(frame.commandList->Reset(frame.commandAllocator.Get(), nullptr)))
         return false;
 
-    presentation.BeginDraw(cmd, descriptors);
+    // GameWindow が表示されないフレームには UI のコマンドだけを記録する
+    if (!drawScene)
+        return true;
 
     // VisibleSRVHeapの設定
     ID3D12DescriptorHeap* heaps[] = { frame.srvVisibleHeap.Get() };
@@ -156,6 +159,7 @@ bool DX12Frames::BeginDraw(DX12Device& device, DX12Presentation& presentation, c
     perFrameConstants->time = TimeSystem::TotalTime();
     frame.perFrameCB->Unmap(0, nullptr);
 
+    presentation.BeginDraw(cmd, descriptors);
     cmd->SetGraphicsRootConstantBufferView(0, frame.perFrameCB->GetGPUVirtualAddress());
 
     // Fence完了済みのHeapとUpload領域を再利用し、今フレームのMaterialを再取得する
@@ -164,22 +168,29 @@ bool DX12Frames::BeginDraw(DX12Device& device, DX12Presentation& presentation, c
     frame.drawDataOffset = 0;
     return true;
 }
-bool DX12Frames::EndDraw(DX12Device& device, DX12Presentation& presentation, [[maybe_unused]] Editor* editor)
+bool DX12Frames::EndDraw(DX12Device& device, DX12Presentation& presentation,
+    [[maybe_unused]] const DX12Descriptors& descriptors, bool presentMain,
+    [[maybe_unused]] Editor* editor, [[maybe_unused]] D3D12_GPU_DESCRIPTOR_HANDLE gameSrv)
 {
     ID3D12GraphicsCommandList* commandList = m_FrameContexts[m_frameIndex].commandList.Get();
 
 #if HESTIA_EDITOR
-    // Scene の色ターゲットが描画可能な間に UI を重ね、まとめて BackBuffer へ転送する
+    // SceneColor を ImGui の入力にし、メインが表示中なら BackBuffer に UI を描く
     if (editor)
     {
         HESTIA_PROFILE_SCOPE(Profiler::Section::EditorUI);
-        editor->Render(commandList);
+        presentation.BeginEditorDraw(commandList, descriptors, gameSrv.ptr != 0, presentMain);
+        editor->Render(presentMain ? commandList : nullptr, gameSrv);
+        if (presentMain)
+            presentation.EndEditorDraw(commandList);
     }
+    else
 #endif
-    presentation.RecordBackBufferCopy(commandList);
+        presentation.RecordBackBufferCopy(commandList);
 
-    // コマンドリストのクローズ
-    commandList->Close();
+    // 失敗したコマンドリストを送らず、次フレームの記録も停止する
+    if (!CheckDX12Result(commandList->Close(), L"Failed to close frame command list."))
+        return false;
 
     {
         // 送信時間は GPU フェンス待ちや Present と切り分ける
@@ -203,7 +214,8 @@ bool DX12Frames::EndDraw(DX12Device& device, DX12Presentation& presentation, [[m
         return false;
     m_FrameContexts[m_frameIndex].fenceValue = device.LastFenceValue();
 
-    presentation.Present();
+    if (presentMain)
+        presentation.Present();
 
     return true;
 }

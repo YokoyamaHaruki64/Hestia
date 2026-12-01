@@ -42,8 +42,15 @@ namespace Hestia
             DXGI_FORMAT format, int framesInFlight);
         void Finalize();
         LRESULT ProcessMessage(HWND window, UINT message, WPARAM wParam, LPARAM lParam);
-        void Render(ID3D12GraphicsCommandList* commandList);
+        /// @brief SceneColor の SRV を UI 用ヒープの同じスロットに設定する
+        /// @pre 書き換え時は Direct Queue が既存の SRV を使い終わっていること
+        D3D12_GPU_DESCRIPTOR_HANDLE SetGameTexture(ID3D12Device* device, ID3D12Resource* sceneColor);
+        /// @brief パネルを構築し、コマンドリストがあればメインの DrawData を記録する
+        void Render(ID3D12GraphicsCommandList* commandList, D3D12_GPU_DESCRIPTOR_HANDLE gameSrv);
         void RenderPlatformWindows();
+        bool HasVisiblePlatformWindow() const;
+        bool IsGameDisplayed(bool presentMain) const;
+        Vector2 GetGameScreenSize() const { return m_gameWindow.GetScreenSize(); }
 
         /// @brief パネルの読み取り終了後に操作を World へ反映する
         void ApplyPendingCommands();
@@ -70,6 +77,7 @@ namespace Hestia
         EntityHandle m_selectedEntity;
         HierarchyWindow m_hierarchy;
         InspectorWindow m_inspector;
+        GameWindow m_gameWindow;
         EditorCommandHistory m_commands;
     };
 }

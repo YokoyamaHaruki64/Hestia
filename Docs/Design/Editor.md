@@ -4,7 +4,7 @@
 
 `Editor|x64` で Dear ImGui `v1.93.1-docking` と ImPlot `v1.1` を使う。公式 Win32／Direct3D 12 バックエンドも同じ ImGui タグから取り込む。ヘッダーは `ThirdParty/Include/`、実装は `ThirdParty/Source/` に置き、Engine.dll でソースからビルドする。Development、Shipping、Test のビルド対象からは外す。Game.dll は既存の SDK 境界を使う。 [外部依存の配置](../../ThirdParty/README.md)
 
-メインウィンドウにドックスペースを置き、Performance、Hierarchy、Inspector を表示する。パネルはメインウィンドウ内のドックやフロートに加えて、外部のネイティブウィンドウに切り離し、再ドックできる。Hierarchy と Inspector は実行中の単一 `ECSWorld` を対象とし、ゲーム更新は継続する。既存の Win32 メニューは Scene の読み込みと保存を担当する。レイアウトの永続化は [OpenDecisions](../OpenDecisions.md) で扱う。 [公式 Docking ガイド](https://github.com/ocornut/imgui/wiki/Docking)
+メインウィンドウにドックスペースを置き、Performance、Hierarchy、Inspector、GameWindow を表示する。パネルはメインウィンドウ内のドックやフロートに加えて、外部のネイティブウィンドウに切り離し、再ドックできる。Hierarchy と Inspector は実行中の単一 `ECSWorld` を対象とし、ゲーム更新は継続する。既存の Win32 メニューは Scene の読み込みと保存を担当する。レイアウトの永続化は [OpenDecisions](../OpenDecisions.md) で扱う。 [公式 Docking ガイド](https://github.com/ocornut/imgui/wiki/Docking)
 
 ## 初期化と所有
 
@@ -12,6 +12,39 @@
 2. Engine が `Editor` を所有する。`Editor` は各パネル、選択中の `EntityHandle`、操作の実行キューと Undo／Redo 履歴を所有する。
 3. Engine は Editor を GraphicsSystem に渡す。DX12Backend は Device、Direct Queue、描画ターゲット、フレーム資源を揃えた後で Editor の初期化を呼び、描画と終了処理の間だけ借用する。Editor は ImGui／ImPlot のコンテキストと UI 用の shader-visible SRV ヒープを所有する。Win32 バックエンドにはメイン HWND、DX12 バックエンドには Device、Direct Queue、色ターゲット形式、同時フレーム数と SRV の確保・返却を渡す。
 4. ImGui の `DockingEnable` と `ViewportsEnable` を有効にする。初期化に失敗した場合は確保済みの UI 資源を解放し、DX12Backend の初期化を失敗させる。
+
+## 起動モードと描画領域
+
+| ビルド構成 | 起動時のウィンドウ | ゲームの描画領域 |
+| --- | --- | --- |
+| Editor | タイトルバーと Win32 メニューのある最大化ウィンドウ | GameWindow の内側に収まる最大の 16:9 をゲームの描画・表示領域にする。ImGui はクライアント領域全体に描く |
+| Development／Shipping | プライマリモニター全体のボーダーレスウィンドウ | クライアント領域全体を使う。既存の投影の縦方向の倍率を基準に、画面比率に応じて横方向を調整する |
+| Test | 通常のウィンドウ | テストが指定するクライアント寸法を使う |
+
+### ゲームの描画サイズと投影
+
+`GraphicsSystem` は `static Vector2 GetScreenSize()` を公開し、現在適用されているゲームの描画サイズをピクセル単位で返す。SceneColor、Depth、ゲーム描画用 Viewport はこの寸法を使う。未初期化時の戻り値は `{0, 0}` とする。
+
+- **Editor に接続した描画**。GameWindow は `ImGui::GetContentRegionAvail()` で得た領域に収まる 16:9 の表示矩形を求め、ピクセル単位の描画サイズが変わったときに更新を予約する。最初の表示サイズを取得するまでは 1600×900 を使い、GameWindow が畳まれている間は最後に適用したサイズを使う。
+- **Development／Shipping、Test、および Editor が接続されていない描画**。クライアント領域の実寸をゲームの描画サイズとし、リサイズ時に更新する。
+
+投影行列のアスペクト比は適用済みサイズの `width / height` から決める。既存カメラの投影行列の縦方向の倍率、Near、Far を維持して横方向を調整し、`GetProjection()` と実際の Scene 描画で同じ調整済みの行列を使う。 [GraphicsSystem](../../Engine/Source/Graphics/GraphicsSystem.cpp) ・ [Camera](../../Engine/Include/Graphics/Camera.h)
+
+### ゲーム描画先のリサイズ
+
+`static bool ResizeScreen(Vector2 size)` はゲームの描画サイズを変更する。幅・高さは正の整数ピクセルで指定し、無効な寸法や未初期化時は `false` を返す。現在の寸法と同じなら、GPU を待たずに成功を返す。
+
+描画サイズが変わる場合は、Direct Queue の完了を待ち、SceneColor と Depth を作り直す。Descriptor スロットを再利用し、GameWindow 用の SRV とゲーム描画用 Viewport を新しい資源に合わせる。準備が成功した時点で `GetScreenSize()` が返す寸法を更新する。作成に失敗した場合は `false` を返す。リサイズ時は GPU 待ちと再作成による一時的なフレーム時間の増加を許容する。
+
+GameWindow のサイズは Scene の描画後に得られるため、Editor は最新のサイズを保持し、次フレームの通常更新前に `ResizeScreen` を呼ぶ。実行構成ではクライアント寸法の変更を同じタイミングで反映する。SwapChain の BackBuffer と RTV はメインウィンドウのクライアント実寸に合わせて更新する。Editor の GameWindow だけが変わった場合はゲーム描画先を更新し、BackBuffer はクライアント実寸を保つ。 [DX12 Presentation](../../Engine/Source/Graphics/DX12Presentation.cpp) ・ [DXGI ResizeBuffers](https://learn.microsoft.com/en-us/windows/win32/api/dxgi/nf-dxgi-idxgiswapchain-resizebuffers)
+
+## GameWindow
+
+`Editor` が `GameWindow` を所有し、`Editor::Render(commandList, gameSrv)` から描画済みの映像を渡す。GameWindow は最初にメインのドックスペースに入り、内容領域に収まる 16:9 の整数ピクセル寸法を求めて中央に `ImGui::Image` を描く。ドック、フロート、切り離し、パネルのリサイズでは画像の表示矩形が変わる。パネルが畳まれている間は Image の描画を省く。
+
+SceneColor は DX12Presentation が所有する。Editor は最終 SceneColor の SRV を UI 用 shader-visible heap の専用スロットに作る。DX12Backend は対応する GPU Descriptor Handle を保持し、DX12Frames はフレームの最後にそれを `Editor::Render` に渡す。GameWindow は GPU SRV の値を `ImTextureID` として使う。メインと切り離し先が同じテクスチャと SRV スロットを借用するため、どちらの描画も GPU で完了するまで資源とスロットを保持する。SceneColor を再作成したら、GPU 待機後に同じスロットへ新しい SRV を書き込む。 [公式 DX12 バックエンドのテクスチャ参照](../../ThirdParty/Source/ImGui/backends/imgui_impl_dx12.cpp#L461)
+
+初版の対象は映像の表示とする。画像上の操作をゲーム入力へ渡す条件と、ゲーム映像内の座標への変換は [OpenDecisions](../OpenDecisions.md) の Editor 入力の検討に含める。
 
 ## Win32 メッセージ
 
@@ -21,9 +54,11 @@
 
 ## 描画サイクル
 
-1. `GraphicsSystem::Render` は従来どおりフレームを開始し、`DX12Backend::Draw` で Scene を記録する。
-2. `DX12Frames::EndDraw` で Scene の記録後、BackBuffer へのコピー前に `Editor::Render` を呼ぶ。Editor は DX12／Win32 の `NewFrame` と `ImGui::NewFrame` を呼び、ドックスペースと各パネルを構築する。Hierarchy を Inspector より先に構築し、選択を同じフレームの Inspector に表示する。Performance は Profiler が公開したフレーム履歴を参照する。`ImGui::Render` 後に UI 用ヒープをバインドし、Scene の色ターゲットへ UI を重ねる。
-3. 既存の BackBuffer コピーを記録し、主コマンドリストを同じ Direct Queue に送信する。その直後に `UpdatePlatformWindows` と `RenderPlatformWindowsDefault` を呼んで切り離したウィンドウを更新・描画する。続く既存のフレームフェンスは両方の描画送信より後に Signal し、メインウィンドウを Present する。 [公式 Win32／DX12 サンプル](https://github.com/ocornut/imgui/blob/v1.93.1-docking/examples/example_win32_directx12/main.cpp)
+1. `GraphicsSystem::Render` はフレームを開始し、ゲーム映像の表示先があれば描画先を `RENDER_TARGET` にして `DX12Backend::Draw` で Scene を記録する。Editor は前フレームの GameWindow の表示状態と現在の表示先 HWND を使い、メインが最小化されても切り離した GameWindow が表示中なら Scene を描画する。ゲーム映像の表示先がない場合は、そのフレームの CPU 側の描画提出を破棄し、表示できる Editor パネルの描画を続ける。
+2. `DX12Frames::EndDraw` で、`HESTIA_EDITOR` の分岐により Scene を描き終えた後の出力を切り替える。
+   - **Editor あり**。SceneColor を `PIXEL_SHADER_RESOURCE` に移す。メインが表示中なら BackBuffer を `PRESENT` から `RENDER_TARGET` に移してクリアする。`Editor::Render` は DX12／Win32 と ImGui のフレームを始め、GameWindow を含む各パネルを構築する。Hierarchy の選択は同じフレームの Inspector に表示し、Performance は Profiler のフレーム履歴を表示する。メインが表示中なら `ImGui::Render` 後に UI 用ヒープをバインドして DrawData を BackBuffer に描き、BackBuffer を `PRESENT` に戻す。
+   - **Scene だけを描画する構成**。既存の `RecordBackBufferCopy` で SceneColor を BackBuffer へコピーする。
+3. 主コマンドリストを Direct Queue に送信する。Editor がある場合は、その後に `UpdatePlatformWindows` と `RenderPlatformWindowsDefault` で切り離し先の描画を同じ Queue に送る。SceneColor は両方から参照できるよう `PIXEL_SHADER_RESOURCE` に保ち、次の Scene 描画直前に `RENDER_TARGET` へ戻す。既存のフレームフェンスは両方の描画送信より後に Signal し、メインウィンドウが表示中なら Present する。 [公式 Win32／DX12 サンプル](https://github.com/ocornut/imgui/blob/v1.93.1-docking/examples/example_win32_directx12/main.cpp)
 4. `GraphicsSystem::Render` が戻った後、Engine は Editor の操作キューを順に処理する。続いて既存の `GameRuntime::EndFrame`、`ECSSystem::EndFrame`、Scene 保存、Scene 切り替えを実行する。Active 変更に伴う Script 通知は World の構成を変え得るため、すべてのパネルが World の参照を使い終わった後にコマンドを実行する。同じフレームに保存要求がある場合は、編集と `EndFrame` を経た World が保存対象となる。 [SceneSystem のフレーム末尾処理](SceneSystem.md#フレーム末尾での処理) ・ [Script と Entity の寿命](GameRuntime/Script.md#entity-との寿命の同期)
 
 ## Hierarchy と Inspector
@@ -91,6 +126,8 @@ Active は `SetEntityActiveCmd(EntityHandle entity, bool active)` で扱う。�
 
 ## 初版の確認項目
 
+- GameWindow をリサイズ、ドック、切り離ししても、ゲーム映像は 16:9 のまま表示される。サイズ変更後は、`GetScreenSize()`、SceneColor の実寸、投影行列のアスペクト比が一致し、切り離し先からも再作成した SceneColor を参照できる。
+- Development／Shipping はモニター全体を使い、SceneColor から BackBuffer への既存のコピー経路で表示できる。
 - 同名の Entity を区別し、非 Active の Entity も選択できる。対象の破棄予約と同じ Scene の再ロードで選択が解除される。
 - Entity を選ぶと、その Entity が持つ Component が Archetype の列順で表示される。Entity を切り替えると一覧と値が切り替わる。
 - 名前と World 位置・回転・スケールを `SetComponentFieldCmd` で、Active を `SetEntityActiveCmd` で変更し、同じ履歴で順に Undo／Redo できる。Transform の保存と履歴には Local 値が記録される。数値ドラッグの複数フレーム分が履歴 1 件になる。Undo 後の新しい編集で Redo 履歴が消える。
@@ -101,6 +138,6 @@ Active は `SetEntityActiveCmd(EntityHandle entity, bool active)` で扱う。�
 
 ## 終了
 
-DX12Backend は新規描画を止め、Direct Queue の処理完了を待ってから `Editor::Finalize` を呼ぶ。Editor は切り離しウィンドウの破棄を含む DX12 バックエンドの終了処理を呼び、Win32 バックエンド、ImPlot／ImGui コンテキスト、UI 用 SRV ヒープをこの順に解放する。その後で DX12Backend が借用を終了して既存のフレーム資源や Device を解放し、App がメイン HWND を破棄する。
+DX12Backend は新規描画を止め、Direct Queue の処理完了を待ってから `Editor::Finalize` を呼ぶ。Editor は切り離しウィンドウの破棄を含む DX12 バックエンドの終了処理を呼び、Win32 バックエンド、ImPlot／ImGui コンテキスト、GameWindow の SRV を含む UI 用 SRV ヒープをこの順に解放する。その後で DX12Backend が借用を終了して SceneColor などのフレーム資源や Device を解放し、App がメイン HWND を破棄する。
 
 Performance パネルを使った CPU 計測の追加設計は [Profiler](Profiler.md) に定める。

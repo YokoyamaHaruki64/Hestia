@@ -44,6 +44,8 @@ namespace Hestia
             return false;
         }
         m_srvStride = device->GetDescriptorHandleIncrementSize(heapDesc.Type);
+        // ヒープの先頭は GameWindow の SRV に予約する
+        m_srvUsed.front() = true;
 
         // メインの HWND に Win32 バックエンドを結び、外部ウィンドウの管理も委ねる
         IMGUI_CHECKVERSION();
@@ -68,7 +70,7 @@ namespace Hestia
         info.DSVFormat = DXGI_FORMAT_UNKNOWN;
         info.UserData = this;
         info.SrvDescriptorHeap = m_srvHeap.Get();
-        info.SrvDescriptorAllocFn = &AllocateSrv;
+        info.SrvDescriptorAllocFn = &Editor::AllocateSrv;
         info.SrvDescriptorFreeFn = &FreeSrv;
         if (!ImGui_ImplDX12_Init(&info))
         {
@@ -100,6 +102,7 @@ namespace Hestia
         // フォントなどの Descriptor がすべて返却されてからヒープを解放する
         m_srvHeap.Reset();
         m_srvUsed.fill(false);
+        m_gameWindow = {};
     }
 
     LRESULT Editor::ProcessMessage(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
@@ -107,13 +110,32 @@ namespace Hestia
         return m_imgui ? ImGui_ImplWin32_WndProcHandler(window, message, wParam, lParam) : 0;
     }
 
-    void Editor::Render(ID3D12GraphicsCommandList* commandList)
+    D3D12_GPU_DESCRIPTOR_HANDLE Editor::SetGameTexture(ID3D12Device* device, ID3D12Resource* sceneColor)
+    {
+        // 合成済みの SceneColor は、ImGui のブレンドでも不透明なゲーム映像として表示する
+        D3D12_SHADER_RESOURCE_VIEW_DESC view{};
+        view.Format = sceneColor->GetDesc().Format;
+        view.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+        view.Shader4ComponentMapping = D3D12_ENCODE_SHADER_4_COMPONENT_MAPPING(
+            D3D12_SHADER_COMPONENT_MAPPING_FROM_MEMORY_COMPONENT_0,
+            D3D12_SHADER_COMPONENT_MAPPING_FROM_MEMORY_COMPONENT_1,
+            D3D12_SHADER_COMPONENT_MAPPING_FROM_MEMORY_COMPONENT_2,
+            D3D12_SHADER_COMPONENT_MAPPING_FORCE_VALUE_1);
+        view.Texture2D.MipLevels = 1;
+        device->CreateShaderResourceView(sceneColor, &view, m_srvHeap->GetCPUDescriptorHandleForHeapStart());
+        return m_srvHeap->GetGPUDescriptorHandleForHeapStart();
+    }
+
+    void Editor::Render(ID3D12GraphicsCommandList* commandList, D3D12_GPU_DESCRIPTOR_HANDLE gameSrv)
     {
         // 主画面と切り離し先の DrawData を作る。グラフは確定済みのフレームを参照する
         ImGui_ImplDX12_NewFrame();
         ImGui_ImplWin32_NewFrame();
         ImGui::NewFrame();
-        ImGui::DockSpaceOverViewport(0, nullptr, ImGuiDockNodeFlags_PassthruCentralNode);
+        const auto dockSpace = ImGui::DockSpaceOverViewport(0, nullptr, ImGuiDockNodeFlags_PassthruCentralNode);
+        ImGui::SetNextWindowDockID(dockSpace, ImGuiCond_FirstUseEver);
+        m_gameWindow.Draw(gameSrv.ptr);
+
         // 前フレームに破棄された Entity の選択を解除してから、Hierarchy の入力を描画へ反映する
         if (m_selectedEntity.IsValid() && ECSSystem::GetLiveEntitySlot(m_selectedEntity) == nullptr)
             m_selectedEntity = {};
@@ -126,7 +148,11 @@ namespace Hestia
         const auto& io = ImGui::GetIO();
         InputSystem::SetEditorCapture(io.WantCaptureMouse, io.WantCaptureKeyboard);
 
-        // Scene の色ターゲット上に重ねる。Scene の描画記録はこの前に終えている
+        // メインが最小化されていても、外部 Viewport 用の DrawData は上で構築する
+        if (!commandList)
+            return;
+
+        // メインの BackBuffer は描画側で設定済み
         ID3D12DescriptorHeap* heaps[] = { m_srvHeap.Get() };
         commandList->SetDescriptorHeaps(1, heaps);
         ImGui_ImplDX12_RenderDrawData(ImGui::GetDrawData(), commandList);
@@ -136,6 +162,31 @@ namespace Hestia
     {
         ImGui::UpdatePlatformWindows();
         ImGui::RenderPlatformWindowsDefault();
+    }
+
+    bool Editor::HasVisiblePlatformWindow() const
+    {
+        const auto& viewports = ImGui::GetPlatformIO().Viewports;
+        for (int index = 1; index < viewports.Size; ++index)
+        {
+            const auto window = static_cast<HWND>(viewports[index]->PlatformHandleRaw);
+            if (window && IsWindowVisible(window) && !IsIconic(window))
+                return true;
+        }
+        return false;
+    }
+
+    bool Editor::IsGameDisplayed(bool presentMain) const
+    {
+        // 切り離しと再ドックで Viewport の寿命が変わるため、ID で引き直す
+        const auto* viewport = ImGui::FindViewportByID(m_gameWindow.GetViewportId());
+        if (!viewport)
+            return false;
+        if (viewport == ImGui::GetMainViewport())
+            return presentMain;
+
+        const auto window = static_cast<HWND>(viewport->PlatformHandleRaw);
+        return window && IsWindowVisible(window) && !IsIconic(window);
     }
 
     void Editor::ApplyPendingCommands()

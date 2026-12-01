@@ -16,6 +16,12 @@
 #include "Graphics/DX12Backend.h"
 #include "Utility/Include/Math/H_SIMDMath.h"
 
+#include <cmath>
+
+#if HESTIA_EDITOR
+#include "Editor/Editor.h"
+#endif
+
 namespace Hestia
 {
     GraphicsSystem::GraphicsSystem() = default;
@@ -27,20 +33,24 @@ namespace Hestia
 
     bool GraphicsSystem::Initialize(HWND hWnd, int width, int height, Editor* editor)
     {
-        if (s_instance != nullptr)
-            return false;
-
-        if (m_DX12Backend || !hWnd || width <= 0 || height <= 0)
+        if (s_instance)
             return false;
 
         auto backend = std::make_unique<DX12Backend>();
         if (!backend->Initialize(hWnd, width, height, editor))
             return false;
 
+        // Backend が作成した描画先の寸法を初期値にする
+        m_screenSize = { static_cast<float>(width), static_cast<float>(height) };
+#if HESTIA_EDITOR
+        if (editor)
+            m_screenSize = editor->GetGameScreenSize();
+#endif
+
         // 既存の正射影生成を使い、初期値を作るときだけSIMD版へ変換する
         m_view = Matrix4x4_SIMD::Identity();
         m_projection = Matrix4x4_SIMD::Load(Matrix4x4::OrthographicLH(
-            static_cast<float>(width), static_cast<float>(height), 0.1f, 100.0f));
+            m_screenSize.x, m_screenSize.y, 0.1f, 100.0f));
 
         m_renderQueue.reserve(DX12Backend::MAX_DRAW_COUNT);
         m_DX12Backend = std::move(backend);
@@ -91,7 +101,45 @@ namespace Hestia
 
     Matrix4x4_SIMD GraphicsSystem::GetProjection()
     {
-        return s_instance ? s_instance->m_projection : Matrix4x4_SIMD::Identity();
+        if (!s_instance)
+            return Matrix4x4_SIMD::Identity();
+
+        // カメラの縦の倍率と奥行きを保ち、クリップ空間の X だけ描画サイズに合わせる
+        auto projection = s_instance->m_projection;
+        const float xScale = projection.At(0);
+        const float yScale = projection.At(5);
+        if (xScale != 0.0f && yScale != 0.0f)
+        {
+            const auto size = s_instance->m_screenSize;
+            const float scale = std::abs(yScale / xScale) / (size.x / size.y);
+            for (std::size_t row = 0; row < 4; ++row)
+                projection.At(row * 4) *= scale;
+        }
+        return projection;
+    }
+
+    Vector2 GraphicsSystem::GetScreenSize()
+    {
+        return s_instance ? s_instance->m_screenSize : Vector2{};
+    }
+
+    bool GraphicsSystem::ResizeScreen(Vector2 size)
+    {
+        constexpr float maxDimension = D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION;
+        if (!s_instance || !(size.x >= 1.0f && size.x <= maxDimension &&
+            size.y >= 1.0f && size.y <= maxDimension) ||
+            size.x != std::trunc(size.x) || size.y != std::trunc(size.y))
+            return false;
+
+        auto& screenSize = s_instance->m_screenSize;
+        if (size.x == screenSize.x && size.y == screenSize.y)
+            return true;
+
+        // 再作成が成功してから投影と呼び出し側に新しい寸法を公開する
+        if (!s_instance->m_DX12Backend->ResizeScreen(static_cast<int>(size.x), static_cast<int>(size.y)))
+            return false;
+        screenSize = size;
+        return true;
     }
 
     bool GraphicsSystem::UploadMesh(AssetHandle<Mesh> handle, const Mesh& mesh)
@@ -117,8 +165,12 @@ namespace Hestia
 
         m_DX12Backend->Update();
 
-        if (!m_DX12Backend->BeginDraw(m_renderQueue, m_view, m_projection))
+        if (!m_DX12Backend->BeginDraw(m_renderQueue, m_view, GetProjection()))
+        {
+            // 最小化などで描画を見送ったフレームの提出を持ち越さない
+            m_renderQueue.clear();
             return;
+        }
 
         m_DX12Backend->Draw();
         m_DX12Backend->EndDraw();

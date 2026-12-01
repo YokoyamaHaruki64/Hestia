@@ -62,172 +62,166 @@ bool DX12Presentation::CreateSwapChain(IDXGIFactory7* dxgiFactory, ID3D12Command
     if (!CheckDX12Result(hr, L"Failed to create swap chain.")) return false;
     if (!CheckDX12Result(swapChain.As(&m_SwapChain), L"Failed to query swap chain.")) return false;
 
-    // BackBufferの取得
-    for (int i = 0; i < MAX_BACKBUFFER_COUNT; ++i)
+    // 起動モードは App が管理し、DXGI の Alt+Enter による切り替えを抑止する
+    if (!CheckDX12Result(dxgiFactory->MakeWindowAssociation(hWnd, DXGI_MWA_NO_ALT_ENTER),
+        L"Failed to configure swap chain window association."))
+        return false;
+    return GetBackBuffers();
+}
+
+bool DX12Presentation::GetBackBuffers()
+{
+    for (UINT index = 0; index < MAX_BACKBUFFER_COUNT; ++index)
     {
-        hr = m_SwapChain->GetBuffer(i, IID_PPV_ARGS(m_BackBuffers[i].GetAddressOf()));
+        const auto hr = m_SwapChain->GetBuffer(index, IID_PPV_ARGS(m_BackBuffers[index].GetAddressOf()));
         if (!CheckDX12Result(hr, L"Failed to get back buffer.")) return false;
     }
-
-
     return true;
 }
 
 bool DX12Presentation::CreateTargets(ID3D12Device* device, DX12Descriptors& descriptors, int width, int height)
 {
-    HRESULT hr;
-    // RenderTargetの作成
-    D3D12_RESOURCE_DESC resourceDesc{};
-    resourceDesc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
-    resourceDesc.Alignment = 0;
-    resourceDesc.Width = width;
-    resourceDesc.Height = height;
-    resourceDesc.DepthOrArraySize = 1;
-    resourceDesc.MipLevels = 1;
-    resourceDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-    resourceDesc.SampleDesc.Count = 1;
-    resourceDesc.SampleDesc.Quality = 0;
-    resourceDesc.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
-    resourceDesc.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
-
-    D3D12_CLEAR_VALUE clearValue{};
-    clearValue.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-    for( int i = 0; i < 4; ++i)
-        clearValue.Color[i] = CLEAR_COLOR[i];
-
-    D3D12_HEAP_PROPERTIES heapProperties{};
-    heapProperties.Type = D3D12_HEAP_TYPE_DEFAULT;
-
-    for (int i = 0; i < 2; ++i)
-    {
-
-        hr = device->CreateCommittedResource(
-            &heapProperties,
-            D3D12_HEAP_FLAG_NONE,
-            &resourceDesc,
-            D3D12_RESOURCE_STATE_RENDER_TARGET,
-            &clearValue,
-            IID_PPV_ARGS(m_sceneColors[i].resource.GetAddressOf()));
-        if (!CheckDX12Result(hr, L"Failed to create render target.")) return false;
-
-        // RTVの作成
-        if (!descriptors.CreateRenderTargetView(device, m_sceneColors[i].resource.Get(), m_sceneColors[i].rtvHeapIndex))
-        {
-            MessageBox(nullptr, L"Failed to create RTV for render target.", L"Error", MB_OK);
-            return false;
-        }
-		
-        // SRVの作成
-        if (!descriptors.CreateShaderResourceView(device, m_sceneColors[i].resource.Get(), m_sceneColors[i].srvHeapIndex))
-        {
-            MessageBox(nullptr, L"Failed to create SRV for render target.", L"Error", MB_OK);
-            return false;
-        }
-
-    }
-
-    // DepthStancilResourceの作成
-    resourceDesc.Flags = D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
-    resourceDesc.Format = DXGI_FORMAT_R24G8_TYPELESS;
-
-    clearValue.Format = DXGI_FORMAT_D24_UNORM_S8_UINT;
-    clearValue.DepthStencil.Depth = 1.0f;
-    clearValue.DepthStencil.Stencil = 0;
-
-    hr = device->CreateCommittedResource(
-        &heapProperties,
-        D3D12_HEAP_FLAG_NONE,
-        &resourceDesc,
-        D3D12_RESOURCE_STATE_DEPTH_WRITE,
-        &clearValue,
-        IID_PPV_ARGS(m_DepthStencil.resource.GetAddressOf()));
-    if (!CheckDX12Result(hr, L"Failed to create depth stencil.")) return false;
-
-    // DSVの作成
-    D3D12_DEPTH_STENCIL_VIEW_DESC dsvDesc{};
-    dsvDesc.Format = DXGI_FORMAT_D24_UNORM_S8_UINT;
-    dsvDesc.ViewDimension = D3D12_DSV_DIMENSION_TEXTURE2D;
-    dsvDesc.Flags = D3D12_DSV_FLAG_NONE;
-
-    if (!descriptors.CreateDepthStencilView(device, m_DepthStencil.resource.Get(), m_DepthStencil.dsvHeapIndex, &dsvDesc))
-    {
-        MessageBox(nullptr, L"Failed to create DSV for depth stencil.", L"Error", MB_OK);
+    // 確保に失敗したときに以前の描画先を使えるよう、資源を先に揃える
+    const CD3DX12_HEAP_PROPERTIES heap(D3D12_HEAP_TYPE_DEFAULT);
+    const auto colorDesc = CD3DX12_RESOURCE_DESC::Tex2D(DXGI_FORMAT_R8G8B8A8_UNORM, width, height,
+        1, 1, 1, 0, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET);
+    const CD3DX12_CLEAR_VALUE colorClear(colorDesc.Format, CLEAR_COLOR);
+    ComPtr<ID3D12Resource> sceneColor;
+    const auto colorResult = device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &colorDesc,
+        D3D12_RESOURCE_STATE_RENDER_TARGET, &colorClear, IID_PPV_ARGS(sceneColor.GetAddressOf()));
+    if (!CheckDX12Result(colorResult, L"Failed to create render target."))
         return false;
-    }
 
-    // SRV(Depth)の作成
-    D3D12_SHADER_RESOURCE_VIEW_DESC srvDesc{};
-    srvDesc.Format = DXGI_FORMAT_R24_UNORM_X8_TYPELESS;
-    srvDesc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
-    srvDesc.Shader4ComponentMapping =
-        D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-
-    srvDesc.Texture2D.MostDetailedMip = 0;
-    srvDesc.Texture2D.MipLevels = 1;
-    srvDesc.Texture2D.PlaneSlice = 0;
-
-    if (!descriptors.CreateShaderResourceView(device, m_DepthStencil.resource.Get(), m_DepthStencil.depthSrvHeapIndex, &srvDesc))
-    {
-        MessageBox(nullptr, L"Failed to create SRV for depth stencil.", L"Error", MB_OK);
+    const auto depthDesc = CD3DX12_RESOURCE_DESC::Tex2D(DXGI_FORMAT_D24_UNORM_S8_UINT, width, height,
+        1, 1, 1, 0, D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL);
+    const CD3DX12_CLEAR_VALUE depthClear(depthDesc.Format, 1.0f, 0);
+    ComPtr<ID3D12Resource> depth;
+    const auto depthResult = device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &depthDesc,
+        D3D12_RESOURCE_STATE_DEPTH_WRITE, &depthClear, IID_PPV_ARGS(depth.GetAddressOf()));
+    if (!CheckDX12Result(depthResult, L"Failed to create depth stencil."))
         return false;
-    }
 
-    // SRV(Stencil)の作成
-    srvDesc.Format = DXGI_FORMAT_X24_TYPELESS_G8_UINT;
-    srvDesc.Texture2D.PlaneSlice = 1;
-
-    if(!descriptors.CreateShaderResourceView(device, m_DepthStencil.resource.Get(), m_DepthStencil.stencilSrvHeapIndex, &srvDesc))
+    // 既存のスロットに新しい資源を結び付ける
+    if (m_sceneColorRtv >= 0)
     {
-        MessageBox(nullptr, L"Failed to create SRV for stencil.", L"Error", MB_OK);
-        return false;
+        device->CreateRenderTargetView(sceneColor.Get(), nullptr, descriptors.GetRTVHandle(m_sceneColorRtv));
+        device->CreateDepthStencilView(depth.Get(), nullptr, descriptors.GetDSVHandle(m_depthDsv));
     }
+    else if (!descriptors.CreateRenderTargetView(device, sceneColor.Get(), m_sceneColorRtv) ||
+        !descriptors.CreateDepthStencilView(device, depth.Get(), m_depthDsv))
+        return false;
+    m_sceneColor = std::move(sceneColor);
+    m_depth = std::move(depth);
 
+    // ゲームの Viewport は SceneColor 全体を使い、余白は GameWindow で処理する
+    m_Viewport = { 0.0f, 0.0f, static_cast<float>(width), static_cast<float>(height), 0.0f, 1.0f };
+    m_ScissorRect = { 0, 0, width, height };
+#if HESTIA_EDITOR
+    m_sceneColorReadable = false;
+#endif
     return true;
 }
 
-void DX12Presentation::SetViewport(int width, int height)
+bool DX12Presentation::ResizeBackBuffers([[maybe_unused]] ID3D12Device* device,
+    [[maybe_unused]] DX12Descriptors& descriptors, int width, int height)
 {
-    // Viewportの設定
+    // GPU 待機後に BackBuffer の参照を手放し、Flip Model のまま寸法を変更する
+    for (auto& buffer : m_BackBuffers)
+        buffer.Reset();
+    const UINT flags = m_AllowTearing ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0;
+    const auto hr = m_SwapChain->ResizeBuffers(0, static_cast<UINT>(width), static_cast<UINT>(height),
+        DXGI_FORMAT_UNKNOWN, flags);
+    if (!CheckDX12Result(hr, L"Failed to resize swap chain.") || !GetBackBuffers())
+        return false;
 
-    m_Viewport.TopLeftX = 0.0f;
-    m_Viewport.TopLeftY = 0.0f;
-    m_Viewport.Width = static_cast<float>(width);
-    m_Viewport.Height = static_cast<float>(height);
-    m_Viewport.MinDepth = 0.0f;
-    m_Viewport.MaxDepth = 1.0f;
-
-    m_ScissorRect.left = 0;
-    m_ScissorRect.top = 0;
-    m_ScissorRect.right = width;
-    m_ScissorRect.bottom = height;
+#if HESTIA_EDITOR
+    if (m_backBufferRtvIndices[0] >= 0)
+        return CreateBackBufferViews(device, descriptors);
+#endif
+    return true;
 }
 
 void DX12Presentation::BeginDraw(ID3D12GraphicsCommandList* cmd, const DX12Descriptors& descriptors)
 {
+#if HESTIA_EDITOR
+    // 直前のメインと切り離し先の参照が終わった後に、同じ Queue 上で SceneColor を描画先へ戻す
+    if (m_sceneColorReadable)
+    {
+        const auto barrier = CD3DX12_RESOURCE_BARRIER::Transition(GetSceneColor(),
+            D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET);
+        cmd->ResourceBarrier(1, &barrier);
+        m_sceneColorReadable = false;
+    }
+#endif
     // ViewportとScissorRectの設定
     cmd->RSSetViewports(1, &m_Viewport);
     cmd->RSSetScissorRects(1, &m_ScissorRect);
 
     // RenderTargetとDepthStencilの設定
-    auto rtvHandle = descriptors.GetRTVHandle(m_sceneColors[m_sceneColorIndex].rtvHeapIndex);
-    auto dsvHandle = descriptors.GetDSVHandle(m_DepthStencil.dsvHeapIndex);
+    const auto rtvHandle = descriptors.GetRTVHandle(m_sceneColorRtv);
+    const auto dsvHandle = descriptors.GetDSVHandle(m_depthDsv);
     cmd->OMSetRenderTargets(
         1, 
         &rtvHandle,
         FALSE, 
         &dsvHandle);
 
-    // RenderTargetとDepthStencilのクリア
-
-    cmd->ClearRenderTargetView(
-        rtvHandle,
-        CLEAR_COLOR, 0, nullptr);
-
+    // 新しいフレームの SceneColor と Depth をクリアする
+    cmd->ClearRenderTargetView(rtvHandle, CLEAR_COLOR, 0, nullptr);
     cmd->ClearDepthStencilView(
         dsvHandle,
         D3D12_CLEAR_FLAG_DEPTH,
         1.0f, 0, 0, nullptr);
 }
+
+#if HESTIA_EDITOR
+bool DX12Presentation::CreateBackBufferViews(ID3D12Device* device, DX12Descriptors& descriptors)
+{
+    for (size_t index = 0; index < MAX_BACKBUFFER_COUNT; ++index)
+    {
+        auto& rtvIndex = m_backBufferRtvIndices[index];
+        auto* buffer = m_BackBuffers[index].Get();
+        if (rtvIndex >= 0)
+            device->CreateRenderTargetView(buffer, nullptr, descriptors.GetRTVHandle(rtvIndex));
+        else if (!descriptors.CreateRenderTargetView(device, buffer, rtvIndex))
+            return false;
+    }
+    return true;
+}
+
+void DX12Presentation::BeginEditorDraw(ID3D12GraphicsCommandList* cmd, const DX12Descriptors& descriptors,
+    bool drewScene, bool presentMain)
+{
+    // 今フレームの SceneColor をメインと切り離し先から参照できるようにする
+    if (drewScene)
+    {
+        const auto barrier = CD3DX12_RESOURCE_BARRIER::Transition(GetSceneColor(),
+            D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        cmd->ResourceBarrier(1, &barrier);
+        m_sceneColorReadable = true;
+    }
+    if (!presentMain)
+        return;
+
+    // UI の出力先はゲーム描画サイズと独立したメインの BackBuffer
+    const auto index = m_SwapChain->GetCurrentBackBufferIndex();
+    const auto barrier = CD3DX12_RESOURCE_BARRIER::Transition(m_BackBuffers[index].Get(),
+        D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_RENDER_TARGET);
+    cmd->ResourceBarrier(1, &barrier);
+    const auto rtv = descriptors.GetRTVHandle(m_backBufferRtvIndices[index]);
+    constexpr float background[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
+    cmd->ClearRenderTargetView(rtv, background, 0, nullptr);
+    cmd->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
+}
+
+void DX12Presentation::EndEditorDraw(ID3D12GraphicsCommandList* cmd)
+{
+    const auto index = m_SwapChain->GetCurrentBackBufferIndex();
+    const auto barrier = CD3DX12_RESOURCE_BARRIER::Transition(m_BackBuffers[index].Get(),
+        D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PRESENT);
+    cmd->ResourceBarrier(1, &barrier);
+}
+#endif
 
 void DX12Presentation::RecordBackBufferCopy(ID3D12GraphicsCommandList* commandList)
 {
@@ -237,7 +231,7 @@ void DX12Presentation::RecordBackBufferCopy(ID3D12GraphicsCommandList* commandLi
     // 描画先から転送できる状態へ移し、コピー後は次の描画と Present に備えて戻す。
     std::array<D3D12_RESOURCE_BARRIER, 2> barriers{};
     barriers[0] = CD3DX12_RESOURCE_BARRIER::Transition(
-        m_sceneColors[m_sceneColorIndex].resource.Get(),
+        m_sceneColor.Get(),
         D3D12_RESOURCE_STATE_RENDER_TARGET,
         D3D12_RESOURCE_STATE_COPY_SOURCE);
     // BackBufferの状態をCOPY_DESTに変更
@@ -250,11 +244,11 @@ void DX12Presentation::RecordBackBufferCopy(ID3D12GraphicsCommandList* commandLi
 
     commandList->CopyResource(
         m_BackBuffers[backBufferIndex].Get(),
-        m_sceneColors[m_sceneColorIndex].resource.Get());
+        m_sceneColor.Get());
 
     // RTVの状態をRENDER_TARGETに戻す
     barriers[0] = CD3DX12_RESOURCE_BARRIER::Transition(
-        m_sceneColors[m_sceneColorIndex].resource.Get(),
+        m_sceneColor.Get(),
         D3D12_RESOURCE_STATE_COPY_SOURCE,
         D3D12_RESOURCE_STATE_RENDER_TARGET);
 
@@ -281,12 +275,17 @@ void DX12Presentation::Present()
 void DX12Presentation::Finalize()
 {
     // GPU 完了後に描画先を解放する。
-    for (auto& sceneColor : m_sceneColors)
-        sceneColor = {};
-    m_DepthStencil = {};
+    m_sceneColor.Reset();
+    m_depth.Reset();
+    m_sceneColorRtv = -1;
+    m_depthDsv = -1;
     for (auto& backBuffer : m_BackBuffers)
         backBuffer.Reset();
     m_SwapChain.Reset();
-    m_sceneColorIndex = 0;
+#if HESTIA_EDITOR
+    for (auto& index : m_backBufferRtvIndices)
+        index = -1;
+    m_sceneColorReadable = false;
+#endif
     m_AllowTearing = false;
 }

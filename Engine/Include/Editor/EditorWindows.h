@@ -1,7 +1,7 @@
 ﻿/*=============================================================================
 
  File   : EditorWindows.h
- Desc   : Hierarchy と Inspector の表示と入力状態を管理する。
+ Desc   : GameWindow、Hierarchy、Inspector の表示と入力状態を管理する。
 
 ------------------------------------------------------------------------------
 
@@ -14,14 +14,29 @@
 #define _EDITOR_WINDOWS_H_
 
 #include <array>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <vector>
 
 #include "Editor/EditorCommands.h"
+#include "Utility/Include/Math/Vector2.h"
 
 namespace Hestia
 {
+    /// @brief SceneColor を表示して次に使う 16:9 の描画サイズを保持する
+    class GameWindow
+    {
+    public:
+        void Draw(std::uint64_t textureId);
+        Vector2 GetScreenSize() const { return m_screenSize; }
+        unsigned int GetViewportId() const { return m_viewportId; }
+
+    private:
+        Vector2 m_screenSize{ 1600.0f, 900.0f };
+        unsigned int m_viewportId = 0;
+    };
+
     /// @brief 現在の Scene にある Entity の親子関係を表示する
     class HierarchyWindow
     {

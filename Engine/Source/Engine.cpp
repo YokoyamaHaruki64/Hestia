@@ -165,10 +165,18 @@ namespace Hestia
         Profiler::Reset();
 #endif
 
+        // Window の表示後に、メニューと外枠を除いた最初のクライアント寸法を使う
+        RECT client{};
+        if (!GetClientRect(window, &client))
+        {
+            Logger::Error("Could not query the client area");
+            Finalize();
+            return false;
+        }
 #if HESTIA_EDITOR
-        const bool graphicsReady = m_graphics.Initialize(window, 1600, 900, &m_editor);
+        const bool graphicsReady = m_graphics.Initialize(window, client.right, client.bottom, &m_editor);
 #else
-        const bool graphicsReady = m_graphics.Initialize(window, 1600, 900);
+        const bool graphicsReady = m_graphics.Initialize(window, client.right, client.bottom);
 #endif
         if (!graphicsReady)
         {
@@ -474,6 +482,16 @@ namespace Hestia
 #if HESTIA_EDITOR
         // App の開始間隔は、描画・待機を終えた前フレームに対応する
         Profiler::PublishPreviousFrame(deltaTime);
+#endif
+
+        // 通常更新から新しい寸法を参照できるよう、前フレームの表示サイズをここで反映する
+#if HESTIA_EDITOR
+        GraphicsSystem::ResizeScreen(m_editor.GetGameScreenSize());
+#else
+        const HWND window = m_applicationAPI.GetWindowHandle();
+        RECT client{};
+        if (!IsIconic(window) && GetClientRect(window, &client))
+            GraphicsSystem::ResizeScreen({ static_cast<float>(client.right), static_cast<float>(client.bottom) });
 #endif
         m_time.Update(deltaTime);
 
