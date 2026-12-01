@@ -24,6 +24,7 @@
 #include "ECS/ECSSystem.h"
 #include "Input/InputSystem.h"
 #include "Log/Logger.h"
+#include "Utility/Include/StringUtils.h"
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(
     HWND window, UINT message, WPARAM wParam, LPARAM lParam);
@@ -80,6 +81,21 @@ namespace Hestia
         }
         m_visibleSeries.fill(true);
         return true;
+    }
+
+    void Editor::SetLayoutPath(const std::filesystem::path& path)
+    {
+        std::error_code error;
+        std::filesystem::create_directories(path.parent_path(), error);
+        if (error)
+        {
+            Logger::Warning("Could not create the Editor layout directory: " + PathToUtf8(path.parent_path()));
+            return;
+        }
+
+        // ImGui が終了時の保存まで参照する UTF-8 パスを保持する
+        m_layoutPath = PathToUtf8(path);
+        ImGui::GetIO().IniFilename = m_layoutPath.c_str();
     }
 
     void Editor::Finalize()

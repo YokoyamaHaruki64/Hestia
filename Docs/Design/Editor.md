@@ -4,7 +4,7 @@
 
 `Editor|x64` で Dear ImGui `v1.93.1-docking` と ImPlot `v1.1` を使う。公式 Win32／Direct3D 12 バックエンドも同じ ImGui タグから取り込む。ヘッダーは `ThirdParty/Include/`、実装は `ThirdParty/Source/` に置き、Engine.dll でソースからビルドする。Development、Shipping、Test のビルド対象からは外す。Game.dll は既存の SDK 境界を使う。 [外部依存の配置](../../ThirdParty/README.md)
 
-メインウィンドウにドックスペースを置き、Performance、Hierarchy、Inspector、GameWindow を表示する。パネルはメインウィンドウ内のドックやフロートに加えて、外部のネイティブウィンドウに切り離し、再ドックできる。Hierarchy と Inspector は実行中の単一 `ECSWorld` を対象とし、ゲーム更新は継続する。既存の Win32 メニューは Scene の読み込みと保存を担当する。レイアウトの永続化は [OpenDecisions](../OpenDecisions.md) で扱う。 [公式 Docking ガイド](https://github.com/ocornut/imgui/wiki/Docking)
+メインウィンドウにドックスペースを置き、Performance、Hierarchy、Inspector、GameWindow を表示する。パネルはメインウィンドウ内のドックやフロートに加えて、外部のネイティブウィンドウに切り離し、再ドックできる。Hierarchy と Inspector は実行中の単一 `ECSWorld` を対象とし、ゲーム更新は継続する。既存の Win32 メニューは Scene の読み込みと保存を担当する。 [公式 Docking ガイド](https://github.com/ocornut/imgui/wiki/Docking)
 
 ## 初期化と所有
 
@@ -12,6 +12,10 @@
 2. Engine が `Editor` を所有する。`Editor` は各パネル、選択中の `EntityHandle`、操作の実行キューと Undo／Redo 履歴を所有する。
 3. Engine は Editor を GraphicsSystem に渡す。DX12Backend は Device、Direct Queue、描画ターゲット、フレーム資源を揃えた後で Editor の初期化を呼び、描画と終了処理の間だけ借用する。Editor は ImGui／ImPlot のコンテキストと UI 用の shader-visible SRV ヒープを所有する。Win32 バックエンドにはメイン HWND、DX12 バックエンドには Device、Direct Queue、色ターゲット形式、同時フレーム数と SRV の確保・返却を渡す。
 4. ImGui の `DockingEnable` と `ViewportsEnable` を有効にする。初期化に失敗した場合は確保済みの UI 資源を解放し、DX12Backend の初期化を失敗させる。
+
+## レイアウトの保存
+
+Editor のパネル配置は `GameRepository/ProjectSettings/EditorLayout.ini` に保存する。Engine は解決済みのゲームリポジトリを基準に保存先を渡し、Editor が `ProjectSettings` を作成して初回フレーム前に ImGui の `IniFilename` を設定する。ImGui は初回フレームに既存ファイルを読み込み、配置の変更後と通常終了時に自動保存する。初回起動時はパネルの既定配置を使う。
 
 ## 起動モードと描画領域
 

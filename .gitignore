@@ -1,4 +1,4 @@
-﻿# VisualStudio
+# VisualStudio
 .vs/
 Build/
 /Tools/MetaTool/MetaTool.exe
@@ -42,3 +42,4 @@ Build/
 
 # Ignore Reference
 Reference/DX12/
+Sandbox/ProjectSettings/EditorLayout.ini

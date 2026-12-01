@@ -185,6 +185,10 @@ namespace Hestia
         }
         m_graphicsInitialized = true;
 
+#if HESTIA_EDITOR
+        m_editor.SetLayoutPath(m_gameProjectRoot / "ProjectSettings" / "EditorLayout.ini");
+#endif
+
         if (!m_assets.Initialize(&m_graphics, m_gameProjectRoot / "Assets", m_sdkRoot / "BuiltinAssets"))
         {
             Finalize();

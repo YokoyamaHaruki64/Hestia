@@ -14,6 +14,7 @@
 #define _EDITOR_H_
 
 #include <array>
+#include <filesystem>
 #include <memory>
 #include <string>
 
@@ -40,6 +41,9 @@ namespace Hestia
 
         bool Initialize(HWND window, ID3D12Device* device, ID3D12CommandQueue* queue,
             DXGI_FORMAT format, int framesInFlight);
+        /// @brief ImGui が読み書きするレイアウトの保存先を設定する
+        /// @pre Initialize の成功後、初回 Render の前に呼ぶ
+        void SetLayoutPath(const std::filesystem::path& path);
         void Finalize();
         LRESULT ProcessMessage(HWND window, UINT message, WPARAM wParam, LPARAM lParam);
         /// @brief SceneColor の SRV を UI 用ヒープの同じスロットに設定する
@@ -73,6 +77,7 @@ namespace Hestia
         unsigned int m_srvStride = 0;
         ImGuiContext* m_imgui = nullptr;
         ImPlotContext* m_implot = nullptr;
+        std::string m_layoutPath;
         std::array<bool, Profiler::SECTION_COUNT> m_visibleSeries{};
         EntityHandle m_selectedEntity;
         HierarchyWindow m_hierarchy;

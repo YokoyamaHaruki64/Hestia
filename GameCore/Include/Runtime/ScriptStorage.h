@@ -39,7 +39,7 @@ namespace HestiaGame::Detail
         LateUpdate
     };
 
-    /// @brief STLはtemplateで渡せないため、型消去としてインターフェースを定義する
+    /// @brief STLはtemplateで渡せない(vector<ScriptStorage<T>>は不可)ため、型消去としてインターフェースを定義する
     /// @note GameRuntimeはIScriptStorageのポインタを保持し、ポリモーフィズムで型ごとのScriptStorageを操作する
     class IScriptStorage
     {
