@@ -60,10 +60,10 @@ World上の `TransformHierarchy` は実行中のEntityをHandleで結び付け�
 
 | オーバーロード | Script参照の取得 |
 | --- | --- |
-| `SaveEntity(rootHandle)` | 保存対象のルートと子孫のHandleを集め、`SaveEntity()` の中でGameRuntimeへの一括照会から `EntityHandle → Script GUID列` のmapを取得する。 |
-| `SaveEntity(rootHandle, scriptRefsByEntity)` | 呼び出し側が取得済みのmapを読み取り専用で借用する。Scene保存では全ルートで同じmapを使う。 |
+| `SaveEntity(rootHandle)` | 保存対象のルートと子孫の Handle を集め、GameRuntime への一括照会から Entity ごとの Script 参照を取得する。 |
+| `SaveEntity(rootHandle, scriptsByEntity)` | 呼び出し側が取得した Script データを読み取り専用で借用する。Scene 保存では全ルートで同じデータを使う。 |
 
-どちらもルートと子孫の各ノードで、保存元Handleをキーにmapを引く。一致したGUIDを `{guid, localId: 0}` の `AssetRef` として `SerializedEntity` に格納する。mapに項目がないEntityのScript参照は空とする。
+どちらもルートと子孫の各ノードで、保存元 Handle に対応する Script データを `SerializedEntity` に格納する。Scene 用に取得したデータにはフィールド差分が含まれる。
 
 引数1つの呼び出しで使う照会はEngineが接続し、GameRuntimeの破棄前に切断する。GameRuntime未接続時はScript参照を空としてスナップショットを作る。Scene保存は、Scriptの追加・削除を反映した後の状態を使う。 [Script参照の取得](../GameRuntime/Script.md#scene保存用の逆引き) ・ [Scene保存の手順](SceneSerialization.md#worldからの保存)
 

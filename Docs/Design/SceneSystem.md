@@ -44,11 +44,11 @@ Game Script は `HestiaGame::Scene` の3つの操作を使う。`SceneAPI` は�
 1. `CheckScene()` が対象の `.scene` を読み込み、Sceneの構造とComponentデータを検証する。
 2. `GameRuntime::ClearSceneScripts()` が、旧Entityの実体がある間にScriptの `OnDestroy` を呼ぶ。Script実体と `EntityHandle → Storageインデックス列` を空にし、型の登録とGUID索引を保持する。この終了処理の間は旧SceneへのEntity生成とScript追加を受け付けない。
 3. `ECSSystem::ClearSceneEntities()` が全EntityとComponentの実体を破棄する。旧Handleを無効にするため、使用中だったSlotの世代を進める。ComponentとProcessの登録を保持したWorldを、新Sceneの展開に使う。
-4. 全ルートを展開し、親子関係とActive設定を整えてからScriptを復元する。追加の反映を済ませたら `currentScenePath` を更新し、読み込み用のスナップショットを解放する。新Sceneの更新は次のフレームから始まる。
+4. 全ルートを展開し、親子関係と Active 設定を整えてから Script を復元する。保存値を反映してから Script の追加を確定し、モードに応じて開始コールバックを呼ぶ。`currentScenePath` を更新し、読み込み用のスナップショットを解放する。 [Script の復元](Serialize/ScriptSerialization.md#scene-の保存と復元) ・ [Edit／Play](EditorPlayMode.md)
 
 全体の破棄は切り替え専用の操作とする。旧Sceneの全Entityが対象で、切り替えをまたいで残るEntityは初版の保存・復元契約に含めない。
 
-`.scene` の読み込みやEntity展開、登録済みScriptの生成・反映に失敗した場合は、Sceneのパスと失敗理由をログに出し、`ApplicationAPI::RequestQuit()` で終了を要求する。終了時は通常のEngine終了処理で残っている実体を解放する。GUIDに対応するScript型が未登録の場合は個別のScript参照のエラーとして扱い、そのScriptだけを省く。
+`.scene` の読み込みや Entity 展開、登録済み Script の生成・追加の確定に失敗した場合は、Scene のパスと失敗理由をログに出し、通常の Scene 切り替えでは `ApplicationAPI::RequestQuit()` で終了を要求する。未登録の Script と適用できなかったフィールド値は記録して保持し、残りの復元を続ける。 [Missing Script の扱い](Serialize/ScriptSerialization.md#scene-の保存と復元)
 
 ## 起動Scene
 

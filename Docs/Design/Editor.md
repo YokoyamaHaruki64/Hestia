@@ -4,7 +4,7 @@
 
 `Editor|x64` で Dear ImGui `v1.93.1-docking` と ImPlot `v1.1` を使う。公式 Win32／Direct3D 12 バックエンドも同じ ImGui タグから取り込む。ヘッダーは `ThirdParty/Include/`、実装は `ThirdParty/Source/` に置き、Engine.dll でソースからビルドする。Development、Shipping、Test のビルド対象からは外す。Game.dll は既存の SDK 境界を使う。 [外部依存の配置](../../ThirdParty/README.md)
 
-メインウィンドウにドックスペースを置き、Performance、Hierarchy、Inspector、GameWindow を表示する。パネルはメインウィンドウ内のドックやフロートに加えて、外部のネイティブウィンドウに切り離し、再ドックできる。Hierarchy と Inspector は実行中の単一 `ECSWorld` を対象とし、ゲーム更新は継続する。既存の Win32 メニューは Scene の読み込みと保存を担当する。 [公式 Docking ガイド](https://github.com/ocornut/imgui/wiki/Docking)
+メインウィンドウのクライアント領域上端に ImGui のツールバーを置き、その下のドックスペースに Performance、Hierarchy、Inspector、GameWindow を表示する。パネルはメインウィンドウ内のドックやフロートに加えて、外部のネイティブウィンドウに切り離し、再ドックできる。Hierarchy と Inspector は単一の `ECSWorld` を対象とする。ゲーム更新と Scene の操作範囲は Edit／Play に従う。 [Edit／Play](EditorPlayMode.md) ・ [公式 Docking ガイド](https://github.com/ocornut/imgui/wiki/Docking)
 
 ## 初期化と所有
 

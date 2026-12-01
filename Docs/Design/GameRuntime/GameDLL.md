@@ -45,7 +45,7 @@ namespace Hestia
         const SceneAPI* m_scene = nullptr;
     };
 
-    // ScriptAttachmentQuery、SceneScriptResult、EntityHandle、AssetGuid は共有ヘッダーで定義
+    // Script の照会と値の読み書きの型は共有ヘッダーで定義
     struct GameRuntimeAPI
     {
         void* (*Create)(const GameEngineAPI* engineAPI);
@@ -54,9 +54,14 @@ namespace Hestia
         void (*Update)(void* runtime);
         void (*LateUpdate)(void* runtime);
         void (*EndFrame)(void* runtime);
-        ScriptAttachmentQuery QueryScriptAttachments;
+        bool (*QueryAttachedScripts)(void* runtime, const EntityHandle* entities, std::size_t entityCount,
+            ScriptQueryMode mode, void* context, ScriptAttachmentVisitor visitor);
+        bool (*ReadScriptField)(void* runtime, EntityHandle entity, AssetGuid guid,
+            std::string_view name, void* context, ScriptFieldVisitor visitor);
+        bool (*WriteScriptField)(void* runtime, EntityHandle entity, AssetGuid guid,
+            std::string_view name, const SerializedValue& value);
         SceneScriptResult (*AttachSceneScript)(void* runtime, EntityHandle entity, AssetGuid guid);
-        bool (*FlushScripts)(void* runtime);
+        bool (*FlushScripts)(void* runtime, bool startScripts);
         void (*ClearSceneScripts)(void* runtime);
     };
 }

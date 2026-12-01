@@ -13,8 +13,7 @@
 | Transform の並列化 | 更新起点、親子間の順序、書き込みと描画参照の同期点を決める。現行設計は [Transform](Design/Transform.md) に定める |
 | ProjectSettings | [Sceneの起動設定](Design/SceneSystem.md#起動scene)を移す段階で、設定ファイルの形式と読み込む境界を決める |
 | Script の増分ビルド | `GameSetup.generated.cpp` が全 Script の生成ヘッダーを取り込むため、1つのヘッダーを変更するたびに全 Script のヘッダーを再解析する。Script 数が増えた段階で増分ビルド時間を計測し、型登録コードの分割が必要か判断する。[Script 登録の設計](Design/GameRuntime/CppScript.md#生成物とscript登録) |
-| Script インスタンスの保存 | 型 GUID の復元に加えて、保存する値と既定値を決める。[Scene の保存形式](Design/Serialize/SceneSerialization.md) |
-| Game.dll のホットリロード | CLI 監視の起動を開発用初期化に接続する段階で、再ビルドと DLL の入れ替え、Script の状態の扱いを決める。[保存監視](Design/GameRuntime/CppScript.md#保存監視) |
+| Game.dll のホットリロード | 保存監視からの自動ビルド、Play 中の DLL 差し替えと実行状態の扱いを決める。Compile／Play 操作での差し替えは [Edit／Play](Design/EditorPlayMode.md) に定める。 [保存監視](Design/GameRuntime/CppScript.md#保存監視) |
 | 描画インスタンスの色 | 現在 `MeshRenderer` が保持する InstanceColor の最終的な管理先と保存方法を決める。[MeshRenderer](Implementation/ECSProcess/MeshRenderer.md) |
 | DLL の独立配布 | 別バージョンを接続する必要が生じた時点で ABI の検査と互換範囲を定める |
 
