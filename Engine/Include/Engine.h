@@ -74,6 +74,7 @@ namespace Hestia
         bool ProcessEditorRequests();
         bool StartGameBuild(EditorState target);
         void PollGameBuild();
+        void CompleteGameBuild(EditorState target);
         bool RestoreEditorScene(EditorState state);
 #endif
 

@@ -113,6 +113,25 @@ namespace Hestia
             return PathFromUtf8(line);
         }
 
+        bool IsGameBuildCurrent(const std::filesystem::path& sdkRoot, const std::filesystem::path& binary)
+        {
+            const auto generator = sdkRoot / L"Tools/GameCodeGenerator/GameCodeGenerator.exe";
+            std::wstring command = L"\"" + generator.wstring() + L"\" --check-build \"" + binary.wstring() + L"\"";
+            STARTUPINFOW startup{ sizeof(STARTUPINFOW) };
+            PROCESS_INFORMATION process{};
+            if (!CreateProcessW(generator.c_str(), command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW,
+                nullptr, nullptr, &startup, &process))
+                return false;
+            CloseHandle(process.hThread);
+
+            // 照会が遅い場合は描画を待たせ続けず、通常のビルドに委ねる
+            DWORD result = 0;
+            const bool current = WaitForSingleObject(process.hProcess, 250) == WAIT_OBJECT_0 &&
+                GetExitCodeProcess(process.hProcess, &result) && result == 0;
+            CloseHandle(process.hProcess);
+            return current;
+        }
+
         std::optional<bool> HasDllChanges(const std::filesystem::path& raw, const std::filesystem::path& active)
         {
             // 比較はロード中にも可能。読み取り失敗では現在の Runtime を手放さない
@@ -472,6 +491,14 @@ namespace Hestia
             savedPath = SceneSystem::GetLastSavedScenePath();
         }
 
+        // 最新の DLL が揃っていれば、Play は MSBuild を起動せずシーンを復元する
+        if (target == EditorState::Play && IsGameBuildCurrent(m_sdkRoot, m_editorExecutableDirectory / L"Game_raw.dll"))
+        {
+            m_editScenePath = std::move(savedPath);
+            CompleteGameBuild(target);
+            return true;
+        }
+
         // プロジェクト単体の増分ビルドで、実行中の DLL や SDK バイナリには触れない
         const auto msbuild = FindEditorMSBuild();
         const auto project = m_gameProjectRoot / L"Game/Game.vcxproj";
@@ -536,6 +563,11 @@ namespace Hestia
             return;
         }
 
+        CompleteGameBuild(m_gameBuildTarget);
+    }
+
+    void Engine::CompleteGameBuild(EditorState target)
+    {
         const auto raw = m_editorExecutableDirectory / L"Game_raw.dll";
         const auto active = m_editorExecutableDirectory / L"Game.dll";
         const auto changed = HasDllChanges(raw, active);
@@ -570,17 +602,17 @@ namespace Hestia
                     Logger::Warning("Could not update Game.pdb (Win32 " + std::to_string(code) + ")");
             }
         }
-        if (!LoadGame(m_editorExecutableDirectory) || !RestoreEditorScene(m_gameBuildTarget))
+        if (!LoadGame(m_editorExecutableDirectory) || !RestoreEditorScene(target))
         {
             UnloadGame();
             m_editor.SetActionMessage("Game reload failed. See Engine log.");
             return;
         }
 
-        m_editor.SetStatus(m_gameBuildTarget, false);
-        if (m_gameBuildTarget == EditorState::Edit)
+        m_editor.SetStatus(target, false);
+        if (target == EditorState::Edit)
             m_editScenePath.clear();
-        m_editor.SetActionMessage(m_gameBuildTarget == EditorState::Edit ? "Compile complete" : "");
+        m_editor.SetActionMessage(target == EditorState::Edit ? "Compile complete" : "");
     }
 
     bool Engine::RestoreEditorScene(EditorState state)

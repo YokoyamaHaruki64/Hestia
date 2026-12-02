@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstring>
 #include <format>
 #include <fstream>
 #include <iomanip>
@@ -567,6 +568,105 @@ bool {1}::WriteSerializedField(std::string_view name, const Hestia::SerializedVa
         }
         return !list.bad() || ReportError(path, "Could not read input list");
     }
+
+    Path GameBuildRecordPath(Path binary)
+    {
+        return binary.replace_extension(L".inputs");
+    }
+
+    bool IsWithin(const Path& path, const Path& directory)
+    {
+        const auto& name = path.native();
+        const auto& prefix = directory.native();
+        return name.size() > prefix.size() && name[prefix.size()] == L'\\' &&
+            CompareStringOrdinal(name.data(), static_cast<int>(prefix.size()), prefix.data(),
+                static_cast<int>(prefix.size()), TRUE) == CSTR_EQUAL;
+    }
+
+    bool ReadTrackedInputs(const Path& log, ScriptPaths& inputs)
+    {
+        // VC++ の tracking log は UTF-16LE。^ 行にもリンクに渡した入力が載る
+        std::ifstream input(log, std::ios::binary);
+        const std::string bytes((std::istreambuf_iterator<char>(input)), {});
+        if (!bytes.starts_with("\xff\xfe") || bytes.size() % sizeof(wchar_t) != 0)
+            return false;
+
+        std::wstring contents(bytes.size() / sizeof(wchar_t) - 1, L'\0');
+        std::memcpy(contents.data(), bytes.data() + sizeof(wchar_t), bytes.size() - sizeof(wchar_t));
+        for (size_t start = 0; start < contents.size();)
+        {
+            if (contents[start] == L'^')
+                ++start;
+            const auto end = contents.find_first_of(L"\r\n|", start);
+            if (start != end)
+                inputs.emplace(Path(contents.substr(start, end - start)).lexically_normal());
+            start = end == std::wstring::npos ? contents.size() : end + 1;
+        }
+        return !contents.empty();
+    }
+
+    bool RecordGameBuild(const Path& binary, const Path& list, const Path& logs, const Path& generated)
+    {
+        const auto recordPath = GameBuildRecordPath(binary);
+        const auto started = ReadFileStamp(recordPath);
+        const auto output = ReadFileStamp(binary);
+        if (!started || !output)
+            return false;
+
+        ScriptPaths inputs;
+        std::ifstream input(list, std::ios::binary);
+        std::string line;
+        size_t lineNumber = 0;
+        while (ReadLine(input, line, lineNumber))
+        {
+            if (!line.empty())
+                inputs.emplace(Hestia::PathFromUtf8(line).lexically_normal());
+        }
+        if (inputs.empty() || input.bad() ||
+            !ReadTrackedInputs(logs / L"CL.read.1.tlog", inputs) ||
+            !ReadTrackedInputs(logs / L"link.read.1.tlog", inputs))
+            return false;
+
+        const auto intermediate = list.parent_path().lexically_normal();
+        const auto generatedRoot = generated.lexically_normal();
+        std::ostringstream record;
+        record << "HESTIA_GAME_BUILD 1\n" << output->m_time << ' ' << output->m_size << '\n';
+        for (const auto& path : inputs)
+        {
+            // 中間生成物は DLL の有効性に影響しない。生成ソースは次回照合の対象に残す
+            if (IsWithin(path, intermediate))
+                continue;
+            const auto stamp = ReadFileStamp(path);
+            if (!stamp || (stamp->m_time > started->m_time && !IsWithin(path, generatedRoot)))
+                return false;
+
+            record << stamp->m_time << ' ' << stamp->m_size << ' ' <<
+                std::quoted(Hestia::PathToUtf8(path)) << '\n';
+        }
+        return WriteChanged(recordPath, record.str());
+    }
+
+    bool IsGameBuildCurrent(const Path& binary)
+    {
+        std::ifstream input(GameBuildRecordPath(binary), std::ios::binary);
+        std::string header;
+        FileStamp expected{};
+        if (!std::getline(input, header) || header != "HESTIA_GAME_BUILD 1" ||
+            !(input >> expected.m_time >> expected.m_size) || ReadFileStamp(binary) != expected)
+            return false;
+
+        // 同じ入力が揃っているときだけ MSBuild を省く
+        std::string path;
+        size_t count = 0;
+        while (input >> std::ws && !input.eof())
+        {
+            if (!(input >> expected.m_time >> expected.m_size >> std::quoted(path)) ||
+                ReadFileStamp(Hestia::PathFromUtf8(path)) != expected)
+                return false;
+            ++count;
+        }
+        return count != 0 && input.eof() && !input.bad();
+    }
 }
 
 bool ScriptPathLess::operator()(const Path& left, const Path& right) const
@@ -743,6 +843,15 @@ bool GenerateScripts(const ScriptGenerationPaths& paths, std::span<const Path> i
 
 int wmain(int argc, wchar_t* argv[])
 {
+    if (argc == 3 && std::wstring_view(argv[1]) == L"--check-build")
+        return IsGameBuildCurrent(argv[2]) ? 0 : 1;
+    if (argc == 6 && std::wstring_view(argv[1]) == L"--record-build")
+    {
+        if (!RecordGameBuild(argv[2], argv[3], argv[4], argv[5]))
+            std::cout << "GameCodeGenerator: Game build inputs could not be recorded; the next Play will check with MSBuild\n";
+        return 0;
+    }
+
     const auto root = std::filesystem::current_path();
     const ScriptGenerationPaths projectPaths{
         root / "Assets", root / "GeneratedScript", root / "Cache" / "GameCodeGenerator" / "ScriptInputs.cache"
@@ -762,6 +871,7 @@ int wmain(int argc, wchar_t* argv[])
     }
 
     std::cerr << "Usage: GameCodeGenerator --watch | --project <input-list> | "
-        "<asset-root> <input-list> <output-directory>\n";
+        "<asset-root> <input-list> <output-directory> | --check-build <dll> | "
+        "--record-build <dll> <input-list> <tracking-directory> <generated-directory>\n";
     return 2;
 }
