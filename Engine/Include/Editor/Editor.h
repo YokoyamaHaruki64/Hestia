@@ -14,11 +14,16 @@
 #define _EDITOR_H_
 
 #include <array>
+#include <filesystem>
+#include <memory>
+#include <string>
 
 #include "Utility/Include/WindowsHeaders.h"
 #include <d3d12.h>
 #include <wrl/client.h>
 
+#include "Editor/EditorWindows.h"
+#include "Editor/EditorState.h"
 #include "Editor/Profiler.h"
 
 struct ImGuiContext;
@@ -37,10 +42,39 @@ namespace Hestia
 
         bool Initialize(HWND window, ID3D12Device* device, ID3D12CommandQueue* queue,
             DXGI_FORMAT format, int framesInFlight);
+        /// @brief ImGui が読み書きするレイアウトの保存先を設定する
+        /// @pre Initialize の成功後、初回 Render の前に呼ぶ
+        void SetLayoutPath(const std::filesystem::path& path);
         void Finalize();
         LRESULT ProcessMessage(HWND window, UINT message, WPARAM wParam, LPARAM lParam);
-        void Render(ID3D12GraphicsCommandList* commandList);
+        /// @brief SceneColor の SRV を UI 用ヒープの同じスロットに設定する
+        /// @pre 書き換え時は Direct Queue が既存の SRV を使い終わっていること
+        D3D12_GPU_DESCRIPTOR_HANDLE SetGameTexture(ID3D12Device* device, ID3D12Resource* sceneColor);
+        /// @brief パネルを構築し、コマンドリストがあればメインの DrawData を記録する
+        void Render(ID3D12GraphicsCommandList* commandList, D3D12_GPU_DESCRIPTOR_HANDLE gameSrv);
         void RenderPlatformWindows();
+        bool HasVisiblePlatformWindow() const;
+        bool IsGameDisplayed(bool presentMain) const;
+        Vector2 GetGameScreenSize() const { return m_gameWindow.GetScreenSize(); }
+
+        /// @brief パネルの読み取り終了後に操作を World へ反映する
+        void ApplyPendingCommands();
+        /// @brief Script の照会先を設定する。切断時は Runtime を借用する履歴も破棄する。
+        void BindScriptRuntime(const GameRuntimeAPI* api, void* runtime);
+        /// @brief Scene の再構築・終了時に選択と履歴を破棄する
+        void ResetWorld();
+        /// @brief 可逆操作を現在の World に対して予約する
+        void EnqueueCommand(std::unique_ptr<IEditorCommand> command, std::string name = {});
+
+        /// @brief フレーム末尾に処理する要求を更新する。同じフレームでは最後の要求を使う。
+        void RequestAction(EditorRequest request);
+        /// @brief 要求を一件取り出し、保持欄を空にする。
+        std::optional<EditorRequest> TakeAction();
+        EditorState GetEditorState() const noexcept { return m_state; }
+        /// @brief Engine が確定したモードとビルド状態を反映する。
+        void SetStatus(EditorState state, bool building) noexcept;
+        /// @brief ツールバーに直近の処理結果を表示する。
+        void SetActionMessage(std::string message);
 
     private:
         static void AllocateSrv(ImGui_ImplDX12_InitInfo* info, D3D12_CPU_DESCRIPTOR_HANDLE* cpu,
@@ -48,6 +82,7 @@ namespace Hestia
         static void FreeSrv(ImGui_ImplDX12_InitInfo* info, D3D12_CPU_DESCRIPTOR_HANDLE cpu,
             D3D12_GPU_DESCRIPTOR_HANDLE gpu);
         void ShowPerformanceWindow();
+        void DrawToolbar();
 
         static constexpr unsigned int SRV_CAPACITY = 64;
 
@@ -56,7 +91,19 @@ namespace Hestia
         unsigned int m_srvStride = 0;
         ImGuiContext* m_imgui = nullptr;
         ImPlotContext* m_implot = nullptr;
+        std::string m_layoutPath;
         std::array<bool, Profiler::SECTION_COUNT> m_visibleSeries{};
+        EntityHandle m_selectedEntity;
+        HierarchyWindow m_hierarchy;
+        InspectorWindow m_inspector;
+        GameWindow m_gameWindow;
+        EditorCommandHistory m_commands;
+        const GameRuntimeAPI* m_scriptAPI = nullptr;
+        void* m_scriptRuntime = nullptr;
+        EditorState m_state = EditorState::Edit;
+        std::optional<EditorRequest> m_request;
+        std::string m_actionMessage;
+        bool m_building = false;
     };
 }
 

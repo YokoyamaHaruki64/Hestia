@@ -15,6 +15,7 @@
 
 #include "Engine/Include/API/AssetTypes.h"
 #include "Engine/Include/API/EntityHandle.h"
+#include "Engine/Include/API/ScriptFieldValue.h"
 #include "GameCore/Include/ECSFacade/MeshRenderer.h"
 #include "GameCore/Include/ECSFacade/Transform.h"
 #include "Utility/Include/H_Math.h"
@@ -33,6 +34,7 @@ namespace HestiaGame
     using Hestia::EntityHandle;
     using Hestia::ParentMode;
     using Hestia::Space;
+    using Hestia::InspectorMode;
 
     using Hestia::AssetGuid;
     using Hestia::AssetHandle;

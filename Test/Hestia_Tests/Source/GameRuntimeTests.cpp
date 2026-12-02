@@ -23,6 +23,7 @@
 #include "Engine/Include/Asset/AssetMetadata.h"
 #include "Engine/Include/Asset/AssetSystem.h"
 #include "Engine/Include/ECS/ECSSystem.h"
+#include "Engine/Include/Editor/EditorState.h"
 #include "GameCore/Include/ECSFacade/MeshRenderer.h"
 #include "GameCore/Include/ECSFacade/Transform.h"
 #include "Engine/Include/Graphics/GraphicsSystem.h"
@@ -31,6 +32,7 @@
 #include "Engine/Include/API/TimeAPI.h"
 #include "Engine/Include/Time/TimeSystem.h"
 #include "Engine/Include/Scene/SceneSystem.h"
+#include "Engine/Include/Serialize/EntityYamlReader.h"
 #include "GameCore/Include/API/GameInput.h"
 #include "GameCore/Include/API/GameScene.h"
 #include "GameCore/Include/API/GameTime.h"
@@ -78,6 +80,23 @@ namespace
     struct ValueScript
     {
         int m_value;
+        int m_valueAtStart = -1;
+        int m_updates = 0;
+        int* m_destroyCount = nullptr;
+
+        void OnStart(EntityHandle) { m_valueAtStart = m_value; }
+        void Update(EntityHandle) { ++m_updates; }
+        void OnDestroy(EntityHandle)
+        {
+            if (m_destroyCount)
+                ++*m_destroyCount;
+        }
+
+        Hestia::ScriptFieldValue ReadValue() const
+        {
+            return { "m_value", Hestia::InspectorFieldKind::Default, { Hestia::InspectorMode::Hide },
+                Hestia::SerializedValue{ static_cast<int64_t>(m_value) } };
+        }
     };
 
     struct UnregisteredScript
@@ -167,7 +186,24 @@ namespace
                     World::RegisterScript<SpawnScript>({ { 2, 0 } }) &&
                     World::RegisterScript<LifecycleScript>({ { 3, 0 } }) &&
                     World::RegisterScript<DisableOnStartScript>({ { 4, 0 } }) &&
-                    World::RegisterScript<ValueScript>({ { 5, 0 } }) &&
+                    World::RegisterScript<ValueScript>({ { 5, 0 } }, "ValueScript",
+                        [](const void* instance, std::string_view name) -> std::optional<Hestia::ScriptFieldValue>
+                        {
+                            return name == "m_value" ?
+                                std::optional{ static_cast<const ValueScript*>(instance)->ReadValue() } : std::nullopt;
+                        },
+                        [](const void* instance)
+                        {
+                            return std::vector{ static_cast<const ValueScript*>(instance)->ReadValue() };
+                        },
+                        [](void* instance, std::string_view name, const Hestia::SerializedValue& value)
+                        {
+                            const auto* number = std::get_if<int64_t>(&value.m_value);
+                            if (name != "m_value" || !number)
+                                return false;
+                            static_cast<ValueScript*>(instance)->m_value = static_cast<int>(*number);
+                            return true;
+                        }) &&
                     World::RegisterScript<RelocationScript>({ { 6, 0 } }) &&
                     World::RegisterScript<DestroyScript>({ { 7, 0 } });
             });
@@ -259,7 +295,7 @@ namespace
         };
         std::unique_ptr<void, decltype(destroyRuntime)> runtime(runtimeAPI->Create(&engineAPI), destroyRuntime);
         ASSERT_TRUE(runtime);
-        ECSSystem::BindScriptAttachmentQuery(runtime.get(), runtimeAPI->QueryScriptAttachments);
+        ECSSystem::BindScriptAttachmentQuery(runtime.get(), runtimeAPI->QueryAttachedScripts);
 
         ASSERT_TRUE(SceneSystem::LoadScene("Scenes/Startup.scene"));
         ASSERT_TRUE(SceneSystem::CheckScene(assets.GetDatabase(), *runtimeAPI, runtime.get()));
@@ -269,6 +305,22 @@ namespace
         ASSERT_TRUE(snapshot);
         ASSERT_EQ(snapshot->m_scripts.size(), 1u);
         EXPECT_EQ(snapshot->m_scripts.front().m_guid, Hestia::AssetMetadata::ParseGuid("feb7a48d-7059-4edb-9dd3-646b29b6f37c"));
+
+        // 実際の生成コードが宣言順・表示設定・初期値を DLL 境界へ渡すことを確認する
+        std::vector<Hestia::ScriptFieldValue> fields;
+        ASSERT_TRUE(runtimeAPI->QueryAttachedScripts(runtime.get(), &generator, 1, Hestia::ScriptQueryMode::All,
+            &fields, [](void* output, EntityHandle, Hestia::AssetGuid, std::string_view className,
+                const Hestia::ScriptFieldValue* values, std::size_t count)
+            {
+                EXPECT_EQ(className, "DebugCubeGenerator");
+                if (count != 0)
+                    static_cast<std::vector<Hestia::ScriptFieldValue>*>(output)->assign(values, values + count);
+            }));
+        ASSERT_EQ(fields.size(), 2u);
+        EXPECT_EQ(fields[0].m_name, "m_spacing");
+        EXPECT_EQ(fields[0].m_value, (Hestia::SerializedValue{ 10.0 }));
+        EXPECT_EQ(fields[1].m_name, "m_scale");
+        EXPECT_EQ(fields[1].m_options.m_mode, Hestia::InspectorMode::Hide);
 
         // 全Cubeが組み込みMeshと同じMaterialを持つことを確認する
         const auto cubes = World::FindEntitiesWithProcess<HestiaGame::MeshRenderer>();
@@ -295,10 +347,11 @@ namespace
         Hestia::AssetSystem assets;
         ASSERT_TRUE(assets.Initialize(&graphics, directory));
         const auto& database = assets.GetDatabase();
-        ECSSystem::BindScriptAttachmentQuery(m_runtime, m_runtimeAPI->QueryScriptAttachments);
+        ECSSystem::BindScriptAttachmentQuery(m_runtime, m_runtimeAPI->QueryAttachedScripts);
 
         const auto original = World::CreateEntity();
         ASSERT_TRUE(World::SetName(original, "Saved spinner"));
+        ASSERT_TRUE(World::SetTag(original, "Spinner"));
         ASSERT_TRUE(World::AddScript<ValueScript>(original, 42));
         EndFrame();
         ASSERT_TRUE(SceneSystem::SaveScene());
@@ -307,6 +360,7 @@ namespace
         EXPECT_EQ(SceneSystem::GetLastSavedScenePath(), "NewScene.scene");
         ASSERT_NE(database.FindByPath("NewScene.scene"), nullptr);
         ASSERT_TRUE(World::SetName(original, "Unsaved change"));
+        ASSERT_TRUE(World::SetTag(original, "UnsavedTag"));
         ASSERT_TRUE(SceneSystem::SerializeScene());
 
         // 保存後に追加したScriptも、旧Entityの実体がある間に終了する
@@ -320,15 +374,20 @@ namespace
         EXPECT_EQ(ECSSystem::GetEntity(original), nullptr);
         const auto restored = World::FindFirstEntityByName("Saved spinner");
         ASSERT_TRUE(restored.IsValid());
+        EXPECT_EQ(World::FindEntitiesByTag("Spinner"), (std::vector<EntityHandle>{ restored }));
+        EXPECT_TRUE(World::FindEntitiesByTag("UnsavedTag").empty());
         ASSERT_TRUE(World::GetScript<ValueScript>(restored));
-        EXPECT_EQ(World::GetScript<ValueScript>(restored)->m_value, 0);
+        EXPECT_EQ(World::GetScript<ValueScript>(restored)->m_value, 42);
+        EXPECT_EQ(World::GetScript<ValueScript>(restored)->m_valueAtStart, 42);
 
-        // 同じパスでもファイルを読み直し、未登録の型だけ除いて展開する
+        // ファイルを読み直し、未登録の型と未知フィールドを次回保存まで保持する
         auto current = ECSSystem::SaveEntity(restored);
         ASSERT_TRUE(current);
         ASSERT_EQ(current->m_scripts.size(), 1u);
         current->m_active = false;
-        current->m_scripts.push_back({ { { 90, 1 } }, 0 });
+        const Hestia::AssetGuid missingGuid{ { 90, 1 } };
+        current->m_scripts.front().m_fields.emplace("m_unknown", Hestia::SerializedValue{ 3.5 });
+        current->m_scripts.push_back({ missingGuid, { { "m_removed", Hestia::SerializedValue{ true } } } });
         ASSERT_TRUE(Hestia::AssetSystem::Save(std::span<const Hestia::SerializedEntity>{ &*current, 1 }, "NewScene.scene"));
         ASSERT_TRUE(SceneSystem::LoadScene("NewScene.scene"));
         ASSERT_TRUE(SceneSystem::CheckScene(database, *m_runtimeAPI, m_runtime));
@@ -336,7 +395,20 @@ namespace
         const auto reopened = World::FindFirstEntityByName("Saved spinner");
         ASSERT_TRUE(reopened.IsValid());
         EXPECT_FALSE(World::IsActive(reopened));
-        EXPECT_TRUE(World::GetScript<ValueScript>(reopened));
+        const auto script = World::GetScript<ValueScript>(reopened);
+        ASSERT_TRUE(script);
+        EXPECT_EQ(script->m_valueAtStart, 0);
+        ASSERT_TRUE(SceneSystem::SaveScene());
+        ASSERT_TRUE(SceneSystem::SerializeScene());
+        const auto saved = Hestia::EntityYamlReader::LoadScene(directory / "NewScene.scene");
+        ASSERT_TRUE(saved);
+        ASSERT_EQ(saved->size(), 1u);
+        const auto& scripts = saved->front().m_scripts;
+        ASSERT_EQ(scripts.size(), 2u);
+        EXPECT_FALSE(scripts[0].m_fields.contains("m_value"));
+        EXPECT_EQ(scripts[0].m_fields.at("m_unknown"), (Hestia::SerializedValue{ 3.5 }));
+        EXPECT_EQ(scripts[1].m_guid, missingGuid);
+        EXPECT_EQ(scripts[1].m_fields.at("m_removed"), (Hestia::SerializedValue{ true }));
         EXPECT_FALSE(SceneSystem::LoadScene("../Saved.scene"));
         ASSERT_TRUE(SceneSystem::LoadScene("Missing.scene"));
         EXPECT_FALSE(SceneSystem::CheckScene(database, *m_runtimeAPI, m_runtime));
@@ -454,21 +526,80 @@ namespace
         ASSERT_TRUE(World::AddScript<LifecycleScript>(omitted, &m_events));
 
         std::vector<Hestia::AssetGuid> results;
-        const auto collect = [](void* output, EntityHandle, Hestia::AssetGuid guid)
+        const auto collect = [](void* output, EntityHandle, Hestia::AssetGuid guid,
+            std::string_view, const Hestia::ScriptFieldValue*, std::size_t count)
         {
+            EXPECT_EQ(count, 0u);
             static_cast<std::vector<Hestia::AssetGuid>*>(output)->push_back(guid);
         };
-        ASSERT_TRUE(m_runtimeAPI->QueryScriptAttachments(m_runtime, &selected, 1, &results, collect));
+        const auto mode = Hestia::ScriptQueryMode::AttachmentsOnly;
+        ASSERT_TRUE(m_runtimeAPI->QueryAttachedScripts(m_runtime, &selected, 1, mode, &results, collect));
         EXPECT_TRUE(results.empty());
         EndFrame();
 
-        ASSERT_TRUE(m_runtimeAPI->QueryScriptAttachments(m_runtime, &selected, 1, &results, collect));
+        ASSERT_TRUE(m_runtimeAPI->QueryAttachedScripts(m_runtime, &selected, 1, mode, &results, collect));
         EXPECT_EQ(results, (std::vector<Hestia::AssetGuid>{ { { 3, 0 } } }));
         results.clear();
         ASSERT_TRUE(World::RemoveScript<LifecycleScript>(selected));
         EndFrame();
-        ASSERT_TRUE(m_runtimeAPI->QueryScriptAttachments(m_runtime, &selected, 1, &results, collect));
+        ASSERT_TRUE(m_runtimeAPI->QueryAttachedScripts(m_runtime, &selected, 1, mode, &results, collect));
         EXPECT_TRUE(results.empty());
+    }
+
+    TEST_F(GameRuntimeTests, EditSceneScriptsHaveValuesWithoutLifecycleCallbacks)
+    {
+        using namespace Hestia;
+        const AssetGuid guid{ { 5, 0 } };
+        const auto editEntity = World::CreateEntity();
+        ASSERT_EQ(m_runtimeAPI->AttachSceneScript(m_runtime, editEntity, guid), SceneScriptResult::Attached);
+        ASSERT_TRUE(m_runtimeAPI->WriteScriptField(m_runtime, editEntity, guid, "m_value", SerializedValue{ int64_t{ 27 } }));
+        ASSERT_TRUE(m_runtimeAPI->FlushScripts(m_runtime, false));
+
+        const auto editScript = World::GetScript<ValueScript>(editEntity);
+        ASSERT_TRUE(editScript);
+        int destroyed = 0;
+        editScript->m_destroyCount = &destroyed;
+        m_runtimeAPI->Update(m_runtime);
+        EndFrame();
+        EXPECT_EQ(editScript->m_value, 27);
+        EXPECT_EQ(editScript->m_valueAtStart, -1);
+        EXPECT_EQ(editScript->m_updates, 0);
+        m_runtimeAPI->ClearSceneScripts(m_runtime);
+        EXPECT_EQ(destroyed, 0);
+        EXPECT_FALSE(editScript);
+
+        // Play として復元した実体は、開始時に書き戻し済みの値を読む
+        const auto playEntity = World::CreateEntity();
+        ASSERT_EQ(m_runtimeAPI->AttachSceneScript(m_runtime, playEntity, guid), SceneScriptResult::Attached);
+        ASSERT_TRUE(m_runtimeAPI->WriteScriptField(m_runtime, playEntity, guid, "m_value", SerializedValue{ int64_t{ 27 } }));
+        ASSERT_TRUE(m_runtimeAPI->FlushScripts(m_runtime, true));
+        const auto playScript = World::GetScript<ValueScript>(playEntity);
+        ASSERT_TRUE(playScript);
+        playScript->m_destroyCount = &destroyed;
+        m_runtimeAPI->Update(m_runtime);
+        EXPECT_EQ(playScript->m_valueAtStart, 27);
+        EXPECT_EQ(playScript->m_updates, 1);
+        m_runtimeAPI->ClearSceneScripts(m_runtime);
+        EXPECT_EQ(destroyed, 1);
+    }
+
+    TEST(EditorFrameStep, PermitsOnePausedAppFrameIncludingItsFixedUpdates)
+    {
+        using namespace Hestia;
+        EditorFrameStep step;
+        EXPECT_FALSE(step.ShouldUpdate(EditorState::Edit));
+        EXPECT_TRUE(step.ShouldUpdate(EditorState::Play));
+        EXPECT_FALSE(step.ShouldUpdate(EditorState::Pause));
+
+        step.Request();
+        EXPECT_FALSE(step.ShouldUpdate(EditorState::Edit));
+        // 同一 App フレームの固定更新二回と通常更新一回で予約を共有する
+        EXPECT_TRUE(step.ShouldUpdate(EditorState::Pause));
+        EXPECT_TRUE(step.ShouldUpdate(EditorState::Pause));
+        EXPECT_TRUE(step.ShouldUpdate(EditorState::Pause));
+        step.FinishFrame();
+        EXPECT_FALSE(step.ShouldUpdate(EditorState::Pause));
+        EXPECT_TRUE(step.ShouldUpdate(EditorState::Play));
     }
 
     TEST_F(GameRuntimeTests, TimeReadsEngineClockAndChangesScaleThroughCallback)
@@ -685,16 +816,19 @@ namespace
         const auto entity = World::CreateEntity();
         const auto reserved = World::CreateEntity();
         ASSERT_TRUE(World::SetName(entity, "Player"));
-        ASSERT_TRUE(World::SetTag(entity, 24));
-        ASSERT_TRUE(World::SetTag(reserved, 24));
+        ASSERT_TRUE(World::SetTag(entity, std::string_view("Player.extra", 6)));
+        ASSERT_TRUE(World::SetTag(reserved, "Player"));
         ASSERT_TRUE(World::SetActive(entity, false));
         World::DestroyEntity(reserved);
 
         EXPECT_EQ(World::FindFirstEntityByName("Player"), entity);
         EXPECT_FALSE(World::FindFirstEntityByName("Missing").IsValid());
-        const auto tagged = World::FindEntitiesByTag(24);
+        const auto tagged = World::FindEntitiesByTag("Player");
         EXPECT_EQ(tagged, (std::vector<EntityHandle>{ entity }));
-        EXPECT_TRUE(World::FindEntitiesByTag(25).empty());
+        EXPECT_TRUE(World::FindEntitiesByTag("player").empty());
+        ASSERT_TRUE(World::SetTag(entity, {}));
+        EXPECT_TRUE(World::FindEntitiesByTag("Player").empty());
+        EXPECT_TRUE(World::FindEntitiesByTag({}).empty());
         ASSERT_TRUE(World::AddScript<ValueScript>(entity, 1));
         EXPECT_EQ(World::FindEntitiesWithScript<ValueScript>(), (std::vector<EntityHandle>{ entity }));
         ASSERT_TRUE(World::AddProcess<HestiaGame::Transform>(entity));

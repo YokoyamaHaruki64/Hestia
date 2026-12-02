@@ -10,7 +10,7 @@
 
 Initializeは1600×900のWindow、高精度Waitable Timer、Engineの順に準備する。`LoadLibraryW("Engine.dll")` → `GetProcAddress("GetEngineAPI")` → API取得 → `Create(&appAPI)` と進む。DLLやエントリ、API、Engineの取得失敗はfalseを返す。
 
-Editor 構成では Window の生成時に Win32 のメニューバーを割り当て、クライアント領域が 1600×900 になるよう外枠の寸法を計算する。UI スレッドの COM は Editor 構成で STA、Game 構成で MTA として初期化する。 [Window.cpp](../../../Application/Source/Window.cpp)
+Editor 構成では Win32 メニュー付きの Window を最大化して起動する。通常サイズに戻したときは初期クライアント寸法の 1600×900 を使う。Development／Shipping はプライマリモニター全体を覆うボーダーレスウィンドウで起動する。UI スレッドの COM は Editor 構成で STA、Game 構成で MTA として初期化する。 [Window.cpp](../../../Application/Source/Window.cpp) ・ [起動モードと描画領域](../../Design/Editor.md#起動モードと描画領域)
 
 ## フレーム
 

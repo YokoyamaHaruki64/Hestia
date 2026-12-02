@@ -13,6 +13,7 @@
 #include "pch.h"
 #include "Utility/Include/StringUtils.h"
 #include "Asset/AssetSystem.h"
+#include "Asset/AssetMetadata.h"
 
 #include <algorithm>
 #include <charconv>
@@ -71,13 +72,35 @@ namespace Hestia
 
             for (const auto node : scripts.children())
             {
-                const auto script = ReadYamlValue(node);
-                const auto* ref = script ? std::get_if<AssetRef>(&script->m_value) : nullptr;
-                if (!ref || !ref->m_guid || ref->m_localId != 0 ||
-                    std::ranges::find(entity.m_scripts, *ref) != entity.m_scripts.end())
+                if (!node.is_map())
                     return false;
 
-                entity.m_scripts.push_back(*ref);
+                SerializedScript script;
+                const auto guid = node.find_child("guid");
+                const auto localId = node.find_child("localId");
+                const auto fields = node.find_child("fields");
+                std::uint64_t id = 0;
+                if (!guid.readable() || !guid.has_val() ||
+                    !(script.m_guid = AssetMetadata::ParseGuid(View(guid.val()))) ||
+                    !localId.readable() || !localId.has_val() || !ReadNumber(View(localId.val()), id) || id != 0 ||
+                    node.num_children() != (fields.readable() ? 3 : 2) ||
+                    std::ranges::find(entity.m_scripts, script.m_guid, &SerializedScript::m_guid) != entity.m_scripts.end())
+                    return false;
+
+                // フィールド名は DLL の登録情報と独立に読み、未知の項目もスナップショットへ残す
+                if (fields.readable())
+                {
+                    if (!fields.is_map())
+                        return false;
+                    for (const auto field : fields.children())
+                    {
+                        auto value = ReadYamlValue(field);
+                        if (!field.has_key() || field.key().empty() || !value ||
+                            !script.m_fields.emplace(View(field.key()), std::move(*value)).second)
+                            return false;
+                    }
+                }
+                entity.m_scripts.push_back(std::move(script));
             }
             return true;
         }

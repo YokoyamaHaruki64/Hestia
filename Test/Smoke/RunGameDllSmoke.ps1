@@ -99,7 +99,7 @@ function Build-GameCoreProbe {
     # 本番 Game.dll と同じ Runtime を Test 構成の静的ライブラリから組み込む。
     $gameLibrary = Join-Path $repositoryRoot 'Test\Build\lib\x64\Test\Game.lib'
     if (-not (Test-Path -LiteralPath $gameLibrary)) {
-        throw 'Build the Test x64 configuration to generate Game.lib before running the Editor smoke cases'
+        throw 'Build the Test x64 configuration to generate Game.lib before running the GameCore probe'
     }
 
     $source = Join-Path $PSScriptRoot 'GameCoreSmokeProbe.cpp'
@@ -172,7 +172,7 @@ function Invoke-AppCase {
             Copy-Item -LiteralPath (Join-Path $BinaryDirectory 'Engine.dll') -Destination (Join-Path $bin 'Game.dll')
         }
 
-        # Sandbox の更新、またはプローブの EndFrame の記録を確認してから WM_CLOSE を送る。
+        # Editor は Edit として起動する。実行用構成ではゲーム側の更新を待ってから閉じる。
         $launch = @{
             FilePath = Join-Path $bin 'App.exe'
             WorkingDirectory = $workingDirectory
@@ -191,6 +191,8 @@ function Invoke-AppCase {
                 $logText = Read-EngineLog -Directory $logDirectory
                 $frameReady = if ($usesProbe) {
                     (Get-Content -LiteralPath $probeLog -ErrorAction SilentlyContinue) -contains 'Frame probe passed'
+                } elseif ($BuildConfiguration -eq 'Editor') {
+                    $logText.Contains('GameRuntime initialized')
                 } else {
                     -not $usesFileLog -or $logText.Contains('cubes pending rotation')
                 }
@@ -202,7 +204,9 @@ function Invoke-AppCase {
                 Start-Sleep -Milliseconds 50
             }
             if (-not $closePosted) {
-                $waitTarget = if ($usesProbe) { "the EndFrame marker in $probeLog" } elseif ($usesFileLog) {
+                $waitTarget = if ($usesProbe) { "the EndFrame marker in $probeLog" } elseif ($BuildConfiguration -eq 'Editor') {
+                    'Runtime initialization in Edit'
+                } elseif ($usesFileLog) {
                     'a Sandbox update'
                 } else {
                     'the App window'
@@ -280,7 +284,7 @@ foreach ($buildConfiguration in $Configuration) {
         @{ name = 'missing-dll'; exitCode = -1; messages = @('Game.dll: load failed') }
         @{ name = 'missing-export'; exitCode = -1; messages = @('Game.dll: GetGameRuntimeAPI export is missing') }
     )
-    if ($buildConfiguration -eq 'Editor') {
+    if ($buildConfiguration -eq 'Development') {
         $cases += @{ name = 'core-probe'; exitCode = 0; messages = @('GameRuntime initialized', 'GameRuntime finalized') }
     }
     foreach ($case in $cases) {

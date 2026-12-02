@@ -90,6 +90,8 @@
     <ClInclude Include="Include\API\EntityHandle.h" />
     <ClInclude Include="Include\API\EntityAPI.h" />
     <ClInclude Include="Include\API\GameRuntimeAPI.h" />
+    <ClInclude Include="Include\API\ScriptFieldValue.h" />
+    <ClInclude Include="Include\Editor\EditorState.h" />
     <ClInclude Include="Include\ECS\ComponentRegistry.h" />
     <ClInclude Include="Include\Serialize\SerializeFields.h" />
     <ClInclude Include="Include\Serialize\SerializedEntity.h" />
@@ -192,8 +194,12 @@
   <PropertyGroup Label="UserMacros" />
   <ItemGroup Condition="'$(Configuration)'=='Editor'">
     <ClInclude Include="Include\Editor\Editor.h" />
+    <ClInclude Include="Include\Editor\EditorCommands.h" />
+    <ClInclude Include="Include\Editor\EditorWindows.h" />
     <ClInclude Include="Include\Editor\Profiler.h" />
     <ClCompile Include="Source\Editor\Editor.cpp" />
+    <ClCompile Include="Source\Editor\EditorCommands.cpp" />
+    <ClCompile Include="Source\Editor\EditorWindows.cpp" />
     <ClCompile Include="Source\Editor\Profiler.cpp" />
     <ClCompile Include="..\ThirdParty\Source\ImGui\imgui.cpp;..\ThirdParty\Source\ImGui\imgui_draw.cpp;..\ThirdParty\Source\ImGui\imgui_tables.cpp;..\ThirdParty\Source\ImGui\imgui_widgets.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>

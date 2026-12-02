@@ -65,9 +65,9 @@ Script の追加・削除・移動を生成対象に反映するのは、`Game.v
 | `Enemy.generated.cpp` | 対応する生成ヘッダーの include と実装部分 |
 | `GameSetup.generated.cpp` | `HestiaGame::Setup::RegisterScripts()` の実装 |
 
-`RegisterScripts()` は生成ヘッダーを参照し、入力一覧の順に `World::RegisterScript<T>(guid)` を呼ぶ。GameRuntimeのStorage実行順が型登録順に従うため、登録順は `Game.vcxproj` の入力順で決める。アタッチ可能なScript型の登録にはGUIDを必須とする。 [Setup の宣言](../../../GameCore/Include/Runtime/GameSetup.h) ・ [GameRuntimeの実行順](../../../GameCore/Source/Runtime/GameRuntime.cpp)
+`RegisterScripts()` は生成ヘッダーを参照し、入力一覧の順に `World::RegisterScript<T>()` を呼ぶ。GameRuntime の Storage 実行順が型登録順に従うため、登録順は `Game.vcxproj` の入力順で決める。登録には GUID とクラス名を渡し、保存フィールドがある型は読み書きの関数ポインタも渡す。 [Setup の宣言](../../../GameCore/Include/Runtime/GameSetup.h) ・ [GameRuntime の実行順](../../../GameCore/Source/Runtime/GameRuntime.cpp)
 
-Scene保存では、Entityに付いているScriptの登録GUIDを `{guid, localId: 0}` で記録する。復元時はGameRuntimeがGUIDに対応する生成関数を引き、Entityの展開後にScriptを追加する。初版で保存するのは型参照であり、インスタンスは引数なしで生成して既定状態から始める。 [Sceneの保存・読み込み](../Serialize/SceneSerialization.md)
+フィールド宣言に対応する生成コードと登録引数は [Script のシリアライズ](../Serialize/ScriptSerialization.md#gamesetup-の型登録) に定める。
 
 リポジトリ直下の `GeneratedScript/` を、監視・MSBuild・IntelliSense の共通出力先とする。Script ごとの生成物は `GeneratedScript/Scripts/` の下に置き、`Assets/` からの相対ディレクトリ構成を保つ。`GameSetup.generated.cpp` は `GeneratedScript/` の直下に置く。他の Script を参照する場合は `#include "GeneratedScript/Scripts/Gameplay/Enemy.generated.h"` のように記述する。
 

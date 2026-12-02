@@ -35,6 +35,12 @@
       <AdditionalIncludeDirectories>$(GameGeneratedRoot)\Scripts;$(GameRepositoryRoot);$(HestiaRoot)GameCore\Include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
   </ItemDefinitionGroup>
+  <!-- 実行用 DLL のデバッガがリンク中の PDB を開かないよう、参照先を分ける。 -->
+  <ItemDefinitionGroup Condition="'$(Configuration)' == 'Editor'">
+    <Link>
+      <AdditionalOptions>/PDBALTPATH:Game.pdb %(AdditionalOptions)</AdditionalOptions>
+    </Link>
+  </ItemDefinitionGroup>
   <Target Name="AddGeneratedGameSources" Condition="'$(DesignTimeBuild)' != 'true'">
     <!-- 生成ソースを IDE の一覧に載せず、ビルド時のコンパイル入力にだけ加える。 -->
     <ItemGroup>
@@ -60,5 +66,31 @@
     <Copy SourceFiles="$(GameMetaToolExe)" DestinationFolder="$(GameRepositoryRoot)\Tools\MetaTool" SkipUnchangedFiles="true" />
     <Exec WorkingDirectory="$(GameRepositoryRoot)" UseUtf8Encoding="Always" StandardOutputImportance="High" Command="&quot;$(GameCodeGeneratorExe)&quot; --project &quot;$(IntDir)GameScriptInputs.txt&quot;" />
     <Touch Files="@(_GameScriptGeneration->'%(Outputs)')" AlwaysCreate="true" />
+  </Target>
+  <Target Name="InvalidateEditorGameInputs" BeforeTargets="PrepareForBuild" Condition="'$(Configuration)' == 'Editor'">
+    <!-- ビルド失敗時に前回の記録を使わず、このファイルの時刻を今回の開始時刻にする。 -->
+    <MakeDir Directories="$(OutDir)" />
+    <WriteLinesToFile File="$(OutDir)$(TargetName).inputs" Lines="Building" Overwrite="true" Encoding="UTF-8" />
+  </Target>
+  <Target Name="RecordEditorGameInputs" AfterTargets="Build" Condition="'$(Configuration)' == 'Editor'">
+    <ItemGroup>
+      <_GameBuildInput Include="$(MSBuildProjectFullPath);$(MSBuildAllProjects);$(GameCodeGeneratorExe);$(GameMetaToolExe)" />
+      <_GameBuildInput Include="$(DirectoryBuildPropsPath)" Condition="Exists('$(DirectoryBuildPropsPath)')" />
+      <_GameBuildInput Include="$(DirectoryBuildTargetsPath)" Condition="Exists('$(DirectoryBuildTargetsPath)')" />
+      <_GameBuildInput Include="$(HestiaRoot)Props\*.props;$(HestiaRoot)Props\*.targets" />
+      <_GameBuildInput Include="$(GameRepositoryRoot)\Props\**\*.props;$(GameRepositoryRoot)\Props\**\*.targets;$(MSBuildProjectDirectory)\*.props;$(MSBuildProjectDirectory)\*.targets" />
+      <_GameBuildInput Include="@(ClCompile->'%(FullPath)');@(_GameCppScript->'%(FullPath)');@(_GameCppScript->'%(FullPath).meta')" />
+    </ItemGroup>
+    <WriteLinesToFile File="$(IntDir)GameBuildInputs.txt" Lines="@(_GameBuildInput->'%(FullPath)')"
+      Overwrite="true" Encoding="UTF-8" WriteOnlyWhenDifferent="true" />
+    <Exec Command="&quot;$(GameCodeGeneratorExe)&quot; --record-build &quot;$(TargetPath)&quot; &quot;$(IntDir)GameBuildInputs.txt&quot; &quot;$(TLogLocation).&quot; &quot;$(GameGeneratedRoot)&quot;"
+      ContinueOnError="WarnAndContinue" />
+  </Target>
+  <!-- 起動用 DLL の配置は通常ビルドで行い、起動中は Engine が差し替える。 -->
+  <Target Name="PublishEditorGame" AfterTargets="Build"
+    Condition="'$(Configuration)' == 'Editor' and '$(HestiaEditorReload)' != 'true'">
+    <Copy SourceFiles="$(TargetPath)" DestinationFiles="$(OutDir)Game.dll" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(OutDir)Game_raw.pdb" DestinationFiles="$(OutDir)Game.pdb" SkipUnchangedFiles="true"
+      Condition="Exists('$(OutDir)Game_raw.pdb')" />
   </Target>
 </Project>

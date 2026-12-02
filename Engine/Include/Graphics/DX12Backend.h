@@ -34,6 +34,10 @@ namespace Hestia
     class DX12Backend
     {
         bool m_IsInitialized = false;
+        HWND m_window = nullptr;
+        SIZE m_clientSize{};
+        bool m_drawScene = false;
+        bool m_presentMain = false;
         DX12Device m_device;
         DX12Descriptors m_descriptors;
         DX12Presentation m_presentation;
@@ -42,6 +46,7 @@ namespace Hestia
         DX12Frames m_frames;
 #if HESTIA_EDITOR
         Editor* m_editor = nullptr; // Engine が所有する Editor を初期化成功から終了まで借用する
+        D3D12_GPU_DESCRIPTOR_HANDLE m_gameSrv{};
 #endif
         ForwardRenderPass m_forwardPass;
         std::vector<RenderData> m_submissions;
@@ -58,6 +63,7 @@ namespace Hestia
         bool Initialize(HWND hWnd, int width, int height, Editor* editor = nullptr);
         void Finalize();
         void Update();
+        bool ResizeScreen(int width, int height);
 
         /// @brief SIMD版のViewとProjectionを使ってフレームの描画記録を開始する
         bool BeginDraw(std::vector<RenderData>& renderData, const Matrix4x4_SIMD& view,

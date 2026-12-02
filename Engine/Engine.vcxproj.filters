@@ -250,6 +250,9 @@
     <ClInclude Include="Include\API\GameRuntimeAPI.h">
       <Filter>_Include\API</Filter>
     </ClInclude>
+    <ClInclude Include="Include\API\ScriptFieldValue.h">
+      <Filter>_Include\API</Filter>
+    </ClInclude>
     <ClInclude Include="Include\ECS\ComponentRegistry.h">
       <Filter>_Include\ECS</Filter>
     </ClInclude>
@@ -469,10 +472,25 @@
     <ClInclude Include="Include\Editor\Editor.h">
       <Filter>_Include\Editor</Filter>
     </ClInclude>
+    <ClInclude Include="Include\Editor\EditorCommands.h">
+      <Filter>_Include\Editor</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\Editor\EditorWindows.h">
+      <Filter>_Include\Editor</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\Editor\EditorState.h">
+      <Filter>_Include\Editor</Filter>
+    </ClInclude>
     <ClInclude Include="Include\Editor\Profiler.h">
       <Filter>_Include\Editor</Filter>
     </ClInclude>
     <ClCompile Include="Source\Editor\Editor.cpp">
+      <Filter>_Source\Editor</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Editor\EditorCommands.cpp">
+      <Filter>_Source\Editor</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Editor\EditorWindows.cpp">
       <Filter>_Source\Editor</Filter>
     </ClCompile>
     <ClCompile Include="Source\Editor\Profiler.cpp">

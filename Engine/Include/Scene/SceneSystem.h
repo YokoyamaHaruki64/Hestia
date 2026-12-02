@@ -16,6 +16,8 @@
 #include <string>
 #include <string_view>
 
+#include "Engine/Include/Serialize/SerializedEntity.h"
+
 namespace Hestia
 {
     class AssetDB;
@@ -36,14 +38,22 @@ namespace Hestia
         /// @brief フレーム末尾の反映後に、保留された保存を実行する。
         static bool SerializeScene();
         /// @brief 保留されたSceneを読み、旧Sceneと入れ替える。
+        /// @param reloaded 指定時は、Scene の再構築が完了した場合に true を返す。
+        /// @param startScripts 追加確定後に Script の開始コールバックを呼ぶか。
         /// @return 要求なし、または復元成功時にtrue。
-        static bool CheckScene(const AssetDB& database, const GameRuntimeAPI& runtimeAPI, void* runtime);
+        static bool CheckScene(const AssetDB& database, const GameRuntimeAPI& runtimeAPI, void* runtime,
+            bool* reloaded = nullptr, bool startScripts = true);
         /// @brief 現在の相対パスから拡張子を除いたファイル名を借用する。
         static std::string_view GetCurrentSceneName() noexcept;
         /// @brief 最後に復元まで完了したSceneのパス。
         static std::string_view GetCurrentScenePath() noexcept { return s_currentScenePath; }
         /// @brief 最後に保存が成功したSceneの相対パス。保存前は空。
         static std::string_view GetLastSavedScenePath() noexcept { return s_lastSavedScenePath; }
+
+#if HESTIA_EDITOR
+        /// @brief 対象 Entity に保存されている未登録 Script の GUID を返す。
+        static std::vector<AssetGuid> GetMissingScriptGuids(EntityHandle entity);
+#endif
 
     private:
         SceneSystem() = delete;
@@ -53,6 +63,14 @@ namespace Hestia
         static std::string s_saveScenePath;
         static std::string s_lastSavedScenePath;
         static bool s_saveRequested;
+
+        struct UnappliedScript
+        {
+            SerializedScript m_data;
+            bool m_missing = false;
+        };
+
+        static std::unordered_map<EntityHandle, std::vector<UnappliedScript>, EntityHandleHash> s_unappliedScripts;
     };
 }
 

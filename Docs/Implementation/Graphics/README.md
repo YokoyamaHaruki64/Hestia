@@ -6,7 +6,7 @@
 
 ## 所有と初期化
 
-GraphicsSystemはunique_ptrでDX12Backendを所有し、RenderDataのqueueとView/Projectionを保持する。単一instanceを接続し、初期化・資源登録・描画・終了は同じスレッドで行う。null HWND、正でない寸法、二重初期化を拒否する。初期Viewは単位行列、ProjectionはWindow寸法の左手系正射影（near 0.1、far 100）。Resizeは未対応。
+GraphicsSystem は unique_ptr で DX12Backend を所有し、RenderData の queue、View／Projection と適用済みのゲーム描画サイズを保持する。単一 instance を接続し、初期化・資源登録・描画・終了は同じスレッドで行う。null HWND、正でない寸法、二重初期化を拒否する。初期 View は単位行列、Projection は初期描画サイズの左手系正射影（near 0.1、far 100）。Engine は通常更新前に GameWindow またはクライアントの寸法を `GraphicsSystem::ResizeScreen` に渡す。Editor のメイン BackBuffer は描画開始時にクライアント実寸へ合わせる。Scene の描画サイズ変更と BackBuffer の再作成はいずれも GPU の完了を待つ。 [起動モードと描画領域](../../Design/Editor.md#起動モードと描画領域)
 
 BackendはDevice、Direct Queue、SwapChain、二つのFrameContext、描画先、depth、descriptor heap、RootSignature、PSO cache、定数Buffer、GPU Asset Storage、UploadContextPool、Fenceを管理する。RTV/DSVは各64、master SRVは2048、MaterialのTextureは1テーブル16枠。
 

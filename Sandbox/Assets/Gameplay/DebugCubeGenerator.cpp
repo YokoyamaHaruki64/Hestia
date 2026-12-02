@@ -11,6 +11,9 @@ public:
     void Update(EntityHandle self);
 
 private:
+    SERIALIZE() float m_spacing = 10.0f;
+    SERIALIZE(InspectorMode::Hide)
+    float m_scale = 5.5f;
     std::vector<EntityHandle> m_pendingRotation;
     std::size_t m_rotationScriptCount = 0;
 };
@@ -40,8 +43,6 @@ void DebugCubeGenerator::OnStart(EntityHandle)
     constexpr int rows = 25;
     constexpr int layers = 40;
     constexpr int cubeCount = columns * rows * layers;
-    constexpr float spacing = 10.0f;
-    constexpr float scale = 5.5f;
     constexpr int colorBlockSize = 5;
     const Vector4 colors[] = {
         { 1.0f, 0.25f, 0.30f, 1.0f },{ 0.25f, 0.85f, 0.40f, 1.0f },
@@ -64,14 +65,14 @@ void DebugCubeGenerator::OnStart(EntityHandle)
         const int row = index / columns % rows;
         const int layer = index / (columns * rows);
         const Vector3 position{
-            (column - (columns - 1) * 0.5f) * spacing,
-            (row - (rows - 1) * 0.5f) * spacing,
-            (layer - (layers - 1) * 0.5f) * spacing,
+            (column - (columns - 1) * 0.5f) * m_spacing,
+            (row - (rows - 1) * 0.5f) * m_spacing,
+            (layer - (layers - 1) * 0.5f) * m_spacing,
         };
         const auto& color = colors[(column / colorBlockSize + row / colorBlockSize + layer / colorBlockSize) % std::size(colors)];
         auto transform = World::GetProcess<Transform>(cube);
         auto renderer = World::GetProcess<MeshRenderer>(cube);
-        if (!transform.SetLocalPosition(position) || !transform.SetLocalScale({ scale, scale, scale }) ||
+        if (!transform.SetLocalPosition(position) || !transform.SetLocalScale({ m_scale, m_scale, m_scale }) ||
             !transform.SetLocalRotation(rotation) || !World::AddProcess<MeshRenderer>(cube) ||
             !renderer.SetMesh(mesh) || !renderer.SetMaterial(0, material) || !renderer.SetInstanceColor(color))
         {

@@ -29,7 +29,9 @@
 | Process 用 Facade | `GetProcess<T>(entity)` / `AddProcess<T>(entity)` | 操作用 Facade を取得し、対応する Process に必要な Component を補う |
 | Process で検索 | `FindEntitiesWithProcess<T>()` | 対応する Process の Component 条件を満たす Entity を返す |
 
-検索には非 Active の Entity も含め、生成待ちと破棄予約済みは除外する。名前は UTF-8 のポインタとバイト数、タグは `uint32_t` で渡す。名前検索は同名の Entity のうち一件を返し、一致なしは無効 Handle を返す。同名間の順序は規定しない。
+検索には非 Active の Entity も含め、生成待ちと破棄予約済みは除外する。名前とタグは Game 側で `std::string_view`、DLL 境界では UTF-8 のポインタとバイト数で渡す。名前検索は同名の Entity のうち一件を返し、一致なしは無効 Handle を返す。同名間の順序は規定しない。
+
+タグは文字列の完全一致で検索する。`SetTag(entity, "Enemy")` で設定し、空文字列を渡すとタグを解除する。空文字列のタグ検索は空結果を返す。Scene・Prefab の `Hestia::Tag.value` は文字列で保存し、省略時は空文字列になる。数値のタグを含む旧データはフィールドの型不一致として扱う。
 
 タグと Process の複数件検索では Engine が一回走査し、作業配列の先頭ポインタと件数を返す。`World` は結果を Game 側の `std::vector<EntityHandle>` にコピーし、`ClearEntitySearchResults()` で借用を終えてから返す。空結果でも明示的にクリアし、Engine は作業配列の容量を再利用する。Script の検索は Game 側の Storage で行う。
 

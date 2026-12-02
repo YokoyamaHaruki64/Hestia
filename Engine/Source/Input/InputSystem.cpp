@@ -43,6 +43,8 @@ namespace Hestia
     bool InputSystem::s_cursorVisible = true;
     bool InputSystem::s_hasFocus = false;
     bool InputSystem::s_cursorClipped = false;
+    bool InputSystem::s_editorCapturesMouse = false;
+    bool InputSystem::s_editorCapturesKeyboard = false;
 
     bool InputSystem::Initialize(HWND window) noexcept
     {
@@ -83,6 +85,8 @@ namespace Hestia
         s_mouse = {};
         s_cursorMode = CursorLockMode::None;
         s_cursorVisible = true;
+        s_editorCapturesMouse = false;
+        s_editorCapturesKeyboard = false;
     }
 
     void InputSystem::Reset() noexcept
@@ -98,6 +102,8 @@ namespace Hestia
             Reset();
             return;
         }
+        if (s_editorCapturesKeyboard)
+            return;
         const bool held = message == WM_KEYDOWN || message == WM_SYSKEYDOWN;
         if ((!held && message != WM_KEYUP && message != WM_SYSKEYUP) || wParam >= s_keyboard.m_held.size())
             return;
@@ -143,7 +149,7 @@ namespace Hestia
         {
         case WM_INPUT:
             // 読み取り後も DefWindowProc に渡し、OS に後処理をさせる
-            if (s_hasFocus && GET_RAWINPUT_CODE_WPARAM(wParam) == RIM_INPUT)
+            if (s_hasFocus && !s_editorCapturesMouse && GET_RAWINPUT_CODE_WPARAM(wParam) == RIM_INPUT)
                 ReadRawMouse(reinterpret_cast<HRAWINPUT>(lParam));
             break;
 
@@ -233,7 +239,7 @@ namespace Hestia
 
     void InputSystem::ApplyCursorClip() noexcept
     {
-        if (!s_hasFocus || s_cursorMode == CursorLockMode::None)
+        if (!s_hasFocus || s_editorCapturesMouse || s_cursorMode == CursorLockMode::None)
         {
             ReleaseCursorClip();
             return;
@@ -301,8 +307,27 @@ namespace Hestia
 
     bool InputSystem::IsCursorHidden() noexcept
     {
-        return s_hasFocus && (!s_cursorVisible || s_cursorMode == CursorLockMode::Locked);
+        return s_hasFocus && !s_editorCapturesMouse && (!s_cursorVisible || s_cursorMode == CursorLockMode::Locked);
     }
+
+#if HESTIA_EDITOR
+    void InputSystem::SetEditorCapture(bool mouse, bool keyboard) noexcept
+    {
+        // 入力を渡さない間の離上は届かないため、入力先を切り替える時点で解消する
+        if (s_editorCapturesKeyboard != keyboard)
+        {
+            s_editorCapturesKeyboard = keyboard;
+            Reset();
+        }
+        if (s_editorCapturesMouse != mouse)
+        {
+            s_editorCapturesMouse = mouse;
+            s_mouse = {};
+            ApplyCursorClip();
+            UpdateCursorVisibility();
+        }
+    }
+#endif
 
     void InputSystem::EndFrame() noexcept
     {

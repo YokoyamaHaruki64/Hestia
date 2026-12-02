@@ -40,21 +40,6 @@ namespace Hestia
     static constexpr uint32_t INSTANCE_BUFFER_REGISTER_SPACE = 2;
     static constexpr int MAX_MATERIAL_TEXTURE = 16;
 
-    struct DXRenderTexture
-    {
-        ComPtr<ID3D12Resource> resource;
-        int rtvHeapIndex = -1; // RTVヒープのインデックス
-        uint32_t srvHeapIndex = UINT32_MAX; // SRVヒープのインデックス
-    };
-
-    struct DXDepthStencil
-    {
-        ComPtr<ID3D12Resource> resource;
-        int dsvHeapIndex = -1; // DSVヒープのインデックス
-        uint32_t depthSrvHeapIndex = UINT32_MAX; // DepthのSRVヒープのインデックス
-        uint32_t stencilSrvHeapIndex = UINT32_MAX; // StencilのSRVヒープのインデックス
-    };
-
     struct DXTexture
     {
         ComPtr<ID3D12Resource> m_resource;

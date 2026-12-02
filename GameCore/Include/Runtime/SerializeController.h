@@ -1,0 +1,44 @@
+﻿/*=============================================================================
+
+ File   : SerializeController.h
+ Desc   : 生成された Script の private フィールド操作を型消去して登録する。
+
+=============================================================================*/
+
+#ifndef _SERIALIZE_CONTROLLER_H_
+#define _SERIALIZE_CONTROLLER_H_
+
+#include <optional>
+
+#include "Engine/Include/API/ScriptFieldValue.h"
+
+namespace HestiaGame::Detail
+{
+    /// @brief 生成された Script のアクセス関数を具象型へ委譲する。
+    struct SerializeController
+    {
+        using Reader = std::optional<Hestia::ScriptFieldValue> (*)(const void*, std::string_view);
+        using ReadAllFields = std::vector<Hestia::ScriptFieldValue> (*)(const void*);
+        using Writer = bool (*)(void*, std::string_view, const Hestia::SerializedValue&);
+
+        template<class T>
+        static std::optional<Hestia::ScriptFieldValue> Read(const void* instance, std::string_view name)
+        {
+            return static_cast<const T*>(instance)->ReadSerializedField(name);
+        }
+
+        template<class T>
+        static std::vector<Hestia::ScriptFieldValue> ReadAll(const void* instance)
+        {
+            return static_cast<const T*>(instance)->ReadAllSerializedFields();
+        }
+
+        template<class T>
+        static bool Write(void* instance, std::string_view name, const Hestia::SerializedValue& value)
+        {
+            return static_cast<T*>(instance)->WriteSerializedField(name, value);
+        }
+    };
+}
+
+#endif // _SERIALIZE_CONTROLLER_H_

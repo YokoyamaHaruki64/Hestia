@@ -35,6 +35,9 @@ namespace Hestia
         /// @pre 他の TimeSystem が初期化されていない。
         void Initialize();
 
+        /// @brief ゲーム時刻と TimeScale を初期値に戻す。
+        void Reset() noexcept;
+
         /// @brief static Getter の参照先を解除する。
         /// @pre この時計を参照する TimeAPI の利用が終了している。
         void Finalize();

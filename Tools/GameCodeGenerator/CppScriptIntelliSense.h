@@ -7,5 +7,6 @@
 #define HEADER_END
 #define SOURCE_BEGIN
 #define SOURCE_END
+#define SERIALIZE(...)
 
 #endif // _HESTIA_GAME_CPP_SCRIPT_INTELLISENSE_H_

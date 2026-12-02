@@ -14,8 +14,10 @@
 #include "Serialize/Serializer.h"
 
 #include <string>
+#include <algorithm>
 
 #include "ECS/ComponentRegistry.h"
+#include "Asset/AssetMetadata.h"
 #include "ECS/ECSSystem.h"
 #include "Log/Logger.h"
 #include "Serialize/SerializedEntity.h"
@@ -102,14 +104,37 @@ namespace Hestia
                 {
                     auto scripts = entry["scripts"];
                     scripts |= ryml::SEQ;
-                    for (const auto& ref : entity.m_scripts)
+                    for (const auto& script : entity.m_scripts)
                     {
-                        if (!ref.m_guid || ref.m_localId != 0)
+                        if (!script.m_guid)
                         {
                             Logger::Error("Scene YAML contains an invalid Script reference");
                             return false;
                         }
-                        WriteYamlValue(scripts.append_child(), SerializedValue{ ref });
+                        auto item = scripts.append_child();
+                        item |= ryml::MAP;
+                        item["guid"].save(ryml::to_csubstr(AssetMetadata::FormatGuid(script.m_guid)));
+                        item["localId"].save(0);
+                        if (!script.m_fields.empty())
+                        {
+                            // 保存順を名前で固定し、同じ値で保存し直したときの差分を抑える
+                            using Field = decltype(script.m_fields)::value_type;
+                            std::vector<const Field*> orderedFields;
+                            orderedFields.reserve(script.m_fields.size());
+                            for (const auto& field : script.m_fields)
+                                orderedFields.push_back(&field);
+                            std::ranges::sort(orderedFields, {}, &Field::first);
+
+                            auto fields = item["fields"];
+                            fields |= ryml::MAP;
+                            for (const auto* field : orderedFields)
+                            {
+                                const auto& [name, value] = *field;
+                                auto node = fields.append_child();
+                                node.save_key(ryml::csubstr(name.data(), name.size()), ryml::KEY_DQUO);
+                                WriteYamlValue(node, value);
+                            }
+                        }
                     }
                 }
             }

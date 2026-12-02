@@ -27,13 +27,11 @@
 namespace Hestia
 {
     struct Prefab;
-    using ScriptGuidsByEntity = std::unordered_map<EntityHandle, std::vector<AssetGuid>, EntityHandleHash>;
-
-    /// @brief SceneのEntity展開後に復元するScript型参照。
+    /// @brief Scene の Entity 展開後に復元する Script。保存データは Scene から借用する。
     struct SceneScriptAttachment
     {
         EntityHandle m_entity;
-        AssetGuid m_guid;
+        const SerializedScript* m_script;
     };
     struct ECSSettings
     {
@@ -104,6 +102,13 @@ namespace Hestia
         /// @note 構造変更でポインタは無効になるため、長期保持にはHandleを使う
         static Entity* GetEntity(EntityHandle handle) noexcept;
 
+#if HESTIA_EDITOR
+        /// @brief 生存 Entity の現在行を Editor の走査・フィールド操作中だけ借用する
+        /// @param handle 対象 Entity
+        /// @return 破棄予約済み、生成待ち、無効 Handle の場合は nullptr
+        static const EntitySlot* GetLiveEntitySlot(EntityHandle handle) noexcept;
+#endif
+
         /// @brief 生存中のEntityからComponent構成と保存フィールドを取得する
         /// @param handle 現在のWorld内の対象Entity
         /// @return 取得したスナップショット。対象が無効か参照できない場合は空
@@ -112,11 +117,12 @@ namespace Hestia
         /// @brief ルートと子孫のスナップショットを取得する。失敗時は空
         static std::optional<SerializedEntity> SaveEntity(EntityHandle root);
         /// @brief 取得済みのScript型参照を使って階層を保存する。
-        static std::optional<SerializedEntity> SaveEntity(EntityHandle root, const ScriptGuidsByEntity& scripts);
+        static std::optional<SerializedEntity> SaveEntity(EntityHandle root, const SerializedScriptsByEntity& scripts);
         /// @brief Engineが所有するGameRuntimeの照会を、利用期間だけ借用する。
         static void BindScriptAttachmentQuery(void* runtime, ScriptAttachmentQuery query) noexcept;
-        /// @brief 対象Entityに付いている反映済みScriptのGUIDを取得する。
-        static std::optional<ScriptGuidsByEntity> QueryScriptAttachments(std::span<const EntityHandle> entities);
+        /// @brief 対象 Entity の型参照と、必要なら保存用のフィールド差分を取得する。
+        static std::optional<SerializedScriptsByEntity> QueryScriptAttachments(std::span<const EntityHandle> entities,
+            ScriptQueryMode mode = ScriptQueryMode::AttachmentsOnly);
         /// @brief 指定された全Componentを持つArchetypeを構造変更まで借用する。
         static std::vector<const Archetype*> QueryArchetypes(std::span<const ComponentTypeId> required);
         /// @brief Script終了処理を済ませ、登録を残したままWorldを空にする。

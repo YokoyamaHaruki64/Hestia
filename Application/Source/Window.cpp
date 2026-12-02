@@ -28,12 +28,30 @@ bool Window::Initialize(
     HINSTANCE hInstance = GetModuleHandle(nullptr);
     m_title = title;
 
-    // Editor はメニューバー分の高さも含めてウィンドウを作る
+    // 復元時の通常寸法を維持し、実行構成ではモニター全体を覆う
+    DWORD windowStyle = WS_OVERLAPPEDWINDOW;
+    int x = CW_USEDEFAULT;
+    int y = CW_USEDEFAULT;
+    RECT windowRect{ 0, 0, width, height };
+#if !HESTIA_EDITOR && !HESTIA_TEST
+    MONITORINFO monitor{};
+    monitor.cbSize = sizeof(monitor);
+    if (!GetMonitorInfo(MonitorFromPoint(POINT{}, MONITOR_DEFAULTTOPRIMARY), &monitor))
+        return false;
+    windowStyle = WS_POPUP;
+    windowRect = monitor.rcMonitor;
+    x = windowRect.left;
+    y = windowRect.top;
+    nCmdShow = SW_SHOW;
+#endif
+
+    // Editor は最大化後もタイトルバーとメニューを使う
     HMENU menu = nullptr;
 #if HESTIA_EDITOR
     menu = CreateMenu();
     if (menu == nullptr)
         return false;
+    nCmdShow = SW_SHOWMAXIMIZED;
 #endif
 
     // ウィンドウクラスの登録
@@ -55,11 +73,12 @@ bool Window::Initialize(
         RegisterClassEx(&wcex);
 
 
-        RECT rc = { 0, 0, width, height };
-        AdjustWindowRect(&rc, WS_OVERLAPPEDWINDOW, menu != nullptr);
+        if (windowStyle == WS_OVERLAPPEDWINDOW)
+            AdjustWindowRect(&windowRect, windowStyle, menu != nullptr);
 
-        m_handle = CreateWindowEx(0, title, title, WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT,
-            rc.right - rc.left, rc.bottom - rc.top, nullptr, menu, hInstance, nullptr);
+        m_handle = CreateWindowEx(0, title, title, windowStyle, x, y,
+            windowRect.right - windowRect.left, windowRect.bottom - windowRect.top,
+            nullptr, menu, hInstance, nullptr);
     }
 
     if (m_handle == nullptr)
@@ -85,6 +104,11 @@ bool Window::Initialize(
     }
 
     ShowWindow(m_handle, nCmdShow);
+#if HESTIA_EDITOR
+    // 起動元の指定で最初の ShowWindow が通常表示になった場合も最大化する
+    if (!IsZoomed(m_handle))
+        ShowWindow(m_handle, SW_SHOWMAXIMIZED);
+#endif
     UpdateWindow(m_handle);
 
     return true;

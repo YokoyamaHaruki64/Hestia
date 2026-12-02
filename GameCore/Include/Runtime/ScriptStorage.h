@@ -26,6 +26,7 @@
 #include "Engine/Include/API/EntityHandle.h"
 #include "GameCore/Include/API/GameLogger.h"
 #include "ScriptRef.h"
+#include "SerializeController.h"
 
 namespace HestiaGame::Detail
 {
@@ -39,11 +40,15 @@ namespace HestiaGame::Detail
         LateUpdate
     };
 
-    /// @brief STLはtemplateで渡せないため、型消去としてインターフェースを定義する
+    /// @brief STLはtemplateで渡せない(vector<ScriptStorage<T>>は不可)ため、型消去としてインターフェースを定義する
     /// @note GameRuntimeはIScriptStorageのポインタを保持し、ポリモーフィズムで型ごとのScriptStorageを操作する
     class IScriptStorage
     {
     public:
+        IScriptStorage(std::string_view className, SerializeController::Reader read,
+            SerializeController::ReadAllFields readAll, SerializeController::Writer write)
+            : m_className(className), m_read(read), m_readAll(readAll), m_write(write) {}
+
         virtual ~IScriptStorage() = default;
         /// @brief Scriptのコールバックを呼ぶ
         /// @param phase コールバックの種類
@@ -70,6 +75,40 @@ namespace HestiaGame::Detail
 
         /// @brief 既定状態のScriptを生成して追加を予約する。
         virtual bool AddDefault(Hestia::EntityHandle entity, std::size_t attachment) = 0;
+
+        /// @brief Scene Script の追加と値の反映が完了した後に開始を通知する。
+        virtual void StartSceneScripts() = 0;
+
+        /// @brief 確定済みまたは追加予約中の Script を借用する。
+        virtual void* FindInstance(Hestia::EntityHandle entity) noexcept = 0;
+
+        /// @brief 保存時の基準になる型の既定値を取得する。
+        virtual std::vector<Hestia::ScriptFieldValue> ReadDefaultFields() const = 0;
+
+        std::string_view GetClassName() const noexcept { return m_className; }
+
+        std::optional<Hestia::ScriptFieldValue> ReadField(const void* instance, std::string_view name) const
+        {
+            return m_read && instance ? m_read(instance, name) : std::nullopt;
+        }
+
+        std::vector<Hestia::ScriptFieldValue> ReadFields(const void* instance) const
+        {
+            return m_readAll(instance);
+        }
+
+        bool WriteField(void* instance, std::string_view name, const Hestia::SerializedValue& value) const
+        {
+            return m_write && instance && m_write(instance, name, value);
+        }
+
+        bool HasFields() const noexcept { return m_readAll != nullptr; }
+
+    private:
+        std::string_view m_className;
+        SerializeController::Reader m_read;
+        SerializeController::ReadAllFields m_readAll;
+        SerializeController::Writer m_write;
     };
 
     template<class T>
@@ -84,7 +123,7 @@ namespace HestiaGame::Detail
         ScriptState(ScriptState&& other) noexcept
             : m_entity(other.m_entity), m_reference(std::exchange(other.m_reference, nullptr)),
               m_attachment(other.m_attachment), m_enabled(other.m_enabled),
-              m_entityActive(other.m_entityActive), m_removed(other.m_removed)
+              m_entityActive(other.m_entityActive), m_started(other.m_started), m_removed(other.m_removed)
         {
         }
 
@@ -96,6 +135,7 @@ namespace HestiaGame::Detail
             m_attachment = other.m_attachment;
             m_enabled = other.m_enabled;
             m_entityActive = other.m_entityActive;
+            m_started = other.m_started;
             m_removed = other.m_removed;
             return *this;
         }
@@ -111,6 +151,7 @@ namespace HestiaGame::Detail
         std::size_t m_attachment;
         bool m_enabled = true;
         bool m_entityActive = false;
+        bool m_started = false;
         bool m_removed = false;
     };
 
@@ -127,11 +168,14 @@ namespace HestiaGame::Detail
             "Script must be move or copy assignable for Swap Remove");
 
     public:
-        explicit ScriptStorage(const Hestia::GameEngineAPI& engineAPI) : m_engineAPI(engineAPI) {}
+        ScriptStorage(const Hestia::GameEngineAPI& engineAPI, std::string_view className,
+            SerializeController::Reader read, SerializeController::ReadAllFields readAll,
+            SerializeController::Writer write)
+            : IScriptStorage(className, read, readAll, write), m_engineAPI(engineAPI) {}
 
         // @brief Scriptを追加する
         template<class... Args>
-        ScriptRef<T> Add(Hestia::EntityHandle entity, std::size_t attachment, Args&&... args)
+        ScriptRef<T> Add(Hestia::EntityHandle entity, std::size_t attachment, bool start, Args&&... args)
         {
             if (Find(entity) != nullptr)
                 return {};
@@ -140,15 +184,8 @@ namespace HestiaGame::Detail
             auto& pending = m_pending.emplace_back(entity, attachment, std::forward<Args>(args)...);
             ScriptRef<T> reference(pending.m_state.m_reference);
             pending.m_state.m_entityActive = m_engineAPI.m_entity->IsActive(entity);
-            if (pending.m_state.m_entityActive)
-                NotifyEnabled(pending.m_state, true);
-
-            // OnStart は追加時に一度だけ呼び、最初の更新まで待たない
-            if constexpr (requires(T& script) { script.OnStart(entity); })
-            {
-                if (reference)
-                    Invoke([&] { pending.m_script.OnStart(entity); });
-            }
+            if (start)
+                Start(pending.m_state);
 
             return reference;
         }
@@ -168,7 +205,7 @@ namespace HestiaGame::Detail
                 return true;
 
             state->m_enabled = enabled;
-            if (state->m_entityActive)
+            if (state->m_started && state->m_entityActive)
                 NotifyEnabled(*state, enabled);
             return true;
         }
@@ -226,7 +263,7 @@ namespace HestiaGame::Detail
 
             // コールバックから enabled を切り替える場合も、受け取った Active 設定を使う
             state->m_entityActive = active;
-            if (state->m_enabled)
+            if (state->m_started && state->m_enabled)
                 NotifyEnabled(*state, active);
         }
 
@@ -275,9 +312,34 @@ namespace HestiaGame::Detail
         bool AddDefault(Hestia::EntityHandle entity, std::size_t attachment) override
         {
             if constexpr (std::is_default_constructible_v<T>)
-                return static_cast<bool>(Add(entity, attachment));
+                return static_cast<bool>(Add(entity, attachment, false));
 
             return false;
+        }
+
+        void StartSceneScripts() override
+        {
+            for (const auto& page : m_pages)
+            {
+                for (auto& state : page->m_states)
+                    Start(state);
+            }
+        }
+
+        void* FindInstance(Hestia::EntityHandle entity) noexcept override
+        {
+            const auto* state = Find(entity);
+            return state ? state->m_reference->m_script : nullptr;
+        }
+
+        std::vector<Hestia::ScriptFieldValue> ReadDefaultFields() const override
+        {
+            if constexpr (std::is_default_constructible_v<T>)
+            {
+                const T defaults{};
+                return ReadFields(&defaults);
+            }
+            return {};
         }
 
         /// @brief Script実体の削除と追加を反映する
@@ -335,6 +397,24 @@ namespace HestiaGame::Detail
         }
 
     private:
+        void Start(ScriptState<T>& state)
+        {
+            if (state.m_started || state.m_removed)
+                return;
+
+            // OnEnable 中の状態変更や削除にも、開始済みの実体として応答する
+            state.m_started = true;
+            if (state.m_entityActive && state.m_enabled)
+                NotifyEnabled(state, true);
+
+            const auto entity = state.m_entity;
+            if constexpr (requires(T& script) { script.OnStart(entity); })
+            {
+                if (!state.m_removed)
+                    Invoke([&] { state.m_reference->m_script->OnStart(entity); });
+            }
+        }
+
         void NotifyEnabled(ScriptState<T>& state, bool enabled)
         {
             T& script = *state.m_reference->m_script;
@@ -425,7 +505,7 @@ namespace HestiaGame::Detail
                     const auto self = state.m_entity;
 
                     // ScriptStateの状態を確認し、コールバックを呼び出す
-                    if (state.m_removed ||
+                    if (state.m_removed || !state.m_started ||
                         !state.m_enabled ||
                         !m_engineAPI.m_entity->IsActive(self))  // API経由なのでアクセスコスト大。最適化の候補に
                         continue;
@@ -447,7 +527,10 @@ namespace HestiaGame::Detail
             state.m_removed = true;
             state.m_reference->m_script = nullptr;
             if constexpr (requires { script.OnDestroy(state.m_entity); })
-                Invoke([&] { script.OnDestroy(state.m_entity); });
+            {
+                if (state.m_started)
+                    Invoke([&] { script.OnDestroy(state.m_entity); });
+            }
         }
 
         ScriptState<T>* Find(Hestia::EntityHandle entity) noexcept

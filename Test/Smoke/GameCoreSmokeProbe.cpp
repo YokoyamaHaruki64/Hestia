@@ -128,7 +128,7 @@ extern "C" const Hestia::GameRuntimeAPI* GetSmokeGameRuntimeAPI()
     {
         auto wrapped = *GetGameRuntimeAPI();
         wrapped.Create = &CreateSmokeGameRuntime;
-        wrapped.FlushScripts = [](void* runtime)
+        wrapped.FlushScripts = [](void* runtime, bool startScripts)
         {
             // 起動Sceneが旧Worldを空にした後で、動作確認用のScriptを配置する
             static bool placed = false;
@@ -138,7 +138,7 @@ extern "C" const Hestia::GameRuntimeAPI* GetSmokeGameRuntimeAPI()
                     return false;
                 placed = true;
             }
-            return GetGameRuntimeAPI()->FlushScripts(runtime);
+            return GetGameRuntimeAPI()->FlushScripts(runtime, startScripts);
         };
         return wrapped;
     }();

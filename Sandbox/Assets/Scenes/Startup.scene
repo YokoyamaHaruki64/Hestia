@@ -3,23 +3,34 @@ entities:
   - id: 1
     active: true
     components:
-      "Hestia::Name": { value: "Debug Cube Generator" }
-      "Hestia::Tag": {}
-      "Hestia::Layer": {}
-      "Hestia::Transform": {}
+      "Hestia::Tag":
+        "value": ""
+      "Hestia::CameraComponent": {}
       "Hestia::TransformCache": {}
       "Hestia::TransformHierarchy": {}
-    scripts:
-      - { guid: feb7a48d-7059-4edb-9dd3-646b29b6f37c, localId: 0 }
+      "Hestia::Layer":
+        "value": 0
+      "Hestia::Name":
+        "value": "Camera"
+      "Hestia::Transform":
+        "position": [4.4e+02,2.75e+02,-8.2e+02]
+        "rotation": [1.3885420560836792e-01,-2.4125058948993683e-01,3.490012511610985e-02,9.598435759544373e-01]
+        "scale": [1e+00,1e+00,1e+00]
   - id: 2
     active: true
+    scripts:
+      - guid: feb7a48d-7059-4edb-9dd3-646b29b6f37c
+        localId: 0
     components:
-      "Hestia::Name": { value: "Camera" }
-      "Hestia::Tag": {}
-      "Hestia::Layer": {}
-      "Hestia::Transform":
-        position: [440.0, 275.0, -820.0]
-        rotation: [0.138854212, -0.241250590, 0.034900126, 0.959843551]
+      "Hestia::Tag":
+        "value": ""
       "Hestia::TransformCache": {}
       "Hestia::TransformHierarchy": {}
-      "Hestia::CameraComponent": {}
+      "Hestia::Layer":
+        "value": 0
+      "Hestia::Name":
+        "value": "Debug Cube Generator"
+      "Hestia::Transform":
+        "position": [0e+00,0e+00,0e+00]
+        "rotation": [0e+00,0e+00,0e+00,1e+00]
+        "scale": [1e+00,1e+00,1e+00]

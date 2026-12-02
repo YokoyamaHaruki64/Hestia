@@ -501,13 +501,13 @@ namespace Hestia
         return true;
     }
 
-    bool ECSWorld::SetTag(EntityHandle handle, uint32_t tag) noexcept
+    bool ECSWorld::SetTag(EntityHandle handle, std::string_view tag)
     {
         const Entity* entity = GetEntity(handle);
         if (entity == nullptr || entity->IsDestroy())
             return false;
 
-        GetComponent<Tag>(handle)->m_value = tag;
+        GetComponent<Tag>(handle)->m_value.assign(tag);
         return true;
     }
 
@@ -536,10 +536,11 @@ namespace Hestia
         return {};
     }
 
-    EntitySearchResult ECSWorld::FindEntitiesByTag(uint32_t tag)
+    EntitySearchResult ECSWorld::FindEntitiesByTag(std::string_view tag)
     {
+        // 空文字列は未設定なので、タグとの一致対象から外す
         ClearEntitySearchResults();
-        if (m_isApplyingChanges || !m_isInitialized)
+        if (tag.empty() || m_isApplyingChanges || !m_isInitialized)
             return {};
 
         // 一度の走査で一致した Handle を再利用可能な作業配列に集める

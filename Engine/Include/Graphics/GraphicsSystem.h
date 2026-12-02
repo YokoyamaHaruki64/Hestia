@@ -17,6 +17,7 @@
 #include <cstddef>
 #include <memory>
 #include "Utility/Include/WindowsHeaders.h"
+#include "Utility/Include/Math/Vector2.h"
 
 
 namespace Hestia
@@ -45,9 +46,16 @@ namespace Hestia
         static Matrix4x4_SIMD GetView();
 
         /// @brief 次の Render が使用する行ベクトル用 Projection を値で取得する
-        /// @note Camera導入までの暫定取得口（スタブ）
-        /// @return 初期化済み: 保持中のProjection / 未初期化: 単位行列
+        /// @return 初期化済み: 描画サイズのアスペクト比を適用した Projection / 未初期化: 単位行列
         static Matrix4x4_SIMD GetProjection();
+
+        /// @brief 現在適用されているゲームの描画サイズをピクセルで返す
+        /// @return 未初期化時は {0, 0}
+        static Vector2 GetScreenSize();
+
+        /// @brief 描画記録の開始前に、正の整数ピクセルでゲーム描画先をリサイズする
+        /// @return 成功または変更なし: true / 未初期化・無効な寸法・再作成失敗: false
+        static bool ResizeScreen(Vector2 size);
 
         /// @brief Mesh の頂点 Stream と Index を GPU へ登録
         /// @param handle CPU Mesh と共有する Handle
@@ -82,7 +90,7 @@ namespace Hestia
         /// @param width ウィンドウの幅
         /// @param height ウィンドウの高さ
         /// @param editor Editor 構成で初期化から終了まで借用する Editor。省略時は Scene の描画だけを行う
-        /// @note 同じスレッドで初期化・資源登録・描画・終了する。Resize は未対応
+        /// @note 同じスレッドで初期化・資源登録・描画・終了する
         bool Initialize(HWND hWnd, int width, int height, Editor* editor = nullptr);
         void Finalize();
         void Render();
@@ -93,6 +101,7 @@ namespace Hestia
         std::vector<RenderData> m_renderQueue;
         Matrix4x4_SIMD m_view = Matrix4x4_SIMD::Identity();
         Matrix4x4_SIMD m_projection = Matrix4x4_SIMD::Identity();
+        Vector2 m_screenSize;
 
         std::unique_ptr<DX12Backend> m_DX12Backend;
     };

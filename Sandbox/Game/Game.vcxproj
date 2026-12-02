@@ -19,17 +19,17 @@
     </ProjectConfiguration>
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="Assets\Gameplay\DebugCubeGenerator.cpp" />
-    <ClCompile Include="Assets\Gameplay\RotateTransformScript.cpp" />
+    <ClCompile Include="..\Assets\Gameplay\DebugCubeGenerator.cpp" />
+    <ClCompile Include="..\Assets\Gameplay\RotateTransformScript.cpp" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="..\GameCore\GameCore.vcxproj">
+    <ProjectReference Include="..\..\GameCore\GameCore.vcxproj">
       <Project>{60BA309A-8AB3-44A8-9960-4F137CED39D2}</Project>
       <!-- Test の Game.lib を単体でリンクできるよう GameCore.lib の内容を取り込む -->
       <LinkLibraryDependencies>true</LinkLibraryDependencies>
       <UseLibraryDependencyInputs>false</UseLibraryDependencyInputs>
     </ProjectReference>
-    <ProjectReference Include="..\Utility\Utility.vcxproj">
+    <ProjectReference Include="..\..\Utility\Utility.vcxproj">
       <Project>{1cad1a6f-c175-4541-be2c-a87882b3a27d}</Project>
       <SetConfiguration>Configuration=$(HestiaLibraryConfiguration)</SetConfiguration>
     </ProjectReference>
@@ -56,18 +56,19 @@
   <ImportGroup Label="Shared">
   </ImportGroup>
   <PropertyGroup>
-    <GameRepositoryRoot>$(MSBuildProjectDirectory)</GameRepositoryRoot>
+    <GameRepositoryRoot>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '..'))</GameRepositoryRoot>
   </PropertyGroup>
   <ImportGroup Label="PropertySheets">
     <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
     <Import Project="$(HestiaRoot)Props\Hestia_Internal.props" />
   </ImportGroup>
   <ImportGroup Label="PropertySheets">
-    <Import Project="..\Props\GameScripts.props" />
+    <Import Project="$(HestiaRoot)Props\GameScripts.props" />
   </ImportGroup>
   <PropertyGroup Label="UserMacros" />
   <PropertyGroup>
     <TargetName>Game</TargetName>
+    <TargetName Condition="'$(Configuration)'=='Editor'">Game_raw</TargetName>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Test|x64'">
     <TargetExt>.lib</TargetExt>

@@ -14,6 +14,7 @@
     </ItemGroup>
     <Error Condition="!Exists('%(_HestiaSdkRequired.Identity)')" Text="%(_HestiaSdkRequired.Identity) が見つかりません。Hestia の $(Configuration)|$(Platform) を先にビルドしてください。" />
     <MakeDir Directories="$(GameAssetRoot)" />
-    <Copy SourceFiles="@(_HestiaSdkRuntime);@(_HestiaSdkSymbols)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(_HestiaSdkRuntime);@(_HestiaSdkSymbols)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true"
+      Condition="'$(HestiaEditorReload)' != 'true'" />
   </Target>
 </Project>
