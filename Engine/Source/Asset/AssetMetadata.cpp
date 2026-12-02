@@ -24,6 +24,7 @@
 #include <iterator>
 #include <objbase.h>
 #include <optional>
+#include <unordered_map>
 #include <unordered_set>
 
 #pragma comment(lib, "ole32.lib")
@@ -34,10 +35,7 @@ namespace Hestia
     {
         const std::unordered_map<std::string_view, AssetType> SUPPORTED_EXTENSIONS =
         {
-            { ".fbx", AssetType::Model },
-            { ".obj", AssetType::Model },
-            { ".gltf", AssetType::Model },
-            { ".glb", AssetType::Model },
+            { ".mesh", AssetType::Mesh },
             { ".png", AssetType::Texture },
             { ".matsh", AssetType::MaterialShader },
             { ".material", AssetType::Material },
@@ -54,7 +52,6 @@ namespace Hestia
             case AssetType::Texture: return "Texture";
             case AssetType::MaterialShader: return "MaterialShader";
             case AssetType::Material: return "Material";
-            case AssetType::Model: return "Model";
             case AssetType::Prefab: return "Prefab";
             case AssetType::Scene: return "Scene";
             case AssetType::Script: return "Script";
@@ -115,7 +112,7 @@ namespace Hestia
                 return MetaError(error, path, failure.m_message);
             }
 
-            // ファイル形式と共通項目を確認してから、モデル固有データを読む
+            // ファイル形式、型、GUID を確認する
             const auto root = tree.crootref();
             if (!root.is_map())
                 return MetaError(error, path, "Expected a YAML map");
@@ -143,40 +140,10 @@ namespace Hestia
                 !(info.m_guid = AssetMetadata::ParseGuid({ guid.val().str, guid.val().len })))
                 return MetaError(error, path, "Invalid or missing GUID");
 
-            if (info.m_type != AssetType::Model)
-                return true;
-
-            // モデルはSubAssetの割り当てを読み込む
-            const auto subAssets = root.find_child("subAssets");
-            const auto materials = root.find_child("materials");
-            const auto next = root.find_child("nextLocalId");
-            if (!subAssets.readable() && !materials.readable() && !next.readable())
-                return true;
-            if (!subAssets.readable() || !subAssets.is_map() || !next.readable() || !ReadId(next, info.m_nextLocalId))
-                return MetaError(error, path, "Expected subAssets and a positive nextLocalId");
-
-            std::unordered_set<uint32_t> ids;
-            // MeshとMaterialをまたいでIDの衝突を検出する
-            for (const auto& [group, entries] :
-                { std::pair{subAssets, &info.m_subAssets}, std::pair{materials, &info.m_materials} })
-            {
-                if (!group.readable())
-                    continue;
-                if (!group.is_map())
-                    return MetaError(error, path, "Expected a SubAsset map");
-                for (const auto node : group.children())
-                {
-                    uint32_t id = 0;
-                    const auto key = node.key();
-                    if (key.empty() || !ReadId(node, id) || id >= info.m_nextLocalId ||
-                        !ids.insert(id).second || !entries->emplace(std::string(key.str, key.len), id).second)
-                        return MetaError(error, path, "Invalid or duplicate SubAsset key or ID");
-                }
-            }
             return true;
         }
 
-        bool WriteFile(const std::filesystem::path& path, const AssetInfo& info, DWORD flags, std::string& error)
+        bool WriteFile(const std::filesystem::path& path, const AssetInfo& info, std::string& error)
         {
             ryml::Tree tree;
             auto root = tree.rootref();
@@ -184,34 +151,13 @@ namespace Hestia
             root["version"].save(1);
             root["type"].save(ryml::to_csubstr(TypeName(info.m_type)));
             root["guid"].save(ryml::to_csubstr(AssetMetadata::FormatGuid(info.m_guid)));
-            if (info.m_nextLocalId != 1 || !info.m_subAssets.empty())
-            {
-                root["nextLocalId"].save(info.m_nextLocalId);
-                for (const auto& [name, entries] :
-                    { std::pair{std::string_view("subAssets"), &info.m_subAssets},
-                      std::pair{std::string_view("materials"), &info.m_materials} })
-                {
-                    if (name == "materials" && entries->empty())
-                        continue;
-                    auto group = root[ryml::to_csubstr(name)];
-                    group |= ryml::MAP;
-                    for (const auto& [key, id] : *entries)
-                    {
-                        auto node = group.append_child();
-                        node.set_key(tree.to_arena(ryml::to_csubstr(key)));
-                        node.set_key_style(ryml::KEY_DQUO);
-                        node.save(id);
-                    }
-                }
-            }
-
-            // 元の割り当てを途中の書き込み失敗で失わないよう、一時ファイルから置き換える
+            // 全項目を書いてから新規 .meta を公開し、既存の GUID を上書きしない
             auto temporary = path;
             temporary += L"." + std::to_wstring(GetCurrentProcessId()) + L".tmp";
             std::ofstream file(temporary, std::ios::binary);
             file << ryml::emitrs_yaml<std::string>(tree);
             file.close();
-            if (file && MoveFileExW(temporary.c_str(), path.c_str(), flags))
+            if (file && MoveFileExW(temporary.c_str(), path.c_str(), 0))
                 return true;
 
             std::error_code ignored;
@@ -221,12 +167,10 @@ namespace Hestia
 
         bool CreateFileMetadata(const std::filesystem::path& path, AssetInfo& info, std::string& error)
         {
-            GUID guid{};
-            if (FAILED(CoCreateGuid(&guid)))
+            info.m_guid = AssetMetadata::GenerateGuid();
+            if (!info.m_guid)
                 return MetaError(error, path, "Could not generate GUID");
-
-            info.m_guid.m_words = std::bit_cast<decltype(info.m_guid.m_words)>(guid);
-            return WriteFile(path, info, 0, error);
+            return WriteFile(path, info, error);
         }
     }
 
@@ -270,33 +214,20 @@ namespace Hestia
         return true;
     }
 
-    bool AssetMetadata::Ensure(const std::filesystem::path& source, AssetInfo& info, std::string& error)
+    AssetGuid AssetMetadata::GenerateGuid()
     {
-        const auto type = SUPPORTED_EXTENSIONS.find(ToLowerAscii(PathToUtf8(source.extension())));
-        if (type == SUPPORTED_EXTENSIONS.end())
-            return MetaError(error, source, "Unsupported asset extension");
-
-        std::error_code status;
-        if (!std::filesystem::is_regular_file(source, status))
-            return MetaError(error, source, "Asset source is missing");
-
-        const auto path = MetadataPath(source);
-        const bool exists = std::filesystem::exists(path, status);
-        if (status)
-            return MetaError(error, path, status.message());
-
-        AssetInfo metadata;
-        metadata.m_type = type->second;
-        if (!(exists ? ReadFile(path, metadata, error) : CreateFileMetadata(path, metadata, error)))
-            return false;
-
-        info = std::move(metadata);
-        return true;
+        GUID guid{};
+        if (FAILED(CoCreateGuid(&guid)))
+            return {};
+        return { std::bit_cast<decltype(AssetGuid::m_words)>(guid) };
     }
 
-    bool AssetMetadata::SaveModel(const std::filesystem::path& source, const AssetInfo& info, std::string& error)
+    bool AssetMetadata::Write(const std::filesystem::path& source, const AssetInfo& info, std::string& error)
     {
-        return WriteFile(MetadataPath(source), info, MOVEFILE_REPLACE_EXISTING, error);
+        const auto type = SUPPORTED_EXTENSIONS.find(ToLowerAscii(PathToUtf8(source.extension())));
+        if (type == SUPPORTED_EXTENSIONS.end() || type->second != info.m_type || !info.m_guid)
+            return MetaError(error, source, "Invalid Asset type or GUID");
+        return WriteFile(MetadataPath(source), info, error);
     }
 
     bool AssetMetadata::Scan(const std::filesystem::path& root, std::span<const std::string_view> extensions,
@@ -338,7 +269,7 @@ namespace Hestia
                 auto source = path;
                 source.replace_extension();
                 const auto sourceExtension = ToLowerAscii(PathToUtf8(source.extension()));
-                if (!isSelected(sourceExtension))
+                if (!SUPPORTED_EXTENSIONS.contains(sourceExtension) || !isSelected(sourceExtension))
                     continue;
                 const bool exists = std::filesystem::exists(source, status);
                 if (status)
@@ -369,9 +300,10 @@ namespace Hestia
                     return MetaError(error, path, std::format("Duplicate GUID also used by '{}'",
                         PathToUtf8(root / PathFromUtf8(existing->second))));
             }
-            else if (!createMissingMetadata)
+            else if (!createMissingMetadata || info.m_type == AssetType::Mesh ||
+                info.m_type == AssetType::Material || info.m_type == AssetType::Prefab)
             {
-                return MetaError(error, meta, "Required SDK metadata is missing");
+                return MetaError(error, meta, "Required Asset metadata is missing");
             }
 
             scanned.push_back(std::move(info));

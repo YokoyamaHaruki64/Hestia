@@ -43,14 +43,6 @@ namespace Hestia
             return result.ec == std::errc{} && result.ptr == end;
         }
 
-        template<class T>
-        bool ReadNumber(ryml::ConstNodeRef node, T& value)
-        {
-            if (!node.readable() || !node.has_val())
-                return false;
-
-            return ReadNumber(View(node.val()), value);
-        }
     }
 
     std::optional<ryml::Tree> YamlReader::Read(const std::filesystem::path& path, std::string& error)
@@ -127,7 +119,7 @@ namespace Hestia
         if (!node.readable())
             return std::nullopt;
 
-        // 配列とAssetRefはYAMLの構造で区別する
+        // GUID は YAML の map で文字列と区別する
         if (node.is_seq())
         {
             SerializedValue::Array items;
@@ -144,21 +136,17 @@ namespace Hestia
         if (node.is_map())
         {
             const auto guid = node.find_child("guid");
-            AssetRef ref;
-
-            if (node.num_children() != 2 ||
-                !guid.readable() ||
-                !guid.has_val() ||
-                !(ref.m_guid = AssetMetadata::ParseGuid(View(guid.val()))) ||   // GUID文字列をAssetGuidへ変換する
-                !ReadNumber(node.find_child("localId"), ref.m_localId))
+            if (node.num_children() != 1 || !guid.readable() || !guid.has_val())
                 return std::nullopt;
-            return SerializedValue{ ref };
+
+            const auto ref = AssetMetadata::ParseGuid(View(guid.val()));
+            return ref ? std::optional{ SerializedValue{ ref } } : std::nullopt;
         }
 
         if (!node.has_val())
             return std::nullopt;
         if (node.val_is_null())
-            return SerializedValue{ AssetRef{} };
+            return SerializedValue{ AssetGuid{} };
 
         const auto text = View(node.val());
         if (node.is_val_quoted())
@@ -203,17 +191,16 @@ namespace Hestia
             void operator()(int64_t item) { m_node.save(item); }
             void operator()(uint64_t item) { m_node.save(item); }
 
-            void operator()(const AssetRef& item)
+            void operator()(const AssetGuid& item)
             {
-                if (!item.m_guid)
+                if (!item)
                 {
                     m_node.set_val("null");
                     return;
                 }
 
                 m_node |= ryml::MAP | ryml::FLOW_SL;
-                m_node["guid"].save(ryml::to_csubstr(AssetMetadata::FormatGuid(item.m_guid)));
-                m_node["localId"].save(item.m_localId);
+                m_node["guid"].save(ryml::to_csubstr(AssetMetadata::FormatGuid(item)));
             }
 
             void operator()(double item)

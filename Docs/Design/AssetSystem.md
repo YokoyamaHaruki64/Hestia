@@ -13,7 +13,7 @@ AssetSystemはAssetDBと型別Loader・Storageを所有し、ファイル由来�
 | `AssetStorage<T>` | CPU Assetを所有し、ロード済みの実体をIndexとGenerationで解決する |
 | `GraphicsSystem` | Graphics側のGPU資源を管理し、CPU Assetと同じ型付きHandleで対応させる |
 
-AssetSystemは初期化時にAssetルートをAssetDBへ渡す。ファイル由来のAssetは `Load<T>(path)` または `Load<T>(AssetRef)` で取得する。どちらも同じ `AssetRef` に解決し、キャッシュにあれば同じHandleを返す。キャッシュになければ元ファイルから読み込む。個別Unloadは後続作業とする。
+AssetSystemは初期化時にAssetルートをAssetDBへ渡す。ファイル由来のAssetは `Load<T>(path)` または `Load<T>(AssetGuid)` で取得する。どちらも同じ `AssetGuid` に解決し、キャッシュにあれば同じHandleを返す。キャッシュになければ正規Assetのファイルから読み込む。個別Unloadは後続作業とする。
 
 ## YAML Asset の保存
 
@@ -21,7 +21,7 @@ Material、Scene、Prefab の保存は `AssetSystem::Save` に揃える。保存
 
 | 対象 | `Save` に渡すデータ | 元ファイルのパス |
 | --- | --- | --- |
-| [Material](Asset/MaterialSerialization.md#書き出し) | `AssetHandle<Material>` と任意の保存先 | Handle の `AssetRef` が単独の `.material` を指す場合に AssetDB で解決する |
+| [Material](Asset/MaterialSerialization.md#書き出し) | `AssetHandle<Material>` と任意の保存先 | Handle の `AssetGuid` が単独の `.material` を指す場合に AssetDB で解決する |
 | [Scene](Serialize/SceneSerialization.md#worldからの保存) | 複数ルートの `SerializedEntity` と任意の保存先 | 現在の Scene に上書きする場合は `SceneSystem` が解決して渡す |
 | [Prefab](Serialize/ComponentSerialization.md#スナップショットの取得と保存) | ルートの `SerializedEntity`、Prefab 名、任意の保存先 | 元の Prefab を編集する呼び出し側が解決して渡す |
 
@@ -42,7 +42,7 @@ Material、Scene、Prefab の保存は `AssetSystem::Save` に揃える。保存
 
 ## 組み込みMesh
 
-組み込みMeshは、それぞれに一度発行してコードに固定したGUIDと `localId: 0` を持つ。名前指定の `Load<Mesh>` は名前を固定の `AssetRef` に解決する。永続参照からのロードと同じ経路を使い、初回に生成して型別Storageへ登録する。以後はどちらの指定でも同じHandleを返す。次の名前は組み込みMesh用に予約し、手動登録では拒否する。
+組み込みMeshは、それぞれに一度発行してコードに固定したGUIDを持つ。名前指定の `Load<Mesh>` は名前を固定の `AssetGuid` に解決する。永続参照からのロードと同じ経路を使い、初回に生成して型別Storageへ登録する。以後はどちらの指定でも同じHandleを返す。次の名前は組み込みMesh用に予約し、手動登録では拒否する。
 
 | 名前 | 形状 |
 | --- | --- |
@@ -53,4 +53,4 @@ Material、Scene、Prefab の保存は `AssetSystem::Save` に揃える。保存
 
 生成関数は形状ごとに分け、位置・Indexと任意Streamを通常のMesh登録検証へ通す。Mesh登録後はGraphicsへGPU Uploadを依頼する。Uploadが失敗した場合はログを出してCPU AssetとHandleを保持し、GPU Meshを解決できない描画要求はGraphics側で処理する。
 
-Scene・Prefabの `MeshRenderer` は既存の `AssetRef` 形式で組み込みMeshを保存する。GUIDは形状の修正後も維持する。名前、GUID、生成関数はAssetSystem内の同じテーブルに置く。 [組み込みMeshの定義](../../Engine/Source/Asset/AssetSystem.cpp)
+Scene・Prefabの `MeshRenderer` はGUIDで組み込みMeshを保存する。GUIDは形状の修正後も維持する。名前、GUID、生成関数はAssetSystem内の同じテーブルに置く。 [組み込みMeshの定義](../../Engine/Source/Asset/AssetSystem.cpp)

@@ -83,9 +83,12 @@ namespace Hestia
             {
                 ImGui::TextUnformatted(item.data(), item.data() + item.size());
             }
-            void operator()(const AssetRef& item) const
+            void operator()(const AssetGuid& item) const
             {
-                ImGui::Text("%s:%u", AssetMetadata::FormatGuid(item.m_guid).c_str(), item.m_localId);
+                if (item)
+                    ImGui::TextUnformatted(AssetMetadata::FormatGuid(item).c_str());
+                else
+                    ImGui::TextUnformatted("None");
             }
             void operator()(const SerializedValue::Array& items) const
             {
@@ -131,7 +134,7 @@ namespace Hestia
                 return ImGui::InputText("##Value", item.data(), item.capacity() + 1,
                     INPUT_FLAGS | ImGuiInputTextFlags_CallbackResize, ResizeText, &item);
             }
-            bool operator()(const AssetRef& item) const
+            bool operator()(const AssetGuid& item) const
             {
                 DrawReadOnlyValueVisitor{}(item);
                 return false;

@@ -24,6 +24,7 @@
 #include "Utility/Include/StringUtils.h"
 
 #if HESTIA_EDITOR
+#include "Asset/ModelImporter.h"
 #include <shlobj.h>
 #include <wrl/client.h>
 
@@ -59,6 +60,7 @@ namespace Hestia
 
 #if HESTIA_EDITOR
         constexpr const wchar_t* SCENE_EXTENSIONS[] = { L"scene" };
+        constexpr const wchar_t* MODEL_EXTENSIONS[] = { L"fbx", L"obj", L"gltf", L"glb" };
 
         std::filesystem::path FindEditorMSBuild()
         {
@@ -370,6 +372,20 @@ namespace Hestia
         }, this);
         if (!openRegistered || !saveRegistered || !saveAsRegistered)
             Logger::Warning("Could not register Scene menu items");
+
+        const bool importRegistered = m_applicationAPI.RegisterMenuItem("File/Import Model...", [](void* context)
+        {
+            const auto engine = static_cast<Engine*>(context);
+            if (!engine->CanEditScene())
+                return;
+            auto& database = engine->m_assets.GetDatabase();
+            const auto path = ShowFileDialog(engine->m_applicationAPI.GetWindowHandle(), CLSID_FileOpenDialog,
+                database.SourcePath("."), MODEL_EXTENSIONS);
+            if (!path.empty())
+                ModelImporter::Import(database.SourcePath(path), database);
+        }, this);
+        if (!importRegistered)
+            Logger::Warning("Could not register Import Model menu item");
 #endif
         return true;
     }

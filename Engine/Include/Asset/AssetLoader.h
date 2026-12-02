@@ -29,16 +29,22 @@ namespace Hestia
     template<class T>
     class AssetLoader;
 
-    /// @brief モデルをPrefabと個別Meshへ変換する
+    /// @brief 独立した .mesh を復元する
+    template<>
+    class AssetLoader<Mesh>
+    {
+    public:
+        /// @brief Mesh ファイルを読み、CPU Asset を登録する
+        AssetHandle<Mesh> Load(const AssetGuid& guid, const std::filesystem::path& path);
+    };
+
+    /// @brief 保存済み Prefab を復元する
     template<>
     class AssetLoader<Prefab>
     {
     public:
-        /// @brief 同じファイルに属するPrefabとMeshを一度に登録する
+        /// @brief 保存済み Prefab を読み込み、登録する
         AssetHandle<Prefab> Load(const AssetInfo& info, const AssetDB& database);
-
-        /// @brief 保存済みPrefabを読み込み、主Assetとして登録する
-        AssetHandle<Prefab> LoadYaml(const AssetInfo& info, const AssetDB& database);
     };
 
     /// @brief Texture Asset のデコードと GPU Upload 境界。
@@ -53,7 +59,7 @@ namespace Hestia
         /// @param path 画像ファイルへの Path。
         /// @return CPU 登録済み Handle。読込または登録失敗時は無効 Handle。
         /// @note GPU Upload 失敗時も CPU Asset を保持し、有効 Handle を返す。
-        AssetHandle<Texture> Load(const AssetRef& ref, std::string_view path);
+        AssetHandle<Texture> Load(const AssetGuid& ref, std::string_view path);
 
     private:
         GraphicsSystem* m_graphics = nullptr;
@@ -69,7 +75,7 @@ namespace Hestia
         /// @param path .matsh ファイルへの UTF-8 パス。
         /// @param builtinRoot 共有 HLSL を検索する SDK Asset ルート
         /// @return CPU Asset の Handle。読込、解析、コンパイル、登録失敗時は無効。
-        AssetHandle<MaterialShader> Load(const AssetRef& ref, std::string_view path,
+        AssetHandle<MaterialShader> Load(const AssetGuid& ref, std::string_view path,
             const std::filesystem::path& builtinRoot = {});
     };
 
@@ -82,7 +88,7 @@ namespace Hestia
         /// @param ref 登録するAssetの永続参照
         /// @param path .materialファイルへのUTF-8パス
         /// @return ロード済みHandle。構文・参照・値の検証に失敗した場合は無効Handle
-        AssetHandle<Material> Load(const AssetRef& ref, std::string_view path);
+        AssetHandle<Material> Load(const AssetGuid& ref, std::string_view path);
     };
 }
 

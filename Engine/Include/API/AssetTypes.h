@@ -24,7 +24,7 @@ namespace Hestia
     class Material;
     struct Prefab;
 
-    /// @brief 元Assetファイルの永続ID
+    /// @brief 正規 Asset ファイルの永続 ID
     struct AssetGuid
     {
         std::array<uint64_t, 2> m_words{};
@@ -37,22 +37,6 @@ namespace Hestia
             {
                 return std::hash<uint64_t>{}(guid.m_words[0]) ^
                     (std::hash<uint64_t>{}(guid.m_words[1]) >> 1);
-            }
-        };
-    };
-
-    /// @brief 主Assetを0、SubAssetを正のIDで指定する永続参照
-    struct AssetRef
-    {
-        AssetGuid m_guid;
-        uint32_t m_localId = 0;
-        bool operator==(const AssetRef&) const = default;
-
-        struct Hash
-        {
-            size_t operator()(const AssetRef& ref) const noexcept
-            {
-                return AssetGuid::Hash{}(ref.m_guid) ^ std::hash<uint32_t>{}(ref.m_localId);
             }
         };
     };

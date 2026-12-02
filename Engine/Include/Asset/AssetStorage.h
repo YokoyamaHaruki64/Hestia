@@ -59,22 +59,22 @@ namespace Hestia
         }
 
         /// @brief 永続参照からロード済みHandleを検索する
-        AssetHandle<T> Find(const AssetRef& ref) const
+        AssetHandle<T> Find(const AssetGuid& ref) const
         {
             const auto found = m_refToHandle.find(ref);
             return found == m_refToHandle.end() ? AssetHandle<T>{} : found->second;
         }
 
         /// @brief Loaderが解決した永続参照でCPU Assetを登録する
-        AssetHandle<T> Register(const AssetRef& ref, std::unique_ptr<T> asset)
+        AssetHandle<T> Register(const AssetGuid& ref, std::unique_ptr<T> asset)
         {
             return RegisterSlot(m_refToHandle, ref, std::move(asset), ref);
         }
 
         /// @brief 保存時に使う永続参照を取得する。名前登録のAssetは空
-        AssetRef GetReference(AssetHandle<T> handle) const
+        AssetGuid GetReference(AssetHandle<T> handle) const
         {
-            return Get(handle) != nullptr ? m_slots[handle.m_index].m_ref : AssetRef{};
+            return Get(handle) != nullptr ? m_slots[handle.m_index].m_ref : AssetGuid{};
         }
 
         /// @brief 名前登録したAssetの索引名を保存時に取得する
@@ -141,11 +141,11 @@ namespace Hestia
         {
             std::unique_ptr<T> m_asset;
             uint32_t m_generation = 1;
-            AssetRef m_ref;
+            AssetGuid m_ref;
         };
 
         template<class Map, class Key>
-        AssetHandle<T> RegisterSlot(Map& index, Key key, std::unique_ptr<T> asset, const AssetRef& ref)
+        AssetHandle<T> RegisterSlot(Map& index, Key key, std::unique_ptr<T> asset, const AssetGuid& ref)
         {
             if (!asset || m_slots.size() >= static_cast<std::size_t>(UINT32_MAX))
                 return {};
@@ -161,7 +161,7 @@ namespace Hestia
 
         std::vector<Slot> m_slots;
         std::unordered_map<std::string, AssetHandle<T>> m_nameToHandle;
-        std::unordered_map<AssetRef, AssetHandle<T>, AssetRef::Hash> m_refToHandle;
+        std::unordered_map<AssetGuid, AssetHandle<T>, AssetGuid::Hash> m_refToHandle;
     };
 }
 

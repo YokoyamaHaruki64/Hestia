@@ -1,4 +1,4 @@
-# Componentのシリアライズ
+﻿# Componentのシリアライズ
 
 PrefabはEntityの親子関係、各EntityのComponent構成、復元するフィールドの値をYAMLに保存する。Prefabの初版はComponentを対象とする。SceneはこのComponent保存の仕組みを共有し、複数ルート、Active状態、Scriptの型参照を扱う。 [ECSの設計](../ECS.md) ・ [Sceneの保存・読み込み](SceneSerialization.md)
 
@@ -41,14 +41,14 @@ Inspector での扱いは末尾の引数で指定できる。`InspectorFieldMode
 - 表示やYAML出力ではRegistryのフィールド宣言順にキーを引く。スナップショットは名前と値を所有し、ChunkやRegistryへの参照を持たない。
 - `Prefab` は `AssetHandle<Prefab>`、名前、ルートの `SerializedEntity` を持つ。YAMLから読み込んだPrefabと、モデルImporterが生成するPrefabは既存の `AssetStorage<Prefab>` に登録する。
 
-`SerializedValue` は真偽値、符号付き・符号なし64bit整数、`double`、文字列、値の配列、`AssetRef` を保持する。フィールドの読み出し関数は、登録時に分かっているC++の型に応じて、メンバまたはGetterの値を直接変換する。
+`SerializedValue` は真偽値、符号付き・符号なし64bit整数、`double`、文字列、値の配列、`AssetGuid` を保持する。フィールドの読み出し関数は、登録時に分かっているC++の型に応じて、メンバまたはGetterの値を直接変換する。
 
 | C++の型                                    | 保存する値                          |
 | ---------------------------------------- | ------------------------------ |
 | `bool`、整数、`float`、`double`、`std::string` | 対応するスカラー                       |
 | `Vector3`、`Quaternion`                   | `[x, y, z]`、`[x, y, z, w]` の配列 |
 | `std::vector<T>`                         | 各要素を同じ規則で変換した配列。空なら `[]`       |
-| `AssetRef`                               | `{guid, localId}`。未設定は `null`  |
+| `AssetGuid`                               | `{guid}`。未設定は `null`  |
 
 未対応型の登録はコンパイル時にエラーにする。入れ子の構造体は、保存フィールドを宣言した型をキー付きのマップへ再帰変換する形で後から追加する。
 
@@ -109,11 +109,11 @@ entities:
 
 Prefab内の `id` は配列の添字と独立した、一意な正の整数とする。子Entityの `parent` は同じPrefab内の `id` を参照し、唯一のルートは `parent` を省略する。保存する値はNameやLocal TRSなどの初期値で、行列キャッシュ、dirtyフラグ、実行時Handleやポインタは生成時に組み直す。
 
-Asset参照は `{guid, localId}` で保存し、復元時に型付きHandleへ解決する。ここでの `localId` は元Assetファイル内のIDを表す。 [AssetDBの設計](../Asset/AssetDB.md#asset参照とクラスの責務)
+Asset参照は `{guid}` で保存し、復元時に型付きHandleへ解決する。[AssetDBの設計](../Asset/AssetDB.md#asset参照とクラスの責務)
 
 ## 読み込み
 
-`.prefab` はAssetDBに `type: Prefab` として登録し、`Assets::Load<Prefab>(path)` または `AssetRef` で取得する。LoaderはYAMLの `entities` の各行を `SerializedEntity` に変換し、一時的に `id → SerializedEntity` と `親ID → 子IDの一覧` を作る。
+`.prefab` はAssetDBに `type: Prefab` として登録し、`Assets::Load<Prefab>(path)` または `AssetGuid` で取得する。LoaderはYAMLの `entities` の各行を `SerializedEntity` に変換し、一時的に `id → SerializedEntity` と `親ID → 子IDの一覧` を作る。
 
 ルートから子IDをたどり、各 `SerializedEntity` を親の `m_children` に移して `Prefab` を構築する。ファイル内IDはこの組み立てに使い、完成したツリーの親子関係は `m_children` で表す。この処理はWorldのEntity生成から独立している。YAMLや親子関係が不正な場合、またはComponent名・フィールド名・値がRegistryの宣言と合わない場合は、ファイルパスと理由をログに出し、無効Handleを返す。
 

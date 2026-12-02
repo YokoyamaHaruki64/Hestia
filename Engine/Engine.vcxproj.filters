@@ -137,6 +137,9 @@
     <ClCompile Include="Source\Asset\MeshLoader.cpp">
       <Filter>_Source\Asset</Filter>
     </ClCompile>
+    <ClCompile Include="Source\Asset\ModelImporter.cpp">
+      <Filter>_Source\Asset</Filter>
+    </ClCompile>
     <ClCompile Include="Source\Asset\AssetSystem.cpp">
       <Filter>_Source\Asset</Filter>
     </ClCompile>
@@ -362,6 +365,9 @@
       <Filter>_Include\Asset</Filter>
     </ClInclude>
     <ClInclude Include="Include\Asset\AssetLoader.h">
+      <Filter>_Include\Asset</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\Asset\ModelImporter.h">
       <Filter>_Include\Asset</Filter>
     </ClInclude>
     <ClInclude Include="Include\Asset\AssetSystem.h">

@@ -13,11 +13,15 @@
 #ifndef _SERIALIZER_H_
 #define _SERIALIZER_H_
 
+#include <filesystem>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string_view>
+#include <utility>
 
 #include "RapidYaml/rapidyaml.hpp"
+#include "Serialize/SerializedEntity.h"
 
 namespace Hestia
 {
@@ -27,6 +31,13 @@ namespace Hestia
 
     template<class T>
     struct Serializer;
+
+    template<>
+    struct Serializer<Mesh>
+    {
+        static std::unique_ptr<Mesh> Read(const std::filesystem::path& path);
+        static bool Write(const Mesh& mesh, const std::filesystem::path& path);
+    };
 
     /// @brief ルートと子孫をPrefab形式へ変換する
     template<>
@@ -57,6 +68,8 @@ namespace Hestia
         /// @param material 保存するMaterial
         /// @return 変換成功時はTree、解決できない参照や不正な値があればstd::nullopt
         static std::optional<ryml::Tree> Serialize(const Material& material);
+        static std::optional<ryml::Tree> Serialize(const AssetGuid& shader,
+            std::span<const std::pair<std::string_view, SerializedValue>> properties);
     };
 }
 

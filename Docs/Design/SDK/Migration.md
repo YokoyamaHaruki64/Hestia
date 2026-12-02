@@ -35,7 +35,7 @@ Hestia のビルドは [検証バッチ](../../../Tools/Verify/README.md)、C++ 
 ## 4. LEIR 本体を移す
 
 1. ゲーム固有の Script、Scene、Prefab、モデル、Material、Shader と、それぞれが必要とする関連ファイルを LEIR の `Assets/` へ移す。初回の単一ルートで必要な共通 Shader なども、実行時の参照を解決できる位置に揃える。
-2. 各アセットと `.meta` を一組として扱い、相対ディレクトリ、GUID、モデルの SubAsset ID を維持する。Hestia 側に残る Sandbox とテストの参照を確認してから、移管済みのゲーム固有ファイルを Hestia 側の管理から外す。旧配置を参照する設計書・実装仕様書のリンクも移行時に確認する。
+2. 各アセットと `.meta` を一組として扱い、相対ディレクトリとGUID を維持する。Hestia 側に残る Sandbox とテストの参照を確認してから、移管済みのゲーム固有ファイルを Hestia 側の管理から外す。旧配置を参照する設計書・実装仕様書のリンクも移行時に確認する。
 3. 開発時の LEIR の `FieldGenerator` は、`HESTIA_GAME_REPOSITORY_ROOT` に `Assets` を結合してフィールドの JSON を開く。モデルは `World::Instantiate` で Prefab として展開し、ルートに配置 TRS を設定する。子をたどって展開済みの MeshRenderer を取得し、既存のスロット対応で配置ごとの Material を設定する。主要 Scene の復元、Script の実行、モデル・Material・Shader の解決を確認する。 [SDK の設計](Design.md#ゲームと-sdk-のアセットルート) ・ [Transform](../Transform.md)
 
 分割と LEIR 本体の動作を確認した後に、ビルド構成と共通 props の再編を進める。

@@ -108,10 +108,16 @@ namespace Hestia
         if (const auto* existing = FindByPath(path))
             return !existing->m_builtin;
 
-        // メタデータを確定し、GUIDとパスの両方で引ける状態にする
+        // 書き出し時に確定した .meta を読み、同じ GUID で索引に追加する
         AssetInfo info;
         std::string error;
-        if (!AssetMetadata::Ensure(source, info, error))
+        std::error_code status;
+        if (!std::filesystem::is_regular_file(source, status))
+        {
+            Logger::Error("AssetDB source file is missing: " + path);
+            return false;
+        }
+        if (!AssetMetadata::Read(source, info, error))
         {
             Logger::Error("AssetDB " + error);
             return false;
@@ -129,22 +135,4 @@ namespace Hestia
         return true;
     }
 
-    bool AssetDB::SaveModelMeta(const AssetInfo& previous, const AssetInfo& updated) const
-    {
-        if (previous.m_subAssets == updated.m_subAssets && previous.m_materials == updated.m_materials)
-            return true;
-
-        if (previous.m_builtin)
-        {
-            Logger::Error("AssetDB cannot update SDK model metadata: " + SourcePath(previous));
-            return false;
-        }
-
-        std::string error;
-        if (AssetMetadata::SaveModel(PathFromUtf8(SourcePath(updated)), updated, error))
-            return true;
-
-        Logger::Error("AssetDB " + error);
-        return false;
-    }
 }

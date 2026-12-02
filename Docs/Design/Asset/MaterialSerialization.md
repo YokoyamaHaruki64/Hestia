@@ -6,15 +6,15 @@
 
 ## 既存の Material との関係
 
-モデルから生成した Material は、モデルの GUID と正の `localId` で参照できる。プログラムが名前で登録した Material は、単独のファイルに保存した時点で永続参照を作る。単独 Material の読み込みは既存の AssetSystem のロード経路に加える。 [モデルの Material](MeshLoader.md#materialの共有)
+モデルから生成した Material も自身の .material と .meta を持ち、パスまたは個別のGUIDから読み込める。名前で登録した Material は、新規ファイルに保存した時点で永続参照を発行する。 [モデルの Material](ModelImportProposal.md#モデルのインポート)
 
 ## ファイル形式
 
-`.material` の隣に `.material.meta` を置き、型を `Material`、ファイル本体の `localId` を `0` とする。Material 自身の GUID は既存のメタデータ管理に従う。移動や改名では `.meta` も一緒に移す。 [Asset メタデータ](MetaTool.md)
+`.material` の隣に `.material.meta` を置き、型を `Material`とする。Material 自身の GUID は既存のメタデータ管理に従う。移動や改名では `.meta` も一緒に移す。 [Asset メタデータ](MetaTool.md)
 
 ```yaml
-version: 1
-shader: { guid: 1aab739d-1d62-4041-b04b-f208997c1df9, localId: 0 }
+version: 2
+shader: { guid: 1aab739d-1d62-4041-b04b-f208997c1df9 }
 properties:
   _BaseColor: [0.65, 0.30, 0.12, 1.0]
   _Metallic: 0.2
@@ -23,8 +23,8 @@ properties:
 
 | 項目 | 契約 |
 | --- | --- |
-| `version` | 必須。初版は `1` |
-| `shader` | 必須。MaterialShader の `AssetRef`。空でない GUID と `localId: 0` を指定する |
+| `version` | 必須。現行は `2` |
+| `shader` | 必須。MaterialShader の `AssetGuid`。空でないGUIDを指定する |
 | `properties` | Property 名をキーとするマップ。省略または空なら Shader の既定値を使う |
 
 型は参照先の `MaterialPropertyDesc` から取得する。保存に使う識別子は Property の宣言名で、Shader 内の順序が変わっても同じ名前で解決する。ファイルに持つのは CPU 側の論理値と Asset 参照。CBuffer、GPU 配置、描画ごとの InstanceColor は対応する実行時データから作る。
@@ -35,16 +35,16 @@ properties:
 | `Vector2` / `Vector3` / `Vector4` | 成分順の 2・3・4 要素の配列 |
 | `Color` | `[r, g, b, a]`。Material が保持する成分をそのまま使う |
 | `Matrix3x3` / `Matrix4x4` | CPU 側の行を順に並べた入れ子の配列。各行は 3・4 要素 |
-| Texture | Texture の `{guid, localId: 0}`。明示的な未設定は `null` とし、既存の白 Texture フォールバックを使う |
+| Texture | Texture の `{guid}`。明示的な未設定は `null` とし、既存の白 Texture フォールバックを使う |
 
 ## 読み込み
 
-1. `AssetDB` と MetaTool の共通拡張子表に `.material` を追加する。相対パスと `AssetRef` の両方を既存の `AssetSystem::Load<Material>()` で受け、同じ `AssetStorage<Material>` を引く。
-2. 単独 Material の参照は `AssetLoader<Material>` に渡す。YAML の版と構造を確認し、`AssetSystem::Load<MaterialShader>(ref)` で Shader を解決する。モデルの GUID と正の `localId` は既存のモデルインポート経路で解決する。
+1. `AssetDB` と MetaTool の共通拡張子表に `.material` を追加する。相対パスと `AssetGuid` の両方を既存の `AssetSystem::Load<Material>()` で受け、同じ `AssetStorage<Material>` を引く。
+2. 単独 Material の参照は `AssetLoader<Material>` に渡す。YAML の版と構造を確認し、`AssetSystem::Load<MaterialShader>(ref)` で Shader を解決する。
 3. Shader の Property 定義を使って YAML を型付き値に変換し、Texture 参照も解決する。新しい Material に `SetShader()` で既定値を設定し、指定された値を既存の Setter と同じ経路で適用する。
 4. 全項目が検証・適用できたら `RegisterFromLoader()` で登録する。Scene や Prefab から同じ参照を解決すると、同じ Handle と Material 実体を共有する。
 
-未知の版・Property 名、キーの重複、型や要素数の不一致、解決できない Shader・Texture は読み込みエラーとする。ログには `.material` のパスと該当するキーまたは参照を出す。エラー時は無効 Handle を返し、途中の Material は登録しない。Scene 展開中の失敗は既存の復元エラー経路へ伝える。
+未知の版・Property 名、キーの重複、型や要素数の不一致、解決できない Shader・Texture は読み込みエラーとする。ログには `.material` のパスと該当するキーまたは参照を出す。エラー時は無効 Handle を返し、途中の Material は登録しない。Scene・Prefab の復元では該当 Slot を未設定とし、描画時に組み込みの MissingMaterial を使う。
 
 ## 書き出し
 
@@ -52,7 +52,7 @@ properties:
 
 初版の推奨は **Shader 既定値との差分だけを書き出す**方式。Shader の宣言順に Property を調べ、既定値と異なる論理値を出力する。これなら現在の Material に上書き済みフラグを増やさず、書き出したファイルでも既定値の更新を継承できる。既定値と同じ値を明示して保存した場合も、再書き出し後は既定値の変更を継承する。Texture の未設定も、既定値に Texture がある場合は `null` として差分に残す。
 
-指定先は、対象 Material 自身の既存ファイルか、新規パスとする。パスを省略した場合は単独の `.material` を AssetDB から解決して上書きする。名前登録した Material やモデルの SubAsset を保存先の指定なしでファイル化するときは、`Assets/` 直下に自動命名する。作成したファイルを以降の編集・上書きに使う場合は、確定したパスからロードし、その Handle を使用する。
+指定先は、対象 Material 自身の既存ファイルか、新規パスとする。パスを省略した場合は単独の `.material` を AssetDB から解決して上書きする。名前登録した Material  を保存先の指定なしでファイル化するときは、`Assets/` 直下に自動命名する。作成したファイルを以降の編集・上書きに使う場合は、確定したパスからロードし、その Handle を使用する。
 
 ## 起動デモへの適用
 

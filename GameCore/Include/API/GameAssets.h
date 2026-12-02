@@ -33,7 +33,7 @@ namespace HestiaGame
 
         /// @brief 永続参照からロードする。失敗・未接続時は無効Handle
         template<class T>
-        static Hestia::AssetHandle<T> Load(const Hestia::AssetRef& ref)
+        static Hestia::AssetHandle<T> Load(const Hestia::AssetGuid& ref)
         {
             const auto load = s_api != nullptr ? s_api->GetOperations<T>().LoadByReference : nullptr;
             return load != nullptr ? load(ref) : Hestia::AssetHandle<T>{};

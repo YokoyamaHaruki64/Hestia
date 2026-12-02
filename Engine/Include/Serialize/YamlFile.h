@@ -41,7 +41,7 @@ namespace Hestia
         bool Write(const ryml::Tree& tree, const std::filesystem::path& path, bool replaceExisting);
     }
 
-    /// @brief YAMLのスカラー、配列またはAssetRefを保存値へ変換する
+    /// @brief YAMLのスカラー、配列またはAssetGuidを保存値へ変換する
     std::optional<SerializedValue> ReadYamlValue(ryml::ConstNodeRef node);
 
     /// @brief 保存値を指定のノードへ書き込む

@@ -51,7 +51,7 @@ namespace Hestia
             /// @brief 名前 Cache に登録する。失敗時も Asset の所有権を受け取る。
             AssetHandle<T> (*Register)(std::string_view name, T* asset) = nullptr;
             /// @brief 永続参照でロードする。失敗時は無効Handle
-            AssetHandle<T> (*LoadByReference)(const AssetRef& ref) = nullptr;
+            AssetHandle<T> (*LoadByReference)(const AssetGuid& ref) = nullptr;
         };
 
         /// @brief 指定された Asset 型の関数テーブルを返す。

@@ -38,7 +38,6 @@ namespace HestiaGame
 
     using Hestia::AssetGuid;
     using Hestia::AssetHandle;
-    using Hestia::AssetRef;
     using Hestia::Material;
     using Hestia::Mesh;
     using Hestia::Prefab;

@@ -77,13 +77,10 @@ namespace Hestia
 
                 SerializedScript script;
                 const auto guid = node.find_child("guid");
-                const auto localId = node.find_child("localId");
                 const auto fields = node.find_child("fields");
-                std::uint64_t id = 0;
                 if (!guid.readable() || !guid.has_val() ||
                     !(script.m_guid = AssetMetadata::ParseGuid(View(guid.val()))) ||
-                    !localId.readable() || !localId.has_val() || !ReadNumber(View(localId.val()), id) || id != 0 ||
-                    node.num_children() != (fields.readable() ? 3 : 2) ||
+                    node.num_children() != (fields.readable() ? 2 : 1) ||
                     std::ranges::find(entity.m_scripts, script.m_guid, &SerializedScript::m_guid) != entity.m_scripts.end())
                     return false;
 
@@ -142,7 +139,7 @@ namespace Hestia
         else
         {
             uint32_t version = 0;
-            if (!ReadNumber(root.find_child("version"), version) || version != 1)
+            if (!ReadNumber(root.find_child("version"), version) || version != 2)
                 return fail("unsupported Scene version");
         }
 
@@ -222,7 +219,7 @@ namespace Hestia
         return roots;
     }
 
-    AssetHandle<Prefab> AssetLoader<Prefab>::LoadYaml(const AssetInfo& info, const AssetDB& database)
+    AssetHandle<Prefab> AssetLoader<Prefab>::Load(const AssetInfo& info, const AssetDB& database)
     {
         std::string name;
         auto roots = ReadEntities(PathFromUtf8(database.SourcePath(info)), &name);
@@ -232,7 +229,7 @@ namespace Hestia
         auto prefab = std::make_unique<Prefab>();
         prefab->m_name = std::move(name);
         prefab->m_root = std::move(roots->front());
-        return AssetSystem::RegisterFromLoader(AssetRef{ info.m_guid, 0 }, std::move(prefab));
+        return AssetSystem::RegisterFromLoader(info.m_guid, std::move(prefab));
     }
 
     std::optional<std::vector<SerializedEntity>> EntityYamlReader::LoadScene(const std::filesystem::path& path)

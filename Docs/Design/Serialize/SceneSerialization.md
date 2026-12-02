@@ -10,7 +10,7 @@ Script のフィールド保存と Missing Script の扱いは [Script のシリ
 
 Scene のスナップショットは `std::vector<SerializedEntity>` として複数のルートを所有する。各ノードは Component 値、子ノード、保存元 Handle、Active 状態、Script の型参照とフィールド差分を持つ。保存元 Handle はライブ World から値を集める間に使う。
 
-`.scene` はBOMなしUTF-8のYAMLとし、トップレベルに `version: 1` と `entities` を置く。Sceneを選ぶキーはAssetルートからの相対パスとする。ルートが0件のSceneは `entities: []` で表す。
+`.scene` はBOMなしUTF-8のYAMLとし、トップレベルに `version: 2` と `entities` を置く。Sceneを選ぶキーはAssetルートからの相対パスとする。ルートが0件のSceneは `entities: []` で表す。
 
 | Entityの項目 | 契約 |
 | --- | --- |
@@ -18,10 +18,10 @@ Scene のスナップショットは `std::vector<SerializedEntity>` として�
 | `parent` | 同じファイル内の親Entityの `id`。親を持たないルートでは省略する。 |
 | `active` | EntityのActive設定値。真偽値を保存する。 |
 | `components` | 必須Componentを含む型と保存フィールド。型名、フィールド名、値の規則はPrefabと共有する。 |
-| `scripts` | Script の `{guid, localId: 0}` と任意の `fields` の配列。`fields` はフィールド名をキーに既定値との差分を保持し、差分が空なら省略する。 |
+| `scripts` | Script のGUIDと任意のフィールド差分を持つ要素の配列。`fields` はフィールド名をキーに既定値との差分を保持し、差分が空なら省略する。 |
 
 ```yaml
-version: 1
+version: 2
 entities:
   - id: 1
     active: false
@@ -34,12 +34,11 @@ entities:
       "Hestia::TransformHierarchy": {}
     scripts:
       - guid: 2db48ec9-7a6f-49a2-8c79-73639d0a8572
-        localId: 0
         fields:
           m_speed: 135.0
 ```
 
-ファイル内の `id` は親子関係を再構築するために使う。展開時に新しい `EntityHandle` を発行する。MeshやMaterialなどのAsset参照は、従来どおり元Assetの `{guid, localId}` で記録する。
+ファイル内の `id` は親子関係を再構築するために使う。展開時に新しい `EntityHandle` を発行する。MeshやMaterialなどのAsset参照は、対象Assetの `{guid}` で記録する。
 
 ## Worldからの保存
 

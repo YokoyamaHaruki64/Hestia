@@ -1,4 +1,4 @@
-version: 1
+version: 2
 entities:
   - id: 1
     active: true
@@ -20,7 +20,6 @@ entities:
     active: true
     scripts:
       - guid: feb7a48d-7059-4edb-9dd3-646b29b6f37c
-        localId: 0
     components:
       "Hestia::Tag":
         "value": ""

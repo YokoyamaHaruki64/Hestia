@@ -54,6 +54,9 @@
     </ClCompile>
     <ClCompile Include="Source\Asset\AssetLoader.cpp" />
     <ClCompile Include="Source\Asset\MeshLoader.cpp" />
+    <ClCompile Include="Source\Asset\ModelImporter.cpp">
+      <ExcludedFromBuild Condition="'$(Configuration)'!='Editor' and '$(Configuration)'!='Test'">true</ExcludedFromBuild>
+    </ClCompile>
     <ClCompile Include="Source\Asset\AssetSystem.cpp" />
     <ClCompile Include="Source\API\AssetAPI.cpp" />
     <ClCompile Include="Source\Graphics\DX12Device.cpp" />
@@ -124,6 +127,7 @@
     <ClInclude Include="Include\Asset\AssetDB.h" />
     <ClInclude Include="Include\Asset\AssetStorage.h" />
     <ClInclude Include="Include\Asset\AssetLoader.h" />
+    <ClInclude Include="Include\Asset\ModelImporter.h" />
     <ClInclude Include="Include\Asset\AssetSystem.h" />
     <ClInclude Include="Include\API\AssetAPI.h" />
     <ClInclude Include="Include\Graphics\DX12Support.h" />
@@ -235,7 +239,7 @@
       <PreprocessorDefinitions>HESTIA_ENGINE_EXPORTS;_USRDLL;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <Link>
-      <AdditionalDependencies>$(HestiaThirdPartyDir)Library\Assimp\assimp-vc145-mt.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies Condition="'$(Configuration)'=='Editor' or '$(Configuration)'=='Test'">$(HestiaThirdPartyDir)Library\Assimp\assimp-vc145-mt.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
@@ -251,7 +255,7 @@
     </ItemGroup>
     <Copy SourceFiles="@(DxcRuntime)" DestinationFolder="$(DxcRuntimeDir)" SkipUnchangedFiles="true" />
   </Target>
-  <Target Name="CopyAssimpRuntime" AfterTargets="Build">
+  <Target Name="CopyAssimpRuntime" AfterTargets="Build" Condition="'$(Configuration)'=='Editor' or '$(Configuration)'=='Test'">
     <PropertyGroup>
       <AssimpRuntimeDir>$(OutDir)</AssimpRuntimeDir>
       <AssimpRuntimeDir Condition="'$(Configuration)'=='Test'">$(HestiaTestBinDir)</AssimpRuntimeDir>

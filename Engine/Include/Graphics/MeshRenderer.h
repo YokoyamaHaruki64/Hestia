@@ -46,10 +46,10 @@ namespace Hestia
         )
 
     private:
-        static AssetRef GetMeshReference(EntityHandle entity);
-        static bool SetMeshReference(EntityHandle entity, const AssetRef& ref);
-        static std::vector<AssetRef> GetMaterialReferences(EntityHandle entity);
-        static bool SetMaterialReferences(EntityHandle entity, const std::vector<AssetRef>& refs);
+        static AssetGuid GetMeshReference(EntityHandle entity);
+        static bool SetMeshReference(EntityHandle entity, const AssetGuid& ref);
+        static std::vector<AssetGuid> GetMaterialReferences(EntityHandle entity);
+        static bool SetMaterialReferences(EntityHandle entity, const std::vector<AssetGuid>& refs);
     };
 
     class MeshRendererProcess

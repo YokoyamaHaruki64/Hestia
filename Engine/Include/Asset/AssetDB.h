@@ -42,10 +42,8 @@ namespace Hestia
         std::filesystem::path SourcePath(std::string_view relativePath) const;
         /// @brief シェーダーの共有インクルードに使う SDK Asset ルート
         const std::filesystem::path& GetBuiltinRoot() const { return m_builtinRoot; }
-        /// @brief 保存したファイルのメタデータを揃え、索引を1件追加する。
+        /// @brief 保存済みの本体と .meta を読み、索引を1件追加する。
         bool RegisterFile(std::string_view relativePath);
-        /// @brief 変換済みモデルの新しいID割り当てを、差分がある場合だけ保存する
-        bool SaveModelMeta(const AssetInfo& previous, const AssetInfo& updated) const;
 
     private:
         std::filesystem::path m_root;

@@ -114,7 +114,6 @@ namespace Hestia
                         auto item = scripts.append_child();
                         item |= ryml::MAP;
                         item["guid"].save(ryml::to_csubstr(AssetMetadata::FormatGuid(script.m_guid)));
-                        item["localId"].save(0);
                         if (!script.m_fields.empty())
                         {
                             // 保存順を名前で固定し、同じ値で保存し直したときの差分を抑える
@@ -192,7 +191,7 @@ namespace Hestia
         ryml::Tree tree;
         auto document = tree.rootref();
         document |= ryml::MAP;
-        document["version"].save(1);
+        document["version"].save(2);
         auto entities = document["entities"];
         entities |= ryml::SEQ;
         if (roots.empty())

@@ -1,4 +1,4 @@
-# ECSの処理・構造
+﻿# ECSの処理・構造
 
 [全体索引](../README.md) / [型](Types.md) / [Process実行](Process.md) / [開発手引き](DevelopmentGuide.md)
 
@@ -51,7 +51,7 @@ EngineはTime更新後に各phaseを呼ぶ。FixedUpdateでは同名phase、Fram
 
 Process実行中、構造変更の適用中、EndFrameの破棄処理中は即時展開できないため、無効Handleを返す。展開途中で失敗した場合は生成済みの階層を破棄予約する。
 
-MeshRendererはMesh参照と、Slot順のMaterial参照を保存する。モデル由来の資源、組み込みMesh、単独Materialは `{guid, localId}` で記録し、未設定の参照や名前だけで登録した資源は `null` になる。往復テストでは親子関係・名前・Local TRS・Mesh参照の復元と、2回展開した階層の独立性を確認済み。 [MeshRendererAPI.cpp](../../../Engine/Source/API/ECSProcess/MeshRendererAPI.cpp) ・ [AssetTests.cpp](../../../Test/Hestia_Tests/Source/AssetTests.cpp) ・ [Prefabの設計](../../Design/Serialize/ComponentSerialization.md)
+MeshRendererはMesh参照と、Slot順のMaterial参照を保存する。モデル由来の資源、組み込みMesh、単独Materialは `{guid}` で記録し、未設定の参照や名前だけで登録した資源は `null` になる。往復テストでは親子関係・名前・Local TRS・Mesh参照の復元と、2回展開した階層の独立性を確認済み。 [MeshRendererAPI.cpp](../../../Engine/Source/API/ECSProcess/MeshRendererAPI.cpp) ・ [AssetTests.cpp](../../../Test/Hestia_Tests/Source/AssetTests.cpp) ・ [Prefabの設計](../../Design/Serialize/ComponentSerialization.md)
 
 Scene も同じ `SerializedEntity` を使い、複数ルート、Active と型 GUID を保存する。展開時は `InstantiateScene` が新しい Entity と Script 型の対応を SceneSystem へ返す。 [Scene の保存と切り替え](../Engine/README.md#scene-の保存と切り替え)
 

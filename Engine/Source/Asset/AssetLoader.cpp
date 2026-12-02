@@ -35,7 +35,7 @@ namespace Hestia
     }
 
     AssetHandle<Texture> AssetLoader<Texture>::Load(
-        const AssetRef& ref, std::string_view path)
+        const AssetGuid& ref, std::string_view path)
     {
         // 画像を CPU 上でデコード
         const auto filePath = PathFromUtf8(path);

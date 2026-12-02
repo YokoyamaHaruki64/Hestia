@@ -336,7 +336,7 @@ MaterialShader "Test/ForwardSubMesh"
         const auto* registeredMaterial = Hestia::AssetSystem::Get(materialHandle);
         ASSERT_NE(registeredMaterial, nullptr);
 
-        // NormalTangent は作らず、Slot 1 の SubMesh だけに Material を提出
+        // Slot 0 は代替Materialで描画し、Slot 1 は既定法線で描画する
         auto mesh = MakePlane();
         mesh.m_handle = { 0, 1 };
         mesh.m_indices = { 0, 0, 0, 2, 1, 3 }; // Slot 0 の範囲を描いてもピクセルは出ない
@@ -376,7 +376,7 @@ MaterialShader "Test/ForwardSubMesh"
         void* data = nullptr;
         ASSERT_TRUE(SUCCEEDED(readback->Map(0, &readRange, &data)));
         const auto& statistics = *static_cast<const D3D12_QUERY_DATA_PIPELINE_STATISTICS*>(data);
-        EXPECT_EQ(statistics.IAPrimitives, 1u);
+        EXPECT_EQ(statistics.IAPrimitives, 2u);
         EXPECT_GT(statistics.PSInvocations, 0u);
         const D3D12_RANGE writtenRange{ 0, 0 };
         readback->Unmap(0, &writtenRange);

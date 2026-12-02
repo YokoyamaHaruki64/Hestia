@@ -60,7 +60,7 @@ namespace Hestia
             if constexpr (
                 std::is_same_v<Value, bool> ||
                 std::is_same_v<Value, std::string> ||
-                std::is_same_v<Value, AssetRef>)
+                std::is_same_v<Value, AssetGuid>)
                 return { value };
 
             else if constexpr (std::is_integral_v<Value> && sizeof(Value) <= sizeof(uint64_t))
@@ -107,7 +107,7 @@ namespace Hestia
             if constexpr (
                 std::is_same_v<T, bool> ||
                 std::is_same_v<T, std::string> ||
-                std::is_same_v<T, AssetRef>)
+                std::is_same_v<T, AssetGuid>)
             {
                 if (const auto* item = std::get_if<T>(&value.m_value))
                     return *item;

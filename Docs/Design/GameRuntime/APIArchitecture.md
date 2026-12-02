@@ -1,4 +1,4 @@
-# Engine と Game の API 構成
+﻿# Engine と Game の API 構成
 ---
 
 Game コードは `HestiaGame` の Facade を通じて Engine の機能を使う。Engine は `GameEngineAPI` に各 API のアドレスをまとめ、GameRuntime の生成時に渡す。DLL を越える操作は、受け取った関数ポインタで呼ぶ。 [Game の起動・更新・終了](./GameDLL.md)
@@ -37,12 +37,12 @@ Engine と各 System が API を所有する。GameRuntime は Script の初期�
 | --- | --- |
 | `World`、`EntityHandle`、`ScriptRef<T>` | Entity の生成・検索・破棄、名前・タグ・Active の操作、Script の付け外しと有効化、公開 Process の取得。Prefab の配置には `World::Instantiate(AssetHandle<Prefab>)` を使う。 |
 | `Transform`、`ParentMode`、通常の Vector／Quaternion／Matrix | Local・World の変換と親子関係の操作、移動やカメラなどの計算。 |
-| `MeshRenderer`、`Assets`、`AssetHandle<T>`、`AssetRef`、`AssetGuid` | Asset の読み込みと参照、Mesh・Material・インスタンス色の設定。Mesh・Texture・Material・Prefab の型名は型付き Handle に使う。 |
+| `MeshRenderer`、`Assets`、`AssetHandle<T>`、`AssetGuid` | Asset の読み込みと参照、Mesh・Material・インスタンス色の設定。Mesh・Texture・Material・Prefab の型名は型付き Handle に使う。 |
 | `Time`、`Input`、`Key`、`MouseButton`、`CursorLockMode`、`Logger`、`Scene` | 時間・入力の取得、カーソル設定、ログ、Scene の名前とパスの取得、切り替え要求。 |
 
 通常の数学型は Utility の `H_Math.h` を入口とし、Color・Curve・Random などの汎用機能は用途に応じて個別に使う。`EntityHandle` は各 DLL 境界で共有する値型。
 
-`Engine/Include/API/AssetTypes.h` に `AssetGuid`、`AssetRef`、`AssetHandle<T>` と、型付き Handle が使う Asset 型の前方宣言を置く。`AssetAPI.h` は関数テーブルで使う共有型をこのヘッダーから取得し、Asset の実体は Engine の Asset 側で定義する。GUID の発行・文字列変換や `.meta` の操作は、Engine と開発ツールが共用する Asset 側の処理とする。 [MetaTool の設計](../Asset/MetaTool.md)
+`Engine/Include/API/AssetTypes.h` に `AssetGuid`、`AssetHandle<T>` と、型付き Handle が使う Asset 型の前方宣言を置く。`AssetAPI.h` は関数テーブルで使う共有型をこのヘッダーから取得し、Asset の実体は Engine の Asset 側で定義する。GUID の発行・文字列変換や `.meta` の操作は、Engine と開発ツールが共用する Asset 側の処理とする。 [MetaTool の設計](../Asset/MetaTool.md)
 
 Facade の一括 include はこの公開面を入口とする。公開する共有型は必要な名前を `HestiaGame` に再公開する。関数テーブルや登録・保存処理は Facade と GameRuntime の接続に使う。現行の `Transform` は World 行列を SIMD 型で受け渡し、`Assets::Get` は Asset の実体を返す。これらは公開境界の整理時に、通常型での受け渡しや用途別の Asset 操作へ移す。 [Utility の実装](../../Implementation/Utility/README.md)
 
