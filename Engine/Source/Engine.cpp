@@ -550,12 +550,25 @@ namespace Hestia
 
         // 差分なしでも実体と DLL の static を作り直す。書き換えはアンロード後だけ行う
         UnloadGame();
-        if (*changed && !CopyFileW(raw.c_str(), active.c_str(), FALSE))
+        if (*changed)
         {
-            const auto code = GetLastError();
-            Logger::Error("Could not copy Game_raw.dll to Game.dll (Win32 " + std::to_string(code) + ")");
-            m_editor.SetActionMessage("Game DLL copy failed. See Engine log.");
-            return;
+            if (!CopyFileW(raw.c_str(), active.c_str(), FALSE))
+            {
+                const auto code = GetLastError();
+                Logger::Error("Could not copy Game_raw.dll to Game.dll (Win32 " + std::to_string(code) + ")");
+                m_editor.SetActionMessage("Game DLL copy failed. See Engine log.");
+                return;
+            }
+
+            // 新しい DLL が参照するデバッグシンボルをロード前に配置する
+            const auto rawSymbols = m_editorExecutableDirectory / L"Game_raw.pdb";
+            const auto activeSymbols = m_editorExecutableDirectory / L"Game.pdb";
+            if (!CopyFileW(rawSymbols.c_str(), activeSymbols.c_str(), FALSE))
+            {
+                const auto code = GetLastError();
+                if (code != ERROR_FILE_NOT_FOUND)
+                    Logger::Warning("Could not update Game.pdb (Win32 " + std::to_string(code) + ")");
+            }
         }
         if (!LoadGame(m_editorExecutableDirectory) || !RestoreEditorScene(m_gameBuildTarget))
         {

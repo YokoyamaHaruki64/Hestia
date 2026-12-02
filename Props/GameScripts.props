@@ -35,6 +35,12 @@
       <AdditionalIncludeDirectories>$(GameGeneratedRoot)\Scripts;$(GameRepositoryRoot);$(HestiaRoot)GameCore\Include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
   </ItemDefinitionGroup>
+  <!-- 実行用 DLL のデバッガがリンク中の PDB を開かないよう、参照先を分ける。 -->
+  <ItemDefinitionGroup Condition="'$(Configuration)' == 'Editor'">
+    <Link>
+      <AdditionalOptions>/PDBALTPATH:Game.pdb %(AdditionalOptions)</AdditionalOptions>
+    </Link>
+  </ItemDefinitionGroup>
   <Target Name="AddGeneratedGameSources" Condition="'$(DesignTimeBuild)' != 'true'">
     <!-- 生成ソースを IDE の一覧に載せず、ビルド時のコンパイル入力にだけ加える。 -->
     <ItemGroup>
@@ -65,5 +71,7 @@
   <Target Name="PublishEditorGame" AfterTargets="Build"
     Condition="'$(Configuration)' == 'Editor' and '$(HestiaEditorReload)' != 'true'">
     <Copy SourceFiles="$(TargetPath)" DestinationFiles="$(OutDir)Game.dll" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(OutDir)Game_raw.pdb" DestinationFiles="$(OutDir)Game.pdb" SkipUnchangedFiles="true"
+      Condition="Exists('$(OutDir)Game_raw.pdb')" />
   </Target>
 </Project>
