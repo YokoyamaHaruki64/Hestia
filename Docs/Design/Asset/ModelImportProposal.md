@@ -12,7 +12,7 @@
 
 ## 1. インポートを開始する
 
-Edit 中の File メニューの **Import Model** から、既存のファイル選択処理でゲームの `Assets/` 内の FBX、OBJ、glTF、GLB を選ぶ。Editor はパスと、既存の `AssetSystem::GetDatabase()` で取得した AssetDB を `ModelImporter::Import(sourcePath, assetDB)` に渡す。Importer はこの呼び出しの間だけ AssetDB を借用する。 [ファイル選択](../../../Engine/Source/Engine.cpp) ・ [AssetDB の取得](../../../Engine/Include/Asset/AssetSystem.h)
+Edit 中の File メニューの **Import Model** から、既存のファイル選択処理でゲームの `Assets/` 内の FBX、OBJ、glTF、GLB を選ぶ。Editor はパスと、Engine から借用する AssetDB を `ModelImporter::Import(sourcePath, assetDB)` に渡す。Importer はこの呼び出しの間だけ AssetDB を借用する。 [ファイル選択](../../../Engine/Source/Editor/Editor.cpp) ・ [AssetDB の取得](../../../Engine/Include/Asset/AssetSystem.h)
 
 Importer は元ファイルの親に拡張子を除いた名前のフォルダを作る。同名のファイルやフォルダがあれば、衝突パスを報告して終了する。空フォルダと、元ファイルの拡張子だけが異なる場合にもこの規則を使う。元ファイルと既存の .meta はその場に保持し、ユーザーはインポート完了後に素材を保管するか選べる。
 
@@ -109,7 +109,7 @@ ModelImporter と Assimp はアプリの実行構成のうち Editor に含め�
 | 順序 | 変更対象と完了条件 |
 | --- | --- |
 | 1. 新形式のロード | [AssetTypes.h](../../../Engine/Include/API/AssetTypes.h) から AssetRef を削除し、[AssetAPI.h](../../../Engine/Include/API/AssetAPI.h)、[GameAssets.h](../../../GameCore/Include/API/GameAssets.h)、[SerializedEntity.h](../../../Engine/Include/Serialize/SerializedEntity.h)、[AssetStorage.h](../../../Engine/Include/Asset/AssetStorage.h)、[AssetSystem.cpp](../../../Engine/Source/Asset/AssetSystem.cpp) を AssetGuid に揃える。[AssetMetadata.cpp](../../../Engine/Source/Asset/AssetMetadata.cpp) と [MetaTool.cpp](../../../Tools/MetaTool/MetaTool.cpp) の対応形式を変更し、Mesh Serializer と型別 Loader を追加する。[YamlFile.cpp](../../../Engine/Source/Serialize/YamlFile.cpp)、[EntitySerializer.cpp](../../../Engine/Source/Serialize/EntitySerializer.cpp)、[PrefabLoader.cpp](../../../Engine/Source/Serialize/PrefabLoader.cpp)、[MaterialSerialization.cpp](../../../Engine/Source/Asset/MaterialSerialization.cpp) と Script の保存形式を揃える。新形式の Asset 一式で起動・保存・ロードできることを確認する。 |
-| 2. インポートを接続 | [MeshLoader.cpp](../../../Engine/Source/Asset/MeshLoader.cpp) の Assimp 処理を ModelImporter に移す。[Engine.cpp](../../../Engine/Source/Engine.cpp) のファイル選択から呼び、生成から既存の AssetDB 登録までをつなぐ。[EditorWindows.cpp](../../../Engine/Source/Editor/EditorWindows.cpp) の参照表示を GUID 単独化に合わせる。 |
+| 2. インポートを接続 | [MeshLoader.cpp](../../../Engine/Source/Asset/MeshLoader.cpp) の Assimp 処理を ModelImporter に移す。[Editor.cpp](../../../Engine/Source/Editor/Editor.cpp) のファイル選択から呼び、生成から既存の AssetDB 登録までをつなぐ。[EditorWindows.cpp](../../../Engine/Source/Editor/EditorWindows.cpp) の参照表示を GUID 単独化に合わせる。 |
 | 3. 自動テスト | [AssetTests.cpp](../../../Test/Hestia_Tests/Source/AssetTests.cpp) を中心に、Mesh の往復、不正な件数・切り詰め、複数 MaterialSlot、名前の重複、衝突・出力失敗を確認する。登録直後にパスと GUID で同じ Handle を引き、元モデルを取り除いた検証環境でも再起動してロードできることを確認する。テストの変更範囲は着手時に合意する。 |
 | 4. ビルドと Editor の確認 | [Engine.vcxproj](../../../Engine/Engine.vcxproj) と filters、[Hestia_SDK.targets](../../../Props/Hestia_SDK.targets)、[Hestia_Tests.vcxproj](../../../Test/Hestia_Tests/Hestia_Tests.vcxproj)、[RunGameDllSmoke.ps1](../../../Test/Smoke/RunGameDllSmoke.ps1) の依存を揃える。Editor・Development・Shipping の x64 ビルドを通し、Development・Shipping の DLL import と出力に Assimp がないことを確認する。Test は Importer の検証対象で Assimp を使う。Editor ではファイル選択、衝突時の動作、登録直後のロード、移動後の再走査を確認する。 |
 

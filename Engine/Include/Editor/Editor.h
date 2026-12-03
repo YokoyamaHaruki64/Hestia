@@ -32,6 +32,9 @@ struct ImGui_ImplDX12_InitInfo;
 
 namespace Hestia
 {
+    struct ApplicationAPI;
+    class AssetDB;
+
     /// @brief Win32／DX12 バックエンドと Editor パネルの寿命をまとめる
     class Editor
     {
@@ -45,6 +48,11 @@ namespace Hestia
         /// @brief ImGui が読み書きするレイアウトの保存先を設定する
         /// @pre Initialize の成功後、初回 Render の前に呼ぶ
         void SetLayoutPath(const std::filesystem::path& path);
+        /// @brief Fileメニューを登録する。AssetDBとStopの復元先はメニューの寿命中に借用する。
+        void RegisterFileMenu(const ApplicationAPI& application, AssetDB& database, const std::string& playSourceScenePath);
+        /// @brief 保存先を選び、現在のWorldの別名保存を予約する。
+        /// @pre RegisterFileMenu の後に呼ぶ。
+        bool SaveSceneAs();
         void Finalize();
         LRESULT ProcessMessage(HWND window, UINT message, WPARAM wParam, LPARAM lParam);
         /// @brief SceneColor の SRV を UI 用ヒープの同じスロットに設定する
@@ -83,6 +91,7 @@ namespace Hestia
             D3D12_GPU_DESCRIPTOR_HANDLE gpu);
         void ShowPerformanceWindow();
         void DrawToolbar();
+        bool CanEditScene() const noexcept;
 
         static constexpr unsigned int SRV_CAPACITY = 64;
 
@@ -92,6 +101,9 @@ namespace Hestia
         ImGuiContext* m_imgui = nullptr;
         ImPlotContext* m_implot = nullptr;
         std::string m_layoutPath;
+        HWND m_fileMenuWindow = nullptr;
+        AssetDB* m_fileMenuDatabase = nullptr;
+        const std::string* m_playSourceScenePath = nullptr;
         std::array<bool, Profiler::SECTION_COUNT> m_visibleSeries{};
         EntityHandle m_selectedEntity;
         HierarchyWindow m_hierarchy;

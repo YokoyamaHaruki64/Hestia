@@ -24,14 +24,11 @@
 #include "Utility/Include/StringUtils.h"
 
 #if HESTIA_EDITOR
-#include "Asset/ModelImporter.h"
 #include <shlobj.h>
-#include <wrl/client.h>
 
 #include <algorithm>
 #include <array>
 #include <memory>
-#include <span>
 #include <utility>
 #endif
 
@@ -59,9 +56,6 @@ namespace Hestia
         }
 
 #if HESTIA_EDITOR
-        constexpr const wchar_t* SCENE_EXTENSIONS[] = { L"scene" };
-        constexpr const wchar_t* MODEL_EXTENSIONS[] = { L"fbx", L"obj", L"gltf", L"glb" };
-
         std::filesystem::path FindEditorMSBuild()
         {
             // 検証ツールと同じ VS 18 の C++ ツールを PC ごとに探す
@@ -167,69 +161,6 @@ namespace Hestia
             return false;
         }
 
-        std::string ShowFileDialog(HWND owner, REFCLSID dialogClass, const std::filesystem::path& root,
-            std::span<const wchar_t* const> extensions)
-        {
-            // フィルターと初期フォルダを用意し、選択結果はこのルートに対する相対パスで返す
-            std::error_code error;
-            const auto directory = std::filesystem::weakly_canonical(root, error);
-            if (error || !directory.is_absolute() || extensions.empty())
-            {
-                Logger::Warning("Could not resolve the file dialog root or extensions");
-                return {};
-            }
-            std::wstring pattern;
-            for (const auto* extension : extensions)
-            {
-                if (!pattern.empty())
-                    pattern += L';';
-                pattern += L"*.";
-                pattern += extension;
-            }
-
-            // 開く・保存それぞれの既定オプションを保ち、保存では拡張子をフィルターに限定する
-            Microsoft::WRL::ComPtr<IFileDialog> dialog;
-            Microsoft::WRL::ComPtr<IShellItem> folder;
-            FILEOPENDIALOGOPTIONS options{};
-            const auto saveOptions = IsEqualCLSID(dialogClass, CLSID_FileSaveDialog) ? FOS_STRICTFILETYPES : 0;
-            const COMDLG_FILTERSPEC filter{ pattern.c_str(), pattern.c_str() };
-            if (FAILED(CoCreateInstance(dialogClass, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog))) ||
-                FAILED(dialog->GetOptions(&options)) ||
-                FAILED(dialog->SetOptions(options | FOS_FORCEFILESYSTEM | saveOptions)) ||
-                FAILED(dialog->SetFileTypes(1, &filter)) ||
-                FAILED(dialog->SetDefaultExtension(extensions.front())) ||
-                FAILED(SHCreateItemFromParsingName(directory.c_str(), nullptr, IID_PPV_ARGS(&folder))) ||
-                FAILED(dialog->SetFolder(folder.Get())))
-            {
-                Logger::Warning("Could not prepare the file dialog");
-                return {};
-            }
-            const auto result = dialog->Show(owner);
-            if (result == HRESULT_FROM_WIN32(ERROR_CANCELLED))
-                return {};
-            if (FAILED(result))
-            {
-                Logger::Warning("Could not open the file dialog");
-                return {};
-            }
-
-            // ダイアログでルート外へ移動しても、選択結果は既存の相対パス契約に収める
-            Microsoft::WRL::ComPtr<IShellItem> selected;
-            PWSTR path = nullptr;
-            if (FAILED(dialog->GetResult(&selected)) || FAILED(selected->GetDisplayName(SIGDN_FILESYSPATH, &path)))
-            {
-                Logger::Warning("Could not retrieve the file dialog path");
-                return {};
-            }
-            const std::unique_ptr<wchar_t, decltype(&CoTaskMemFree)> ownedPath(path, CoTaskMemFree);
-            const auto relative = std::filesystem::relative(std::filesystem::path(ownedPath.get()), directory, error);
-            if (error || relative.empty() || relative.has_root_path() || *relative.begin() == L"..")
-            {
-                Logger::Warning("Choose a file inside the file dialog root");
-                return {};
-            }
-            return PathToUtf8(relative);
-        }
 #endif
     }
 
@@ -342,50 +273,7 @@ namespace Hestia
         }
 
 #if HESTIA_EDITOR
-        // Scene の読み込みと保存は、メニューからフレーム末尾の処理を予約する
-        const bool openRegistered = m_applicationAPI.RegisterMenuItem("File/OpenScene...", [](void* context)
-        {
-            const auto engine = static_cast<Engine*>(context);
-            if (!engine->CanEditScene())
-                return;
-            const auto path = ShowFileDialog(engine->m_applicationAPI.GetWindowHandle(), CLSID_FileOpenDialog,
-                engine->m_assets.GetDatabase().SourcePath("."), SCENE_EXTENSIONS);
-            if (!path.empty())
-                SceneSystem::LoadScene(path);
-        }, this);
-        const bool saveRegistered = m_applicationAPI.RegisterMenuItem("File/SaveScene", [](void* context)
-        {
-            const auto engine = static_cast<Engine*>(context);
-            if (!engine->CanEditScene())
-                return;
-            const auto path = SceneSystem::GetCurrentScenePath();
-            if (path.empty())
-                engine->SaveSceneAs();
-            else
-                SceneSystem::SaveScene(path);
-        }, this);
-        const bool saveAsRegistered = m_applicationAPI.RegisterMenuItem("File/SaveSceneAs...", [](void* context)
-        {
-            const auto engine = static_cast<Engine*>(context);
-            if (engine->CanEditScene())
-                engine->SaveSceneAs();
-        }, this);
-        if (!openRegistered || !saveRegistered || !saveAsRegistered)
-            Logger::Warning("Could not register Scene menu items");
-
-        const bool importRegistered = m_applicationAPI.RegisterMenuItem("File/Import Model...", [](void* context)
-        {
-            const auto engine = static_cast<Engine*>(context);
-            if (!engine->CanEditScene())
-                return;
-            auto& database = engine->m_assets.GetDatabase();
-            const auto path = ShowFileDialog(engine->m_applicationAPI.GetWindowHandle(), CLSID_FileOpenDialog,
-                database.SourcePath("."), MODEL_EXTENSIONS);
-            if (!path.empty())
-                ModelImporter::Import(database.SourcePath(path), database);
-        }, this);
-        if (!importRegistered)
-            Logger::Warning("Could not register Import Model menu item");
+        m_editor.RegisterFileMenu(m_applicationAPI, m_assets.GetDatabase(), m_editScenePath);
 #endif
         return true;
     }
@@ -433,18 +321,6 @@ namespace Hestia
     }
 
 #if HESTIA_EDITOR
-    bool Engine::CanEditScene() const noexcept
-    {
-        return m_editor.GetEditorState() == EditorState::Edit && !m_gameBuildProcess && m_gameRuntime;
-    }
-
-    bool Engine::SaveSceneAs()
-    {
-        const auto path = ShowFileDialog(m_applicationAPI.GetWindowHandle(), CLSID_FileSaveDialog,
-            m_assets.GetDatabase().SourcePath("."), SCENE_EXTENSIONS);
-        return !path.empty() && SceneSystem::SaveScene(path);
-    }
-
     bool Engine::ProcessEditorRequests()
     {
         // ビルド中の要求は残さず、通常の Scene 切り替えも復元が済むまで保留する
@@ -496,7 +372,7 @@ namespace Hestia
         if (m_gameRuntime)
         {
             const auto current = SceneSystem::GetCurrentScenePath();
-            const bool saveRequested = current.empty() ? SaveSceneAs() : SceneSystem::SaveScene(current);
+            const bool saveRequested = current.empty() ? m_editor.SaveSceneAs() : SceneSystem::SaveScene(current);
             if (!saveRequested)
                 return false;
             if (!SceneSystem::SerializeScene())
@@ -902,9 +778,13 @@ namespace Hestia
 
                 // 反映済みWorldを保存してから、保留されたSceneを切り替える
 #if HESTIA_EDITOR
+                // Pause中の書き出しはStopでWorldが入れ替わる前に済ませる
+                if (m_editor.GetEditorState() == EditorState::Pause)
+                    SceneSystem::SerializeScene();
+
                 if (!ProcessEditorRequests())
                 {
-                    if (CanEditScene())
+                    if (m_editor.GetEditorState() == EditorState::Edit && m_gameRuntime)
                         SceneSystem::SerializeScene();
                     const bool startScripts = m_editor.GetEditorState() != EditorState::Edit;
                     bool reloaded = false;

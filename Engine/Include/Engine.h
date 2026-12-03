@@ -69,8 +69,6 @@ namespace Hestia
         bool ReadRootPaths(const std::filesystem::path& executableDirectory);
 
 #if HESTIA_EDITOR
-        bool CanEditScene() const noexcept;
-        bool SaveSceneAs();
         bool ProcessEditorRequests();
         bool StartGameBuild(EditorState target);
         void PollGameBuild();

@@ -16,6 +16,10 @@
 
 Editor の `File/SaveScene` は現在の Scene パスに保存する。パスが空の場合と `File/SaveSceneAs...` では保存ダイアログを開き、選択した `.scene` の Asset ルート相対パスで保存を予約する。ダイアログをキャンセルした場合は要求を残さない。新規保存・別名保存後も現在の Scene パスはロード済みの Scene を指す。
 
+File メニューの登録とダイアログは Editor が担当する。Engine はフレーム末尾に保存・復元の予約を処理する。 [Editor の File メニュー](../../Engine/Source/Editor/Editor.cpp)
+
+Pause 中は `File/SaveSceneAs...` で実行中の World を書き出せる。Play 開始前の編集 Scene は保存先から除く。フレーム末尾で Script と ECS の変更を確定した後、Stop や Scene の切り替えを処理する前に書き出す。Stop の復元先は Play 開始前の編集 Scene を使う。
+
 `File/OpenScene...` は読み込みダイアログで選んだ `.scene` の Asset ルート相対パスを `LoadScene` に渡す。現在の Scene はフレーム末尾の復元が成功した時点で更新する。
 
 ## Game への公開

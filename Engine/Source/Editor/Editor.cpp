@@ -15,6 +15,8 @@
 
 #include <algorithm>
 #include <exception>
+#include <shlobj.h>
+#include <span>
 #include <utility>
 
 #include "imgui.h"
@@ -22,9 +24,13 @@
 #include "backends/imgui_impl_dx12.h"
 #include "backends/imgui_impl_win32.h"
 #include "implot.h"
+#include "Application/Include/ApplicationAPI.h"
+#include "Asset/AssetDB.h"
+#include "Asset/ModelImporter.h"
 #include "ECS/ECSSystem.h"
 #include "Input/InputSystem.h"
 #include "Log/Logger.h"
+#include "Scene/SceneSystem.h"
 #include "Utility/Include/StringUtils.h"
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(
@@ -32,6 +38,76 @@ extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(
 
 namespace Hestia
 {
+    namespace
+    {
+        constexpr const wchar_t* SCENE_EXTENSIONS[] = { L"scene" };
+        constexpr const wchar_t* MODEL_EXTENSIONS[] = { L"fbx", L"obj", L"gltf", L"glb" };
+
+        std::string ShowFileDialog(HWND owner, REFCLSID dialogClass, const std::filesystem::path& root,
+            std::span<const wchar_t* const> extensions)
+        {
+            // フィルターと初期フォルダを用意し、選択結果はこのルートに対する相対パスで返す
+            std::error_code error;
+            const auto directory = std::filesystem::weakly_canonical(root, error);
+            if (error || !directory.is_absolute() || extensions.empty())
+            {
+                Logger::Warning("Could not resolve the file dialog root or extensions");
+                return {};
+            }
+            std::wstring pattern;
+            for (const auto* extension : extensions)
+            {
+                if (!pattern.empty())
+                    pattern += L';';
+                pattern += L"*.";
+                pattern += extension;
+            }
+
+            // 開く・保存それぞれの既定オプションを保ち、保存では拡張子をフィルターに限定する
+            Microsoft::WRL::ComPtr<IFileDialog> dialog;
+            Microsoft::WRL::ComPtr<IShellItem> folder;
+            FILEOPENDIALOGOPTIONS options{};
+            const auto saveOptions = IsEqualCLSID(dialogClass, CLSID_FileSaveDialog) ? FOS_STRICTFILETYPES : 0;
+            const COMDLG_FILTERSPEC filter{ pattern.c_str(), pattern.c_str() };
+            if (FAILED(CoCreateInstance(dialogClass, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog))) ||
+                FAILED(dialog->GetOptions(&options)) ||
+                FAILED(dialog->SetOptions(options | FOS_FORCEFILESYSTEM | saveOptions)) ||
+                FAILED(dialog->SetFileTypes(1, &filter)) ||
+                FAILED(dialog->SetDefaultExtension(extensions.front())) ||
+                FAILED(SHCreateItemFromParsingName(directory.c_str(), nullptr, IID_PPV_ARGS(&folder))) ||
+                FAILED(dialog->SetFolder(folder.Get())))
+            {
+                Logger::Warning("Could not prepare the file dialog");
+                return {};
+            }
+            const auto result = dialog->Show(owner);
+            if (result == HRESULT_FROM_WIN32(ERROR_CANCELLED))
+                return {};
+            if (FAILED(result))
+            {
+                Logger::Warning("Could not open the file dialog");
+                return {};
+            }
+
+            // ダイアログでルート外へ移動しても、選択結果は既存の相対パス契約に収める
+            Microsoft::WRL::ComPtr<IShellItem> selected;
+            PWSTR path = nullptr;
+            if (FAILED(dialog->GetResult(&selected)) || FAILED(selected->GetDisplayName(SIGDN_FILESYSPATH, &path)))
+            {
+                Logger::Warning("Could not retrieve the file dialog path");
+                return {};
+            }
+            const std::unique_ptr<wchar_t, decltype(&CoTaskMemFree)> ownedPath(path, CoTaskMemFree);
+            const auto relative = std::filesystem::relative(std::filesystem::path(ownedPath.get()), directory, error);
+            if (error || relative.empty() || relative.has_root_path() || *relative.begin() == L"..")
+            {
+                Logger::Warning("Choose a file inside the file dialog root");
+                return {};
+            }
+            return PathToUtf8(relative);
+        }
+    }
+
     bool Editor::Initialize(HWND window, ID3D12Device* device, ID3D12CommandQueue* queue,
         DXGI_FORMAT format, int framesInFlight)
     {
@@ -97,6 +173,88 @@ namespace Hestia
         // ImGui が終了時の保存まで参照する UTF-8 パスを保持する
         m_layoutPath = PathToUtf8(path);
         ImGui::GetIO().IniFilename = m_layoutPath.c_str();
+    }
+
+    void Editor::RegisterFileMenu(const ApplicationAPI& application, AssetDB& database, const std::string& playSourceScenePath)
+    {
+        // 登録先のWindowはEditorの破棄前にコールバックを解放する
+        m_fileMenuWindow = application.GetWindowHandle();
+        m_fileMenuDatabase = &database;
+        m_playSourceScenePath = &playSourceScenePath;
+
+        // Scene の読み込みと保存は、メニューからフレーム末尾の処理を予約する
+        const bool openRegistered = application.RegisterMenuItem("File/OpenScene...", [](void* context)
+        {
+            const auto editor = static_cast<Editor*>(context);
+            if (!editor->CanEditScene())
+                return;
+            const auto path = ShowFileDialog(editor->m_fileMenuWindow, CLSID_FileOpenDialog,
+                editor->m_fileMenuDatabase->SourcePath("."), SCENE_EXTENSIONS);
+            if (!path.empty())
+                SceneSystem::LoadScene(path);
+        }, this);
+        const bool saveRegistered = application.RegisterMenuItem("File/SaveScene", [](void* context)
+        {
+            const auto editor = static_cast<Editor*>(context);
+            if (!editor->CanEditScene())
+                return;
+            const auto path = SceneSystem::GetCurrentScenePath();
+            if (path.empty())
+                editor->SaveSceneAs();
+            else
+                SceneSystem::SaveScene(path);
+        }, this);
+        const bool saveAsRegistered = application.RegisterMenuItem("File/SaveSceneAs...", [](void* context)
+        {
+            const auto editor = static_cast<Editor*>(context);
+            editor->SaveSceneAs();
+        }, this);
+        if (!openRegistered || !saveRegistered || !saveAsRegistered)
+            Logger::Warning("Could not register Scene menu items");
+
+        const bool importRegistered = application.RegisterMenuItem("File/Import Model...", [](void* context)
+        {
+            const auto editor = static_cast<Editor*>(context);
+            if (!editor->CanEditScene())
+                return;
+            auto& database = *editor->m_fileMenuDatabase;
+            const auto path = ShowFileDialog(editor->m_fileMenuWindow, CLSID_FileOpenDialog,
+                database.SourcePath("."), MODEL_EXTENSIONS);
+            if (!path.empty())
+                ModelImporter::Import(database.SourcePath(path), database);
+        }, this);
+        if (!importRegistered)
+            Logger::Warning("Could not register Import Model menu item");
+    }
+
+    bool Editor::CanEditScene() const noexcept
+    {
+        return m_state == EditorState::Edit && !m_building && m_scriptRuntime;
+    }
+
+    bool Editor::SaveSceneAs()
+    {
+        const auto state = m_state;
+        if (!m_scriptRuntime || m_building || state == EditorState::Play)
+            return false;
+
+        const auto& database = *m_fileMenuDatabase;
+        const auto path = ShowFileDialog(m_fileMenuWindow, CLSID_FileSaveDialog,
+            database.SourcePath("."), SCENE_EXTENSIONS);
+        if (path.empty())
+            return false;
+
+        // Pause中は実行結果の保存でStopの復元元を上書きしない
+        if (state == EditorState::Pause)
+        {
+            std::error_code error;
+            if (std::filesystem::equivalent(database.SourcePath(path), database.SourcePath(*m_playSourceScenePath), error))
+            {
+                Logger::Warning("Choose a different file to save the paused Scene: " + path);
+                return false;
+            }
+        }
+        return SceneSystem::SaveScene(path);
     }
 
     void Editor::Finalize()
