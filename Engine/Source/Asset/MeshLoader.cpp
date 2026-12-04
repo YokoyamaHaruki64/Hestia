@@ -5,6 +5,7 @@
 #include "Log/Logger.h"
 #include "Serialize/Serializer.h"
 #include "Utility/Include/StringUtils.h"
+#include "Utility/Include/WinFileSystem.h"
 
 #include <array>
 #include <bit>
@@ -44,6 +45,26 @@ namespace Hestia
             static_assert(std::is_trivially_copyable_v<T>);
             if (!values.empty())
                 stream.write(reinterpret_cast<const char*>(values.data()), values.size_bytes());
+        }
+
+        bool WriteMesh(std::ostream& file, const void* context)
+        {
+            const auto& mesh = *static_cast<const Mesh*>(context);
+
+            // 固定ヘッダーに続けて各配列の実データを出力する
+            const std::array<uint32_t, 7> header{ MESH_VERSION, static_cast<uint32_t>(mesh.m_positions.size()),
+                static_cast<uint32_t>(mesh.m_normalTangents.size()), static_cast<uint32_t>(mesh.m_primaryTexCoords.size()),
+                static_cast<uint32_t>(mesh.m_colors.size()), static_cast<uint32_t>(mesh.m_indices.size()),
+                static_cast<uint32_t>(mesh.m_subMeshes.size()) };
+            WriteBytes(file, std::span<const char>(MESH_MAGIC));
+            WriteBytes(file, std::span<const uint32_t>(header));
+            WriteBytes(file, std::span<const PositionVertex>(mesh.m_positions));
+            WriteBytes(file, std::span<const NormalTangentVertex>(mesh.m_normalTangents));
+            WriteBytes(file, std::span<const PrimaryTexCoordVertex>(mesh.m_primaryTexCoords));
+            WriteBytes(file, std::span<const ColorVertex>(mesh.m_colors));
+            WriteBytes(file, std::span<const uint32_t>(mesh.m_indices));
+            WriteBytes(file, std::span<const SubMesh>(mesh.m_subMeshes));
+            return static_cast<bool>(file);
         }
     }
 
@@ -99,25 +120,7 @@ namespace Hestia
         if (!mesh.IsValid() || mesh.m_subMeshes.size() > UINT32_MAX / sizeof(SubMesh))
             return false;
 
-        std::ofstream file(path, std::ios::binary);
-        if (!file)
-            return false;
-
-        // 固定のヘッダーに続けて、各配列の実データのみを書き込む
-        const std::array<uint32_t, 7> header{ MESH_VERSION, static_cast<uint32_t>(mesh.m_positions.size()),
-            static_cast<uint32_t>(mesh.m_normalTangents.size()), static_cast<uint32_t>(mesh.m_primaryTexCoords.size()),
-            static_cast<uint32_t>(mesh.m_colors.size()), static_cast<uint32_t>(mesh.m_indices.size()),
-            static_cast<uint32_t>(mesh.m_subMeshes.size()) };
-        WriteBytes(file, std::span<const char>(MESH_MAGIC));
-        WriteBytes(file, std::span<const uint32_t>(header));
-        WriteBytes(file, std::span<const PositionVertex>(mesh.m_positions));
-        WriteBytes(file, std::span<const NormalTangentVertex>(mesh.m_normalTangents));
-        WriteBytes(file, std::span<const PrimaryTexCoordVertex>(mesh.m_primaryTexCoords));
-        WriteBytes(file, std::span<const ColorVertex>(mesh.m_colors));
-        WriteBytes(file, std::span<const uint32_t>(mesh.m_indices));
-        WriteBytes(file, std::span<const SubMesh>(mesh.m_subMeshes));
-        file.close();
-        return static_cast<bool>(file);
+        return WinFileSystem::WriteFile(path, false, WriteMesh, &mesh);
     }
 
     AssetHandle<Mesh> AssetLoader<Mesh>::Load(const AssetGuid& guid, const std::filesystem::path& path)

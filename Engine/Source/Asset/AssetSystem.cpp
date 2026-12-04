@@ -12,6 +12,8 @@
 
 #include "pch.h"
 #include "Utility/Include/StringUtils.h"
+#include "Utility/Include/WinFileSystem.h"
+#include "Utility/Include/RapidYamlIO.h"
 #include "Asset/AssetSystem.h"
 
 #include "Asset/AssetMetadata.h"
@@ -462,19 +464,19 @@ namespace Hestia
             constexpr auto type = std::is_same_v<T, std::span<const SerializedEntity>>
                 ? AssetType::Scene : AssetTypeOf<T>();
             info = { AssetMetadata::GenerateGuid(), type, path };
-            std::filesystem::create_directories(output.parent_path(), status);
-            if (status || !AssetMetadata::Write(output, info, error))
+            if (!AssetMetadata::Write(output, info, error))
             {
-                Logger::Error("Could not prepare metadata for '" + path + "': " + (status ? status.message() : error));
+                Logger::Error("Could not prepare metadata for '" + path + "': " + error);
                 return std::nullopt;
             }
         }
 
         // 初回保存に失敗した場合は、この操作で発行した .meta も片付ける
-        if (!YamlWriter::Write(*tree, output, replaceExisting))
+        if (!WinFileSystem::WriteFile(output, replaceExisting, WriteYaml, &*tree))
         {
             if (!hasMetadata)
                 std::filesystem::remove(metadata, status);
+            Logger::Error("Could not save Asset: " + path);
             return std::nullopt;
         }
 

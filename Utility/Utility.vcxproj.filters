@@ -64,6 +64,12 @@
     <ClInclude Include="Include\StringUtils.h">
       <Filter>Include</Filter>
     </ClInclude>
+    <ClInclude Include="Include\RapidYamlIO.h">
+      <Filter>Include</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\WinFileSystem.h">
+      <Filter>Include</Filter>
+    </ClInclude>
     <ClInclude Include="Include\WindowsHeaders.h">
       <Filter>Include</Filter>
     </ClInclude>
@@ -73,6 +79,9 @@
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="Source\LibMain.cpp">
+      <Filter>Source</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\WinFileSystem.cpp">
       <Filter>Source</Filter>
     </ClCompile>
     <ClCompile Include="Source\RapidYaml.cpp">

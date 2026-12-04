@@ -8,6 +8,8 @@
 #include "Serialize/Serializer.h"
 #include "Serialize/YamlFile.h"
 #include "Utility/Include/StringUtils.h"
+#include "Utility/Include/WinFileSystem.h"
+#include "Utility/Include/RapidYamlIO.h"
 
 #include <assimp/cimport.h>
 #include <assimp/postprocess.h>
@@ -204,7 +206,14 @@ namespace Hestia
         };
     }
 
-    bool ModelImporter::Import(const std::filesystem::path& source, AssetDB& database)
+    bool ModelImporter::IsSource(const std::filesystem::path& path)
+    {
+        const auto extension = ToLowerAscii(PathToUtf8(path.extension()));
+        return extension == ".fbx" || extension == ".obj" || extension == ".gltf" || extension == ".glb";
+    }
+
+    bool ModelImporter::Import(const std::filesystem::path& source, AssetDB& database,
+        std::vector<AssetGuid>* registered)
     {
         const auto fail = [&source](std::string_view reason)
         {
@@ -228,7 +237,7 @@ namespace Hestia
             return fail("source must be inside Assets");
 
         const auto extension = ToLowerAscii(PathToUtf8(input.extension()));
-        if (extension != ".fbx" && extension != ".obj" && extension != ".gltf" && extension != ".glb")
+        if (!IsSource(input))
             return fail("unsupported model format");
         const auto output = input.parent_path() / input.stem();
         if (!std::filesystem::create_directory(output, status))
@@ -380,42 +389,57 @@ namespace Hestia
         }
 
         // ファイルを書き切ってから索引へ登録する
-        const auto destination = [&output, &written](const AssetInfo& info)
+        const auto destination = [&output](const AssetInfo& info)
         {
-            written.push_back(output / PathFromUtf8(info.m_path).filename());
-            return written.back();
+            return output / PathFromUtf8(info.m_path).filename();
         };
         for (const auto& mesh : meshes)
         {
-            if (!Serializer<Mesh>::Write(*mesh.m_mesh, destination(mesh.m_info)))
+            const auto path = destination(mesh.m_info);
+            if (!Serializer<Mesh>::Write(*mesh.m_mesh, path))
                 return abort("could not write " + mesh.m_info.m_path);
+            written.push_back(path);
         }
         for (const auto& material : materials)
         {
             if (material.m_info.m_path.empty())
                 continue;
             const auto tree = Serializer<Material>::Serialize(shaderGuid, material.m_properties);
-            if (!tree || !YamlWriter::Write(*tree, destination(material.m_info), false))
+            const auto path = destination(material.m_info);
+            if (!tree || !WinFileSystem::WriteFile(path, false, WriteYaml, &*tree))
                 return abort("could not write " + material.m_info.m_path);
+            written.push_back(path);
         }
         const auto tree = Serializer<Prefab>::Serialize(prefab, prefabName);
-        if (!tree || !YamlWriter::Write(*tree, destination(prefabInfo), false))
+        const auto prefabPath = destination(prefabInfo);
+        if (!tree || !WinFileSystem::WriteFile(prefabPath, false, WriteYaml, &*tree))
             return abort("could not write " + prefabInfo.m_path);
+        written.push_back(prefabPath);
 
         for (const auto* info : outputs)
         {
-            const auto path = output / PathFromUtf8(info->m_path).filename();
-            written.push_back(path);
-            written.back() += L".meta";
+            auto path = destination(*info);
             if (!AssetMetadata::Write(path, *info, error))
                 return abort(error);
+            path += L".meta";
+            written.push_back(std::move(path));
         }
 
+        // 単独インポートでも、登録途中の失敗を含めて一式を取り消す
+        std::vector<AssetGuid> added;
+        added.reserve(outputs.size());
         for (const auto* info : outputs)
         {
             if (!database.RegisterFile(info->m_path))
-                return fail("files were written but registration failed: " + info->m_path);
+            {
+                for (const auto& guid : added)
+                    database.Unregister(guid);
+                return abort("could not register " + info->m_path);
+            }
+            added.push_back(info->m_guid);
         }
+        if (registered)
+            registered->insert(registered->end(), added.begin(), added.end());
         return true;
     }
 }

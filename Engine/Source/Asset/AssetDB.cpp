@@ -67,6 +67,7 @@ namespace Hestia
         m_builtinRoot = builtinRoot;
         m_entries.swap(entries);
         m_paths.swap(paths);
+        ++m_revision;
         return true;
     }
 
@@ -132,7 +133,44 @@ namespace Hestia
         const auto guid = info.m_guid;
         m_entries.emplace(guid, std::move(info));
         m_paths.emplace(ToLowerAscii(path), guid);
+        ++m_revision;
         return true;
+    }
+
+    bool AssetDB::UpdatePath(const AssetGuid& guid, std::string_view relativePath)
+    {
+        const auto found = m_entries.find(guid);
+        if (found == m_entries.end() || found->second.m_builtin)
+            return false;
+
+        // 大文字小文字だけの改名では既存のパス索引がそのまま使える
+        const auto source = SourcePath(relativePath);
+        if (source.empty())
+            return false;
+        auto path = PathToUtf8(source.lexically_relative(m_root));
+        const auto key = ToLowerAscii(path);
+        const auto previous = ToLowerAscii(found->second.m_path);
+        if (key != previous)
+        {
+            if (!m_paths.emplace(key, guid).second)
+                return false;
+            m_paths.erase(previous);
+        }
+
+        found->second.m_path = std::move(path);
+        ++m_revision;
+        return true;
+    }
+
+    void AssetDB::Unregister(const AssetGuid& guid)
+    {
+        const auto found = m_entries.find(guid);
+        if (found == m_entries.end() || found->second.m_builtin)
+            return;
+
+        m_paths.erase(ToLowerAscii(found->second.m_path));
+        m_entries.erase(found);
+        ++m_revision;
     }
 
 }

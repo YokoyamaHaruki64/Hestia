@@ -12,11 +12,17 @@
 
 #include "Engine/Include/Asset/AssetMetadata.h"
 #include "Utility/Include/StringUtils.h"
+#include "Utility/Include/WinFileSystem.h"
 
 #include <iostream>
 
 int wmain(int argc, wchar_t* argv[])
 {
+    Hestia::WinFileSystem::Init(nullptr, [](std::string_view message)
+    {
+        std::cerr << "MetaTool: " << message << '\n';
+    });
+
     // 拡張子の引数を先に揃え、走査の入力として借用する
     std::vector<std::string> extensions;
     for (int index = 1; index < argc; ++index)

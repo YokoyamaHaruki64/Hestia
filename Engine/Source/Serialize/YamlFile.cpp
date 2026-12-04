@@ -16,7 +16,6 @@
 #include "Utility/Include/StringUtils.h"
 #include "Log/Logger.h"
 
-#include <atomic>
 #include <charconv>
 #include <cmath>
 #include <fstream>
@@ -79,39 +78,6 @@ namespace Hestia
             error = failure.m_message;
             return std::nullopt;
         }
-    }
-
-    bool YamlWriter::Write(const ryml::Tree& tree, const std::filesystem::path& path, bool replaceExisting)
-    {
-        const auto fail = [&](std::string_view reason)
-        {
-            Logger::Error("Could not save YAML '" + PathToUtf8(path) + "': " + std::string(reason));
-            return false;
-        };
-
-        // 書き込み途中やclose時の失敗で既存ファイルを壊さないよう同じフォルダで一時保存する
-        std::error_code error;
-        std::filesystem::create_directories(path.parent_path(), error);
-        if (error)
-            return fail(error.message());
-
-        static std::atomic_uint sequence{ 0 };
-        auto temporary = path;
-        temporary += L"." + std::to_wstring(GetCurrentProcessId()) + L"." +
-            std::to_wstring(sequence.fetch_add(1, std::memory_order_relaxed)) + L".tmp";
-        const auto yaml = ryml::emitrs_yaml<std::string>(tree);
-        std::ofstream file(temporary, std::ios::binary | std::ios::trunc);
-        if (!file)
-            return fail("could not open the temporary file");
-        file.write(yaml.data(), static_cast<std::streamsize>(yaml.size()));
-        file.close();
-
-        // 自動命名した新規Assetは、候補が使用済みになった場合も置き換えない
-        if (file && MoveFileExW(temporary.c_str(), path.c_str(), replaceExisting ? MOVEFILE_REPLACE_EXISTING : 0))
-            return true;
-
-        std::filesystem::remove(temporary, error);
-        return fail("could not write or replace the file");
     }
 
     std::optional<SerializedValue> ReadYamlValue(ryml::ConstNodeRef node)

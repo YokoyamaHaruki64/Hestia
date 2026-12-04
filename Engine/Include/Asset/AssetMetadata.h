@@ -41,6 +41,8 @@ namespace Hestia
         /// @brief 新しい Asset GUID を発行する。失敗時は空。
         AssetGuid GenerateGuid();
 
+        /// @brief 拡張子から正規 Asset の種別を得る。管理対象外は None。
+        AssetType GetType(const std::filesystem::path& path);
         /// @brief 元Assetの既存メタデータを検証して読み込む。
         bool Read(const std::filesystem::path& source, AssetInfo& info, std::string& error);
         /// @brief 確定済みの型と GUID を新規 .meta に書き込む。

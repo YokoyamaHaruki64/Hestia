@@ -12,6 +12,8 @@
 
 #include "Engine/Include/Asset/AssetMetadata.h"
 #include "Utility/Include/StringUtils.h"
+#include "Utility/Include/WinFileSystem.h"
+#include "Utility/Include/RapidYamlIO.h"
 #include "Utility/Include/WindowsHeaders.h"
 
 #include "RapidYaml/rapidyaml.hpp"
@@ -55,6 +57,7 @@ namespace Hestia
             case AssetType::Prefab: return "Prefab";
             case AssetType::Scene: return "Scene";
             case AssetType::Script: return "Script";
+            case AssetType::None: break;
             }
             return {};
         }
@@ -152,16 +155,9 @@ namespace Hestia
             root["type"].save(ryml::to_csubstr(TypeName(info.m_type)));
             root["guid"].save(ryml::to_csubstr(AssetMetadata::FormatGuid(info.m_guid)));
             // 全項目を書いてから新規 .meta を公開し、既存の GUID を上書きしない
-            auto temporary = path;
-            temporary += L"." + std::to_wstring(GetCurrentProcessId()) + L".tmp";
-            std::ofstream file(temporary, std::ios::binary);
-            file << ryml::emitrs_yaml<std::string>(tree);
-            file.close();
-            if (file && MoveFileExW(temporary.c_str(), path.c_str(), 0))
+            if (WinFileSystem::WriteFile(path, false, WriteYaml, &tree))
                 return true;
 
-            std::error_code ignored;
-            std::filesystem::remove(temporary, ignored);
             return MetaError(error, path, "Could not write .meta");
         }
 
@@ -199,14 +195,20 @@ namespace Hestia
         return ToLowerAscii(result);
     }
 
+    AssetType AssetMetadata::GetType(const std::filesystem::path& path)
+    {
+        const auto found = SUPPORTED_EXTENSIONS.find(ToLowerAscii(PathToUtf8(path.extension())));
+        return found == SUPPORTED_EXTENSIONS.end() ? AssetType::None : found->second;
+    }
+
     bool AssetMetadata::Read(const std::filesystem::path& source, AssetInfo& info, std::string& error)
     {
-        const auto type = SUPPORTED_EXTENSIONS.find(ToLowerAscii(PathToUtf8(source.extension())));
-        if (type == SUPPORTED_EXTENSIONS.end())
+        const auto type = GetType(source);
+        if (type == AssetType::None)
             return MetaError(error, source, "Unsupported asset extension");
 
         AssetInfo metadata;
-        metadata.m_type = type->second;
+        metadata.m_type = type;
         if (!ReadFile(MetadataPath(source), metadata, error))
             return false;
 
@@ -224,8 +226,8 @@ namespace Hestia
 
     bool AssetMetadata::Write(const std::filesystem::path& source, const AssetInfo& info, std::string& error)
     {
-        const auto type = SUPPORTED_EXTENSIONS.find(ToLowerAscii(PathToUtf8(source.extension())));
-        if (type == SUPPORTED_EXTENSIONS.end() || type->second != info.m_type || !info.m_guid)
+        const auto type = GetType(source);
+        if (type == AssetType::None || type != info.m_type || !info.m_guid)
             return MetaError(error, source, "Invalid Asset type or GUID");
         return WriteFile(MetadataPath(source), info, error);
     }
