@@ -13,36 +13,12 @@
 #ifndef _MATERIAL_PROPERTY_H_
 #define _MATERIAL_PROPERTY_H_
 
-#include <cstdint>
 #include <string>
-#include <variant>
 
-#include "API/AssetTypes.h"
-#include "Utility/Include/Color.h"
-#include "Utility/Include/Math/Matrix3x3.h"
-#include "Utility/Include/Math/Matrix4x4.h"
-#include "Utility/Include/Math/Vector2.h"
-#include "Utility/Include/Math/Vector3.h"
-#include "Utility/Include/Math/Vector4.h"
+#include "API/MaterialPropertyValue.h"
 
 namespace Hestia
 {
-    struct Texture;
-
-    using MaterialPropertyID = uint64_t;
-    using MaterialPropertyValue = std::variant<
-        bool,
-        int32_t,
-        float,
-        Vector2,
-        Vector3,
-        Vector4,
-        Color,
-        Matrix3x3,
-        Matrix4x4,
-        AssetHandle<Texture>
-    >;
-
     /// @brief Shaderの全Passで共有するProperty定義とGPU配置。
     struct MaterialPropertyDesc
     {

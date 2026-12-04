@@ -215,6 +215,7 @@ namespace Hestia
         InspectorFieldMode inspectorMode = InspectorFieldMode::ReadOnly;
         Reader inspectorRead{};
         Writer inspectorWrite{};
+        AssetType assetType = AssetType::None;
 
         /// @brief Inspector の専用 Getter があれば、表示する値をそこから取得する
         SerializedValue ReadForInspector(const void* component, EntityHandle entity) const
@@ -285,6 +286,29 @@ namespace Hestia
                     field.inspectorWrite = MakeWriter(inspector.set);
                 }
                 return field;
+            });
+        }
+
+        /// @brief 型付き参照のメンバーから期待型を得て、保存・編集には GUID アクセスを使う。
+        template<class Component, class Member, class Value>
+        constexpr auto operator()(std::string_view name, Member Component::*, Value (*get)(EntityHandle),
+            bool (*set)(EntityHandle, const Value&)) const
+        {
+            return Append([name, get, set]
+            {
+                constexpr auto assetType = []
+                {
+                    if constexpr (SerializeDetail::IsVector<Member>)
+                        return AssetTypeOf<std::remove_pointer_t<typename Member::value_type>>();
+                    else
+                        return AssetTypeOf<std::remove_pointer_t<Member>>();
+                }();
+                static_assert(assetType != AssetType::None);
+                return SerializeFieldDescriptor{
+                    name, typeid(Value), MakeReader(get),
+                    [](const SerializedValue& value) { return SerializeDetail::FromSerializedValue<Value>(value).has_value(); },
+                    MakeWriter(set), InspectorFieldMode::Editable, {}, {}, assetType
+                };
             });
         }
 

@@ -1171,9 +1171,8 @@ MaterialShader "Test/Broken"
 
     TEST(AssetAPI, UnboundGameFacadeFailsSafely)
     {
-        EXPECT_FALSE(HestiaGame::Assets::Load<Hestia::Mesh>("AnyMesh").IsValid());
-        EXPECT_EQ(HestiaGame::Assets::Get<Hestia::Texture>({}), nullptr);
-        EXPECT_FALSE(HestiaGame::Assets::Register<Hestia::Mesh>(
-            "AnyMesh", new Hestia::Mesh(MakeValidMesh())).IsValid());
+        EXPECT_FALSE(HestiaGame::Assets::Load<HestiaGame::Mesh>("AnyMesh").IsValid());
+        EXPECT_FALSE(HestiaGame::Assets::Load<HestiaGame::Texture>(Hestia::AssetGuid{}).IsValid());
+        EXPECT_FALSE(HestiaGame::Material{}.SetFloat("Roughness", 1.0f));
     }
 }

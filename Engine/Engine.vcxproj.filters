@@ -337,6 +337,9 @@
     <ClInclude Include="Include\Input\InputSystem.h">
       <Filter>_Include\Input</Filter>
     </ClInclude>
+    <ClInclude Include="Include\API\MaterialPropertyValue.h">
+      <Filter>_Include\API</Filter>
+    </ClInclude>
     <ClInclude Include="Include\API\AssetTypes.h">
       <Filter>_Include\API</Filter>
     </ClInclude>

@@ -36,6 +36,7 @@ namespace Hestia
         InspectorFieldKind m_kind = InspectorFieldKind::Default;
         InspectorFieldOptions m_options;
         SerializedValue m_value;
+        AssetType m_assetType = AssetType::None;
     };
 }
 

@@ -11,9 +11,39 @@
 #include <optional>
 
 #include "Engine/Include/API/ScriptFieldValue.h"
+#include "Engine/Include/Serialize/SerializeFields.h"
+#include "GameCore/Include/API/GameAssets.h"
 
 namespace HestiaGame::Detail
 {
+    /// @brief Script の Facade は解決済みの値から永続 GUID を保存する。
+    template<class T>
+    Hestia::SerializedValue SerializeScriptField(const T& field)
+    {
+        if constexpr (GameAssetTypeOf<T>() != Hestia::AssetType::None)
+            return { AssetAccess::Guid(field) };
+        else
+            return Hestia::SerializeDetail::ToSerializedValue(field);
+    }
+
+    /// @brief GUID を宣言型で解決し、見つからない参照は復元失敗として返す。
+    template<class T>
+    std::optional<T> DeserializeScriptField(const Hestia::SerializedValue& value)
+    {
+        if constexpr (GameAssetTypeOf<T>() != Hestia::AssetType::None)
+        {
+            const auto* guid = std::get_if<Hestia::AssetGuid>(&value.m_value);
+            if (!guid)
+                return std::nullopt;
+            if (!*guid)
+                return T{};
+            T asset = Assets::Load<T>(*guid);
+            return asset.IsValid() ? std::optional<T>(asset) : std::nullopt;
+        }
+        else
+            return Hestia::SerializeDetail::FromSerializedValue<T>(value);
+    }
+
     /// @brief 生成された Script のアクセス関数を具象型へ委譲する。
     struct SerializeController
     {

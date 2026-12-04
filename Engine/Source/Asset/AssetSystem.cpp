@@ -48,23 +48,6 @@ namespace Hestia
                 base.back() < '1' || base.back() > '9';
         }
 
-        template<class T>
-        constexpr AssetType GetAssetType()
-        {
-            if constexpr (std::is_same_v<T, Mesh>)
-                return AssetType::Mesh;
-            else if constexpr (std::is_same_v<T, Material>)
-                return AssetType::Material;
-            else if constexpr (std::is_same_v<T, Prefab>)
-                return AssetType::Prefab;
-            else if constexpr (std::is_same_v<T, std::span<const SerializedEntity>>)
-                return AssetType::Scene;
-            else if constexpr (std::is_same_v<T, Texture>)
-                return AssetType::Texture;
-            else
-                return AssetType::MaterialShader;
-        }
-
         std::unique_ptr<Mesh> CreateCubeMesh()
         {
             auto mesh = std::make_unique<Mesh>();
@@ -375,7 +358,7 @@ namespace Hestia
             return {};
         }
 
-        if (info->m_type != GetAssetType<T>())
+        if (info->m_type != AssetTypeOf<T>())
         {
             Logger::Error("Asset type does not match the request: " + info->m_path);
             return {};
@@ -476,7 +459,9 @@ namespace Hestia
         }
         else
         {
-            info = { AssetMetadata::GenerateGuid(), GetAssetType<T>(), path };
+            constexpr auto type = std::is_same_v<T, std::span<const SerializedEntity>>
+                ? AssetType::Scene : AssetTypeOf<T>();
+            info = { AssetMetadata::GenerateGuid(), type, path };
             std::filesystem::create_directories(output.parent_path(), status);
             if (status || !AssetMetadata::Write(output, info, error))
             {

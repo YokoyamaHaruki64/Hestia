@@ -118,6 +118,7 @@
     <ClInclude Include="Include\API\ECSProcess\MeshRendererAPI.h" />
     <ClInclude Include="Include\API\Generated\ECSProcessAPI.generated.h" />
     <ClInclude Include="Include\API\AssetTypes.h" />
+    <ClInclude Include="Include\API\MaterialPropertyValue.h" />
     <ClInclude Include="Include\Asset\AssetMetadata.h" />
     <ClInclude Include="Include\Asset\AssetData.h" />
     <ClInclude Include="Include\Asset\Material.h" />

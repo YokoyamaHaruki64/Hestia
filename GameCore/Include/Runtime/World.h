@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "GameRuntime.h"
+#include "GameCore/Include/API/GameAssets.h"
 
 namespace HestiaGame
 {
@@ -32,7 +33,7 @@ namespace HestiaGame
 
         /// @brief Prefab の階層を即時展開する。
         /// @return 成功時は生成したルート、失敗時は無効 Handle。
-        static Hestia::EntityHandle Instantiate(Hestia::AssetHandle<Hestia::Prefab> prefab);
+        static Hestia::EntityHandle Instantiate(const Prefab& prefab);
 
         /// @brief Entity とその子孫の破棄を予約する。
         static void DestroyEntity(Hestia::EntityHandle entity);

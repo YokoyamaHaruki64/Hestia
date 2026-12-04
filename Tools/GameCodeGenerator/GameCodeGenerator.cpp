@@ -240,10 +240,11 @@ namespace
             indices += std::format("    {{ \"{}\", {} }},\n", field.m_name, index);
             readCases += std::format("    case {}:\n"
                 "        return {{ name, InspectorFieldKindOf<decltype(this->{})>(), {{ {} }},\n"
-                "            ToSerializedValue(this->{}) }};\n", index, field.m_name, field.m_options, field.m_name);
+                "            SerializeScriptField(this->{}), GameAssetTypeOf<decltype(this->{})>() }};\n",
+                index, field.m_name, field.m_options, field.m_name, field.m_name);
             writeCases += std::format("    case {}:\n    {{\n"
                 "        std::optional<decltype(this->{})> decoded = "
-                "FromSerializedValue<decltype(this->{})>(value);\n"
+                "DeserializeScriptField<decltype(this->{})>(value);\n"
                 "        if (decoded)\n        {{\n"
                 "            this->{} = std::move(*decoded);\n"
                 "            return true;\n        }}\n"
@@ -277,7 +278,8 @@ Hestia::ScriptFieldValue {1}::ReadSerializedFieldByIndex(std::string_view name, 
 {{
     using Hestia::InspectorFieldKindOf;
     using Hestia::InspectorMode;
-    using Hestia::SerializeDetail::ToSerializedValue;
+    using HestiaGame::Detail::GameAssetTypeOf;
+    using HestiaGame::Detail::SerializeScriptField;
     switch (index)
     {{
 {2}    }}
@@ -290,7 +292,7 @@ bool {1}::WriteSerializedField(std::string_view name, const Hestia::SerializedVa
     if (field == hestiaScriptFields.end())
         return false;
 
-    using Hestia::SerializeDetail::FromSerializedValue;
+    using HestiaGame::Detail::DeserializeScriptField;
     switch (field->second)
     {{
 {3}    }}

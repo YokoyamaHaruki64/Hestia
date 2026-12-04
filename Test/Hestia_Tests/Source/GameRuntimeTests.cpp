@@ -176,6 +176,7 @@ namespace
             // Engine が Runtime に渡すものと同じ API で、描画環境なしに境界を検証する
             m_entityAPI = ECSSystem::CreateEntityAPI();
             m_engineAPI = { &m_time, &m_entityAPI, &m_ecs.GetProcessAPI() };
+            m_engineAPI.m_asset = &m_assetAPI;
             m_engineAPI.m_scene = &Hestia::SceneAPI::Get();
             m_engineAPI.m_input = &InputSystem::GetAPI();
             m_runtimeAPI = GetGameRuntimeAPI();
@@ -232,6 +233,7 @@ namespace
         Hestia::TimeSystem m_timeSystem;
         Hestia::TimeAPI m_time;
         Hestia::EntityAPI m_entityAPI;
+        Hestia::AssetAPI m_assetAPI;
         Hestia::GameEngineAPI m_engineAPI;
         const Hestia::GameRuntimeAPI* m_runtimeAPI = nullptr;
         void* m_runtime = nullptr;
@@ -316,11 +318,14 @@ namespace
                 if (count != 0)
                     static_cast<std::vector<Hestia::ScriptFieldValue>*>(output)->assign(values, values + count);
             }));
-        ASSERT_EQ(fields.size(), 2u);
+        ASSERT_EQ(fields.size(), 3u);
         EXPECT_EQ(fields[0].m_name, "m_spacing");
         EXPECT_EQ(fields[0].m_value, (Hestia::SerializedValue{ 10.0 }));
         EXPECT_EQ(fields[1].m_name, "m_scale");
         EXPECT_EQ(fields[1].m_options.m_mode, Hestia::InspectorMode::Hide);
+        EXPECT_EQ(fields[2].m_name, "m_material");
+        EXPECT_EQ(fields[2].m_assetType, Hestia::AssetType::Material);
+        EXPECT_EQ(fields[2].m_value, (Hestia::SerializedValue{ Hestia::AssetGuid{} }));
 
         // 全Cubeが組み込みMeshと同じMaterialを持つことを確認する
         const auto cubes = World::FindEntitiesWithProcess<HestiaGame::MeshRenderer>();
@@ -333,6 +338,33 @@ namespace
             return renderer && renderer->m_mesh == mesh && renderer->m_materials.size() == 1 &&
                 renderer->m_materials.front() == sharedMaterial;
         }));
+
+        // 生成済み Script の Facade 欄は GUID を書き戻せ、解決不能な値は既存の参照を壊さない
+        const auto scriptGuid = snapshot->m_scripts.front().m_guid;
+        const auto materialGuid = assets.GetDatabase().FindByPath("Materials/DebugCube.material")->m_guid;
+        ASSERT_TRUE(runtimeAPI->WriteScriptField(runtime.get(), generator, scriptGuid, "m_material",
+            Hestia::SerializedValue{ materialGuid }));
+        const auto shaderGuid = AssetSystem::GetReference(sharedMaterial->GetShader()->GetHandle());
+        ASSERT_TRUE(shaderGuid);
+        EXPECT_FALSE(runtimeAPI->WriteScriptField(runtime.get(), generator, scriptGuid, "m_material",
+            Hestia::SerializedValue{ shaderGuid }));
+
+        const std::array selection{ generator };
+        const auto overrides = ECSSystem::QueryScriptAttachments(selection, Hestia::ScriptQueryMode::Overrides);
+        ASSERT_TRUE(overrides);
+        const auto edited = ECSSystem::SaveEntity(generator, *overrides);
+        ASSERT_TRUE(edited);
+        ASSERT_TRUE(AssetSystem::Save(std::span<const SerializedEntity>{ &*edited, 1 }, "Facades.scene"));
+        ASSERT_TRUE(SceneSystem::LoadScene("Facades.scene"));
+        ASSERT_TRUE(SceneSystem::CheckScene(assets.GetDatabase(), *runtimeAPI, runtime.get(), nullptr, false));
+        const auto restoredEntity = World::FindFirstEntityByName("Debug Cube Generator");
+        Hestia::ScriptFieldValue restored;
+        ASSERT_TRUE(runtimeAPI->ReadScriptField(runtime.get(), restoredEntity, scriptGuid, "m_material",
+            &restored, [](void* out, const Hestia::ScriptFieldValue& field)
+            {
+                *static_cast<Hestia::ScriptFieldValue*>(out) = field;
+            }));
+        EXPECT_EQ(restored.m_value, (Hestia::SerializedValue{ materialGuid }));
 
         ECSSystem::BindScriptAttachmentQuery(nullptr, nullptr);
         std::filesystem::remove_all(directory);
@@ -847,11 +879,11 @@ namespace
         EndFrame();
     }
 
-    TEST_F(GameRuntimeTests, MeshRendererFacadeUsesAssetHandlesAndMaterialSlotsUntilDestroyReserved)
+    TEST_F(GameRuntimeTests, MeshRendererFacadeUsesAssetsAndMaterialSlotsUntilDestroyReserved)
     {
-        // Graphics は起動せず、CPU に登録した Asset の Handle を受け渡す
+        // Graphics は起動せず、CPU に登録した Asset を型付き Facade から渡す
         Hestia::GraphicsSystem graphics;
-        auto shader = Hestia::MaterialShader::Create("MeshRendererTestShader", {}, 0, {});
+        auto shader = Hestia::MaterialShader::Create("MeshRendererTestShader", { { "Roughness", 0.25f } }, 0, {});
         ASSERT_NE(shader, nullptr);
         Hestia::AssetSystem assets;
         const std::filesystem::path sdkRoot = HESTIA_SDK_ROOT;
@@ -862,11 +894,20 @@ namespace
         mesh->m_indices = { 0, 1, 2 };
         const auto meshHandle = Hestia::AssetSystem::Register("MeshRendererTestMesh", mesh.release());
         ASSERT_TRUE(meshHandle.IsValid());
+        m_assetAPI.Initialize(&assets);
+        const auto meshFacade = HestiaGame::Assets::Load<HestiaGame::Mesh>("MeshRendererTestMesh");
+        ASSERT_TRUE(meshFacade.IsValid());
 
         auto material = std::make_unique<Hestia::Material>();
         material->SetShader(shader.get());
         const auto materialHandle = Hestia::AssetSystem::Register("MeshRendererTestMaterial", material.release());
         ASSERT_TRUE(materialHandle.IsValid());
+        const auto materialFacade = HestiaGame::Assets::Load<HestiaGame::Material>("MeshRendererTestMaterial");
+        ASSERT_TRUE(materialFacade.IsValid());
+        EXPECT_FLOAT_EQ(materialFacade.GetFloat("Roughness"), 0.25f);
+        EXPECT_TRUE(materialFacade.SetFloat("Roughness", 0.75f));
+        EXPECT_FLOAT_EQ(materialFacade.GetFloat("Roughness"), 0.75f);
+        EXPECT_FLOAT_EQ(Hestia::AssetSystem::Get(materialHandle)->GetFloat("Roughness"), 0.75f);
 
         // 同じ Facade で追加前後の Entity を解決し、検索結果も確認する
         const auto entity = World::CreateEntity();
@@ -881,9 +922,9 @@ namespace
         ASSERT_TRUE(renderer.SetActive(false));
         EXPECT_FALSE(renderer.IsActive());
         EXPECT_TRUE(World::IsActive(entity));
-        ASSERT_TRUE(renderer.SetMesh(meshHandle));
-        EXPECT_EQ(renderer.GetMesh().m_index, meshHandle.m_index);
-        EXPECT_EQ(renderer.GetMesh().m_generation, meshHandle.m_generation);
+        ASSERT_TRUE(renderer.SetMesh(meshFacade));
+        EXPECT_TRUE(renderer.GetMesh().IsValid());
+        EXPECT_EQ(ECSSystem::GetComponent<Hestia::MeshRenderer>(entity)->m_mesh, Hestia::AssetSystem::Get(meshHandle));
 
         const Vector4 color{ 0.25f, 0.5f, 0.75f, 1.0f };
         ASSERT_TRUE(renderer.SetInstanceColor(color));
@@ -893,16 +934,14 @@ namespace
         EXPECT_FLOAT_EQ(storedColor.z, color.z);
         EXPECT_FLOAT_EQ(storedColor.w, color.w);
 
-        // Slot 2 の設定で Slot 1 は空のまま残り、無効な書き込みでも設定値を保持する
-        ASSERT_TRUE(renderer.SetMaterial(2, materialHandle));
+        // Slot 2 に設定しても他の Slot は空のまま残り、空の Facade で解除できる
+        ASSERT_TRUE(renderer.SetMaterial(2, materialFacade));
         EXPECT_EQ(renderer.GetMaterialCount(), 3u);
         EXPECT_FALSE(renderer.GetMaterial(1).IsValid());
         EXPECT_FALSE(renderer.GetMaterial(3).IsValid());
-        auto staleMaterialHandle = materialHandle;
-        ++staleMaterialHandle.m_generation;
-        EXPECT_FALSE(renderer.SetMaterial(2, staleMaterialHandle));
-        EXPECT_EQ(renderer.GetMaterial(2).m_index, materialHandle.m_index);
-        EXPECT_EQ(renderer.GetMaterial(2).m_generation, materialHandle.m_generation);
+        EXPECT_TRUE(renderer.GetMaterial(2).IsValid());
+        EXPECT_EQ(ECSSystem::GetComponent<Hestia::MeshRenderer>(entity)->m_materials[2],
+            Hestia::AssetSystem::Get(materialHandle));
         ASSERT_TRUE(renderer.SetMaterial(2, {}));
         EXPECT_FALSE(renderer.GetMaterial(2).IsValid());
         EXPECT_EQ(renderer.GetMaterialCount(), 3u);
@@ -910,7 +949,7 @@ namespace
         // 破棄予約時点で保持済みの Facade と検索結果の両方から外れる
         World::DestroyEntity(entity);
         EXPECT_FALSE(renderer.IsValid());
-        EXPECT_FALSE(renderer.SetMaterial(0, materialHandle));
+        EXPECT_FALSE(renderer.SetMaterial(0, materialFacade));
         EXPECT_FALSE(renderer.GetMesh().IsValid());
         EXPECT_TRUE(World::FindEntitiesWithProcess<HestiaGame::MeshRenderer>().empty());
         EndFrame();

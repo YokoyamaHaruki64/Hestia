@@ -23,18 +23,6 @@
 
 namespace Hestia
 {
-    /// @brief AssetDB がメタデータに記録する元ファイルの種別
-    enum class AssetType
-    {
-        Mesh,
-        Texture,
-        MaterialShader,
-        Prefab,
-        Scene,
-        Script,
-        Material
-    };
-
     /// @brief 正規 Asset ファイルの索引情報
     struct AssetInfo
     {

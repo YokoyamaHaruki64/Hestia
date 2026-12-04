@@ -17,6 +17,7 @@
 #include <type_traits>
 
 #include "AssetTypes.h"
+#include "MaterialPropertyValue.h"
 
 namespace Hestia
 {
@@ -34,12 +35,6 @@ namespace Hestia
         /// @brief AssetSystem の操作との接続を解除する。
         void Finalize();
 
-        /// @brief Asset相対パスまたは登録名からMaterialを取得する。失敗時は無効Handle。
-        AssetHandle<Material> LoadMaterial(std::string_view path) const
-        {
-            return m_loadMaterial != nullptr ? m_loadMaterial(path) : AssetHandle<Material>{};
-        }
-
         /// @brief Asset 型ごとの公開操作。
         template<class T>
         struct Operations
@@ -52,26 +47,46 @@ namespace Hestia
             AssetHandle<T> (*Register)(std::string_view name, T* asset) = nullptr;
             /// @brief 永続参照でロードする。失敗時は無効Handle
             AssetHandle<T> (*LoadByReference)(const AssetGuid& ref) = nullptr;
+            /// @brief 保存形式に使う GUID を Handle から得る。
+            AssetGuid (*GetGuid)(AssetHandle<T> handle) = nullptr;
         };
 
         /// @brief 指定された Asset 型の関数テーブルを返す。
         template<class T>
         const Operations<T>& GetOperations() const noexcept
         {
-            static_assert(std::is_same_v<T, Mesh> || std::is_same_v<T, Texture> || std::is_same_v<T, Prefab>);
+            static_assert(AssetTypeOf<T>() != AssetType::None);
             if constexpr (std::is_same_v<T, Mesh>)
                 return m_mesh;
             else if constexpr (std::is_same_v<T, Texture>)
                 return m_texture;
-            else
+            else if constexpr (std::is_same_v<T, Prefab>)
                 return m_prefab;
+            else if constexpr (std::is_same_v<T, Material>)
+                return m_material;
+            else
+                return m_shader;
         }
+
+        /// @brief Material の解決済みポインタを借用して呼ぶ操作。
+        struct MaterialOperations
+        {
+            bool (*GetProperty)(const Material*, MaterialPropertyID, MaterialPropertyValue&) = nullptr;
+            bool (*SetProperty)(Material*, MaterialPropertyID, const MaterialPropertyValue&) = nullptr;
+            AssetHandle<MaterialShader> (*GetShader)(const Material*) = nullptr;
+            void (*SetShader)(Material*, MaterialShader*) = nullptr;
+        };
+
+        /// @brief Game の Material Facade に固有の関数テーブルを渡す。
+        const MaterialOperations& GetMaterialOperations() const noexcept { return m_materialOperations; }
 
     private:
         Operations<Mesh> m_mesh;
         Operations<Texture> m_texture;
         Operations<Prefab> m_prefab;
-        AssetHandle<Material> (*m_loadMaterial)(std::string_view name) = nullptr;
+        Operations<Material> m_material;
+        Operations<MaterialShader> m_shader;
+        MaterialOperations m_materialOperations;
     };
 }
 

@@ -41,8 +41,8 @@ namespace Hestia
         Vector4 m_instanceColor{ 1.0f, 1.0f, 1.0f, 1.0f };
 
         SERIALIZE_FIELDS(
-            ("mesh", &MeshRenderer::GetMeshReference, &MeshRenderer::SetMeshReference)
-            ("materials", &MeshRenderer::GetMaterialReferences, &MeshRenderer::SetMaterialReferences)
+            ("mesh", &MeshRenderer::m_mesh, &MeshRenderer::GetMeshReference, &MeshRenderer::SetMeshReference)
+            ("materials", &MeshRenderer::m_materials, &MeshRenderer::GetMaterialReferences, &MeshRenderer::SetMaterialReferences)
         )
 
     private:
