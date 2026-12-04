@@ -14,8 +14,9 @@
 #include "Editor/Editor.h"
 
 #include <algorithm>
+#include <cstring>
 #include <exception>
-#include <shlobj.h>
+#include <shellapi.h>
 #include <span>
 #include <utility>
 
@@ -25,13 +26,16 @@
 #include "backends/imgui_impl_win32.h"
 #include "implot.h"
 #include "Application/Include/ApplicationAPI.h"
+#include "API/EngineAPI.h"
 #include "Asset/AssetDB.h"
 #include "Asset/ModelImporter.h"
+#include "DirectXTex/DirectXTex.h"
 #include "ECS/ECSSystem.h"
 #include "Input/InputSystem.h"
 #include "Log/Logger.h"
 #include "Scene/SceneSystem.h"
 #include "Utility/Include/StringUtils.h"
+#include "Utility/Include/WinFileSystem.h"
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(
     HWND window, UINT message, WPARAM wParam, LPARAM lParam);
@@ -43,67 +47,22 @@ namespace Hestia
         constexpr const wchar_t* SCENE_EXTENSIONS[] = { L"scene" };
         constexpr const wchar_t* MODEL_EXTENSIONS[] = { L"fbx", L"obj", L"gltf", L"glb" };
 
-        std::string ShowFileDialog(HWND owner, REFCLSID dialogClass, const std::filesystem::path& root,
+        std::string SelectAssetFile(WinFileSystem::DialogMode mode, const std::filesystem::path& root,
             std::span<const wchar_t* const> extensions)
         {
-            // フィルターと初期フォルダを用意し、選択結果はこのルートに対する相対パスで返す
+            std::filesystem::path selected;
+            if (!WinFileSystem::ShowDialog(mode, root, extensions, selected))
+                return {};
+
+            // 選択されたファイルを Asset ルート相対のパスに変換する
             std::error_code error;
-            const auto directory = std::filesystem::weakly_canonical(root, error);
-            if (error || !directory.is_absolute() || extensions.empty())
-            {
-                Logger::Warning("Could not resolve the file dialog root or extensions");
-                return {};
-            }
-            std::wstring pattern;
-            for (const auto* extension : extensions)
-            {
-                if (!pattern.empty())
-                    pattern += L';';
-                pattern += L"*.";
-                pattern += extension;
-            }
-
-            // 開く・保存それぞれの既定オプションを保ち、保存では拡張子をフィルターに限定する
-            Microsoft::WRL::ComPtr<IFileDialog> dialog;
-            Microsoft::WRL::ComPtr<IShellItem> folder;
-            FILEOPENDIALOGOPTIONS options{};
-            const auto saveOptions = IsEqualCLSID(dialogClass, CLSID_FileSaveDialog) ? FOS_STRICTFILETYPES : 0;
-            const COMDLG_FILTERSPEC filter{ pattern.c_str(), pattern.c_str() };
-            if (FAILED(CoCreateInstance(dialogClass, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog))) ||
-                FAILED(dialog->GetOptions(&options)) ||
-                FAILED(dialog->SetOptions(options | FOS_FORCEFILESYSTEM | saveOptions)) ||
-                FAILED(dialog->SetFileTypes(1, &filter)) ||
-                FAILED(dialog->SetDefaultExtension(extensions.front())) ||
-                FAILED(SHCreateItemFromParsingName(directory.c_str(), nullptr, IID_PPV_ARGS(&folder))) ||
-                FAILED(dialog->SetFolder(folder.Get())))
-            {
-                Logger::Warning("Could not prepare the file dialog");
-                return {};
-            }
-            const auto result = dialog->Show(owner);
-            if (result == HRESULT_FROM_WIN32(ERROR_CANCELLED))
-                return {};
-            if (FAILED(result))
-            {
-                Logger::Warning("Could not open the file dialog");
-                return {};
-            }
-
-            // ダイアログでルート外へ移動しても、選択結果は既存の相対パス契約に収める
-            Microsoft::WRL::ComPtr<IShellItem> selected;
-            PWSTR path = nullptr;
-            if (FAILED(dialog->GetResult(&selected)) || FAILED(selected->GetDisplayName(SIGDN_FILESYSPATH, &path)))
-            {
-                Logger::Warning("Could not retrieve the file dialog path");
-                return {};
-            }
-            const std::unique_ptr<wchar_t, decltype(&CoTaskMemFree)> ownedPath(path, CoTaskMemFree);
-            const auto relative = std::filesystem::relative(std::filesystem::path(ownedPath.get()), directory, error);
+            const auto relative = std::filesystem::relative(selected, root, error);
             if (error || relative.empty() || relative.has_root_path() || *relative.begin() == L"..")
             {
-                Logger::Warning("Choose a file inside the file dialog root");
+                Logger::Warning("Choose a file inside the Asset root");
                 return {};
             }
+
             return PathToUtf8(relative);
         }
     }
@@ -156,7 +115,39 @@ namespace Hestia
             Finalize();
             return false;
         }
+        m_window = window;
+        DragAcceptFiles(m_window, TRUE);
         m_visibleSeries.fill(true);
+        return true;
+    }
+
+    bool Editor::LoadAssetBrowserIcons(const std::filesystem::path& path)
+    {
+        // SDK 側の PNG を起動時に読み込み、アトラスの差し替えを反映する
+        DirectX::ScratchImage decoded;
+        if (FAILED(DirectX::LoadFromWICFile(path.c_str(),
+            DirectX::WIC_FLAGS_FORCE_RGB | DirectX::WIC_FLAGS_IGNORE_SRGB, nullptr, decoded)))
+        {
+            Logger::Error("Could not decode Asset Browser icons: " + PathToUtf8(path));
+            return false;
+        }
+
+        // RGBA の画素を ImGui に登録し、最初の描画時の転送と SRV 割り当てを既存バックエンドに任せる
+        constexpr int width = AssetBrowser::ICON_CELL_SIZE * AssetBrowser::ICON_COLUMNS;
+        constexpr int height = AssetBrowser::ICON_CELL_SIZE * AssetBrowser::ICON_ROWS;
+        const auto* image = decoded.GetImage(0, 0, 0);
+        if (!image || image->width != width || image->height != height ||
+            image->format != DXGI_FORMAT_R8G8B8A8_UNORM)
+        {
+            Logger::Error("Asset Browser icon atlas must match the RGBA8 icon grid: " + PathToUtf8(path));
+            return false;
+        }
+        m_assetBrowserIcons.Create(ImTextureFormat_RGBA32, width, height);
+        m_assetBrowserIcons.UseColors = true;
+        const std::size_t pitch = m_assetBrowserIcons.GetPitch();
+        for (int row = 0; row < height; ++row)
+            std::memcpy(m_assetBrowserIcons.GetPixelsAt(0, row), image->pixels + row * image->rowPitch, pitch);
+        ImGui::RegisterUserTexture(&m_assetBrowserIcons);
         return true;
     }
 
@@ -175,12 +166,11 @@ namespace Hestia
         ImGui::GetIO().IniFilename = m_layoutPath.c_str();
     }
 
-    void Editor::RegisterFileMenu(const ApplicationAPI& application, AssetDB& database, const std::string& playSourceScenePath)
+    void Editor::RegisterFileMenu(const ApplicationAPI& application, AssetDB& database, const AssetGuid& playSourceSceneGuid)
     {
         // 登録先のWindowはEditorの破棄前にコールバックを解放する
-        m_fileMenuWindow = application.GetWindowHandle();
         m_fileMenuDatabase = &database;
-        m_playSourceScenePath = &playSourceScenePath;
+        m_playSourceSceneGuid = &playSourceSceneGuid;
 
         // Scene の読み込みと保存は、メニューからフレーム末尾の処理を予約する
         const bool openRegistered = application.RegisterMenuItem("File/OpenScene...", [](void* context)
@@ -188,7 +178,7 @@ namespace Hestia
             const auto editor = static_cast<Editor*>(context);
             if (!editor->CanEditScene())
                 return;
-            const auto path = ShowFileDialog(editor->m_fileMenuWindow, CLSID_FileOpenDialog,
+            const auto path = SelectAssetFile(WinFileSystem::DialogMode::OpenFile,
                 editor->m_fileMenuDatabase->SourcePath("."), SCENE_EXTENSIONS);
             if (!path.empty())
                 SceneSystem::LoadScene(path);
@@ -202,7 +192,7 @@ namespace Hestia
             if (path.empty())
                 editor->SaveSceneAs();
             else
-                SceneSystem::SaveScene(path);
+                SceneSystem::SaveScene();
         }, this);
         const bool saveAsRegistered = application.RegisterMenuItem("File/SaveSceneAs...", [](void* context)
         {
@@ -218,7 +208,7 @@ namespace Hestia
             if (!editor->CanEditScene())
                 return;
             auto& database = *editor->m_fileMenuDatabase;
-            const auto path = ShowFileDialog(editor->m_fileMenuWindow, CLSID_FileOpenDialog,
+            const auto path = SelectAssetFile(WinFileSystem::DialogMode::OpenFile,
                 database.SourcePath("."), MODEL_EXTENSIONS);
             if (!path.empty())
                 ModelImporter::Import(database.SourcePath(path), database);
@@ -239,7 +229,7 @@ namespace Hestia
             return false;
 
         const auto& database = *m_fileMenuDatabase;
-        const auto path = ShowFileDialog(m_fileMenuWindow, CLSID_FileSaveDialog,
+        const auto path = SelectAssetFile(WinFileSystem::DialogMode::SaveFile,
             database.SourcePath("."), SCENE_EXTENSIONS);
         if (path.empty())
             return false;
@@ -247,8 +237,8 @@ namespace Hestia
         // Pause中は実行結果の保存でStopの復元元を上書きしない
         if (state == EditorState::Pause)
         {
-            std::error_code error;
-            if (std::filesystem::equivalent(database.SourcePath(path), database.SourcePath(*m_playSourceScenePath), error))
+            const auto* target = database.FindByPath(path);
+            if (target && target->m_guid == *m_playSourceSceneGuid)
             {
                 Logger::Warning("Choose a different file to save the paused Scene: " + path);
                 return false;
@@ -259,7 +249,11 @@ namespace Hestia
 
     void Editor::Finalize()
     {
+        if (m_window)
+            DragAcceptFiles(std::exchange(m_window, nullptr), FALSE);
         ResetWorld();
+        m_assetBrowser = {};
+        m_defaultDockPlaced = false;
         if (!m_imgui)
             return;
 
@@ -267,6 +261,11 @@ namespace Hestia
         const auto& io = ImGui::GetIO();
         if (io.BackendRendererUserData)
             ImGui_ImplDX12_Shutdown();
+        if (m_assetBrowserIcons.RefCount != 0)
+        {
+            ImGui::UnregisterUserTexture(&m_assetBrowserIcons);
+            m_assetBrowserIcons.DestroyPixels();
+        }
         if (io.BackendPlatformUserData)
             ImGui_ImplWin32_Shutdown();
         ImPlot::DestroyContext(m_implot);
@@ -280,9 +279,36 @@ namespace Hestia
         m_gameWindow = {};
     }
 
-    LRESULT Editor::ProcessMessage(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
+    WindowMessageResult Editor::ProcessMessage(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
     {
-        return m_imgui ? ImGui_ImplWin32_WndProcHandler(window, message, wParam, lParam) : 0;
+        if (message == WM_DROPFILES && window == m_window)
+        {
+            // プラットフォームウィンドウへは登録せず、メイン HWND のクライアント座標だけを受け取る
+            auto drop = reinterpret_cast<HDROP>(wParam);
+            POINT point{};
+            if (m_fileMenuDatabase && CanEditScene() && DragQueryPoint(drop, &point) && ClientToScreen(window, &point))
+            {
+                std::vector<std::filesystem::path> paths;
+                const auto count = DragQueryFileW(drop, UINT_MAX, nullptr, 0);
+                paths.reserve(count);
+                for (UINT i = 0; i < count; ++i)
+                {
+                    const auto size = DragQueryFileW(drop, i, nullptr, 0);
+                    std::wstring path(size + 1, L'\0');
+                    path.resize(DragQueryFileW(drop, i, path.data(), size + 1));
+                    if (!path.empty())
+                        paths.emplace_back(std::move(path));
+                }
+                if (!paths.empty())
+                    m_assetBrowser.AcceptExplorerDrop({ static_cast<float>(point.x), static_cast<float>(point.y) },
+                        std::move(paths), *m_fileMenuDatabase, m_commands);
+            }
+            DragFinish(drop);
+            return { true, 0 };
+        }
+
+        const auto result = m_imgui ? ImGui_ImplWin32_WndProcHandler(window, message, wParam, lParam) : 0;
+        return { result != 0, result };
     }
 
     D3D12_GPU_DESCRIPTOR_HANDLE Editor::SetGameTexture(ID3D12Device* device, ID3D12Resource* sceneColor)
@@ -309,8 +335,24 @@ namespace Hestia
         ImGui::NewFrame();
         DrawToolbar();
         const auto dockSpace = ImGui::DockSpaceOverViewport(0, nullptr, ImGuiDockNodeFlags_PassthruCentralNode);
-        ImGui::SetNextWindowDockID(dockSpace, ImGuiCond_FirstUseEver);
+        auto gameDock = dockSpace;
+        ImGuiID browserDock = 0;
+        if (!std::exchange(m_defaultDockPlaced, true))
+        {
+            // 初回だけ Game 領域を下に分割し、保存済みのドック設定は引き継ぐ
+            const auto* dock = ImGui::DockBuilderGetCentralNode(dockSpace);
+            if (dock && !dock->IsSplitNode() &&
+                !ImGui::FindWindowSettingsByID(ImHashStr(AssetBrowser::WINDOW_NAME)))
+                ImGui::DockBuilderSplitNode(dock->ID, ImGuiDir_Down, 0.28f, &browserDock, &gameDock);
+        }
+        ImGui::SetNextWindowDockID(gameDock, ImGuiCond_FirstUseEver);
         m_gameWindow.Draw(gameSrv.ptr);
+        if (m_fileMenuDatabase)
+        {
+            if (browserDock)
+                ImGui::SetNextWindowDockID(browserDock, ImGuiCond_FirstUseEver);
+            m_assetBrowser.Draw(*m_fileMenuDatabase, m_commands, CanEditScene(), m_assetBrowserIcons.GetTexRef());
+        }
 
         // 前フレームに破棄された Entity の選択を解除してから、Hierarchy の入力を描画へ反映する
         if (m_selectedEntity.IsValid() && ECSSystem::GetLiveEntitySlot(m_selectedEntity) == nullptr)

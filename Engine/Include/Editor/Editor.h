@@ -22,6 +22,7 @@
 #include <d3d12.h>
 #include <wrl/client.h>
 
+#include "Editor/AssetBrowser.h"
 #include "Editor/EditorWindows.h"
 #include "Editor/EditorState.h"
 #include "Editor/Profiler.h"
@@ -33,6 +34,7 @@ struct ImGui_ImplDX12_InitInfo;
 namespace Hestia
 {
     struct ApplicationAPI;
+    struct WindowMessageResult;
     class AssetDB;
 
     /// @brief Win32／DX12 バックエンドと Editor パネルの寿命をまとめる
@@ -45,16 +47,19 @@ namespace Hestia
 
         bool Initialize(HWND window, ID3D12Device* device, ID3D12CommandQueue* queue,
             DXGI_FORMAT format, int framesInFlight);
+        /// @brief SDK のアイコンアトラスを読み込み、ImGui に登録する。
+        /// @pre Initialize の成功後、初回 Render の前に一度呼ぶ。
+        bool LoadAssetBrowserIcons(const std::filesystem::path& path);
         /// @brief ImGui が読み書きするレイアウトの保存先を設定する
         /// @pre Initialize の成功後、初回 Render の前に呼ぶ
         void SetLayoutPath(const std::filesystem::path& path);
         /// @brief Fileメニューを登録する。AssetDBとStopの復元先はメニューの寿命中に借用する。
-        void RegisterFileMenu(const ApplicationAPI& application, AssetDB& database, const std::string& playSourceScenePath);
+        void RegisterFileMenu(const ApplicationAPI& application, AssetDB& database, const AssetGuid& playSourceSceneGuid);
         /// @brief 保存先を選び、現在のWorldの別名保存を予約する。
         /// @pre RegisterFileMenu の後に呼ぶ。
         bool SaveSceneAs();
         void Finalize();
-        LRESULT ProcessMessage(HWND window, UINT message, WPARAM wParam, LPARAM lParam);
+        WindowMessageResult ProcessMessage(HWND window, UINT message, WPARAM wParam, LPARAM lParam);
         /// @brief SceneColor の SRV を UI 用ヒープの同じスロットに設定する
         /// @pre 書き換え時は Direct Queue が既存の SRV を使い終わっていること
         D3D12_GPU_DESCRIPTOR_HANDLE SetGameTexture(ID3D12Device* device, ID3D12Resource* sceneColor);
@@ -101,14 +106,17 @@ namespace Hestia
         ImGuiContext* m_imgui = nullptr;
         ImPlotContext* m_implot = nullptr;
         std::string m_layoutPath;
-        HWND m_fileMenuWindow = nullptr;
+        HWND m_window = nullptr;
+        bool m_defaultDockPlaced = false;
         AssetDB* m_fileMenuDatabase = nullptr;
-        const std::string* m_playSourceScenePath = nullptr;
+        const AssetGuid* m_playSourceSceneGuid = nullptr;
         std::array<bool, Profiler::SECTION_COUNT> m_visibleSeries{};
         EntityHandle m_selectedEntity;
         HierarchyWindow m_hierarchy;
         InspectorWindow m_inspector;
         GameWindow m_gameWindow;
+        ImTextureData m_assetBrowserIcons;
+        AssetBrowser m_assetBrowser;
         EditorCommandHistory m_commands;
         const GameRuntimeAPI* m_scriptAPI = nullptr;
         void* m_scriptRuntime = nullptr;

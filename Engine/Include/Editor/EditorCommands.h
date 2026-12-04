@@ -47,6 +47,8 @@ namespace Hestia
         virtual EditorCommandResult Undo() = 0;
         /// @brief 対象と現在値を確認し、記録した変更後の状態を適用する
         virtual EditorCommandResult Redo() = 0;
+        /// @brief 適用後に Undo 履歴へ記録する操作なら true。
+        virtual bool CanUndo() const noexcept { return true; }
     };
 
     /// @brief Component の登録済みフィールドを変更する

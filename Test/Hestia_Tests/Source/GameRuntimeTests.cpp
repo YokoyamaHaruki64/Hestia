@@ -19,6 +19,7 @@
 
 #include "Engine/Include/API/GameRuntimeAPI.h"
 #include "Engine/Include/API/AssetAPI.h"
+#include "Engine/Include/Editor/AssetBrowserCommands.h"
 #include "Engine/Include/API/SceneAPI.h"
 #include "Engine/Include/Asset/AssetMetadata.h"
 #include "Engine/Include/Asset/AssetSystem.h"
@@ -367,6 +368,44 @@ namespace
         EXPECT_EQ(restored.m_value, (Hestia::SerializedValue{ materialGuid }));
 
         ECSSystem::BindScriptAttachmentQuery(nullptr, nullptr);
+        std::filesystem::remove_all(directory);
+    }
+
+    TEST_F(GameRuntimeTests, OpenSceneSavesToItsLatestAssetPath)
+    {
+        using namespace Hestia;
+        const auto directory = std::filesystem::temp_directory_path() /
+            ("HestiaSceneRename-" + std::to_string(GetCurrentProcessId()));
+        ASSERT_TRUE(std::filesystem::create_directory(directory));
+        GraphicsSystem graphics;
+        AssetSystem assets;
+        ASSERT_TRUE(assets.Initialize(&graphics, directory));
+        auto& database = assets.GetDatabase();
+        ECSSystem::BindScriptAttachmentQuery(m_runtime, m_runtimeAPI->QueryAttachedScripts);
+
+        // 復元済み Scene の上書き保存を予約した後で改名する
+        ASSERT_TRUE(SceneSystem::SaveScene("Original.scene"));
+        ASSERT_TRUE(SceneSystem::SerializeScene());
+        ASSERT_TRUE(SceneSystem::LoadScene("Original.scene"));
+        ASSERT_TRUE(SceneSystem::CheckScene(database, *m_runtimeAPI, m_runtime));
+        const auto guid = SceneSystem::GetLastSavedSceneGuid();
+        const auto entity = World::CreateEntity();
+        ASSERT_TRUE(World::SetName(entity, "Survives rename"));
+        EndFrame();
+        ASSERT_TRUE(SceneSystem::SaveScene());
+
+        MoveAssetItemCmd rename(database, guid, "Original.scene", "Moved.scene");
+        ASSERT_EQ(rename.Execute(), EditorCommandResult::Applied);
+        EXPECT_EQ(SceneSystem::GetCurrentScenePath(), "Moved.scene");
+        EXPECT_EQ(SceneSystem::GetCurrentSceneName(), "Moved");
+        EXPECT_NE(ECSSystem::GetEntity(entity), nullptr);
+        ASSERT_TRUE(SceneSystem::SerializeScene());
+        EXPECT_FALSE(std::filesystem::exists(directory / "Original.scene"));
+
+        ASSERT_TRUE(SceneSystem::LoadScene("Moved.scene"));
+        ASSERT_TRUE(SceneSystem::CheckScene(database, *m_runtimeAPI, m_runtime));
+        EXPECT_TRUE(World::FindFirstEntityByName("Survives rename").IsValid());
+        EXPECT_EQ(SceneSystem::GetLastSavedSceneGuid(), guid);
         std::filesystem::remove_all(directory);
     }
 

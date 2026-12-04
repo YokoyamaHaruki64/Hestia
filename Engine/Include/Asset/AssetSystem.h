@@ -37,6 +37,9 @@ namespace Hestia
         /// @brief Sceneのファイル索引をEngine内部で参照する。
         AssetDB& GetDatabase() noexcept { return m_assetDB; }
 
+        /// @brief 静的な Scene API が稼働中の Asset 索引を借用する。
+        static const AssetDB* GetActiveDatabase() noexcept { return s_instance ? &s_instance->m_assetDB : nullptr; }
+
         /// @brief 未初期化の AssetSystem を生成する。
         AssetSystem() = default;
 

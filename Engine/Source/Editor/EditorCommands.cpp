@@ -418,7 +418,7 @@ namespace Hestia
         m_dragId = entry.m_dragId;
         const auto result = entry.m_command->Execute();
         ShowResult(result, entry.m_name);
-        if (result == EditorCommandResult::Applied)
+        if (result == EditorCommandResult::Applied && entry.m_command->CanUndo())
         {
             m_redo.clear();
             m_undo.push_back(std::move(entry));

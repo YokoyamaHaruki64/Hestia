@@ -46,9 +46,11 @@ namespace Hestia
         /// @brief 現在の相対パスから拡張子を除いたファイル名を借用する。
         static std::string_view GetCurrentSceneName() noexcept;
         /// @brief 最後に復元まで完了したSceneのパス。
-        static std::string_view GetCurrentScenePath() noexcept { return s_currentScenePath; }
+        static std::string_view GetCurrentScenePath() noexcept;
         /// @brief 最後に保存が成功したSceneの相対パス。保存前は空。
-        static std::string_view GetLastSavedScenePath() noexcept { return s_lastSavedScenePath; }
+        static std::string_view GetLastSavedScenePath() noexcept;
+        /// @brief 最後に保存した Scene の永続 ID を返す。
+        static AssetGuid GetLastSavedSceneGuid() noexcept { return s_lastSavedSceneGuid; }
 
 #if HESTIA_EDITOR
         /// @brief 対象 Entity に保存されている未登録 Script の GUID を返す。
@@ -58,10 +60,10 @@ namespace Hestia
     private:
         SceneSystem() = delete;
 
-        static std::string s_currentScenePath;
+        static AssetGuid s_currentSceneGuid;
         static std::string s_nextScenePath;
         static std::string s_saveScenePath;
-        static std::string s_lastSavedScenePath;
+        static AssetGuid s_lastSavedSceneGuid;
         static bool s_saveRequested;
 
         struct UnappliedScript

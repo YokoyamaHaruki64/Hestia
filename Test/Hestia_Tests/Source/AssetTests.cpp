@@ -32,6 +32,8 @@
 #include "Asset/AssetStorage.h"
 #include "Asset/AssetSystem.h"
 #include "Asset/ModelImporter.h"
+#include "Editor/AssetBrowserCommands.h"
+#include "Utility/Include/WinFileSystem.h"
 #include "ECS/Component.h"
 #include "ECS/ECSSystem.h"
 #include "Graphics/GraphicsSystem.h"
@@ -55,6 +57,186 @@ namespace
         file << source;
         file.close();
         ASSERT_TRUE(file.good());
+    }
+
+    class AssetBrowserFilesTest : public testing::Test
+    {
+    protected:
+        void SetUp() override
+        {
+            const auto suffix = Hestia::AssetMetadata::FormatGuid(Hestia::AssetMetadata::GenerateGuid());
+            m_root = std::filesystem::temp_directory_path() / ("HestiaBrowser-" + suffix);
+            m_assets = m_root / "Assets";
+            m_sources = m_root / "Sources";
+            ASSERT_TRUE(std::filesystem::create_directories(m_assets));
+            ASSERT_TRUE(std::filesystem::create_directories(m_sources));
+            ASSERT_TRUE(m_database.Initialize(m_assets, BUILTIN_ASSETS_ROOT));
+        }
+
+        void TearDown() override
+        {
+            std::filesystem::remove_all(m_root);
+        }
+
+        std::filesystem::path m_root;
+        std::filesystem::path m_assets;
+        std::filesystem::path m_sources;
+        Hestia::AssetDB m_database;
+        bool m_dirty = false;
+    };
+
+    TEST_F(AssetBrowserFilesTest, MovesAssetAndMetadataWithTheSameGuidThroughUndoAndRedo)
+    {
+        using namespace Hestia;
+        ASSERT_NO_FATAL_FAILURE(WriteAssetFile(m_assets / "Before.scene", "entities: []\n"));
+        ASSERT_TRUE(m_database.Initialize(m_assets));
+        const auto guid = m_database.FindByPath("Before.scene")->m_guid;
+
+        // メタデータ単体が衝突する場合も、元の本体と登録を保つ
+        ASSERT_NO_FATAL_FAILURE(WriteAssetFile(m_assets / "After.scene.meta", "existing"));
+        MoveAssetItemCmd move(m_database, guid, "Before.scene", "After.scene");
+        EXPECT_EQ(move.Execute(), EditorCommandResult::Rejected);
+        EXPECT_TRUE(std::filesystem::exists(m_assets / "Before.scene"));
+        EXPECT_FALSE(std::filesystem::exists(m_assets / "After.scene"));
+        EXPECT_EQ(m_database.FindByGuid(guid)->m_path, "Before.scene");
+
+        ASSERT_TRUE(std::filesystem::remove(m_assets / "After.scene.meta"));
+        ASSERT_EQ(move.Execute(), EditorCommandResult::Applied);
+        EXPECT_EQ(m_database.FindByPath("Before.scene"), nullptr);
+        EXPECT_EQ(m_database.FindByGuid(guid)->m_path, "After.scene");
+        ASSERT_EQ(move.Undo(), EditorCommandResult::Applied);
+        EXPECT_TRUE(std::filesystem::exists(m_assets / "Before.scene.meta"));
+        ASSERT_EQ(move.Redo(), EditorCommandResult::Applied);
+        EXPECT_TRUE(std::filesystem::exists(m_assets / "After.scene.meta"));
+        EXPECT_EQ(m_database.FindByGuid(guid)->m_path, "After.scene");
+
+        MoveAssetItemCmd renameCase(m_database, guid, "After.scene", "after.scene");
+        ASSERT_EQ(renameCase.Execute(), EditorCommandResult::Applied);
+        EXPECT_EQ(m_database.FindByGuid(guid)->m_path, "after.scene");
+    }
+
+    TEST_F(AssetBrowserFilesTest, CopiesFolderAndRegistersItsModelAfterCopyingDependencies)
+    {
+        using namespace Hestia;
+        ECSSystem ecs;
+        ASSERT_TRUE(ecs.Initialize());
+        const auto folder = m_sources / "Collection";
+        ASSERT_TRUE(std::filesystem::create_directory(folder));
+        ASSERT_NO_FATAL_FAILURE(WriteAssetFile(folder / "Body.obj",
+            "mtllib Body.mtl\no Body\nv 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl Paint\nf 1 2 3\n"));
+        ASSERT_NO_FATAL_FAILURE(WriteAssetFile(folder / "Body.mtl", "newmtl Paint\nKd 0 1 0\n"));
+        const AssetGuid guid{ { 310, 137 } };
+        ASSERT_NO_FATAL_FAILURE(WriteAssetFile(m_sources / "Sample.scene", "entities: []\n"));
+        std::string error;
+        ASSERT_TRUE(AssetMetadata::Write(m_sources / "Sample.scene", { guid, AssetType::Scene }, error));
+
+        DropItemCmd drop(m_database, { folder, m_sources / "Sample.scene" }, ".", m_dirty);
+        EXPECT_FALSE(drop.CanUndo());
+        ASSERT_EQ(drop.Execute(), EditorCommandResult::Applied);
+        EXPECT_TRUE(m_dirty);
+        EXPECT_TRUE(std::filesystem::exists(m_sources / "Sample.scene.meta"));
+        EXPECT_FALSE(std::filesystem::exists(folder / "Body"));
+        EXPECT_EQ(m_database.FindByGuid(guid)->m_path, "Sample.scene");
+        EXPECT_EQ(m_database.FindByPath("Collection/Body.obj"), nullptr);
+        const auto* prefab = m_database.FindByPath("Collection/Body/Body.prefab");
+        ASSERT_NE(prefab, nullptr);
+        EXPECT_NE(m_database.FindByPath("Collection/Body/Paint.material"), nullptr);
+
+        // 展開済みフォルダを別プロジェクトへコピーしても既存 .meta の GUID を引き継ぐ
+        const auto secondRoot = m_root / "SecondAssets";
+        ASSERT_TRUE(std::filesystem::create_directory(secondRoot));
+        AssetDB second;
+        ASSERT_TRUE(second.Initialize(secondRoot, BUILTIN_ASSETS_ROOT));
+        DropItemCmd transfer(second, { m_assets / "Collection" }, ".", m_dirty);
+        ASSERT_EQ(transfer.Execute(), EditorCommandResult::Applied);
+        const auto* transferred = second.FindByGuid(prefab->m_guid);
+        ASSERT_NE(transferred, nullptr);
+        EXPECT_EQ(transferred->m_path, prefab->m_path);
+    }
+
+    TEST_F(AssetBrowserFilesTest, NonUndoableDropPreservesExistingRedoAndUndo)
+    {
+        using namespace Hestia;
+        ASSERT_NO_FATAL_FAILURE(WriteAssetFile(m_sources / "Dropped.scene", "entities: []\n"));
+        EditorCommandHistory history;
+        history.Enqueue(std::make_unique<CreateFolderCmd>(m_database, "First", m_dirty));
+        history.Enqueue(std::make_unique<CreateFolderCmd>(m_database, "Second", m_dirty));
+        history.RequestUndo();
+        history.ApplyPending();
+        ASSERT_TRUE(history.CanUndo());
+        ASSERT_TRUE(history.CanRedo());
+
+        history.Enqueue(std::make_unique<DropItemCmd>(m_database,
+            std::vector{ m_sources / "Dropped.scene" }, ".", m_dirty));
+        history.ApplyPending();
+        EXPECT_NE(m_database.FindByPath("Dropped.scene"), nullptr);
+        EXPECT_TRUE(history.CanRedo());
+        history.RequestUndo();
+        history.ApplyPending();
+        EXPECT_FALSE(std::filesystem::exists(m_assets / "First"));
+        EXPECT_TRUE(std::filesystem::exists(m_assets / "Dropped.scene"));
+        EXPECT_FALSE(history.CanUndo());
+
+        history.RequestRedo();
+        history.ApplyPending();
+        ASSERT_TRUE(std::filesystem::is_directory(m_assets / "First"));
+        ASSERT_NO_FATAL_FAILURE(WriteAssetFile(m_assets / "First" / "Keep.txt", "keep"));
+        history.RequestUndo();
+        history.ApplyPending();
+        EXPECT_TRUE(std::filesystem::exists(m_assets / "First" / "Keep.txt"));
+        EXPECT_TRUE(history.CanUndo());
+    }
+
+    TEST_F(AssetBrowserFilesTest, LaterInvalidModelRollsBackOnlyThisDrop)
+    {
+        using namespace Hestia;
+        ECSSystem ecs;
+        ASSERT_TRUE(ecs.Initialize());
+        ASSERT_NO_FATAL_FAILURE(WriteAssetFile(m_assets / "Existing.scene", "entities: []\n"));
+        ASSERT_TRUE(m_database.Initialize(m_assets, BUILTIN_ASSETS_ROOT));
+        const auto guid = m_database.FindByPath("Existing.scene")->m_guid;
+        const auto initialCount = m_database.GetEntries().size();
+        ASSERT_NO_FATAL_FAILURE(WriteAssetFile(m_sources / "Fresh.scene", "entities: []\n"));
+        ASSERT_NO_FATAL_FAILURE(WriteAssetFile(m_sources / "Invalid.obj", ""));
+
+        ASSERT_NO_FATAL_FAILURE(WriteAssetFile(m_sources / "Valid.obj",
+            "o Body\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n"));
+        DropItemCmd drop(m_database, { m_sources / "Fresh.scene", m_sources / "Valid.obj", m_sources / "Invalid.obj" },
+            ".", m_dirty);
+        ASSERT_EQ(drop.Execute(), EditorCommandResult::Rejected);
+        EXPECT_EQ(m_database.FindByPath("Fresh.scene"), nullptr);
+        EXPECT_FALSE(std::filesystem::exists(m_assets / "Fresh.scene"));
+        EXPECT_FALSE(std::filesystem::exists(m_assets / "Fresh.scene.meta"));
+        EXPECT_FALSE(std::filesystem::exists(m_assets / "Invalid.obj"));
+        EXPECT_FALSE(std::filesystem::exists(m_assets / "Invalid"));
+        EXPECT_FALSE(std::filesystem::exists(m_assets / "Valid"));
+        EXPECT_EQ(m_database.FindByPath("Valid/Valid.prefab"), nullptr);
+        EXPECT_EQ(m_database.GetEntries().size(), initialCount);
+        EXPECT_TRUE(std::filesystem::exists(m_assets / "Existing.scene.meta"));
+        EXPECT_TRUE(std::filesystem::exists(m_sources / "Fresh.scene"));
+        EXPECT_EQ(m_database.FindByGuid(guid)->m_path, "Existing.scene");
+    }
+
+    TEST_F(AssetBrowserFilesTest, WriteFailureOrConflictPreservesExistingFile)
+    {
+        using namespace Hestia;
+        const auto file = m_assets / "Existing.txt";
+        ASSERT_NO_FATAL_FAILURE(WriteAssetFile(file, "original"));
+        const auto write = [](std::ostream& output, const void*) -> bool
+        {
+            output << "new";
+            return true;
+        };
+        const auto fail = [](std::ostream& output, const void*) -> bool
+        {
+            output << "partial";
+            return false;
+        };
+        EXPECT_FALSE(WinFileSystem::WriteFile(file, false, write, nullptr));
+        EXPECT_FALSE(WinFileSystem::WriteFile(file, true, fail, nullptr));
+        std::ifstream input(file, std::ios::binary);
+        EXPECT_EQ(std::string((std::istreambuf_iterator<char>(input)), {}), "original");
+        EXPECT_EQ(std::distance(std::filesystem::directory_iterator(m_assets), std::filesystem::directory_iterator{}), 1);
     }
 
     TEST(AssetDB, IgnoresExternalModelSources)

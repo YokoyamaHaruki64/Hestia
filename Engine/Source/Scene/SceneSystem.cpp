@@ -28,16 +28,23 @@
 
 namespace Hestia
 {
-    std::string SceneSystem::s_currentScenePath;
+    AssetGuid SceneSystem::s_currentSceneGuid;
     std::string SceneSystem::s_nextScenePath;
     std::string SceneSystem::s_saveScenePath;
-    std::string SceneSystem::s_lastSavedScenePath;
+    AssetGuid SceneSystem::s_lastSavedSceneGuid;
     bool SceneSystem::s_saveRequested = false;
     std::unordered_map<EntityHandle, std::vector<SceneSystem::UnappliedScript>, EntityHandleHash>
         SceneSystem::s_unappliedScripts;
 
     namespace
     {
+        std::string_view FindScenePath(const AssetGuid& guid) noexcept
+        {
+            const auto* database = AssetSystem::GetActiveDatabase();
+            const auto* info = database && guid ? database->FindByGuid(guid) : nullptr;
+            return info ? std::string_view(info->m_path) : std::string_view{};
+        }
+
         std::string NormalizeScenePath(std::string_view input)
         {
             const auto path = PathFromUtf8(input).lexically_normal();
@@ -52,12 +59,22 @@ namespace Hestia
     void SceneSystem::Finalize() noexcept
     {
         // Engine の再初期化に前回の Scene や要求を引き継がないようにする
-        s_currentScenePath.clear();
+        s_currentSceneGuid = {};
         s_nextScenePath.clear();
         s_saveScenePath.clear();
-        s_lastSavedScenePath.clear();
+        s_lastSavedSceneGuid = {};
         s_saveRequested = false;
         s_unappliedScripts.clear();
+    }
+
+    std::string_view SceneSystem::GetCurrentScenePath() noexcept
+    {
+        return FindScenePath(s_currentSceneGuid);
+    }
+
+    std::string_view SceneSystem::GetLastSavedScenePath() noexcept
+    {
+        return FindScenePath(s_lastSavedSceneGuid);
     }
 
     std::string_view SceneSystem::GetCurrentSceneName() noexcept
@@ -73,9 +90,7 @@ namespace Hestia
     bool SceneSystem::SaveScene(std::string_view path)
     {
         // 空の要求はロード済みSceneか直近に保存した未ロードのSceneを対象にする
-        auto normalized = path.empty()
-            ? (s_currentScenePath.empty() ? s_lastSavedScenePath : s_currentScenePath)
-            : NormalizeScenePath(path);
+        auto normalized = path.empty() ? std::string{} : NormalizeScenePath(path);
         if (!path.empty() && normalized.empty())
             return false;
 
@@ -99,7 +114,10 @@ namespace Hestia
         if (!std::exchange(s_saveRequested, false))
             return true;
 
-        const auto path = std::exchange(s_saveScenePath, {});
+        auto path = std::exchange(s_saveScenePath, {});
+        if (path.empty())
+            path = s_currentSceneGuid ? GetCurrentScenePath() : GetLastSavedScenePath();
+
         const auto fail = [&](std::string_view reason)
         {
             Logger::Error("Could not save Scene '" + path + "': " + std::string(reason));
@@ -169,7 +187,7 @@ namespace Hestia
         auto saved = AssetSystem::Save(snapshots, path);
         if (!saved)
             return false;
-        s_lastSavedScenePath = std::move(*saved);
+        s_lastSavedSceneGuid = AssetSystem::GetActiveDatabase()->FindByPath(*saved)->m_guid;
         return true;
     }
 
@@ -236,7 +254,7 @@ namespace Hestia
         if (!runtimeAPI.FlushScripts(runtime, startScripts))
             return fail("Could not commit Script attachments");
 
-        s_currentScenePath = std::move(path);
+        s_currentSceneGuid = info->m_guid;
         if (reloaded != nullptr)
             *reloaded = true;
         return true;

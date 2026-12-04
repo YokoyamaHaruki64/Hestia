@@ -23,6 +23,8 @@
 
 #include "imgui.h"
 #include "Asset/AssetMetadata.h"
+#include "Asset/AssetSystem.h"
+#include "Editor/AssetBrowser.h"
 #include "Engine/Include/API/ScriptFieldValue.h"
 #include "ECS/Component.h"
 #include "ECS/ECSSystem.h"
@@ -103,6 +105,103 @@ namespace Hestia
                 ImGui::TreePop();
             }
         };
+
+        bool DrawAssetValue(AssetType expected, SerializedValue& value, bool editable)
+        {
+            const auto* database = AssetSystem::GetActiveDatabase();
+            const auto drawReference = [&](AssetGuid& guid)
+            {
+                // パスを後ろから表示し、文字が欠けるときもファイル名側を見せる
+                const auto* info = guid && database ? database->FindByGuid(guid) : nullptr;
+                const auto& style = ImGui::GetStyle();
+                const float clear = ImGui::GetFrameHeight();
+                const float width = std::max(1.0f, ImGui::GetContentRegionAvail().x -
+                    (editable && guid ? clear + style.ItemSpacing.x : 0.0f));
+                const std::string full = info ? info->m_path : guid ? "Missing Asset" : "None";
+                const float maxTextWidth = width - style.FramePadding.x * 2.0f;
+                std::string display = full;
+                if (ImGui::CalcTextSize(display.c_str()).x > maxTextWidth)
+                {
+                    constexpr auto prefix = "...";
+                    const float available = maxTextWidth - ImGui::CalcTextSize(prefix).x;
+                    const char* suffix = full.c_str();
+                    while (*suffix && ImGui::CalcTextSize(suffix).x > available)
+                    {
+                        ++suffix;
+                        while ((static_cast<unsigned char>(*suffix) & 0xc0) == 0x80)
+                            ++suffix;
+                    }
+                    display = prefix + std::string(suffix);
+                }
+
+                ImGui::Button("##AssetRef", { width, clear });
+                const auto min = ImGui::GetItemRectMin();
+                const auto max = ImGui::GetItemRectMax();
+                auto* draw = ImGui::GetWindowDrawList();
+                draw->PushClipRect(min, max, true);
+                draw->AddText({ min.x + style.FramePadding.x, min.y + style.FramePadding.y },
+                    ImGui::GetColorU32(ImGuiCol_Text), display.c_str());
+                draw->PopClipRect();
+                ImGui::SetItemTooltip("%s", !info && guid ? AssetMetadata::FormatGuid(guid).c_str() : full.c_str());
+
+                // 型が一致する受け入れ先だけをドラッグ中にハイライトする
+                auto updated = guid;
+                if (editable && database && ImGui::BeginDragDropTarget())
+                {
+                    const auto* payload = ImGui::GetDragDropPayload();
+                    if (payload && payload->IsDataType(AssetBrowser::ASSET_PAYLOAD) && payload->DataSize == sizeof(AssetGuid))
+                    {
+                        AssetGuid dropped;
+                        std::memcpy(&dropped, payload->Data, sizeof(dropped));
+                        const auto* asset = database->FindByGuid(dropped);
+                        if (asset && asset->m_type == expected && ImGui::AcceptDragDropPayload(AssetBrowser::ASSET_PAYLOAD))
+                            updated = dropped;
+                    }
+                    ImGui::EndDragDropTarget();
+                }
+                if (editable && guid)
+                {
+                    ImGui::SameLine();
+                    if (ImGui::Button("\xc3\x97", { clear, clear }))
+                        updated = {};
+                }
+
+                if (updated == guid)
+                    return false;
+                guid = updated;
+                return true;
+            };
+
+            if (auto* guid = std::get_if<AssetGuid>(&value.m_value))
+                return drawReference(*guid);
+
+            // Material 配列は既存の並びを保ち、選んだスロットの値だけを変更する
+            bool changed = false;
+            if (auto* slots = std::get_if<SerializedValue::Array>(&value.m_value))
+            {
+                for (std::size_t i = 0; i < slots->size(); ++i)
+                {
+                    ImGui::PushID(static_cast<int>(i));
+                    ImGui::Text("Slot %zu", i);
+                    changed |= drawReference(std::get<AssetGuid>((*slots)[i].m_value));
+                    ImGui::PopID();
+                }
+                if (editable)
+                {
+                    // 未設定の描画 Component からも、ドロップで最初の Slot を設定できる
+                    ImGui::PushID(static_cast<int>(slots->size()));
+                    ImGui::Text("Slot %zu", slots->size());
+                    AssetGuid next;
+                    if (drawReference(next))
+                    {
+                        slots->push_back(SerializedValue{ next });
+                        changed = true;
+                    }
+                    ImGui::PopID();
+                }
+            }
+            return changed;
+        }
 
         int ResizeText(ImGuiInputTextCallbackData* data)
         {
@@ -417,7 +516,14 @@ namespace Hestia
                 auto current = field.ReadForInspector(data, entity);
                 ImGui::PushID(static_cast<int>(fieldIndex));
                 ImGui::TextUnformatted(field.name.data(), field.name.data() + field.name.size());
-                if (field.inspectorMode != InspectorFieldMode::Editable)
+                if (field.assetType != AssetType::None)
+                {
+                    const bool editable = field.inspectorMode == InspectorFieldMode::Editable &&
+                        !(ImGui::GetItemFlags() & ImGuiItemFlags_Disabled);
+                    if (DrawAssetValue(field.assetType, current, editable))
+                        commands.Enqueue(std::make_unique<SetComponentFieldCmd>(entity, componentType, fieldIndex, std::move(current)));
+                }
+                else if (field.inspectorMode != InspectorFieldMode::Editable)
                     std::visit(DrawReadOnlyValueVisitor{}, current.m_value);
                 else if (auto* text = std::get_if<std::string>(&current.m_value))
                     DrawText(entity, componentType, fieldIndex, std::move(*text), commands);
@@ -474,10 +580,14 @@ namespace Hestia
                         const auto name = field.m_name;
                         ImGui::PushID(name.data(), name.data() + name.size());
                         ImGui::TextUnformatted(name.data(), name.data() + name.size());
-                        if (field.m_options.m_mode == InspectorMode::Editable)
+                        if (field.m_assetType != AssetType::None || field.m_options.m_mode == InspectorMode::Editable)
                         {
                             auto value = field.m_value;
-                            if (DrawEditableScriptField(field.m_kind, value))
+                            const bool editable = field.m_options.m_mode == InspectorMode::Editable &&
+                                !(ImGui::GetItemFlags() & ImGuiItemFlags_Disabled);
+                            const bool changed = field.m_assetType == AssetType::None
+                                ? DrawEditableScriptField(field.m_kind, value) : DrawAssetValue(field.m_assetType, value, editable);
+                            if (changed)
                             {
                                 draw.m_commands.Enqueue(std::make_unique<SetScriptFieldCmd>(
                                     draw.m_api, draw.m_runtime, entity, guid, std::string(name), std::move(value)));

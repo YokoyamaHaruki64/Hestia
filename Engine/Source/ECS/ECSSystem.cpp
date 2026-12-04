@@ -316,7 +316,7 @@ namespace Hestia
         return scripts;
     }
 
-#if HESTIA_EDITOR
+#if HESTIA_EDITOR || HESTIA_TEST
     const EntitySlot* ECSSystem::GetLiveEntitySlot(EntityHandle handle) noexcept
     {
         const auto* slot = s_instance == nullptr ? nullptr : s_instance->m_world.FindAliveSlot(handle);

@@ -88,7 +88,7 @@ namespace Hestia
         EditorFrameStep m_editorStep;
         HANDLE m_gameBuildProcess = nullptr;
         EditorState m_gameBuildTarget = EditorState::Edit;
-        std::string m_editScenePath;
+        AssetGuid m_editSceneGuid;
         std::filesystem::path m_editorExecutableDirectory;
 #endif
         GraphicsSystem m_graphics;

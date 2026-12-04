@@ -1,0 +1,76 @@
+﻿/*=============================================================================
+
+ File   : AssetBrowserCommands.h
+ Desc   : Asset Browser のファイル操作を Editor の履歴と接続する。
+
+------------------------------------------------------------------------------
+
+ Date   : 2026/12/04
+ Author : Yokoyama Haruki
+
+=============================================================================*/
+
+#ifndef _ASSET_BROWSER_COMMANDS_H_
+#define _ASSET_BROWSER_COMMANDS_H_
+
+#include <filesystem>
+
+#include "Editor/EditorCommands.h"
+
+namespace Hestia
+{
+    class AssetDB;
+
+    /// @brief 新規フォルダを作り、空の間だけ Undo で取り除く。
+    class CreateFolderCmd final : public IEditorCommand
+    {
+    public:
+        CreateFolderCmd(AssetDB& database, std::string path, bool& foldersDirty);
+        EditorCommandResult Execute() override;
+        EditorCommandResult Undo() override;
+        EditorCommandResult Redo() override;
+
+    private:
+        AssetDB& m_database;
+        std::string m_path;
+        bool& m_foldersDirty;
+    };
+
+    /// @brief Asset と .meta を同時に移動し、GUID を保ったまま索引を更新する。
+    class MoveAssetItemCmd final : public IEditorCommand
+    {
+    public:
+        MoveAssetItemCmd(AssetDB& database, AssetGuid guid, std::string from, std::string to);
+        EditorCommandResult Execute() override;
+        EditorCommandResult Undo() override;
+        EditorCommandResult Redo() override;
+
+    private:
+        EditorCommandResult Move(const std::string& from, const std::string& to);
+
+        AssetDB& m_database;
+        AssetGuid m_guid;
+        std::string m_from;
+        std::string m_to;
+    };
+
+    /// @brief 一回の Explorer ドロップをコピーし、正規 Asset とモデルの展開結果を登録する。
+    class DropItemCmd final : public IEditorCommand
+    {
+    public:
+        DropItemCmd(AssetDB& database, std::vector<std::filesystem::path> sources, std::string directory,
+            bool& foldersDirty);
+        EditorCommandResult Execute() override;
+        EditorCommandResult Undo() override { return EditorCommandResult::Rejected; }
+        EditorCommandResult Redo() override { return EditorCommandResult::Rejected; }
+        bool CanUndo() const noexcept override { return false; }
+
+    private:
+        AssetDB& m_database;
+        std::vector<std::filesystem::path> m_sources;
+        std::string m_directory;
+        bool& m_foldersDirty;
+    };
+}
+
+#endif // _ASSET_BROWSER_COMMANDS_H_
