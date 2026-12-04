@@ -1,0 +1,108 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="128" viewBox="0 0 256 128" role="img" aria-labelledby="atlas-title atlas-order">
+  <title id="atlas-title">Asset Browser のアイコンアトラス</title>
+  <desc id="atlas-order">各セルは64×64。上段は Folder、Mesh、Material、Texture。下段は MaterialShader、Prefab、Scene、Script。</desc>
+  <defs>
+    <linearGradient id="folder-front" x1="0" y1="0" x2=".7" y2="1">
+      <stop stop-color="#ffd889"/>
+      <stop offset="1" stop-color="#e59545"/>
+    </linearGradient>
+    <radialGradient id="material-sphere" cx=".32" cy=".25" r=".77">
+      <stop stop-color="#fedcea"/>
+      <stop offset=".35" stop-color="#e693ba"/>
+      <stop offset=".72" stop-color="#b55697"/>
+      <stop offset="1" stop-color="#643764"/>
+    </radialGradient>
+    <linearGradient id="texture-sky" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#4bb89a"/>
+      <stop offset="1" stop-color="#255d57"/>
+    </linearGradient>
+    <linearGradient id="script-page" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#a7d7ff"/>
+      <stop offset="1" stop-color="#5691d6"/>
+    </linearGradient>
+    <clipPath id="texture-image">
+      <rect x="14" y="17" width="36" height="30" rx="4"/>
+    </clipPath>
+  </defs>
+
+  <g id="folder" stroke-linecap="round" stroke-linejoin="round">
+    <title>Folder</title>
+    <path d="M10 22a6 6 0 0 1 6-6h10l5 5h17a5 5 0 0 1 5 5v19a5 5 0 0 1-5 5H16a6 6 0 0 1-6-6Z"
+          fill="#9d602e" stroke="#efb361" stroke-width="2.5"/>
+    <path d="M12.5 30h41.2a2.6 2.6 0 0 1 2.5 3.3l-4 13.3a4.8 4.8 0 0 1-4.6 3.4H16a6 6 0 0 1-5.9-5l-1.5-10a4.4 4.4 0 0 1 3.9-5Z"
+          fill="url(#folder-front)" stroke="#ffdc92" stroke-width="2.5"/>
+    <path d="M16 35h30" fill="none" stroke="#fff0c6" stroke-opacity=".7" stroke-width="2"/>
+  </g>
+
+  <g id="mesh" transform="translate(64 0)" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <title>Mesh</title>
+    <path d="m31 12 20 16-5 19-20 6L13 40l3-17Z" fill="#214d68" fill-opacity=".65"
+          stroke="#9be9fa" stroke-width="2.6"/>
+    <path d="m16 23 19 9 16-4M13 40l22-8 11 15M35 32l-9 21m9-21-4-20" stroke="#67b8d7" stroke-width="2.4"/>
+    <g fill="#b8f4ff">
+      <circle cx="31" cy="12" r="2.7"/>
+      <circle cx="51" cy="28" r="2.7"/>
+      <circle cx="46" cy="47" r="2.7"/>
+      <circle cx="26" cy="53" r="2.7"/>
+      <circle cx="13" cy="40" r="2.7"/>
+      <circle cx="16" cy="23" r="2.7"/>
+      <circle cx="35" cy="32" r="2.7"/>
+    </g>
+  </g>
+
+  <g id="material" transform="translate(128 0)" stroke-linecap="round">
+    <title>Material</title>
+    <ellipse cx="32" cy="52" rx="16" ry="3.5" fill="#502943" fill-opacity=".45"/>
+    <circle cx="32" cy="31" r="19" fill="url(#material-sphere)" stroke="#f2acd2" stroke-width="2.6"/>
+    <path d="M20 27a12.5 12.5 0 0 1 11-8" fill="none" stroke="#fff0f7" stroke-width="3.5"/>
+    <path d="M37 46a15 15 0 0 0 9-9" fill="none" stroke="#e789c6" stroke-width="2.3"/>
+  </g>
+
+  <g id="texture" transform="translate(192 0)" stroke-linejoin="round">
+    <title>Texture</title>
+    <rect x="11" y="15" width="42" height="34" rx="6" fill="url(#texture-sky)" stroke="#a8efcf" stroke-width="2.7"/>
+    <g clip-path="url(#texture-image)">
+      <circle cx="40" cy="24" r="4" fill="#dcf5aa"/>
+      <path d="m13 43 11-13 12 11 7-8 8 11v5H13Z" fill="#24645e"/>
+      <path d="m13 45 12-10 11 8 7-4 9 5v5H13Z" fill="#71b788"/>
+    </g>
+    <path d="M16 45h32" fill="none" stroke="#c8f7d9" stroke-opacity=".55" stroke-width="1.6"/>
+  </g>
+
+  <g id="material-shader" transform="translate(0 64)" stroke-linecap="round">
+    <title>MaterialShader</title>
+    <path d="M19 18c8 0 3 9 10 9m-10 17c8 0 3-9 10-9m13-3h7" fill="none" stroke="#ffd199" stroke-width="2.7"/>
+    <rect x="10" y="13" width="10" height="10" rx="2.5" fill="#a25f40" stroke="#ffbd86" stroke-width="2.5"/>
+    <rect x="10" y="39" width="10" height="10" rx="2.5" fill="#a25f40" stroke="#ffbd86" stroke-width="2.5"/>
+    <rect x="27" y="22" width="17" height="20" rx="3.5" fill="#ffb774" stroke="#ffe1b1" stroke-width="2.5"/>
+    <path d="M32 28h7m-7 5h5" fill="none" stroke="#834833" stroke-width="2"/>
+    <circle cx="51" cy="32" r="4" fill="#ffe1b1" stroke="#d98053" stroke-width="2.5"/>
+  </g>
+
+  <g id="prefab" transform="translate(64 64)" stroke-linejoin="round">
+    <title>Prefab</title>
+    <path d="m32 9 19 10v23L32 54 13 42V19Z" fill="#5d4b97" stroke="#cbb8ff" stroke-width="2.6"/>
+    <path d="m13 19 19-10 19 10-19 11Z" fill="#b89cef" stroke="#e1d0ff" stroke-width="2.4"/>
+    <path d="M32 30L51 19v23L32 54Z" fill="#8267c0" stroke="#cbb8ff" stroke-width="2.4"/>
+    <path d="m37 39 4-2v4l4-2v5l-8 5Z" fill="#ecdfff"/>
+  </g>
+
+  <g id="scene" transform="translate(128 64)" stroke-linecap="round" stroke-linejoin="round">
+    <title>Scene</title>
+    <path d="m9 42 23-11 23 11-23 13Z" fill="#3d6687" stroke="#9cd9ef" stroke-width="2.5"/>
+    <path d="m14 31 12-13 15 16-15 7Z" fill="#5a91a9" stroke="#b2ebf3" stroke-width="2.4"/>
+    <path d="m26 18-1 12 1 11 15-7Z" fill="#36738e"/>
+    <path d="m26 18 6 7-5 1-3-2-4 1Z" fill="#deeff4"/>
+    <circle cx="44" cy="17" r="5" fill="#ffcf87"/>
+    <path d="M45 31v14m-5-6 5-8 5 8Z" fill="#92d7bd" stroke="#b8eed8" stroke-width="2.2"/>
+  </g>
+
+  <g id="script" transform="translate(192 64)" stroke-linecap="round" stroke-linejoin="round">
+    <title>Script</title>
+    <path d="M18 10h20l11 11v28a5 5 0 0 1-5 5H18a5 5 0 0 1-5-5V15a5 5 0 0 1 5-5Z"
+          fill="url(#script-page)" stroke="#c2e6ff" stroke-width="2.6"/>
+    <path d="M38 11v10h10" fill="#d4edff" stroke="#c2e6ff" stroke-width="2.3"/>
+    <path d="m26 30-5 5 5 5m11-10 5 5-5 5m-4-12-3 14"
+          fill="none" stroke="#234769" stroke-width="2.6"/>
+  </g>
+</svg>

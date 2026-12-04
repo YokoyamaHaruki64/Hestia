@@ -6,6 +6,8 @@
 
 メインウィンドウのクライアント領域上端に ImGui のツールバーを置き、その下のドックスペースに Performance、Hierarchy、Inspector、GameWindow を表示する。パネルはメインウィンドウ内のドックやフロートに加えて、外部のネイティブウィンドウに切り離し、再ドックできる。Hierarchy と Inspector は単一の `ECSWorld` を対象とする。ゲーム更新と Scene の操作範囲は Edit／Play に従う。 [Edit／Play](EditorPlayMode.md) ・ [公式 Docking ガイド](https://github.com/ocornut/imgui/wiki/Docking)
 
+Asset Browser のフォルダツリー、グリッド、フォルダ移動とタイル操作は専用の設計にまとめる。 [Asset Browser の機能とレイアウト](Editor/AssetBrowser.md)
+
 ## 初期化と所有
 
 1. App がメインの HWND を作り、既存の Engine API から Engine を初期化する。
@@ -101,7 +103,9 @@ Transform は World 位置・回転・スケールを編集する。`SERIALIZE_F
 
 ## 編集コマンド
 
-World を変更する各コマンドは `IEditorCommand` を継承する。公開する操作は初回の `Execute`、変更前に戻す `Undo`、記録した変更を再適用する `Redo` とする。各操作は実行時に対象と値を確認し、適用、変更なし、適用拒否、失効のいずれかを返す。Editor のキューと履歴はコマンドを `std::unique_ptr<IEditorCommand>` で所有する。`Enqueue` は実行を予約し、描画後に `Execute` が適用を返した時点で Undo スタックに積む。
+World や Asset を変更する各コマンドは `IEditorCommand` を継承する。公開する操作は初回の `Execute`、変更前に戻す `Undo`、記録した変更を再適用する `Redo` とする。各操作は実行時に対象と値を確認し、適用、変更なし、適用拒否、失効のいずれかを返す。Editor のキューと履歴はコマンドを `std::unique_ptr<IEditorCommand>` で所有する。`Enqueue` は実行を予約し、描画後に `Execute` が適用を返したコマンドのうち、`CanUndo()` が `true` のものを Undo スタックに積む。
+
+`IEditorCommand` の `virtual bool CanUndo() const noexcept` は既定で `true` を返す。一回限りの操作は、この関数をオーバーライドして `false` を返す。このコマンドの実行後も既存の Undo／Redo 履歴を維持する。 [外部ドロップの実行履歴](Editor/AssetBrowser.md#実行履歴)
 
 ### Component フィールド設定
 
@@ -121,7 +125,7 @@ Active は `SetEntityActiveCmd(EntityHandle entity, bool active)` で扱う。�
 
 ### 履歴と入力
 
-- 実際に値が変わったコマンドを Undo 履歴に追加し、Redo 履歴を消去する。変更なしや適用拒否では履歴を進めない。Undo／Redo が成功したときに、実行した 1 件を反対側の履歴に移す。
+- `Execute` が適用を返し、`CanUndo()` が `true` のコマンドを Undo 履歴に追加し、Redo 履歴を消去する。Undo／Redo が成功したときは、実行した 1 件を反対側の履歴に移す。
 - 数値ドラッグは変更があったフレームごとに適用し、同じ入力操作・対象 Handle・フィールドの連続更新を履歴 1 件にまとめる。最初の成功で変更前の値を保存し、以降は同じコマンドの変更後の値だけを更新する。入力の終了、選択の変更、別の履歴操作でこのまとまりを確定する。
 - Undo では現在値がコマンドの変更後、Redo では変更前と一致するときに適用する。値の一致判定は `SerializedValue` の比較を基本とし、回転など独自の等価性が必要なフィールドは登録した判定を使う。回転は Quaternion の符号違いと正規化による丸めを考慮する。対象の Entity や Component が失われた場合や、Script が同じフィールドを書き換えた場合は、その 1 件を失効として取り除き、理由を表示する。同じ要求で次の履歴は実行しない。ドラッグ中に競合した場合も、その入力操作の追加更新を止める。
 - Active の Undo／Redo は通常の `OnEnable`／`OnDisable` 通知を伴う。履歴が復元するのは Active の値で、通知先の Script がすでに行った処理の巻き戻しは含まない。 [Script のコールバック](GameRuntime/Script.md#コールバック)
@@ -134,7 +138,7 @@ Active は `SetEntityActiveCmd(EntityHandle entity, bool active)` で扱う。�
 - Development／Shipping はモニター全体を使い、SceneColor から BackBuffer への既存のコピー経路で表示できる。
 - 同名の Entity を区別し、非 Active の Entity も選択できる。対象の破棄予約と同じ Scene の再ロードで選択が解除される。
 - Entity を選ぶと、その Entity が持つ Component が Archetype の列順で表示される。Entity を切り替えると一覧と値が切り替わる。
-- 名前と World 位置・回転・スケールを `SetComponentFieldCmd` で、Active を `SetEntityActiveCmd` で変更し、同じ履歴で順に Undo／Redo できる。Transform の保存と履歴には Local 値が記録される。数値ドラッグの複数フレーム分が履歴 1 件になる。Undo 後の新しい編集で Redo 履歴が消える。
+- 名前と World 位置・回転・スケールを `SetComponentFieldCmd` で、Active を `SetEntityActiveCmd` で変更し、同じ履歴で順に Undo／Redo できる。Transform の保存と履歴には Local 値が記録される。数値ドラッグの複数フレーム分が履歴 1 件になる。Undo 後に新しい編集を Undo 履歴へ積むと、Redo 履歴が消える。
 - 別の Component のフィールドを登録し、同じコマンドで変更と Undo／Redo ができる。登録されていないフィールドや値型の不一致は適用拒否となる。履歴の対象 Component を外した場合はその履歴が失効する。
 - Script が書き換えた値や、再利用された Entity Slot の値を古いコマンドが上書きしない。失効は 1 回につき履歴 1 件を処理する。
 - ラムダを使ったコマンドを同じキューから実行し、Undo／Redo できる。編集・Undo・Redo と同一フレームの保存に、それぞれの結果が含まれる。

@@ -62,7 +62,7 @@ Engine はフレーム末尾に `TakeAction()` を呼ぶ。この関数は `std:
 
 ## Compile と Play の共通処理
 
-1. 編集を反映し、現在の Scene を `.scene` に保存する。保存先が未決なら既存の保存ダイアログで指定する。実ファイルへの保存成功をビルド開始の条件とし、復元先としてそのパスを保持する。
+1. 編集を反映し、現在の Scene を `.scene` に保存する。保存先が未決なら既存の保存ダイアログで指定する。実ファイルへの保存成功をビルド開始の条件とし、復元先として保存した Scene の GUID を保持する。
 2. Game プロジェクトを `Editor|x64` で増分ビルドする。Editor はビルド中も描画し、ビルド結果を待つ間は Scene の編集・保存・読み込みと Compile／Play の操作を止める。
 3. ビルド成功後、[Game.dll の差し替え](#gamedll-の差し替え)の手順で DLL を読み直す。
 4. Compile では保存した `.scene` を Edit として、Play では Play として復元する。
@@ -90,7 +90,7 @@ Scene の復元は全 Entity を展開し、`AttachSceneScript` で Script を�
 
 ### Stop
 
-Stop は `Play` と `Pause` で受け付ける。フレーム末尾で、編集コマンドと Script／ECS の `EndFrame` を反映してから処理する。Stop と同じフレームにゲームが Scene 切り替えを予約した場合は、Play 開始前に保存したパスの復元を優先する。Play 中に別の Scene に移動していても、Stop の復元先はこのパスとする。
+Stop は `Play` と `Pause` で受け付ける。フレーム末尾で、編集コマンドと Script／ECS の `EndFrame` を反映してから処理する。Play 開始前に保持した編集 Scene の GUID を AssetDB で引き、その時点のパスから復元する。同じフレームにゲームが Scene 切り替えを予約した場合も、編集 Scene の復元を優先する。 [Scene の GUID とパス](SceneSystem.md#guid-とパスの要求)
 
 既存の Scene 切り替えで、Play を開始した Script の `OnDestroy` を旧 Entity の解放前に呼ぶ。現在の GameRuntime と型登録を使って保存済みの `.scene` を Edit として復元し、復元成功時に Engine のモードを `Edit` にする。
 

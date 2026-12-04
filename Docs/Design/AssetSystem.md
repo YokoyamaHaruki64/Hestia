@@ -2,7 +2,7 @@
 
 AssetSystemはAssetDBと型別Loader・Storageを所有し、ファイル由来のAssetと実行時に生成したAssetを型付きHandleで扱う。
 
-[AssetDBの設計](Asset/AssetDB.md) ・ [MeshLoaderの設計](Asset/MeshLoader.md) ・ [現行のAsset実装仕様](../Implementation/Asset/README.md)
+[AssetDBの設計](Asset/AssetDB.md) ・ [MeshLoaderの設計](Asset/MeshLoader.md) ・ [Game 向け Asset Facade](Asset/AssetFacade.md) ・ [現行のAsset実装仕様](../Implementation/Asset/README.md)
 
 ## 責務と所有
 

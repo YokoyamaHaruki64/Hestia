@@ -74,7 +74,7 @@ Mesh Loader は識別子、バージョン、件数と残りバイト数をメ�
 
 ### Asset Browser と移動
 
-Asset Browser は AssetDB のパス・型・GUID を読み取り専用で列挙し、そこからフォルダ表示・検索・型フィルターを作る。インポート直後の Asset も同じ索引に出る。列挙入口は Browser を実装する段階で追加する。 [AssetDB の公開入口](../../../Engine/Include/Asset/AssetDB.h)
+Asset Browser は AssetDB のパス・型・GUID を読み取り専用で列挙し、そこからフォルダ表示・検索・型フィルターを作る。インポート直後の Asset も同じ索引に出る。列挙入口は Browser を実装する段階で追加する。 [Asset Browser の機能とレイアウト](../Editor/AssetBrowser.md) ・ [AssetDB の公開入口](../../../Engine/Include/Asset/AssetDB.h)
 
 移動・改名は本体と .meta をセットで行い、次回の走査でパスを反映する。GUID を持つ参照は同じ Asset を解決し、`Assets::Load<T>(path)` のパス文字列は新しい位置へ更新する。Editor 内での移動や即時反映は Browser 側で設計する。
 
