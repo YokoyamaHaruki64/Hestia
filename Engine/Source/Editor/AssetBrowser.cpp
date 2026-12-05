@@ -116,7 +116,7 @@ namespace Hestia
 
         m_currentDirectory = directory;
         m_search.fill(0);
-        m_selectedPath.clear();
+        ResetSelection();
         m_listingDirty = true;
         m_scrollToTop = true;
     }
@@ -147,6 +147,11 @@ namespace Hestia
         }
         std::ranges::sort(assets, {}, &Tile::m_path);
         m_tiles.insert(m_tiles.end(), std::make_move_iterator(assets.begin()), std::make_move_iterator(assets.end()));
+        if (m_renaming && std::ranges::none_of(m_tiles, [this](const Tile& tile) { return IsSelected(tile); }))
+        {
+            m_renaming = false;
+            m_focusName = false;
+        }
         m_listingDirty = false;
     }
 
@@ -162,8 +167,20 @@ namespace Hestia
         if (m_foldersDirty)
             ReloadDirectories(database);
 
-        if (ImGui::Begin(WINDOW_NAME))
+        if (Begin())
         {
+            // 作成コマンドが成功した次の描画で、新しいタイルの名前欄を開く
+            const auto created = std::exchange(m_createdFolder, {});
+            if (!created.empty() && GetState() == EditorWindowState::Select)
+            {
+                const auto path = "Assets/" + created;
+                if (Parent(path) == m_currentDirectory)
+                {
+                    m_search.fill(0);
+                    m_listingDirty = true;
+                    BeginRename({ path });
+                }
+            }
             m_mainViewport = ImGui::GetWindowViewport() == ImGui::GetMainViewport();
             DrawNavigation();
             if (ImGui::BeginChild("Folders", { 182.0f, 0.0f }, ImGuiChildFlags_Borders))
@@ -178,7 +195,6 @@ namespace Hestia
             if (ImGui::BeginChild("Assets Grid"))
                 DrawGrid(database, commands, iconAtlas);
             ImGui::EndChild();
-            DrawNamePrompt(database, commands);
         }
         ImGui::End();
     }
@@ -288,13 +304,8 @@ namespace Hestia
         if (m_editing && GameDirectory(m_currentDirectory) &&
             ImGui::BeginPopupContextWindow("Grid Menu", ImGuiPopupFlags_MouseButtonRight | ImGuiPopupFlags_NoOpenOverItems))
         {
-            if (ImGui::MenuItem("Create Folder..."))
-            {
-                m_renameGuid = {};
-                m_promptPath = m_currentDirectory;
-                m_name.fill(0);
-                m_openPrompt = true;
-            }
+            if (ImGui::MenuItem("Create Folder"))
+                CreateFolder(database, commands);
             ImGui::EndPopup();
         }
     }
@@ -305,9 +316,11 @@ namespace Hestia
         ImGui::PushID(tile.m_path.c_str());
         const auto name = FileName(tile.m_path);
         const bool folder = !tile.m_guid;
+        const bool selected = IsSelected(tile);
+        const bool renaming = selected && m_renaming;
         const float tileHeight = m_iconSize + ImGui::GetTextLineHeightWithSpacing();
-        if (ImGui::InvisibleButton("##Tile", { m_iconSize, tileHeight }))
-            m_selectedPath = tile.m_path;
+        if (ImGui::InvisibleButton("##Tile", { m_iconSize, renaming ? m_iconSize : tileHeight }))
+            Select(tile);
         if (folder && ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
             NavigateTo(tile.m_path);
         if (tile.m_guid && ImGui::BeginDragDropSource())
@@ -319,12 +332,16 @@ namespace Hestia
 
         // 選択背景を描いてから、種類に対応するアトラスのセルを中央に置く
         const auto min = ImGui::GetItemRectMin();
-        const auto max = ImGui::GetItemRectMax();
+        const ImVec2 max{ min.x + m_iconSize, min.y + tileHeight };
         auto* draw = ImGui::GetWindowDrawList();
-        const bool selected = tile.m_path == m_selectedPath;
-        draw->AddRectFilled(min, max, ImGui::GetColorU32(selected ? ImGuiCol_Header : ImGuiCol_FrameBg), 4.0f);
-        if (selected)
-            draw->AddRect(min, max, ImGui::GetColorU32(ImGuiCol_HeaderActive), 4.0f);
+        const float highlight = GetState() == EditorWindowState::SemiSelect ? 0.45f : 1.0f;
+        const bool drawSelected = IsSelected(tile);
+        draw->AddRectFilled(min, max, ImGui::GetColorU32(ImGuiCol_FrameBg), 4.0f);
+        if (drawSelected)
+        {
+            draw->AddRectFilled(min, max, ImGui::GetColorU32(ImGuiCol_Header, highlight), 4.0f);
+            draw->AddRect(min, max, ImGui::GetColorU32(ImGuiCol_HeaderActive, highlight), 4.0f);
+        }
         const auto style = std::ranges::find(STYLES, tile.m_type, &TileStyle::m_type);
         // 正方形のアイコンの下に、ファイル名を一行表示する
         const ImVec2 iconMax{ max.x, min.y + m_iconSize };
@@ -335,10 +352,13 @@ namespace Hestia
             static_cast<float>(cell / ICON_COLUMNS) * cellV };
         draw->AddImage(iconAtlas, min, iconMax, uvMin, { uvMin.x + cellU, uvMin.y + cellV });
 
-        constexpr float labelPadding = 5.0f;
-        const float nameY = max.y - ImGui::GetTextLineHeight();
-        ImGui::RenderTextEllipsis(draw, { min.x + labelPadding, nameY },
-            { max.x - labelPadding, max.y }, max.x - labelPadding, name.data(), name.data() + name.size(), nullptr);
+        if (!renaming)
+        {
+            constexpr float labelPadding = 5.0f;
+            const float nameY = max.y - ImGui::GetTextLineHeight();
+            ImGui::RenderTextEllipsis(draw, { min.x + labelPadding, nameY },
+                { max.x - labelPadding, max.y }, max.x - labelPadding, name.data(), name.data() + name.size(), nullptr);
+        }
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip))
             ImGui::SetTooltip("%s", tile.m_path.c_str());
 
@@ -350,6 +370,7 @@ namespace Hestia
         // メニューは参照操作、変更操作、型固有の操作の順に並べる
         if (ImGui::BeginPopupContextItem())
         {
+            Select(tile);
             const auto* info = database.FindByGuid(tile.m_guid);
             if (ImGui::MenuItem("Show in Explorer"))
             {
@@ -361,18 +382,13 @@ namespace Hestia
             }
             if (info && ImGui::MenuItem("Copy Asset Path"))
                 ImGui::SetClipboardText(info->m_path.c_str());
-            if (info && !info->m_builtin && m_editing)
+            if (m_editing && GameDirectory(tile.m_path))
             {
                 ImGui::Separator();
-                if (ImGui::MenuItem("Rename..."))
-                {
-                    m_renameGuid = info->m_guid;
-                    m_promptPath = info->m_path;
-                    const auto stem = PathToUtf8(PathFromUtf8(info->m_path).stem());
-                    m_name.fill(0);
-                    std::ranges::copy_n(stem.begin(), std::min(stem.size(), m_name.size() - 1), m_name.begin());
-                    m_openPrompt = true;
-                }
+                if (ImGui::MenuItem("Rename", "F2"))
+                    BeginRename(tile);
+                if (ImGui::MenuItem("Delete", "Del"))
+                    RequestDelete(tile, database);
             }
             if (folder || (m_editing && info && !info->m_builtin && info->m_type == AssetType::Scene))
             {
@@ -387,50 +403,146 @@ namespace Hestia
             }
             ImGui::EndPopup();
         }
+        if (renaming && m_renaming && m_editing)
+            DrawRename(tile, database, commands);
         ImGui::PopID();
     }
 
-    void AssetBrowser::DrawNamePrompt(AssetDB& database, EditorCommandHistory& commands)
+    void AssetBrowser::ResetSelection()
     {
-        const auto* title = m_renameGuid ? "Rename Asset" : "Create Folder";
-        if (std::exchange(m_openPrompt, false))
-            ImGui::OpenPopup(title);
-        if (!ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+        m_selection = {};
+        m_renaming = false;
+        m_focusName = false;
+    }
+
+    void AssetBrowser::OnStateChanged(EditorWindowState state)
+    {
+        if (state == EditorWindowState::None)
+            ResetSelection();
+    }
+
+    bool AssetBrowser::IsSelected(const Tile& tile) const
+    {
+        if (const auto* guid = std::get_if<AssetGuid>(&m_selection))
+            return *guid == tile.m_guid;
+        if (const auto* path = std::get_if<std::string>(&m_selection))
+            return !tile.m_guid && *path == tile.m_path;
+        return false;
+    }
+
+    void AssetBrowser::Select(const Tile& tile)
+    {
+        if (IsSelected(tile))
             return;
 
-        // 拡張子はそのまま使い、入力欄は一つのファイル名に限定する
-        if (ImGui::IsWindowAppearing())
+        ResetSelection();
+        if (tile.m_guid)
+            m_selection = tile.m_guid;
+        else
+            m_selection = tile.m_path;
+    }
+
+    void AssetBrowser::BeginRename(const Tile& tile)
+    {
+        Select(tile);
+        const auto file = PathFromUtf8(FileName(tile.m_path));
+        const auto name = tile.m_guid ? PathToUtf8(file.stem()) : std::string(FileName(tile.m_path));
+        m_name.fill(0);
+        std::ranges::copy_n(name.begin(), std::min(name.size(), m_name.size() - 1), m_name.begin());
+        m_renaming = true;
+        m_focusName = true;
+    }
+
+    void AssetBrowser::DrawRename(const Tile& tile, AssetDB& database, EditorCommandHistory& commands)
+    {
+        // ラベルと同じ位置・高さで入力し、Enter で確定する
+        ImGui::SetNextItemWidth(m_iconSize);
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2{ 5.0f, 0.0f });
+        const bool focusName = std::exchange(m_focusName, false);
+        if (focusName)
             ImGui::SetKeyboardFocusHere();
-        const bool entered = ImGui::InputText("Name", m_name.data(), m_name.size(), ImGuiInputTextFlags_EnterReturnsTrue);
+        const bool entered = ImGui::InputText("##Name", m_name.data(), m_name.size(),
+            ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
+        ImGui::PopStyleVar();
+        if (focusName && !ImGui::IsItemVisible())
+            ImGui::SetScrollHereY();
+        if (!entered)
+        {
+            if (ImGui::IsItemDeactivated())
+                m_renaming = false;
+            return;
+        }
+
+        // Asset の拡張子は維持し、フォルダ名・ファイル名だけを変更する
         const std::string_view name(m_name.data());
         const bool valid = m_editing && !name.empty() && name.find_first_of("\\/:*?\"<>|") == std::string_view::npos &&
             !name.ends_with(' ') && !name.ends_with('.') &&
             std::ranges::none_of(name, [](unsigned char c) { return c < 32; });
-        ImGui::BeginDisabled(!valid);
-        const bool confirmed = ImGui::Button(m_renameGuid ? "Rename" : "Create") || (valid && entered);
-        ImGui::EndDisabled();
-        if (confirmed)
+        if (!valid)
         {
-            if (m_renameGuid)
-            {
-                const auto source = PathFromUtf8(m_promptPath);
-                auto target = source.parent_path() / PathFromUtf8(name);
-                target += source.extension().native();
-                commands.Enqueue(std::make_unique<MoveAssetItemCmd>(database, m_renameGuid, m_promptPath, PathToUtf8(target)),
-                    "Rename Asset");
-            }
-            else
-            {
-                const auto target = PathFromUtf8(GameRelative(m_promptPath)) / PathFromUtf8(name);
-                commands.Enqueue(std::make_unique<CreateFolderCmd>(database, PathToUtf8(target.lexically_normal()), m_foldersDirty),
-                    "Create Folder");
-            }
-            ImGui::CloseCurrentPopup();
+            Logger::Warning("Invalid Asset Browser name: " + std::string(name));
+            m_focusName = true;
+            return;
         }
-        ImGui::SameLine();
-        if (ImGui::Button("Cancel"))
-            ImGui::CloseCurrentPopup();
-        ImGui::EndPopup();
+        m_renaming = false;
+        const auto path = GameRelative(tile.m_path);
+        const auto source = PathFromUtf8(path);
+        auto target = source.parent_path() / PathFromUtf8(name);
+        if (tile.m_guid)
+        {
+            target += source.extension().native();
+            commands.Enqueue(std::make_unique<MoveAssetItemCmd>(database, tile.m_guid, path, PathToUtf8(target)),
+                "Rename Asset");
+        }
+        else
+        {
+            commands.Enqueue(std::make_unique<RenameFolderCmd>(database, path, PathToUtf8(target), m_foldersDirty),
+                "Rename Folder");
+        }
+    }
+
+    void AssetBrowser::CreateFolder(AssetDB& database, EditorCommandHistory& commands)
+    {
+        // 既存のフォルダやファイルと衝突しない仮名を作成時に決める
+        const auto parent = PathFromUtf8(GameRelative(m_currentDirectory));
+        auto path = PathToUtf8((parent / "NewFolder").lexically_normal());
+        bool exists = false;
+        for (int suffix = 1;; ++suffix)
+        {
+            if (!WinFileSystem::ExistsItem(database.SourcePath(path), exists))
+                return;
+            if (!exists)
+                break;
+            path = PathToUtf8((parent / ("NewFolder " + std::to_string(suffix))).lexically_normal());
+        }
+        commands.Enqueue(std::make_unique<CreateFolderCmd>(database, std::move(path), m_foldersDirty, &m_createdFolder),
+            "Create Folder");
+    }
+
+    void AssetBrowser::RequestDelete(const Tile& tile, AssetDB& database)
+    {
+        const auto path = GameRelative(tile.m_path);
+        m_deleteRequest = DeleteRequest{ path, !tile.m_guid,
+            std::make_unique<DeleteAssetItemCmd>(database, tile.m_guid, path, m_foldersDirty) };
+    }
+
+    std::optional<AssetBrowser::DeleteRequest> AssetBrowser::TakeDeleteRequest()
+    {
+        return std::exchange(m_deleteRequest, std::nullopt);
+    }
+
+    void AssetBrowser::HandleShortcuts(AssetDB& database)
+    {
+        if (!m_editing || m_renaming)
+            return;
+
+        const auto tile = std::ranges::find_if(m_tiles, [this](const Tile& item) { return IsSelected(item); });
+        if (tile == m_tiles.end() || !GameDirectory(tile->m_path))
+            return;
+        if (ImGui::IsKeyPressed(ImGuiKey_F2, false))
+            BeginRename(*tile);
+        else if (ImGui::IsKeyPressed(ImGuiKey_Delete, false))
+            RequestDelete(*tile, database);
     }
 
     void AssetBrowser::DirectoryDrop(const std::string& directory, AssetDB& database, EditorCommandHistory& commands)

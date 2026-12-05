@@ -16,10 +16,15 @@
 #include <array>
 #include <filesystem>
 #include <map>
+#include <memory>
+#include <optional>
 #include <string>
+#include <variant>
 #include <vector>
 
 #include "API/AssetTypes.h"
+#include "Editor/EditorCommands.h"
+#include "Editor/EditorWindow.h"
 #include "Utility/Include/Math/Vector2.h"
 #include "imgui.h"
 
@@ -29,7 +34,7 @@ namespace Hestia
     class EditorCommandHistory;
 
     /// @brief ゲームと組み込みの Asset を閲覧し、ファイル操作を既存のキューに積む。
-    class AssetBrowser
+    class AssetBrowser final : public EditorWindow
     {
     public:
         static constexpr const char* WINDOW_NAME = "Asset Browser";
@@ -38,7 +43,19 @@ namespace Hestia
         static constexpr int ICON_COLUMNS = 4;
         static constexpr int ICON_ROWS = 2;
 
+        struct DeleteRequest
+        {
+            std::string m_path;
+            bool m_folder;
+            std::unique_ptr<IEditorCommand> m_command;
+        };
+
+        AssetBrowser() : EditorWindow(EditorWindowKind::AssetBrowser, WINDOW_NAME) {}
+
         void Draw(AssetDB& database, EditorCommandHistory& commands, bool editing, ImTextureRef iconAtlas);
+        void ResetSelection();
+        void HandleShortcuts(AssetDB& database);
+        std::optional<DeleteRequest> TakeDeleteRequest();
         /// @brief メイン HWND のドロップ座標を前回描画したドロップ先と照合する。
         void AcceptExplorerDrop(ImVec2 position, std::vector<std::filesystem::path> sources,
             AssetDB& database, EditorCommandHistory& commands);
@@ -65,7 +82,13 @@ namespace Hestia
         void DrawTree(const std::string& directory, AssetDB& database, EditorCommandHistory& commands);
         void DrawGrid(AssetDB& database, EditorCommandHistory& commands, ImTextureRef iconAtlas);
         void DrawTile(const Tile& tile, AssetDB& database, EditorCommandHistory& commands, ImTextureRef iconAtlas);
-        void DrawNamePrompt(AssetDB& database, EditorCommandHistory& commands);
+        void OnStateChanged(EditorWindowState state) override;
+        bool IsSelected(const Tile& tile) const;
+        void Select(const Tile& tile);
+        void BeginRename(const Tile& tile);
+        void DrawRename(const Tile& tile, AssetDB& database, EditorCommandHistory& commands);
+        void CreateFolder(AssetDB& database, EditorCommandHistory& commands);
+        void RequestDelete(const Tile& tile, AssetDB& database);
         void DirectoryDrop(const std::string& directory, AssetDB& database, EditorCommandHistory& commands);
         void RecordDropArea(ImVec2 min, ImVec2 max, std::string directory);
 
@@ -76,10 +99,10 @@ namespace Hestia
         std::vector<Tile> m_tiles;
         std::vector<DropArea> m_dropAreas;
         std::array<char, 128> m_search{};
-        std::array<char, 256> m_name{};
-        std::string m_selectedPath;
-        std::string m_promptPath;
-        AssetGuid m_renameGuid;
+        std::array<char, 1024> m_name{};
+        std::variant<std::monostate, AssetGuid, std::string> m_selection;
+        std::optional<DeleteRequest> m_deleteRequest;
+        std::string m_createdFolder;
         AssetType m_filter = AssetType::None;
         std::size_t m_revision = 0;
         bool m_foldersDirty = true;
@@ -87,7 +110,8 @@ namespace Hestia
         bool m_scrollToTop = false;
         bool m_editing = false;
         bool m_mainViewport = false;
-        bool m_openPrompt = false;
+        bool m_renaming = false;
+        bool m_focusName = false;
     };
 }
 

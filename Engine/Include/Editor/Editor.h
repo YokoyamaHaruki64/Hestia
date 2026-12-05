@@ -94,7 +94,7 @@ namespace Hestia
             D3D12_GPU_DESCRIPTOR_HANDLE* gpu);
         static void FreeSrv(ImGui_ImplDX12_InitInfo* info, D3D12_CPU_DESCRIPTOR_HANDLE cpu,
             D3D12_GPU_DESCRIPTOR_HANDLE gpu);
-        void ShowPerformanceWindow();
+        void UpdateWindowFocus();
         void DrawToolbar();
         bool CanEditScene() const noexcept;
 
@@ -110,11 +110,12 @@ namespace Hestia
         bool m_defaultDockPlaced = false;
         AssetDB* m_fileMenuDatabase = nullptr;
         const AssetGuid* m_playSourceSceneGuid = nullptr;
-        std::array<bool, Profiler::SECTION_COUNT> m_visibleSeries{};
-        EntityHandle m_selectedEntity;
+        EditorWindow* m_activeWindow = nullptr;
+        EditorWindow* m_semiSelectedWindow = nullptr;
         HierarchyWindow m_hierarchy;
         InspectorWindow m_inspector;
         GameWindow m_gameWindow;
+        PerformanceWindow m_performance;
         ImTextureData m_assetBrowserIcons;
         AssetBrowser m_assetBrowser;
         EditorCommandHistory m_commands;

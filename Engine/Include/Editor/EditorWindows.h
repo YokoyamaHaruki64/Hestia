@@ -20,14 +20,17 @@
 #include <vector>
 
 #include "Editor/EditorCommands.h"
+#include "Editor/EditorWindow.h"
+#include "Editor/Profiler.h"
 #include "Utility/Include/Math/Vector2.h"
 
 namespace Hestia
 {
     /// @brief SceneColor を表示して次に使う 16:9 の描画サイズを保持する
-    class GameWindow
+    class GameWindow : public EditorWindow
     {
     public:
+        GameWindow() : EditorWindow(EditorWindowKind::Game, "Game") {}
         void Draw(std::uint64_t textureId);
         Vector2 GetScreenSize() const { return m_screenSize; }
         unsigned int GetViewportId() const { return m_viewportId; }
@@ -38,23 +41,29 @@ namespace Hestia
     };
 
     /// @brief 現在の Scene にある Entity の親子関係を表示する
-    class HierarchyWindow
+    class HierarchyWindow : public EditorWindow
     {
     public:
+        HierarchyWindow() : EditorWindow(EditorWindowKind::Hierarchy, "Hierarchy") {}
         /// @brief ツリーに対する入力を選択 Handle に反映する
-        void Draw(EntityHandle& selected, EditorCommandHistory& commands, bool editing);
+        void Draw(EditorCommandHistory& commands, bool editing);
+        EntityHandle GetSelection() const noexcept { return m_selected; }
+        void ResetSelection() noexcept { m_selected = {}; }
 
     private:
-        void DrawNode(EntityHandle entity, EntityHandle& selected, EditorCommandHistory& commands);
+        void OnStateChanged(EditorWindowState state) override;
+        void DrawNode(EntityHandle entity, EditorCommandHistory& commands);
         void AcceptParentDrop(EntityHandle parent, EditorCommandHistory& commands);
 
+        EntityHandle m_selected;
         std::vector<EntityHandle> m_roots;
     };
 
     /// @brief 選択 Entity の Component を表示して、編集コマンドを発行する
-    class InspectorWindow
+    class InspectorWindow : public EditorWindow
     {
     public:
+        InspectorWindow() : EditorWindow(EditorWindowKind::Inspector, "Inspector") {}
         /// @brief Entity の現在値を表示し、World の変更を保留キューへ積む
         void Draw(EntityHandle entity, EditorCommandHistory& commands,
             const GameRuntimeAPI* scriptAPI, void* scriptRuntime, bool editing);
@@ -93,6 +102,17 @@ namespace Hestia
         std::optional<NumericEdit> m_numericEdit;
         std::size_t m_nextDragId = 0;
         bool m_numericDrawn = false;
+    };
+
+    /// @brief 確定した Profiler の履歴と、系列ごとの表示状態を管理する。
+    class PerformanceWindow : public EditorWindow
+    {
+    public:
+        PerformanceWindow() : EditorWindow(EditorWindowKind::Performance, "Performance") { m_visibleSeries.fill(true); }
+        void Draw();
+
+    private:
+        std::array<bool, Profiler::SECTION_COUNT> m_visibleSeries{};
     };
 }
 

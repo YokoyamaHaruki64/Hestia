@@ -47,6 +47,19 @@ namespace Hestia
         constexpr const wchar_t* SCENE_EXTENSIONS[] = { L"scene" };
         constexpr const wchar_t* MODEL_EXTENSIONS[] = { L"fbx", L"obj", L"gltf", L"glb" };
 
+        struct WindowTransition
+        {
+            std::optional<EditorWindowKind> m_from;
+            std::optional<EditorWindowKind> m_to;
+            EditorWindowState m_sourceState;
+        };
+
+        constexpr auto ANY_WINDOW = std::nullopt;
+        constexpr WindowTransition WINDOW_TRANSITIONS[] = {
+            { ANY_WINDOW, EditorWindowKind::Inspector, EditorWindowState::SemiSelect },
+            { ANY_WINDOW, ANY_WINDOW, EditorWindowState::None },
+        };
+
         std::string SelectAssetFile(WinFileSystem::DialogMode mode, const std::filesystem::path& root,
             std::span<const wchar_t* const> extensions)
         {
@@ -117,7 +130,6 @@ namespace Hestia
         }
         m_window = window;
         DragAcceptFiles(m_window, TRUE);
-        m_visibleSeries.fill(true);
         return true;
     }
 
@@ -252,7 +264,12 @@ namespace Hestia
         if (m_window)
             DragAcceptFiles(std::exchange(m_window, nullptr), FALSE);
         ResetWorld();
+        m_activeWindow = nullptr;
+        m_semiSelectedWindow = nullptr;
         m_assetBrowser = {};
+        m_hierarchy = {};
+        m_inspector = {};
+        m_performance = {};
         m_defaultDockPlaced = false;
         if (!m_imgui)
             return;
@@ -354,13 +371,15 @@ namespace Hestia
             m_assetBrowser.Draw(*m_fileMenuDatabase, m_commands, CanEditScene(), m_assetBrowserIcons.GetTexRef());
         }
 
-        // 前フレームに破棄された Entity の選択を解除してから、Hierarchy の入力を描画へ反映する
-        if (m_selectedEntity.IsValid() && ECSSystem::GetLiveEntitySlot(m_selectedEntity) == nullptr)
-            m_selectedEntity = {};
+        // Hierarchy の入力を確定してから Inspector に対象を渡す
         const bool editing = !m_building && m_scriptRuntime != nullptr;
-        m_hierarchy.Draw(m_selectedEntity, m_commands, editing);
-        m_inspector.Draw(m_selectedEntity, m_commands, m_scriptAPI, m_scriptRuntime, editing);
-        ShowPerformanceWindow();
+        m_hierarchy.Draw(m_commands, editing);
+        m_inspector.Draw(m_hierarchy.GetSelection(), m_commands, m_scriptAPI, m_scriptRuntime, editing);
+        m_performance.Draw();
+        UpdateWindowFocus();
+        if (m_activeWindow == &m_assetBrowser && m_fileMenuDatabase && CanEditScene() &&
+            !ImGui::GetIO().WantTextInput && !ImGui::IsAnyItemActive())
+            m_assetBrowser.HandleShortcuts(*m_fileMenuDatabase);
         ImGui::Render();
 
         // メッセージ配送とゲームの更新に、今フレームの入力所有を引き継ぐ
@@ -513,6 +532,15 @@ namespace Hestia
 
     void Editor::ApplyPendingCommands()
     {
+        // Win32 の確認は ImGui の描画を終えてから出し、同意を得た操作だけ予約する
+        if (auto request = m_assetBrowser.TakeDeleteRequest(); request && CanEditScene())
+        {
+            auto message = L"Move this item to the Recycle Bin?\n\n" + PathFromUtf8(request->m_path).wstring();
+            if (request->m_folder)
+                message += L"\n\nAll files and folders inside will also be moved.";
+            if (MessageBoxW(m_window, message.c_str(), L"Delete Asset", MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES)
+                m_commands.Enqueue(std::move(request->m_command), "Delete Asset");
+        }
         m_commands.ApplyPending();
     }
 
@@ -526,7 +554,8 @@ namespace Hestia
 
     void Editor::ResetWorld()
     {
-        m_selectedEntity = {};
+        m_hierarchy.ResetSelection();
+        m_assetBrowser.ResetSelection();
         m_inspector.Reset();
         m_commands.Reset();
     }
@@ -536,7 +565,36 @@ namespace Hestia
         m_commands.Enqueue(std::move(command), std::move(name));
     }
 
-    void Editor::ShowPerformanceWindow()
+    void Editor::UpdateWindowFocus()
+    {
+        // 同じパネルの子領域へ移った場合は、対象と準選択をそのまま使う
+        EditorWindow* windows[] = { &m_gameWindow, &m_hierarchy, &m_inspector, &m_assetBrowser, &m_performance };
+        const auto found = std::ranges::find_if(windows, &EditorWindow::HasFocus);
+        auto* next = found != std::end(windows) ? *found : nullptr;
+        if (next == m_activeWindow)
+            return;
+
+        // Inspector から準選択中のパネルに戻るときは、その対象を保ったまま Select に戻す
+        auto* previousSemi = std::exchange(m_semiSelectedWindow, nullptr);
+        if (previousSemi && previousSemi != next)
+            previousSemi->SetState(EditorWindowState::None);
+        if (m_activeWindow)
+        {
+            const auto rule = std::ranges::find_if(WINDOW_TRANSITIONS, [&](const auto& entry)
+            {
+                return (!entry.m_from || entry.m_from == m_activeWindow->m_kind) &&
+                    (!entry.m_to || (next && entry.m_to == next->m_kind));
+            });
+            m_activeWindow->SetState(rule->m_sourceState);
+            if (rule->m_sourceState == EditorWindowState::SemiSelect)
+                m_semiSelectedWindow = m_activeWindow;
+        }
+        if (next)
+            next->SetState(EditorWindowState::Select);
+        m_activeWindow = next;
+    }
+
+    void PerformanceWindow::Draw()
     {
         // 設計書の系列順と配色を、チェックボックスと線の両方で使う
         static constexpr struct { const char* m_name; ImU32 m_color; } series[] =
@@ -554,7 +612,7 @@ namespace Hestia
         const auto position = ImGui::GetMainViewport()->WorkPos;
         ImGui::SetNextWindowPos(ImVec2(position.x + 24.0f, position.y + 24.0f), ImGuiCond_FirstUseEver);
         ImGui::SetNextWindowSize(ImVec2(420.0f, 330.0f), ImGuiCond_FirstUseEver);
-        if (ImGui::Begin("Performance"))
+        if (Begin())
         {
             // 最新の確定フレームから、FPS と FrameTime を同じ値で表示する
             const auto count = Profiler::GetFrameCount();

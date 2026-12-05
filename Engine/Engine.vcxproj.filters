@@ -490,6 +490,9 @@
     <ClInclude Include="Include\Editor\EditorCommands.h">
       <Filter>_Include\Editor</Filter>
     </ClInclude>
+    <ClInclude Include="Include\Editor\EditorWindow.h">
+      <Filter>_Include\Editor</Filter>
+    </ClInclude>
     <ClInclude Include="Include\Editor\EditorWindows.h">
       <Filter>_Include\Editor</Filter>
     </ClInclude>

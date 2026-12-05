@@ -22,6 +22,7 @@
 #include <utility>
 
 #include "imgui.h"
+#include "imgui_internal.h"
 #include "Asset/AssetMetadata.h"
 #include "Asset/AssetSystem.h"
 #include "Editor/AssetBrowser.h"
@@ -33,10 +34,32 @@
 
 namespace Hestia
 {
+    bool EditorWindow::Begin(ImGuiWindowFlags flags)
+    {
+        const bool visible = ImGui::Begin(m_title, nullptr, flags);
+        m_window = ImGui::GetCurrentWindowRead();
+        return visible;
+    }
+
+    bool EditorWindow::HasFocus() const
+    {
+        // 子ウィンドウとコンテキストメニューの入力も、元のパネルに帰属する
+        auto* focused = ImGui::GetCurrentContext()->NavWindow;
+        return m_window && focused && ImGui::IsWindowChildOf(focused, m_window, true, false);
+    }
+
+    void EditorWindow::SetState(EditorWindowState state)
+    {
+        if (m_state == state)
+            return;
+        m_state = state;
+        OnStateChanged(state);
+    }
+
     void GameWindow::Draw(std::uint64_t textureId)
     {
         m_viewportId = 0;
-        if (ImGui::Begin("Game", nullptr, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse))
+        if (Begin(ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse))
         {
             // Win32 の内容領域から 16:9 の整数ピクセル寸法を求める
             const auto available = ImGui::GetContentRegionAvail();
@@ -298,12 +321,21 @@ namespace Hestia
         }
     }
 
-    void HierarchyWindow::Draw(EntityHandle& selected, EditorCommandHistory& commands, bool editing)
+    void HierarchyWindow::OnStateChanged(EditorWindowState state)
     {
+        if (state == EditorWindowState::None)
+            ResetSelection();
+    }
+
+    void HierarchyWindow::Draw(EditorCommandHistory& commands, bool editing)
+    {
+        if (m_selected.IsValid() && !ECSSystem::GetLiveEntitySlot(m_selected))
+            ResetSelection();
+
         const auto position = ImGui::GetMainViewport()->WorkPos;
         ImGui::SetNextWindowPos({ position.x + 24.0f, position.y + 370.0f }, ImGuiCond_FirstUseEver);
         ImGui::SetNextWindowSize({ 280.0f, 420.0f }, ImGuiCond_FirstUseEver);
-        if (ImGui::Begin("Hierarchy"))
+        if (Begin())
         {
             ImGui::BeginDisabled(!editing);
             if (editing)
@@ -345,10 +377,10 @@ namespace Hestia
                 if (editing)
                     DrawHistoryShortcuts(commands);
                 for (const auto root : m_roots)
-                    DrawNode(root, selected, commands);
+                    DrawNode(root, commands);
                 if (ImGui::IsWindowHovered() && !ImGui::IsAnyItemHovered() &&
                     ImGui::IsMouseClicked(ImGuiMouseButton_Left))
-                    selected = {};
+                    ResetSelection();
             }
             ImGui::EndChild();
             ImGui::EndDisabled();
@@ -356,7 +388,7 @@ namespace Hestia
         ImGui::End();
     }
 
-    void HierarchyWindow::DrawNode(EntityHandle handle, EntityHandle& selected, EditorCommandHistory& commands)
+    void HierarchyWindow::DrawNode(EntityHandle handle, EditorCommandHistory& commands)
     {
         const auto* entity = ECSSystem::GetEntity(handle);
         if (entity == nullptr || entity->IsDestroy())
@@ -368,18 +400,24 @@ namespace Hestia
         auto flags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth;
         if (hierarchy.m_children.empty())
             flags |= ImGuiTreeNodeFlags_Leaf;
-        if (handle == selected)
+        const bool selected = handle == m_selected && GetState() != EditorWindowState::None;
+        const bool semiSelected = selected && GetState() == EditorWindowState::SemiSelect;
+        if (selected)
             flags |= ImGuiTreeNodeFlags_Selected;
         ImGui::PushID(static_cast<int>(handle.m_index));
         ImGui::PushID(static_cast<int>(handle.m_generation));
         const bool inactive = !entity->IsActive();
         if (inactive)
             ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+        if (semiSelected)
+            ImGui::PushStyleColor(ImGuiCol_Header, ImGui::GetColorU32(ImGuiCol_Header, 0.45f));
         const bool open = ImGui::TreeNodeEx("Entity", flags, "%s", name.empty() ? "(Unnamed)" : name.c_str());
+        if (semiSelected)
+            ImGui::PopStyleColor();
         if (inactive)
             ImGui::PopStyleColor();
         if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen())
-            selected = handle;
+            m_selected = handle;
 
         // ツリーの走査が終わるまで World を変更せず、Handle だけを渡す
         AcceptParentDrop(handle, commands);
@@ -399,7 +437,7 @@ namespace Hestia
         if (open)
         {
             for (const auto child : hierarchy.m_children)
-                DrawNode(child, selected, commands);
+                DrawNode(child, commands);
             ImGui::TreePop();
         }
         ImGui::PopID();
@@ -438,7 +476,7 @@ namespace Hestia
         ImGui::SetNextWindowPos({ viewport->WorkPos.x + viewport->WorkSize.x - 364.0f,
             viewport->WorkPos.y + 24.0f }, ImGuiCond_FirstUseEver);
         ImGui::SetNextWindowSize({ 340.0f, 520.0f }, ImGuiCond_FirstUseEver);
-        if (ImGui::Begin("Inspector"))
+        if (Begin())
         {
             ImGui::BeginDisabled(!editing);
             if (editing)

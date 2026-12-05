@@ -20,6 +20,7 @@
 #include "Asset/AssetDB.h"
 #include "Asset/ModelImporter.h"
 #include "Log/Logger.h"
+#include "Scene/SceneSystem.h"
 #include "Utility/Include/StringUtils.h"
 #include "Utility/Include/WinFileSystem.h"
 
@@ -34,12 +35,20 @@ namespace Hestia
         }
     }
 
-    CreateFolderCmd::CreateFolderCmd(AssetDB& database, std::string path, bool& foldersDirty)
-        : m_database(database), m_path(std::move(path)), m_foldersDirty(foldersDirty)
+    CreateFolderCmd::CreateFolderCmd(AssetDB& database, std::string path, bool& foldersDirty, std::string* created)
+        : m_database(database), m_path(std::move(path)), m_foldersDirty(foldersDirty), m_created(created)
     {
     }
 
     EditorCommandResult CreateFolderCmd::Execute()
+    {
+        const auto result = Redo();
+        if (result == EditorCommandResult::Applied && m_created)
+            *m_created = m_path;
+        return result;
+    }
+
+    EditorCommandResult CreateFolderCmd::Redo()
     {
         // 既存フォルダは自分の作成結果に含めない
         const auto path = m_database.SourcePath(m_path);
@@ -59,11 +68,6 @@ namespace Hestia
             return EditorCommandResult::Rejected;
         m_foldersDirty = true;
         return EditorCommandResult::Applied;
-    }
-
-    EditorCommandResult CreateFolderCmd::Redo()
-    {
-        return Execute();
     }
 
     MoveAssetItemCmd::MoveAssetItemCmd(AssetDB& database, AssetGuid guid, std::string from, std::string to)
@@ -121,6 +125,139 @@ namespace Hestia
         if (!restoredMetadata || !restoredSource)
             Logger::Error("Could not restore Asset after an index update failure: " + from);
         return EditorCommandResult::Rejected;
+    }
+
+    RenameFolderCmd::RenameFolderCmd(AssetDB& database, std::string from, std::string to, bool& foldersDirty)
+        : m_database(database), m_from(std::move(from)), m_to(std::move(to)), m_foldersDirty(foldersDirty)
+    {
+    }
+
+    EditorCommandResult RenameFolderCmd::Execute()
+    {
+        return Rename(m_from, m_to);
+    }
+
+    EditorCommandResult RenameFolderCmd::Undo()
+    {
+        return Rename(m_to, m_from);
+    }
+
+    EditorCommandResult RenameFolderCmd::Redo()
+    {
+        return Rename(m_from, m_to);
+    }
+
+    EditorCommandResult RenameFolderCmd::Rename(const std::string& from, const std::string& to)
+    {
+        if (from == to)
+            return EditorCommandResult::NoChange;
+        const auto source = m_database.SourcePath(from);
+        const auto target = m_database.SourcePath(to);
+        std::error_code error;
+        if (source.empty() || target.empty() || source.filename() == L"." || target.filename() == L"." ||
+            source.parent_path() != target.parent_path() || !std::filesystem::is_directory(source, error))
+            return EditorCommandResult::Rejected;
+
+        // 配下の GUID と新旧パスを確定し、索引が他の Asset と衝突する場合は移動前に止める
+        struct PathChange
+        {
+            AssetGuid m_guid;
+            std::string m_oldPath;
+            std::string m_newPath;
+        };
+        std::vector<PathChange> changes;
+        const auto prefix = ToLowerAscii(from) + '/';
+        for (const auto& [guid, info] : m_database.GetEntries())
+        {
+            if (info.m_builtin || !ToLowerAscii(info.m_path).starts_with(prefix))
+                continue;
+            auto newPath = to + info.m_path.substr(from.size());
+            if (const auto* other = m_database.FindByPath(newPath); other && other->m_guid != guid)
+                return EditorCommandResult::Rejected;
+            changes.push_back({ guid, info.m_path, std::move(newPath) });
+        }
+        if (!WinFileSystem::RenameItem(source, target.filename()))
+            return EditorCommandResult::Rejected;
+
+        // フォルダの改名が通ってから、配下の各 Asset を同じ GUID で新しいパスへ切り替える
+        for (auto change = changes.begin(); change != changes.end(); ++change)
+        {
+            if (m_database.UpdatePath(change->m_guid, change->m_newPath))
+                continue;
+
+            if (!WinFileSystem::MoveItem(target, source))
+                Logger::Error("Could not restore folder after an index update failure: " + from);
+            for (auto previous = changes.begin(); previous != change; ++previous)
+                m_database.UpdatePath(previous->m_guid, previous->m_oldPath);
+            return EditorCommandResult::Rejected;
+        }
+        m_foldersDirty = true;
+        return EditorCommandResult::Applied;
+    }
+
+    DeleteAssetItemCmd::DeleteAssetItemCmd(AssetDB& database, AssetGuid guid, std::string path, bool& foldersDirty)
+        : m_database(database), m_guid(guid), m_path(std::move(path)), m_foldersDirty(foldersDirty)
+    {
+    }
+
+    EditorCommandResult DeleteAssetItemCmd::Execute()
+    {
+        const auto path = m_database.SourcePath(m_path);
+        if (path.empty() || path.filename() == L"." || !path.has_filename())
+            return EditorCommandResult::Rejected;
+
+        // 開いている Scene と、その Scene を含むフォルダは復元先を失わないよう保護する
+        const auto scene = ToLowerAscii(SceneSystem::GetCurrentScenePath());
+        const auto key = ToLowerAscii(m_path);
+        const auto prefix = key + '/';
+        if (scene == key || (!m_guid && scene.starts_with(prefix)))
+        {
+            Logger::Warning("Cannot delete an item containing the open Scene: " + m_path);
+            return EditorCommandResult::Rejected;
+        }
+
+        bool deleted = false;
+        std::vector<AssetGuid> affected;
+        if (m_guid)
+        {
+            // 確認した後で移動された Asset や、別の GUID に置き換わったファイルは対象から外す
+            const auto* info = m_database.FindByGuid(m_guid);
+            AssetInfo metadata;
+            std::string error;
+            std::error_code status;
+            if (!info || info->m_builtin || info->m_path != m_path ||
+                !std::filesystem::is_regular_file(path, status) ||
+                !AssetMetadata::Read(path, metadata, error) || metadata.m_guid != m_guid)
+                return EditorCommandResult::Expired;
+
+            affected.push_back(m_guid);
+            deleted = WinFileSystem::DeleteItem(path) && WinFileSystem::DeleteItem(MetadataPath(path));
+        }
+        else
+        {
+            std::error_code error;
+            if (!std::filesystem::is_directory(path, error))
+                return EditorCommandResult::Expired;
+            for (const auto& [guid, info] : m_database.GetEntries())
+            {
+                if (!info.m_builtin && ToLowerAscii(info.m_path).starts_with(prefix))
+                    affected.push_back(guid);
+            }
+            deleted = WinFileSystem::DeleteItem(path);
+        }
+
+        // Shell が途中で中断した場合は、実際に本体がなくなった登録だけを外す
+        for (const auto& guid : affected)
+        {
+            bool exists = true;
+            const auto& info = *m_database.FindByGuid(guid);
+            if (deleted || (WinFileSystem::ExistsItem(m_database.SourcePath(info.m_path), exists) && !exists))
+                m_database.Unregister(guid);
+        }
+        m_foldersDirty = true;
+        if (!deleted)
+            Logger::Error("Could not delete Asset Browser item: " + m_path);
+        return deleted ? EditorCommandResult::Applied : EditorCommandResult::Rejected;
     }
 
     DropItemCmd::DropItemCmd(AssetDB& database, std::vector<std::filesystem::path> sources, std::string directory,
