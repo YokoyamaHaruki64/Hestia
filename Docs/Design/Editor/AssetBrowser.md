@@ -36,19 +36,30 @@ AssetDB の登録情報を読み取り専用で列挙し、`AssetInfo::m_builtin
 
 ## タイルの右クリック
 
-クリックしたタイルを対象に ImGui のコンテキストメニューを開く。メニューは **共通の参照操作 → 共通のファイル操作 → 種別操作** の順で並べ、表示項目があるグループ同士の間にだけ区切り線を置く。
+右クリックしたタイルを選択して ImGui のコンテキストメニューを開く。メニューは **共通の参照操作 → 共通のファイル操作 → 種別操作** の順で並べ、表示項目があるグループ同士の間にだけ区切り線を置く。
 
 | グループ | 項目 | 操作と対象 |
 | --- | --- | --- |
 | 共通の参照操作 | Show in Explorer | Asset は Explorer でファイルを選択し、フォルダはその場所を開く |
 | 共通の参照操作 | Copy Asset Path | AssetDB のルート相対パスをコピーする。`Models/Character/Body.mesh` のように `Assets::Load<T>()` へ渡せる形式とする |
-| 共通のファイル操作 | Rename… | Asset 名を変更する。Edit 中の `Assets` 側で、改名可能な Asset に対して使う |
+| 共通のファイル操作 | Rename | タイルの名前欄を入力欄に切り替える。Edit 中の `Assets` 側のファイルとフォルダで使う |
+| 共通のファイル操作 | Delete | Edit 中の `Assets` 側のファイルとフォルダを、Windows の確認後にゴミ箱へ移す |
 | 種別操作 | Open | フォルダに対して `NavigateTo(directory)` を呼ぶ |
 | 種別操作 | Open Scene | Edit 中に Scene の読み込みを予約する。 [Scene の読み込み](../SceneSystem.md) |
 
 Explorer を開く操作は WinFileSystem へ渡す。メニューの描画と入力は、Hierarchy と同じ ImGui の `BeginPopupContextItem()` を使う。 [Hierarchy の右クリック処理](../../../Engine/Source/Editor/EditorWindows.cpp)
 
-## フォルダ作成と Asset の移動
+## 対象の選択とショートカット
+
+`AssetBrowser` は選択した Asset を `AssetGuid`、フォルダを相対パスで保持する。`Select` では選択を強調し、`SemiSelect` では弱く強調する。`None` に遷移したら対象の選択と入力中の名前を解除する。 [EditorWindow とフォーカス遷移](../Editor.md#editorwindow-とフォーカス遷移)
+
+`F2` は Rename、`Delete` キーは Delete と同じ入口に渡す。Asset Browser が `Select` で、有効な選択対象があるときに受け付ける。名前の入力中は入力欄がキーを使う。編集可能な対象は Edit 中の `Assets` 配下の項目とする。ルートと `Builtin` は閲覧に使う。
+
+## フォルダ作成・改名・移動
+
+グリッドの余白メニューから Create Folder を実行すると、現在地に `NewFolder` を作成する。同名の項目があれば空いている連番を使う。作成に成功したら一覧を更新し、新しいタイルを選択してその場で名前の入力を始める。
+
+Rename はタイルのファイル名をインライン入力に切り替える。Asset では拡張子を維持する。Enter で変更を予約し、Escape で入力を取り消す。フォルダ作成直後に Escape を押した場合は、作成済みのフォルダがその名前で残る。フォルダ作成と改名はそれぞれ一件の Undo とする。
 
 Asset タイルを、左のツリーのフォルダ行か右のフォルダタイルへドラッグ＆ドロップする。Edit 中に `Assets` の書き込み可能なフォルダへドロップしたとき、Asset の GUID と移動先を既存の Editor コマンド経路に渡す。改名・移動では本体と .meta を一組で扱い、同じ GUID で参照を引き継ぐ。成功後は更新された AssetDB を表示に反映する。 [分割インポート後の Asset 管理](../Asset/ModelImportProposal.md#asset-browser-と移動)
 
@@ -56,11 +67,20 @@ Asset タイルを、左のツリーのフォルダ行か右のフォルダタ�
 | --- | --- | --- |
 | `CreateFolderCmd` | 作成先の相対パス | 現在のフォルダ直下に作成し、Undo では空の場合だけ削除する。Redo で同じ場所に作り直す |
 | `MoveAssetItemCmd` | GUID、移動元、移動先の相対パス | 改名と移動を同じコマンドで扱う。本体と .meta の移動が揃った後で AssetDB のパスを更新する。Undo は逆向き、Redo は元の向きで適用する |
+| `RenameFolderCmd` | 改名前後の相対パス | フォルダを改名し、配下の Asset のパス索引を同じ GUID で更新する。Undo は逆向き、Redo は元の向きで適用する |
 
-コマンドは単体のファイル操作を WinFileSystem に委ね、本体と .meta の片方だけが移動した場合の切り戻しを担当する。フォルダ作成の Execute／Undo／Redo が成功したらフォルダ一覧を取り直す。ファイル操作と AssetDB を接続する手順や、Inspector・Hierarchy との連携はそれぞれの設計で詰める。 [WinFileSystem のパス操作](../WinFileSystem.md#パス操作)
+コマンドは単体のファイル操作を WinFileSystem に委ね、本体と .meta の片方だけが移動した場合の切り戻しを担当する。フォルダ作成・改名の Execute／Undo／Redo が成功したらフォルダ一覧を取り直す。 [WinFileSystem のパス操作](../WinFileSystem.md#パス操作)
 
 - **Scene**。開いている Scene と Play 開始前の復元先は GUID で保持する。改名・移動後の表示、上書き保存、Stop は同じ GUID の最新のパスを使う。起動時などにパスで指定する参照は、ファイルを移した場合に指定側のパスを更新する。 [SceneSystem の GUID とパス](../SceneSystem.md#guid-とパスの要求)
 - **Script の .cpp**。本体と .meta を組にして移動し、Scene に保存された Script の GUID を維持する。初版では、移動・改名後の .cpp をゲームプロジェクトに手動で登録し直してからビルドする。GUID によるプロジェクト登録の追跡は将来の拡張とする。
+
+## Asset とフォルダの削除
+
+1. Asset Browser はメニューかショートカットで指定した対象を Editor に渡す。Editor は ImGui の描画後、親 HWND を指定した Windows の `MessageBoxW` で確認する。対象名を表示し、フォルダの場合は配下も対象であることを伝える。既定のボタンは「いいえ」とする。
+2. 「はい」を選んだ場合に限り、対象を指定した `DeleteAssetItemCmd` を実行キューに積む。コマンドは実行時に対象を照合し、Asset は本体と .meta を一組で、フォルダは配下一式を Windows のゴミ箱へ移す。
+3. 削除した Asset の登録を AssetDB から外し、フォルダ一覧とグリッドを更新する。一部で失敗した場合も、削除された本体を確認してその登録を解除し、失敗した操作をログに記録する。
+
+`DeleteAssetItemCmd::CanUndo()` は `false` を返す。削除後も既存の Undo／Redo 履歴を維持する。開いている Scene を含む削除の可否は別途決める。 [Editor の編集コマンド](../Editor.md#編集コマンド) ・ [WinFileSystem のパス操作](../WinFileSystem.md#パス操作)
 
 ## ウィンドウ間の Asset ドロップ
 
@@ -103,4 +123,4 @@ Edit 中の `Assets` で、フォルダ行またはフォルダタイルに落�
 
 `DropItemCmd` は既存の実行キューで `Execute()` を実行し、`bool CanUndo() const noexcept override` は `false` を返す。取り込みが成功したらフォルダ一覧と Asset の表示を更新し、Undo／Redo 履歴は維持する。`Undo()` と `Redo()` の戻り値は `Rejected` とする。 [Editor の編集コマンド](../Editor.md#編集コマンド)
 
-失敗した取り込みの切り戻しは `Execute()` の中で扱う。取り込み済み Asset の明示的な削除は別の操作とする。
+失敗した取り込みの切り戻しは `Execute()` の中で扱う。取り込み済み Asset は [確認付きの削除](#asset-とフォルダの削除) から取り除ける。

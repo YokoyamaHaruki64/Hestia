@@ -24,7 +24,7 @@
 | `RenameItem(path, newName)` | 拡張子込みの項目名を受け、同じ親フォルダ内の `MoveItem` として扱う。大文字小文字だけの改名も扱う |
 | `ShowInExplorer(path)` | Explorer でファイルを選択する。フォルダを渡した場合はその場所を開く |
 
-ゴミ箱への移動は `IFileOperation` の実行結果と中断の有無を確認する。フォルダ作成の Undo は空フォルダに対する削除を使う。Asset 削除を Editor の履歴から復元する場合は、削除コマンドが退避元と退避先を保持する方式で設計する。 [Windows のファイル操作](https://learn.microsoft.com/ja-jp/windows/win32/api/shobjidl_core/nf-shobjidl_core-ifileoperation-setoperationflags)
+ゴミ箱への移動は `IFileOperation` の実行結果と中断の有無を確認する。Asset Browser の確認ダイアログは Editor が出し、確定後の移動を WinFileSystem が行う。フォルダ作成の Undo は空フォルダに対する削除を使う。 [Asset とフォルダの削除](Editor/AssetBrowser.md#asset-とフォルダの削除) ・ [Windows のファイル操作](https://learn.microsoft.com/ja-jp/windows/win32/api/shobjidl_core/nf-shobjidl_core-ifileoperation-setoperationflags)
 
 ## ファイルの書き出し
 

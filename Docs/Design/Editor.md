@@ -11,7 +11,7 @@ Asset Browser のフォルダツリー、グリッド、フォルダ移動とタ
 ## 初期化と所有
 
 1. App がメインの HWND を作り、既存の Engine API から Engine を初期化する。
-2. Engine が `Editor` を所有する。`Editor` は各パネル、選択中の `EntityHandle`、操作の実行キューと Undo／Redo 履歴を所有する。
+2. Engine が `Editor` を所有する。`Editor` は各パネル、アクティブな Window、操作の実行キューと Undo／Redo 履歴を管理する。各パネルは自身の操作対象を保持する。
 3. Engine は Editor を GraphicsSystem に渡す。DX12Backend は Device、Direct Queue、描画ターゲット、フレーム資源を揃えた後で Editor の初期化を呼び、描画と終了処理の間だけ借用する。Editor は ImGui／ImPlot のコンテキストと UI 用の shader-visible SRV ヒープを所有する。Win32 バックエンドにはメイン HWND、DX12 バックエンドには Device、Direct Queue、色ターゲット形式、同時フレーム数と SRV の確保・返却を渡す。
 4. ImGui の `DockingEnable` と `ViewportsEnable` を有効にする。初期化に失敗した場合は確保済みの UI 資源を解放し、DX12Backend の初期化を失敗させる。
 
@@ -67,16 +67,55 @@ SceneColor は DX12Presentation が所有する。Editor は最終 SceneColor �
 3. 主コマンドリストを Direct Queue に送信する。Editor がある場合は、その後に `UpdatePlatformWindows` と `RenderPlatformWindowsDefault` で切り離し先の描画を同じ Queue に送る。SceneColor は両方から参照できるよう `PIXEL_SHADER_RESOURCE` に保ち、次の Scene 描画直前に `RENDER_TARGET` へ戻す。既存のフレームフェンスは両方の描画送信より後に Signal し、メインウィンドウが表示中なら Present する。 [公式 Win32／DX12 サンプル](https://github.com/ocornut/imgui/blob/v1.93.1-docking/examples/example_win32_directx12/main.cpp)
 4. `GraphicsSystem::Render` が戻った後、Engine は Editor の操作キューを順に処理する。続いて既存の `GameRuntime::EndFrame`、`ECSSystem::EndFrame`、Scene 保存、Scene 切り替えを実行する。Active 変更に伴う Script 通知は World の構成を変え得るため、すべてのパネルが World の参照を使い終わった後にコマンドを実行する。同じフレームに保存要求がある場合は、編集と `EndFrame` を経た World が保存対象となる。 [SceneSystem のフレーム末尾処理](SceneSystem.md#フレーム末尾での処理) ・ [Script と Entity の寿命](GameRuntime/Script.md#entity-との寿命の同期)
 
+## EditorWindow とフォーカス遷移
+
+`EditorWindow` は Game、Hierarchy、Inspector、Asset Browser、Performance などのパネルの共通基底とする。`Editor` が具体型を所有し、共通基底は `EditorWindowKind` と `EditorWindowState` を持つ。各具体型が表示・入力と操作対象を担当する。Window の状態は、対象の有無や [Editor の Edit／Play](EditorPlayMode.md) とは独立して扱う。
+
+| 状態 | 扱い |
+| --- | --- |
+| `None` | 通常表示。選択の強調と対象操作のショートカットを解除する |
+| `SemiSelect` | 準選択。対象があれば弱く強調し、Inspector へ渡せる |
+| `Select` | アクティブ。対象があれば強調表示し、その Window の操作を受け付ける |
+
+`Editor` は ImGui のフォーカスから子領域を含めたアクティブ Window を確定する。同じ Window の子領域間を移動した場合は状態を継続する。フォーカスが別の Window へ移ったときは、前回の遷移で `SemiSelect` にした Window を `None` に戻し、今回の遷移元に表で決まる状態を、遷移先に `Select` を設定する。
+
+### 遷移表
+
+遷移表は `Editor.cpp` の `constexpr` 配列で定義する。遷移元と遷移先を Window の種別で照合し、上から最初に一致する行を使う。`ANY_WINDOW` は任意の種別に一致する。個別の組み合わせを扱う行は、共通の行より上に置く。
+
+```cpp
+struct WindowTransition
+{
+    std::optional<EditorWindowKind> m_from;
+    std::optional<EditorWindowKind> m_to;
+    EditorWindowState m_sourceState;
+};
+
+constexpr auto ANY_WINDOW = std::nullopt;
+
+constexpr WindowTransition WINDOW_TRANSITIONS[] = {
+    { ANY_WINDOW, EditorWindowKind::Inspector, EditorWindowState::SemiSelect },
+    { ANY_WINDOW, ANY_WINDOW, EditorWindowState::None },
+};
+```
+
+| 移動 | 遷移後の状態 |
+| --- | --- |
+| Asset Browser → Inspector | Asset Browser は `SemiSelect`、Inspector は `Select` |
+| 続けて Inspector → Hierarchy | Asset Browser と Inspector は `None`、Hierarchy は `Select` |
+
+対象を保持するか解除するかは各 Window が決める。Hierarchy と Asset Browser は `SemiSelect` で対象を保持し、`None` で選択を解除する。ショートカットはそのフレームのフォーカスを確定した後、`Select` の Window に一度だけ配送する。対象操作には有効な操作対象が必要で、テキスト編集中は入力欄にキーを渡す。 [Asset Browser の選択と操作](Editor/AssetBrowser.md#対象の選択とショートカット)
+
 ## Hierarchy と Inspector
 
-`EditorWindow` はパネルの総称とする。`HierarchyWindow` と `InspectorWindow` は `Editor` が所有する具体型とし、各ウィンドウが ImGui の表示と操作入力を担当する。選択は Editor 内で一つだけ持ち、ウィンドウ間の受け渡しには `EntityHandle` を使う。Entity や Component への参照はそのフレームの読み取り中だけ借用する。描画前に選択の生存と世代を確認し、破棄予約済みの対象は選択から外す。 [ECS の設計](ECS.md)
+Hierarchy は選択した Entity の `EntityHandle` を保持し、Inspector はその Handle を使う。Entity や Component への参照はそのフレームの読み取り中だけ借用する。描画前に選択の生存と世代を確認し、破棄予約済みの対象は選択から外す。 [ECS の設計](ECS.md)
 
 - **Hierarchy** は現在の Scene 名と親子ツリーを表示する。`TransformHierarchy` の Archetype クエリでルートを収集し、ルートは Handle のインデックス順、展開した子は `m_children` の順に表示する。非 Active は薄く表示し、破棄予約済みは表示対象から除く。行クリックで単一選択、余白クリックで解除し、展開矢印は開閉を担当する。行の ImGui ID は表示名から独立させ、Handle のインデックスと世代を使う。 [Transform の親子関係](Transform.md#transformhierarchy) ・ [Dear ImGui の ID Stack](https://github.com/ocornut/imgui/blob/v1.93.1-docking/docs/FAQ.md)
 - **Inspector** は選択中の Entity の Active と、その Entity が持つ Component を表示する。Component は `ArchetypeSignature::m_types` の順、フィールドは `ComponentInfo::serializeFields` の配列順とする。将来、表示順を設定できるようにする段階で、Editor 側が `ComponentTypeId` と登録時のフィールドインデックスを持って並べ替える。
 
 ### 選択から表示・編集まで
 
-1. Hierarchy で行を選択し、`Editor` の選択中の `EntityHandle` を更新する。
+1. Hierarchy で行を選択し、自身が保持する `EntityHandle` を更新する。
 2. Inspector は選択 Handle を ECS に渡す。ECS は現在の Slot から Archetype と Chunk 内の行を引く。`ArchetypeSignature::m_types` が、その Entity に付いている `ComponentTypeId` の一覧になる。
 3. Inspector は表示対象のフィールドがある Component を表示し、`serializeFields` をインデックス順に走査する。`HideInspector` の項目を省き、`field.ReadForInspector(componentData, entity)` で現在値を取得する。`field.valueType` に対応する ImGui の項目で表示し、`Editable` の項目を編集できるようにする。
 4. 入力欄で編集が確定したら、走査中の `ComponentTypeId` と `fieldIndex` を、Entity と新しい値とともに `SetComponentFieldCmd` へ渡す。入力中の値は Inspector が保持し、選択を変えたら作業値を破棄する。コマンドは描画後に適用され、その結果は次の描画で読み直す。 [Archetype の列](../../Engine/Include/ECS/Archetype.h) ・ [SerializeFieldDescriptor](../../Engine/Include/Serialize/SerializeFields.h)
@@ -105,7 +144,7 @@ Transform は World 位置・回転・スケールを編集する。`SERIALIZE_F
 
 World や Asset を変更する各コマンドは `IEditorCommand` を継承する。公開する操作は初回の `Execute`、変更前に戻す `Undo`、記録した変更を再適用する `Redo` とする。各操作は実行時に対象と値を確認し、適用、変更なし、適用拒否、失効のいずれかを返す。Editor のキューと履歴はコマンドを `std::unique_ptr<IEditorCommand>` で所有する。`Enqueue` は実行を予約し、描画後に `Execute` が適用を返したコマンドのうち、`CanUndo()` が `true` のものを Undo スタックに積む。
 
-`IEditorCommand` の `virtual bool CanUndo() const noexcept` は既定で `true` を返す。一回限りの操作は、この関数をオーバーライドして `false` を返す。このコマンドの実行後も既存の Undo／Redo 履歴を維持する。 [外部ドロップの実行履歴](Editor/AssetBrowser.md#実行履歴)
+`IEditorCommand` の `virtual bool CanUndo() const noexcept` は既定で `true` を返す。一回限りの操作は、この関数をオーバーライドして `false` を返す。このコマンドの実行後も既存の Undo／Redo 履歴を維持する。 [Asset の削除](Editor/AssetBrowser.md#asset-とフォルダの削除) ・ [外部ドロップの実行履歴](Editor/AssetBrowser.md#実行履歴)
 
 ### Component フィールド設定
 
@@ -137,6 +176,7 @@ Active は `SetEntityActiveCmd(EntityHandle entity, bool active)` で扱う。�
 - GameWindow をリサイズ、ドック、切り離ししても、ゲーム映像は 16:9 のまま表示される。サイズ変更後は、`GetScreenSize()`、SceneColor の実寸、投影行列のアスペクト比が一致し、切り離し先からも再作成した SceneColor を参照できる。
 - Development／Shipping はモニター全体を使い、SceneColor から BackBuffer への既存のコピー経路で表示できる。
 - 同名の Entity を区別し、非 Active の Entity も選択できる。対象の破棄予約と同じ Scene の再ロードで選択が解除される。
+- Asset Browser または Hierarchy から Inspector に移ると、選択元は `SemiSelect` で対象を保持する。次に別の選択元へ移ると、前回の準選択とハイライトを解除する。対象を持たないアクティブ Window も `Select` になり、対象操作は発行しない。
 - Entity を選ぶと、その Entity が持つ Component が Archetype の列順で表示される。Entity を切り替えると一覧と値が切り替わる。
 - 名前と World 位置・回転・スケールを `SetComponentFieldCmd` で、Active を `SetEntityActiveCmd` で変更し、同じ履歴で順に Undo／Redo できる。Transform の保存と履歴には Local 値が記録される。数値ドラッグの複数フレーム分が履歴 1 件になる。Undo 後に新しい編集を Undo 履歴へ積むと、Redo 履歴が消える。
 - 別の Component のフィールドを登録し、同じコマンドで変更と Undo／Redo ができる。登録されていないフィールドや値型の不一致は適用拒否となる。履歴の対象 Component を外した場合はその履歴が失効する。
