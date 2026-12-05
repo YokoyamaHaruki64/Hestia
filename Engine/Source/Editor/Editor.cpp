@@ -28,6 +28,7 @@
 #include "Application/Include/ApplicationAPI.h"
 #include "API/EngineAPI.h"
 #include "Asset/AssetDB.h"
+#include "Asset/AssetSystem.h"
 #include "Asset/ModelImporter.h"
 #include "DirectXTex/DirectXTex.h"
 #include "ECS/ECSSystem.h"
@@ -193,20 +194,13 @@ namespace Hestia
             const auto path = SelectAssetFile(WinFileSystem::DialogMode::OpenFile,
                 editor->m_fileMenuDatabase->SourcePath("."), SCENE_EXTENSIONS);
             if (!path.empty())
-                SceneSystem::LoadScene(path);
+                editor->OpenScene(path);
         }, this);
-        const bool saveRegistered = application.RegisterMenuItem("File/SaveScene", [](void* context)
+        const bool saveRegistered = application.RegisterMenuItem("File/Save", [](void* context)
         {
-            const auto editor = static_cast<Editor*>(context);
-            if (!editor->CanEditScene())
-                return;
-            const auto path = SceneSystem::GetCurrentScenePath();
-            if (path.empty())
-                editor->SaveSceneAs();
-            else
-                SceneSystem::SaveScene();
+            static_cast<Editor*>(context)->Save();
         }, this);
-        const bool saveAsRegistered = application.RegisterMenuItem("File/SaveSceneAs...", [](void* context)
+        const bool saveAsRegistered = application.RegisterMenuItem("File/Save Scene As...", [](void* context)
         {
             const auto editor = static_cast<Editor*>(context);
             editor->SaveSceneAs();
@@ -234,29 +228,126 @@ namespace Hestia
         return m_state == EditorState::Edit && !m_building && m_scriptRuntime;
     }
 
-    bool Editor::SaveSceneAs()
+    void Editor::Save()
     {
-        const auto state = m_state;
-        if (!m_scriptRuntime || m_building || state == EditorState::Play)
+        if (CanEditScene())
+            m_saveRequest = SaveMode::Current;
+    }
+
+    void Editor::SaveSceneAs()
+    {
+        if (m_scriptRuntime && !m_building && m_state != EditorState::Play)
+            m_saveRequest = SaveMode::As;
+    }
+
+    bool Editor::SaveScene()
+    {
+        return SaveScene(false);
+    }
+
+    bool Editor::SaveScene(bool saveAs)
+    {
+        if (!m_scriptRuntime || m_building || m_state == EditorState::Play)
             return false;
 
-        const auto& database = *m_fileMenuDatabase;
-        const auto path = SelectAssetFile(WinFileSystem::DialogMode::SaveFile,
-            database.SourcePath("."), SCENE_EXTENSIONS);
-        if (path.empty())
+        // 通常保存は現行 Scene を使い、初回と別名保存だけでパスを選ぶ
+        const auto current = SceneSystem::GetCurrentScenePath();
+        const bool choosePath = saveAs || current.empty();
+        const auto path = choosePath
+            ? SelectAssetFile(WinFileSystem::DialogMode::SaveFile, m_fileMenuDatabase->SourcePath("."), SCENE_EXTENSIONS)
+            : std::string{};
+        if (choosePath && path.empty())
             return false;
 
         // Pause中は実行結果の保存でStopの復元元を上書きしない
-        if (state == EditorState::Pause)
+        const auto* target = choosePath ? m_fileMenuDatabase->FindByPath(path) : nullptr;
+        if (m_state == EditorState::Pause && target && target->m_guid == *m_playSourceSceneGuid)
         {
-            const auto* target = database.FindByPath(path);
-            if (target && target->m_guid == *m_playSourceSceneGuid)
-            {
-                Logger::Warning("Choose a different file to save the paused Scene: " + path);
-                return false;
-            }
+            Logger::Warning("Choose a different file to save the paused Scene: " + path);
+            return false;
         }
-        return SceneSystem::SaveScene(path);
+
+        const bool updatesCurrent = !saveAs || (target && m_fileMenuDatabase->FindByPath(current) == target);
+        if (!SceneSystem::SaveScene(path) || !SceneSystem::SerializeScene())
+        {
+            SetActionMessage("Scene save failed. See Engine log.");
+            return false;
+        }
+        if (updatesCurrent)
+            m_sceneDirty = false;
+        return true;
+    }
+
+    bool Editor::SaveAsset()
+    {
+        // 成功した書き出しだけを外し、残りの Asset も続けて保存する
+        std::erase_if(m_unsavedAssets, [](const AssetGuid& guid) { return AssetSystem::Save(guid).has_value(); });
+        if (!m_unsavedAssets.empty())
+        {
+            SetActionMessage("Asset save failed. See Engine log.");
+            return false;
+        }
+        return true;
+    }
+
+    bool Editor::ProcessSaveRequest()
+    {
+        const auto request = std::exchange(m_saveRequest, std::nullopt);
+        if (!request)
+            return true;
+        if (!SaveScene(*request == SaveMode::As) || !SaveAsset())
+            return false;
+        SetActionMessage({});
+        return true;
+    }
+
+    void Editor::OpenScene(std::string_view path)
+    {
+        if (CanEditScene())
+            m_sceneToOpen = path;
+    }
+
+    void Editor::OpenMaterial(AssetGuid guid)
+    {
+        m_materialEditor.RequestOpen(guid);
+    }
+
+    bool Editor::ProcessFileActions(const ApplicationAPI& application)
+    {
+        // 終了を優先し、拒否や書き込み失敗では同フレームの遷移も見送る
+        const auto open = std::exchange(m_sceneToOpen, {});
+        const bool close = std::exchange(m_closeRequested, false);
+        if (!ProcessSaveRequest())
+            return false;
+        if (close)
+        {
+            if (m_sceneDirty || !m_unsavedAssets.empty())
+            {
+                const auto answer = MessageBoxW(m_window, L"Save changes before closing the Editor?",
+                    L"Unsaved Changes", MB_YESNOCANCEL | MB_ICONWARNING | MB_DEFBUTTON3);
+                if (answer == IDCANCEL || answer == 0)
+                    return false;
+                if (answer == IDYES)
+                {
+                    Save();
+                    if (!m_saveRequest || !ProcessSaveRequest())
+                        return false;
+                }
+            }
+            application.RequestQuit();
+            return false;
+        }
+        if (open.empty() || !CanEditScene())
+            return true;
+
+        if (m_sceneDirty)
+        {
+            const auto answer = MessageBoxW(m_window, L"Save changes to the current Scene before opening another?",
+                L"Unsaved Scene", MB_YESNOCANCEL | MB_ICONWARNING | MB_DEFBUTTON3);
+            if (answer == IDCANCEL || answer == 0 || (answer == IDYES && !SaveScene()))
+                return false;
+        }
+        return SceneSystem::LoadScene(open);
     }
 
     void Editor::Finalize()
@@ -267,6 +358,11 @@ namespace Hestia
         m_activeWindow = nullptr;
         m_semiSelectedWindow = nullptr;
         m_assetBrowser = {};
+        m_materialEditor = {};
+        m_unsavedAssets.clear();
+        m_saveRequest.reset();
+        m_sceneToOpen.clear();
+        m_closeRequested = false;
         m_hierarchy = {};
         m_inspector = {};
         m_performance = {};
@@ -298,6 +394,11 @@ namespace Hestia
 
     WindowMessageResult Editor::ProcessMessage(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
     {
+        if (message == WM_CLOSE && window == m_window)
+        {
+            m_closeRequested = true;
+            return { true, 0 };
+        }
         if (message == WM_DROPFILES && window == m_window)
         {
             // プラットフォームウィンドウへは登録せず、メイン HWND のクライアント座標だけを受け取る
@@ -368,18 +469,18 @@ namespace Hestia
         {
             if (browserDock)
                 ImGui::SetNextWindowDockID(browserDock, ImGuiCond_FirstUseEver);
-            m_assetBrowser.Draw(*m_fileMenuDatabase, m_commands, CanEditScene(), m_assetBrowserIcons.GetTexRef());
+            m_assetBrowser.Draw(*this, *m_fileMenuDatabase, m_commands, CanEditScene(), m_assetBrowserIcons.GetTexRef());
         }
 
         // Hierarchy の入力を確定してから Inspector に対象を渡す
         const bool editing = !m_building && m_scriptRuntime != nullptr;
         m_hierarchy.Draw(m_commands, editing);
-        m_inspector.Draw(m_hierarchy.GetSelection(), m_commands, m_scriptAPI, m_scriptRuntime, editing);
+        m_inspector.Draw(*this, m_hierarchy.GetSelection(), m_commands, m_scriptAPI, m_scriptRuntime, editing);
         m_performance.Draw();
+        if (m_fileMenuDatabase)
+            m_materialEditor.Draw(*m_fileMenuDatabase, m_commands, CanEditScene());
         UpdateWindowFocus();
-        if (m_activeWindow == &m_assetBrowser && m_fileMenuDatabase && CanEditScene() &&
-            !ImGui::GetIO().WantTextInput && !ImGui::IsAnyItemActive())
-            m_assetBrowser.HandleShortcuts(*m_fileMenuDatabase);
+        CheckShortcutKey();
         ImGui::Render();
 
         // メッセージ配送とゲームの更新に、今フレームの入力所有を引き継ぐ
@@ -541,7 +642,23 @@ namespace Hestia
             if (MessageBoxW(m_window, message.c_str(), L"Delete Asset", MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES)
                 m_commands.Enqueue(std::move(request->m_command), "Delete Asset");
         }
-        m_commands.ApplyPending();
+        const auto revision = m_fileMenuDatabase ? m_fileMenuDatabase->GetRevision() : 0;
+        m_commands.ApplyPending([this](AssetGuid guid)
+        {
+            if (guid)
+                MarkAssetDirty(guid);
+            else if (CanEditScene())
+                MarkSceneDirty();
+        });
+
+        // 削除コマンドが登録を外した項目は、編集済み Asset の集合からも外す
+        if (m_fileMenuDatabase && m_fileMenuDatabase->GetRevision() != revision)
+        {
+            std::erase_if(m_unsavedAssets, [this](const AssetGuid& guid)
+            {
+                return m_fileMenuDatabase->FindByGuid(guid) == nullptr;
+            });
+        }
     }
 
     void Editor::BindScriptRuntime(const GameRuntimeAPI* api, void* runtime)
@@ -554,6 +671,7 @@ namespace Hestia
 
     void Editor::ResetWorld()
     {
+        m_sceneDirty = false;
         m_hierarchy.ResetSelection();
         m_assetBrowser.ResetSelection();
         m_inspector.Reset();
@@ -562,13 +680,39 @@ namespace Hestia
 
     void Editor::EnqueueCommand(std::unique_ptr<IEditorCommand> command, std::string name)
     {
-        m_commands.Enqueue(std::move(command), std::move(name));
+        m_commands.EnqueueSceneEdit(std::move(command), std::move(name));
+    }
+
+    void Editor::CheckShortcutKey()
+    {
+        constexpr auto route = ImGuiInputFlags_RouteGlobal;
+        if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_S, route))
+            SaveSceneAs();
+        if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_S, route))
+            Save();
+
+        // 入力欄の書きかけの文字は、その欄自身の履歴で戻す
+        if (m_building || !m_scriptRuntime || ImGui::GetIO().WantTextInput)
+            return;
+        if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_Z, route))
+            m_commands.RequestUndo();
+        const bool redo = ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_Y, route);
+        if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_Z, route) || redo)
+            m_commands.RequestRedo();
+
+        if (m_activeWindow != &m_assetBrowser || !m_fileMenuDatabase || !CanEditScene() || ImGui::IsAnyItemActive())
+            return;
+        if (ImGui::IsKeyPressed(ImGuiKey_F2, false))
+            m_assetBrowser.RenameSelection();
+        if (ImGui::IsKeyPressed(ImGuiKey_Delete, false))
+            m_assetBrowser.DeleteSelection(*m_fileMenuDatabase);
     }
 
     void Editor::UpdateWindowFocus()
     {
         // 同じパネルの子領域へ移った場合は、対象と準選択をそのまま使う
-        EditorWindow* windows[] = { &m_gameWindow, &m_hierarchy, &m_inspector, &m_assetBrowser, &m_performance };
+        EditorWindow* windows[] = { &m_gameWindow, &m_hierarchy, &m_inspector, &m_assetBrowser, &m_performance,
+            &m_materialEditor };
         const auto found = std::ranges::find_if(windows, &EditorWindow::HasFocus);
         auto* next = found != std::end(windows) ? *found : nullptr;
         if (next == m_activeWindow)

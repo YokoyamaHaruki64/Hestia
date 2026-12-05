@@ -20,6 +20,7 @@
 #include <variant>
 #include <vector>
 
+#include "API/MaterialPropertyValue.h"
 #include "ECS/ComponentRegistry.h"
 
 namespace Hestia
@@ -142,6 +143,47 @@ namespace Hestia
         std::optional<EntityHandle> m_previousParent;
     };
 
+    /// @brief 既存 Material の型付き Property を設定する
+    class SetMaterialPropertyCmd final : public IEditorCommand
+    {
+    public:
+        SetMaterialPropertyCmd(AssetGuid material, MaterialPropertyID property, MaterialPropertyValue value);
+        EditorCommandResult Execute() override;
+        EditorCommandResult Undo() override;
+        EditorCommandResult Redo() override;
+
+    private:
+        friend class EditorCommandHistory;
+        EditorCommandResult Apply(const MaterialPropertyValue& value, const MaterialPropertyValue* expected);
+        EditorCommandResult Continue(const SetMaterialPropertyCmd& next);
+        bool HasChange() const;
+
+        AssetGuid m_material;
+        MaterialPropertyID m_property;
+        MaterialPropertyValue m_after;
+        std::optional<MaterialPropertyValue> m_before;
+        AssetGuid m_shader;
+    };
+
+    /// @brief Shader を差し替え、Undo で旧 Shader 固有の値も復元する
+    class SetMaterialShaderCmd final : public IEditorCommand
+    {
+    public:
+        SetMaterialShaderCmd(AssetGuid material, AssetGuid shader);
+        EditorCommandResult Execute() override;
+        EditorCommandResult Undo() override;
+        EditorCommandResult Redo() override;
+
+    private:
+        friend class EditorCommandHistory;
+        EditorCommandResult Apply(AssetGuid target, AssetGuid expected, bool restore);
+
+        AssetGuid m_material;
+        AssetGuid m_before;
+        AssetGuid m_after;
+        std::vector<MaterialPropertyValue> m_previousValues;
+    };
+
     /// @brief ラムダが保持する状態を使って可逆操作を実行する
     class LambdaEditorCommand final : public IEditorCommand
     {
@@ -171,14 +213,21 @@ namespace Hestia
         /// @param command 次の反映時点で実行する操作
         /// @param name 失効や適用拒否の通知に添える操作名
         void Enqueue(std::unique_ptr<IEditorCommand> command, std::string name = {});
+        /// @brief Scene の永続化対象を変更するコマンドを予約する
+        void EnqueueSceneEdit(std::unique_ptr<IEditorCommand> command, std::string name = {});
         /// @brief フィールド変更を積む。非 0 の dragId は同一ドラッグ内で共通
         void EnqueueFieldEdit(std::unique_ptr<SetComponentFieldCmd> command, std::size_t dragId);
+        /// @brief Material の Property 編集を予約し、ドラッグ中は履歴をまとめる
+        void EnqueueMaterialEdit(std::unique_ptr<SetMaterialPropertyCmd> command, std::size_t dragId);
+        /// @brief Material の Shader 差し替えを予約する
+        void EnqueueMaterialEdit(std::unique_ptr<SetMaterialShaderCmd> command);
         /// @brief Undo を予約する
         void RequestUndo();
         /// @brief Redo を予約する
         void RequestRedo();
         /// @brief World の読み取り終了後に保留キューを順に処理する
-        void ApplyPending();
+        /// @param onChange 成功した編集の保存対象を通知する。空 GUID は現在の Scene
+        void ApplyPending(const std::function<void(AssetGuid)>& onChange = {});
         /// @brief 現在の World に対する要求と履歴を破棄する
         void Reset();
 
@@ -192,14 +241,18 @@ namespace Hestia
             std::unique_ptr<IEditorCommand> m_command;
             std::size_t m_dragId = 0;
             std::string m_name;
+            std::optional<AssetGuid> m_saveTarget;
+            EditorCommandResult (*m_continue)(IEditorCommand&, const IEditorCommand&, bool&) = nullptr;
         };
 
         struct UndoRequest {};
         struct RedoRequest {};
         using Request = std::variant<Entry, UndoRequest, RedoRequest>;
 
-        void Execute(Entry entry);
-        void MoveHistory(bool undo);
+        template<class Command>
+        void EnqueueDrag(std::unique_ptr<Command> command, std::size_t dragId, AssetGuid target, std::string name);
+        void Execute(Entry entry, const std::function<void(AssetGuid)>& onChange);
+        void MoveHistory(bool undo, const std::function<void(AssetGuid)>& onChange);
         void ShowResult(EditorCommandResult result, const std::string& name);
 
         std::vector<Request> m_pending;

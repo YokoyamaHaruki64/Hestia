@@ -209,9 +209,11 @@
     <ClInclude Include="Include\Editor\Editor.h" />
     <ClInclude Include="Include\Editor\EditorCommands.h" />
     <ClInclude Include="Include\Editor\EditorWindow.h" />
+    <ClInclude Include="Include\Editor\MaterialEditor.h" />
     <ClInclude Include="Include\Editor\EditorWindows.h" />
     <ClInclude Include="Include\Editor\Profiler.h" />
     <ClCompile Include="Source\Editor\AssetBrowser.cpp" />
+    <ClCompile Include="Source\Editor\MaterialEditor.cpp" />
     <ClCompile Include="Source\Editor\Editor.cpp" />
     <ClCompile Include="Source\Editor\EditorWindows.cpp" />
     <ClCompile Include="Source\Editor\Profiler.cpp" />

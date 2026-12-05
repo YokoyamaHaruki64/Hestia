@@ -320,7 +320,7 @@ MaterialShader "Tests/Material"
     Properties
     {
         _Color ("Color", Color) = (1, 1, 1, 1)
-        _Roughness ("Roughness", Float) = 0.5
+        _Roughness ("Surface Roughness", Range(0.1, 0.9)) = 0.5
         _Matrix ("Matrix", Matrix3x3) = (1, 0, 0, 0, 1, 0, 0, 0, 1)
         _Albedo ("Albedo", Texture2D) = "white"
     }
@@ -373,6 +373,13 @@ MaterialShader "Tests/Material"
         const auto handle = AssetSystem::Load<Material>("Valid.material");
         const auto* material = AssetSystem::Get(handle);
         ASSERT_NE(material, nullptr);
+        ASSERT_NE(material->GetShader(), nullptr);
+        const auto* roughness = material->GetShader()->FindProperty("_Roughness");
+        ASSERT_NE(roughness, nullptr);
+        EXPECT_EQ(roughness->m_displayName, "Surface Roughness");
+        ASSERT_TRUE(roughness->m_range);
+        EXPECT_FLOAT_EQ((*roughness->m_range)[0], 0.1f);
+        EXPECT_FLOAT_EQ((*roughness->m_range)[1], 0.9f);
         EXPECT_FLOAT_EQ(material->GetColor("_Color").r, 0.25f);
         EXPECT_FLOAT_EQ(material->GetFloat("_Roughness"), 0.5f);
         EXPECT_FALSE(material->GetTexture("_Albedo").IsValid());
@@ -428,6 +435,104 @@ MaterialShader "Tests/Material"
         ASSERT_NE(updated, nullptr);
         EXPECT_EQ(AssetSystem::GetReference(reopened), ref);
         EXPECT_FLOAT_EQ(updated->GetFloat("_Roughness"), 0.75f);
+    }
+
+    TEST_F(MaterialAssetTest, SavesLoadedValueByGuidAfterRename)
+    {
+        using namespace Hestia;
+        ASSERT_NO_FATAL_FAILURE(WriteAssetFile(m_directory / "Body.material", MATERIAL_HEADER));
+        ASSERT_NO_FATAL_FAILURE(WriteAssetFile(m_directory / "Body.material.meta",
+            "type: Material\nguid: b1a29e9b-c024-4aa0-9000-2d425a26b33e\n"));
+        ASSERT_TRUE(m_assets.Initialize(&m_graphics, m_directory));
+        auto& database = m_assets.GetDatabase();
+        const auto* entry = database.FindByPath("Body.material");
+        ASSERT_NE(entry, nullptr);
+        const auto guid = entry->m_guid;
+        EXPECT_FALSE(AssetSystem::Save(guid));
+
+        // 改名後に現在のパスを引き直し、ディスクの旧値ではなく編集済みの実体を保存する
+        auto* material = AssetSystem::Get(AssetSystem::Load<Material>(guid));
+        ASSERT_NE(material, nullptr);
+        ASSERT_TRUE(material->SetFloat("_Roughness", 0.75f));
+        MoveAssetItemCmd rename(database, guid, "Body.material", "Renamed.material");
+        ASSERT_EQ(rename.Execute(), EditorCommandResult::Applied);
+        EXPECT_EQ(AssetSystem::Save(guid), std::optional<std::string>("Renamed.material"));
+        m_assets.Finalize();
+        ASSERT_TRUE(m_assets.Initialize(&m_graphics, m_directory));
+        const auto* restored = AssetSystem::Get(AssetSystem::Load<Material>(guid));
+        ASSERT_NE(restored, nullptr);
+        EXPECT_FLOAT_EQ(restored->GetFloat("_Roughness"), 0.75f);
+        EXPECT_FALSE(std::filesystem::exists(m_directory / "Body.material"));
+    }
+
+    TEST_F(MaterialAssetTest, MaterialHistoryMergesDragAndRestoresPropertiesRemovedByShader)
+    {
+        using namespace Hestia;
+        ASSERT_NO_FATAL_FAILURE(WriteAssetFile(m_directory / "Body.material", MATERIAL_HEADER));
+        ASSERT_NO_FATAL_FAILURE(WriteAssetFile(m_directory / "Body.material.meta",
+            "type: Material\nguid: b1a29e9b-c024-4aa0-9000-2d425a26b33e\n"));
+        ASSERT_NO_FATAL_FAILURE(WriteAssetFile(m_directory / "Alternate.matsh.meta",
+            "type: MaterialShader\nguid: b1a29e9b-c024-4aa0-9000-2d425a26b33f\n"));
+        ASSERT_NO_FATAL_FAILURE(WriteAssetFile(m_directory / "Alternate.matsh", R"(
+MaterialShader "Tests/Alternate"
+{
+    RenderType = Forward;
+    RenderPhase = Opaque;
+    Properties
+    {
+        _Color ("Color", Color) = (0, 0, 0, 1)
+    }
+    Pass "Forward"
+    {
+        HLSL_BEGIN
+        #pragma vertex VSMain
+        #pragma pixel PSMain
+        float4 VSMain(float3 position : POSITION) : SV_POSITION { return float4(position, 1); }
+        float4 PSMain() : SV_TARGET { return _Color; }
+        HLSL_END
+    }
+}
+)"));
+        ASSERT_TRUE(m_assets.Initialize(&m_graphics, m_directory));
+        const auto handle = AssetSystem::Load<Material>("Body.material");
+        auto* material = AssetSystem::Get(handle);
+        ASSERT_NE(material, nullptr);
+        const auto* original = material->GetShader();
+        ASSERT_NE(original, nullptr);
+        ASSERT_TRUE(material->SetColor("_Color", Color{ 0.25f, 0.5f, 0.75f, 1.0f }));
+        const auto guid = AssetSystem::GetReference(handle);
+        const auto* alternate = m_assets.GetDatabase().FindByPath("Alternate.matsh");
+        ASSERT_NE(alternate, nullptr);
+
+        EditorCommandHistory commands;
+        std::vector<AssetGuid> changes;
+        const auto onChange = [&changes](AssetGuid changed) { changes.push_back(changed); };
+        const auto property = Material::MakePropertyID("_Roughness");
+        for (const float value : { 0.6f, 0.8f })
+        {
+            commands.EnqueueMaterialEdit(std::make_unique<SetMaterialPropertyCmd>(guid, property, value), 1);
+            commands.ApplyPending(onChange);
+        }
+        commands.EnqueueMaterialEdit(std::make_unique<SetMaterialShaderCmd>(guid, alternate->m_guid));
+        commands.ApplyPending(onChange);
+        ASSERT_NE(material->GetShader(), original);
+        ASSERT_EQ(material->GetShader()->FindProperty("_Roughness"), nullptr);
+
+        // 旧 Shader 固有の値を復元してから、ドラッグ全体を一度で取り消す
+        commands.RequestUndo();
+        commands.ApplyPending(onChange);
+        ASSERT_EQ(material->GetShader(), original);
+        EXPECT_FLOAT_EQ(material->GetFloat("_Roughness"), 0.8f);
+        commands.RequestUndo();
+        commands.ApplyPending(onChange);
+        EXPECT_FLOAT_EQ(material->GetFloat("_Roughness"), 0.5f);
+        EXPECT_FALSE(commands.CanUndo());
+        commands.RequestRedo();
+        commands.RequestRedo();
+        commands.ApplyPending(onChange);
+        EXPECT_EQ(material->GetShader()->GetName(), "Tests/Alternate");
+        EXPECT_FLOAT_EQ(material->GetColor("_Color").r, 0.25f);
+        EXPECT_EQ(changes, std::vector<AssetGuid>(7, guid));
     }
 
     TEST(Prefab, ExposesTheInstantiatedMeshChildThroughTransform)

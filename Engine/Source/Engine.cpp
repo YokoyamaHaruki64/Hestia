@@ -378,15 +378,15 @@ namespace Hestia
         AssetGuid savedGuid = m_editSceneGuid;
         if (m_gameRuntime)
         {
-            const auto current = SceneSystem::GetCurrentScenePath();
-            const bool saveRequested = current.empty() ? m_editor.SaveSceneAs() : SceneSystem::SaveScene();
-            if (!saveRequested)
-                return false;
-            if (!SceneSystem::SerializeScene())
+            // Play は File メニューと同じ保存を使い、Compile は Scene だけを書き出す
+            if (target == EditorState::Play)
             {
-                m_editor.SetActionMessage("Scene save failed. See Engine log.");
-                return false;
+                m_editor.Save();
+                if (!m_editor.ProcessSaveRequest())
+                    return false;
             }
+            else if (!m_editor.SaveScene())
+                return false;
             savedGuid = SceneSystem::GetLastSavedSceneGuid();
         }
 
@@ -790,7 +790,10 @@ namespace Hestia
                 if (m_editor.GetEditorState() == EditorState::Pause)
                     SceneSystem::SerializeScene();
 
-                if (!ProcessEditorRequests())
+                const bool proceed = m_editor.ProcessFileActions(m_applicationAPI);
+                if (!proceed)
+                    m_editor.TakeAction();
+                if (proceed && !ProcessEditorRequests())
                 {
                     if (m_editor.GetEditorState() == EditorState::Edit && m_gameRuntime)
                         SceneSystem::SerializeScene();

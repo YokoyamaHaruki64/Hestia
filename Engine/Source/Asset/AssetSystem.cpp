@@ -489,6 +489,27 @@ namespace Hestia
         return path;
     }
 
+    std::optional<std::string> AssetSystem::Save(const AssetGuid& guid)
+    {
+        if (!s_instance)
+            return std::nullopt;
+
+        // 編集済みのストレージだけを使い、書き出しのためにディスクから再ロードしない
+        const auto* info = s_instance->m_assetDB.FindByGuid(guid);
+        if (!info || info->m_builtin || info->m_type != AssetType::Material)
+        {
+            Logger::Error("Asset does not support saving by GUID: " + AssetMetadata::FormatGuid(guid));
+            return std::nullopt;
+        }
+        const auto handle = s_instance->GetStorage<Material>().Find(guid);
+        if (!handle.IsValid())
+        {
+            Logger::Error("Cannot save an unloaded Material: " + info->m_path);
+            return std::nullopt;
+        }
+        return Save(handle);
+    }
+
     std::optional<std::string> AssetSystem::Save(AssetHandle<Material> handle, std::string_view path)
     {
         auto* system = s_instance;

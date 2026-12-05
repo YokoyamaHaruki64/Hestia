@@ -17,6 +17,8 @@
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <string_view>
+#include <unordered_set>
 
 #include "Utility/Include/WindowsHeaders.h"
 #include <d3d12.h>
@@ -25,6 +27,7 @@
 #include "Editor/AssetBrowser.h"
 #include "Editor/EditorWindows.h"
 #include "Editor/EditorState.h"
+#include "Editor/MaterialEditor.h"
 #include "Editor/Profiler.h"
 
 struct ImGuiContext;
@@ -55,9 +58,20 @@ namespace Hestia
         void SetLayoutPath(const std::filesystem::path& path);
         /// @brief Fileメニューを登録する。AssetDBとStopの復元先はメニューの寿命中に借用する。
         void RegisterFileMenu(const ApplicationAPI& application, AssetDB& database, const AssetGuid& playSourceSceneGuid);
-        /// @brief 保存先を選び、現在のWorldの別名保存を予約する。
-        /// @pre RegisterFileMenu の後に呼ぶ。
-        bool SaveSceneAs();
+        /// @brief 現在の Scene と未保存 Asset の書き出しを予約する
+        void Save();
+        /// @brief 別名の Scene と未保存 Asset の書き出しを予約する
+        void SaveSceneAs();
+        /// @brief 確定済み World を保存する。Compile は Scene だけを使う
+        bool SaveScene();
+        /// @brief Play の開始前に共通の保存要求を処理する
+        bool ProcessSaveRequest();
+        /// @brief 保存・Scene 切り替え・終了を World の確定後に処理する
+        bool ProcessFileActions(const ApplicationAPI& application);
+        /// @brief Scene を開く操作を予約する
+        void OpenScene(std::string_view path);
+        /// @brief 専用 Window に Material を開く要求を渡す
+        void OpenMaterial(AssetGuid guid);
         void Finalize();
         WindowMessageResult ProcessMessage(HWND window, UINT message, WPARAM wParam, LPARAM lParam);
         /// @brief SceneColor の SRV を UI 用ヒープの同じスロットに設定する
@@ -95,8 +109,15 @@ namespace Hestia
         static void FreeSrv(ImGui_ImplDX12_InitInfo* info, D3D12_CPU_DESCRIPTOR_HANDLE cpu,
             D3D12_GPU_DESCRIPTOR_HANDLE gpu);
         void UpdateWindowFocus();
+        void CheckShortcutKey();
         void DrawToolbar();
         bool CanEditScene() const noexcept;
+        bool SaveScene(bool saveAs);
+        bool SaveAsset();
+        void MarkSceneDirty() noexcept { m_sceneDirty = true; }
+        void MarkAssetDirty(AssetGuid guid) { m_unsavedAssets.insert(guid); }
+
+        enum class SaveMode { Current, As };
 
         static constexpr unsigned int SRV_CAPACITY = 64;
 
@@ -118,7 +139,13 @@ namespace Hestia
         PerformanceWindow m_performance;
         ImTextureData m_assetBrowserIcons;
         AssetBrowser m_assetBrowser;
+        MaterialEditor m_materialEditor;
         EditorCommandHistory m_commands;
+        std::unordered_set<AssetGuid, AssetGuid::Hash> m_unsavedAssets;
+        std::optional<SaveMode> m_saveRequest;
+        std::string m_sceneToOpen;
+        bool m_sceneDirty = false;
+        bool m_closeRequested = false;
         const GameRuntimeAPI* m_scriptAPI = nullptr;
         void* m_scriptRuntime = nullptr;
         EditorState m_state = EditorState::Edit;

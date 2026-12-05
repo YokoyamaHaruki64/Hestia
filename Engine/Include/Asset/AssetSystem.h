@@ -77,6 +77,10 @@ namespace Hestia
         /// @return 成功時は確定した相対パス、失敗時はstd::nullopt
         static std::optional<std::string> Save(AssetHandle<Material> handle, std::string_view path = {});
 
+        /// @brief ロード済みの編集可能な Asset を現在のパスへ書き出す
+        /// @return 成功時は相対パス。未登録、未ロード、保存対象外、書き込み失敗は std::nullopt
+        static std::optional<std::string> Save(const AssetGuid& guid);
+
         /// @brief 取得済みのSceneスナップショットを保存する
         /// @param roots 保存するルートの列
         /// @param path Assetルート相対の保存先。空なら自動命名を使う

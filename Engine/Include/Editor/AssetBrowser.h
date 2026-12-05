@@ -31,6 +31,7 @@
 namespace Hestia
 {
     class AssetDB;
+    class Editor;
     class EditorCommandHistory;
 
     /// @brief ゲームと組み込みの Asset を閲覧し、ファイル操作を既存のキューに積む。
@@ -52,9 +53,12 @@ namespace Hestia
 
         AssetBrowser() : EditorWindow(EditorWindowKind::AssetBrowser, WINDOW_NAME) {}
 
-        void Draw(AssetDB& database, EditorCommandHistory& commands, bool editing, ImTextureRef iconAtlas);
+        void Draw(Editor& editor, AssetDB& database, EditorCommandHistory& commands, bool editing, ImTextureRef iconAtlas);
         void ResetSelection();
-        void HandleShortcuts(AssetDB& database);
+        /// @brief 選択した項目のインライン改名を始める
+        void RenameSelection();
+        /// @brief 選択した項目の削除確認を予約する
+        void DeleteSelection(AssetDB& database);
         std::optional<DeleteRequest> TakeDeleteRequest();
         /// @brief メイン HWND のドロップ座標を前回描画したドロップ先と照合する。
         void AcceptExplorerDrop(ImVec2 position, std::vector<std::filesystem::path> sources,
@@ -80,10 +84,12 @@ namespace Hestia
         void UpdateDirectory(const AssetDB& database);
         void DrawNavigation();
         void DrawTree(const std::string& directory, AssetDB& database, EditorCommandHistory& commands);
-        void DrawGrid(AssetDB& database, EditorCommandHistory& commands, ImTextureRef iconAtlas);
-        void DrawTile(const Tile& tile, AssetDB& database, EditorCommandHistory& commands, ImTextureRef iconAtlas);
+        void DrawGrid(Editor& editor, AssetDB& database, EditorCommandHistory& commands, ImTextureRef iconAtlas);
+        void DrawTile(Editor& editor, const Tile& tile, AssetDB& database, EditorCommandHistory& commands,
+            ImTextureRef iconAtlas);
         void OnStateChanged(EditorWindowState state) override;
         bool IsSelected(const Tile& tile) const;
+        const Tile* GetEditableSelection() const;
         void Select(const Tile& tile);
         void BeginRename(const Tile& tile);
         void DrawRename(const Tile& tile, AssetDB& database, EditorCommandHistory& commands);

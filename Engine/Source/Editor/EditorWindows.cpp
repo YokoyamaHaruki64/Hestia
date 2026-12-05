@@ -26,6 +26,7 @@
 #include "Asset/AssetMetadata.h"
 #include "Asset/AssetSystem.h"
 #include "Editor/AssetBrowser.h"
+#include "Editor/Editor.h"
 #include "Engine/Include/API/ScriptFieldValue.h"
 #include "ECS/Component.h"
 #include "ECS/ECSSystem.h"
@@ -45,7 +46,7 @@ namespace Hestia
     {
         // 子ウィンドウとコンテキストメニューの入力も、元のパネルに帰属する
         auto* focused = ImGui::GetCurrentContext()->NavWindow;
-        return m_window && focused && ImGui::IsWindowChildOf(focused, m_window, true, false);
+        return m_window && m_window->Active && focused && ImGui::IsWindowChildOf(focused, m_window, true, false);
     }
 
     void EditorWindow::SetState(EditorWindowState state)
@@ -82,21 +83,84 @@ namespace Hestia
         ImGui::End();
     }
 
+    bool DrawAssetReference(AssetGuid& guid, AssetType expected, bool editable, bool clearable, Editor* editor)
+    {
+        const auto* database = AssetSystem::GetActiveDatabase();
+        // パスを後ろから表示し、文字が欠けるときもファイル名側を見せる
+        const auto* info = guid && database ? database->FindByGuid(guid) : nullptr;
+        const auto& style = ImGui::GetStyle();
+        const float clear = ImGui::GetFrameHeight();
+        const bool canClear = editable && clearable && guid;
+        const bool canOpen = editor && expected == AssetType::Material && info && info->m_type == expected;
+        const float openWidth = ImGui::CalcTextSize("Open").x + style.FramePadding.x * 2.0f;
+        const float width = std::max(1.0f, ImGui::GetContentRegionAvail().x -
+            (canClear ? clear + style.ItemSpacing.x : 0.0f) -
+            (canOpen ? openWidth + style.ItemSpacing.x : 0.0f));
+        const std::string full = info ? info->m_path : guid ? "Missing Asset" : "None";
+        const float maxTextWidth = width - style.FramePadding.x * 2.0f;
+        std::string display = full;
+        if (ImGui::CalcTextSize(display.c_str()).x > maxTextWidth)
+        {
+            constexpr auto prefix = "...";
+            const float available = maxTextWidth - ImGui::CalcTextSize(prefix).x;
+            const char* suffix = full.c_str();
+            while (*suffix && ImGui::CalcTextSize(suffix).x > available)
+            {
+                ++suffix;
+                while ((static_cast<unsigned char>(*suffix) & 0xc0) == 0x80)
+                    ++suffix;
+            }
+            display = prefix + std::string(suffix);
+        }
+
+        ImGui::Button("##AssetRef", { width, clear });
+        const auto min = ImGui::GetItemRectMin();
+        const auto max = ImGui::GetItemRectMax();
+        auto* draw = ImGui::GetWindowDrawList();
+        draw->PushClipRect(min, max, true);
+        draw->AddText({ min.x + style.FramePadding.x, min.y + style.FramePadding.y },
+            ImGui::GetColorU32(ImGuiCol_Text), display.c_str());
+        draw->PopClipRect();
+        ImGui::SetItemTooltip("%s", !info && guid ? AssetMetadata::FormatGuid(guid).c_str() : full.c_str());
+
+        // 型が一致する受け入れ先だけをドラッグ中にハイライトする
+        auto updated = guid;
+        if (editable && database && ImGui::BeginDragDropTarget())
+        {
+            const auto* payload = ImGui::GetDragDropPayload();
+            if (payload && payload->IsDataType(AssetBrowser::ASSET_PAYLOAD) && payload->DataSize == sizeof(AssetGuid))
+            {
+                AssetGuid dropped;
+                std::memcpy(&dropped, payload->Data, sizeof(dropped));
+                const auto* asset = database->FindByGuid(dropped);
+                if (asset && asset->m_type == expected && ImGui::AcceptDragDropPayload(AssetBrowser::ASSET_PAYLOAD))
+                    updated = dropped;
+            }
+            ImGui::EndDragDropTarget();
+        }
+        if (canClear)
+        {
+            ImGui::SameLine();
+            if (ImGui::Button("\xc3\x97", { clear, clear }))
+                updated = {};
+        }
+
+        if (canOpen)
+        {
+            ImGui::SameLine();
+            if (ImGui::Button("Open"))
+                editor->OpenMaterial(guid);
+        }
+
+        if (updated == guid)
+            return false;
+        guid = updated;
+        return true;
+    }
+
     namespace
     {
         constexpr char ENTITY_PAYLOAD_TYPE[] = "HestiaHierarchyEntity";
-
-        void DrawHistoryShortcuts(EditorCommandHistory& commands)
-        {
-            // テキスト編集の Undo は ImGui の入力欄に任せる
-            if (ImGui::GetIO().WantTextInput)
-                return;
-            if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_Z))
-                commands.RequestUndo();
-            if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_Y) ||
-                ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_Z))
-                commands.RequestRedo();
-        }
 
         struct DrawReadOnlyValueVisitor
         {
@@ -129,74 +193,10 @@ namespace Hestia
             }
         };
 
-        bool DrawAssetValue(AssetType expected, SerializedValue& value, bool editable)
+        bool DrawAssetValue(Editor& editor, AssetType expected, SerializedValue& value, bool editable)
         {
-            const auto* database = AssetSystem::GetActiveDatabase();
-            const auto drawReference = [&](AssetGuid& guid)
-            {
-                // パスを後ろから表示し、文字が欠けるときもファイル名側を見せる
-                const auto* info = guid && database ? database->FindByGuid(guid) : nullptr;
-                const auto& style = ImGui::GetStyle();
-                const float clear = ImGui::GetFrameHeight();
-                const float width = std::max(1.0f, ImGui::GetContentRegionAvail().x -
-                    (editable && guid ? clear + style.ItemSpacing.x : 0.0f));
-                const std::string full = info ? info->m_path : guid ? "Missing Asset" : "None";
-                const float maxTextWidth = width - style.FramePadding.x * 2.0f;
-                std::string display = full;
-                if (ImGui::CalcTextSize(display.c_str()).x > maxTextWidth)
-                {
-                    constexpr auto prefix = "...";
-                    const float available = maxTextWidth - ImGui::CalcTextSize(prefix).x;
-                    const char* suffix = full.c_str();
-                    while (*suffix && ImGui::CalcTextSize(suffix).x > available)
-                    {
-                        ++suffix;
-                        while ((static_cast<unsigned char>(*suffix) & 0xc0) == 0x80)
-                            ++suffix;
-                    }
-                    display = prefix + std::string(suffix);
-                }
-
-                ImGui::Button("##AssetRef", { width, clear });
-                const auto min = ImGui::GetItemRectMin();
-                const auto max = ImGui::GetItemRectMax();
-                auto* draw = ImGui::GetWindowDrawList();
-                draw->PushClipRect(min, max, true);
-                draw->AddText({ min.x + style.FramePadding.x, min.y + style.FramePadding.y },
-                    ImGui::GetColorU32(ImGuiCol_Text), display.c_str());
-                draw->PopClipRect();
-                ImGui::SetItemTooltip("%s", !info && guid ? AssetMetadata::FormatGuid(guid).c_str() : full.c_str());
-
-                // 型が一致する受け入れ先だけをドラッグ中にハイライトする
-                auto updated = guid;
-                if (editable && database && ImGui::BeginDragDropTarget())
-                {
-                    const auto* payload = ImGui::GetDragDropPayload();
-                    if (payload && payload->IsDataType(AssetBrowser::ASSET_PAYLOAD) && payload->DataSize == sizeof(AssetGuid))
-                    {
-                        AssetGuid dropped;
-                        std::memcpy(&dropped, payload->Data, sizeof(dropped));
-                        const auto* asset = database->FindByGuid(dropped);
-                        if (asset && asset->m_type == expected && ImGui::AcceptDragDropPayload(AssetBrowser::ASSET_PAYLOAD))
-                            updated = dropped;
-                    }
-                    ImGui::EndDragDropTarget();
-                }
-                if (editable && guid)
-                {
-                    ImGui::SameLine();
-                    if (ImGui::Button("\xc3\x97", { clear, clear }))
-                        updated = {};
-                }
-
-                if (updated == guid)
-                    return false;
-                guid = updated;
-                return true;
-            };
-
             if (auto* guid = std::get_if<AssetGuid>(&value.m_value))
-                return drawReference(*guid);
+                return DrawAssetReference(*guid, expected, editable, true, &editor);
 
             // Material 配列は既存の並びを保ち、選んだスロットの値だけを変更する
             bool changed = false;
@@ -206,7 +206,7 @@ namespace Hestia
                 {
                     ImGui::PushID(static_cast<int>(i));
                     ImGui::Text("Slot %zu", i);
-                    changed |= drawReference(std::get<AssetGuid>((*slots)[i].m_value));
+                    changed |= DrawAssetReference(std::get<AssetGuid>((*slots)[i].m_value), expected, editable, true, &editor);
                     ImGui::PopID();
                 }
                 if (editable)
@@ -215,7 +215,7 @@ namespace Hestia
                     ImGui::PushID(static_cast<int>(slots->size()));
                     ImGui::Text("Slot %zu", slots->size());
                     AssetGuid next;
-                    if (drawReference(next))
+                    if (DrawAssetReference(next, expected, editable, true, &editor))
                     {
                         slots->push_back(SerializedValue{ next });
                         changed = true;
@@ -338,8 +338,7 @@ namespace Hestia
         if (Begin())
         {
             ImGui::BeginDisabled(!editing);
-            if (editing)
-                DrawHistoryShortcuts(commands);
+
             // スクロール範囲の外にルートのドロップ先を表示する
             const auto scene = SceneSystem::GetCurrentSceneName();
             if (scene.empty())
@@ -374,8 +373,6 @@ namespace Hestia
             // 子ウィンドウの空白だけを選択解除に使う
             if (ImGui::BeginChild("EntityTree"))
             {
-                if (editing)
-                    DrawHistoryShortcuts(commands);
                 for (const auto root : m_roots)
                     DrawNode(root, commands);
                 if (ImGui::IsWindowHovered() && !ImGui::IsAnyItemHovered() &&
@@ -430,7 +427,7 @@ namespace Hestia
         if (hierarchy.m_parent.IsValid() && ImGui::BeginPopupContextItem("##EntityActions"))
         {
             if (ImGui::MenuItem("Move to Root"))
-                commands.Enqueue(std::make_unique<ReparentEntityCmd>(handle, EntityHandle{}), "Move to Root");
+                commands.EnqueueSceneEdit(std::make_unique<ReparentEntityCmd>(handle, EntityHandle{}), "Move to Root");
             ImGui::EndPopup();
         }
 
@@ -455,12 +452,12 @@ namespace Hestia
         {
             EntityHandle child;
             std::memcpy(&child, payload->Data, sizeof(child));
-            commands.Enqueue(std::make_unique<ReparentEntityCmd>(child, parent), "Change Parent");
+            commands.EnqueueSceneEdit(std::make_unique<ReparentEntityCmd>(child, parent), "Change Parent");
         }
         ImGui::EndDragDropTarget();
     }
 
-    void InspectorWindow::Draw(EntityHandle entity, EditorCommandHistory& commands,
+    void InspectorWindow::Draw(Editor& editor, EntityHandle entity, EditorCommandHistory& commands,
         const GameRuntimeAPI* scriptAPI, void* scriptRuntime, bool editing)
     {
         if (m_entity != entity)
@@ -479,8 +476,7 @@ namespace Hestia
         if (Begin())
         {
             ImGui::BeginDisabled(!editing);
-            if (editing)
-                DrawHistoryShortcuts(commands);
+
 
             ImGui::BeginDisabled(!commands.CanUndo());
             if (ImGui::Button("Undo"))
@@ -496,7 +492,7 @@ namespace Hestia
             ImGui::Separator();
 
             if (entity.IsValid())
-                DrawEntity(entity, commands, scriptAPI, scriptRuntime);
+                DrawEntity(editor, entity, commands, scriptAPI, scriptRuntime);
             else
                 ImGui::TextDisabled("No Entity selected");
             ImGui::EndDisabled();
@@ -516,7 +512,7 @@ namespace Hestia
         m_numericEdit.reset();
     }
 
-    void InspectorWindow::DrawEntity(EntityHandle entity, EditorCommandHistory& commands,
+    void InspectorWindow::DrawEntity(Editor& editor, EntityHandle entity, EditorCommandHistory& commands,
         const GameRuntimeAPI* scriptAPI, void* scriptRuntime)
     {
         const auto* slot = ECSSystem::GetLiveEntitySlot(entity);
@@ -528,7 +524,7 @@ namespace Hestia
         ImGui::PushID(static_cast<int>(entity.m_generation));
         bool active = slot->m_chunk->GetEntity(slot->m_row)->IsActive();
         if (ImGui::Checkbox("Active", &active))
-            commands.Enqueue(std::make_unique<SetEntityActiveCmd>(entity, active));
+            commands.EnqueueSceneEdit(std::make_unique<SetEntityActiveCmd>(entity, active));
 
         // Signature と Layout の順序は一致するため、その行の Column を順に参照する
         const auto& types = slot->m_archetype->GetSignature().m_types;
@@ -558,8 +554,8 @@ namespace Hestia
                 {
                     const bool editable = field.inspectorMode == InspectorFieldMode::Editable &&
                         !(ImGui::GetItemFlags() & ImGuiItemFlags_Disabled);
-                    if (DrawAssetValue(field.assetType, current, editable))
-                        commands.Enqueue(std::make_unique<SetComponentFieldCmd>(entity, componentType, fieldIndex, std::move(current)));
+                    if (DrawAssetValue(editor, field.assetType, current, editable))
+                        commands.EnqueueSceneEdit(std::make_unique<SetComponentFieldCmd>(entity, componentType, fieldIndex, std::move(current)));
                 }
                 else if (field.inspectorMode != InspectorFieldMode::Editable)
                     std::visit(DrawReadOnlyValueVisitor{}, current.m_value);
@@ -571,7 +567,7 @@ namespace Hestia
                     ImS64 value = static_cast<ImS64>(std::get<uint64_t>(current.m_value));
                     if (ImGui::InputScalar("##Value", ImGuiDataType_S64, &value))
                     {
-                        commands.Enqueue(std::make_unique<SetComponentFieldCmd>(
+                        commands.EnqueueSceneEdit(std::make_unique<SetComponentFieldCmd>(
                             entity, componentType, fieldIndex, SerializedValue{ static_cast<int64_t>(value) }));
                     }
                 }
@@ -584,21 +580,22 @@ namespace Hestia
             ImGui::PopID();
         }
         if (scriptAPI)
-            DrawScripts(entity, commands, *scriptAPI, scriptRuntime);
+            DrawScripts(editor, entity, commands, *scriptAPI, scriptRuntime);
         ImGui::PopID();
         ImGui::PopID();
     }
 
-    void InspectorWindow::DrawScripts(EntityHandle entity, EditorCommandHistory& commands,
+    void InspectorWindow::DrawScripts(Editor& editor, EntityHandle entity, EditorCommandHistory& commands,
         const GameRuntimeAPI& api, void* runtime)
     {
         // 選択中の Entity だけを照会し、DLL が借用する値は変更コマンドにコピーする
         struct DrawContext
         {
+            Editor& m_editor;
             EditorCommandHistory& m_commands;
             const GameRuntimeAPI& m_api;
             void* m_runtime;
-        } context{ commands, api, runtime };
+        } context{ editor, commands, api, runtime };
         api.QueryAttachedScripts(runtime, &entity, 1, ScriptQueryMode::All, &context,
             [](void* context, EntityHandle entity, AssetGuid guid, std::string_view className,
                 const ScriptFieldValue* fields, std::size_t count)
@@ -624,10 +621,10 @@ namespace Hestia
                             const bool editable = field.m_options.m_mode == InspectorMode::Editable &&
                                 !(ImGui::GetItemFlags() & ImGuiItemFlags_Disabled);
                             const bool changed = field.m_assetType == AssetType::None
-                                ? DrawEditableScriptField(field.m_kind, value) : DrawAssetValue(field.m_assetType, value, editable);
+                                ? DrawEditableScriptField(field.m_kind, value) : DrawAssetValue(draw.m_editor, field.m_assetType, value, editable);
                             if (changed)
                             {
-                                draw.m_commands.Enqueue(std::make_unique<SetScriptFieldCmd>(
+                                draw.m_commands.EnqueueSceneEdit(std::make_unique<SetScriptFieldCmd>(
                                     draw.m_api, draw.m_runtime, entity, guid, std::string(name), std::move(value)));
                             }
                         }
@@ -655,7 +652,7 @@ namespace Hestia
         if (ImGui::InputText("##Value", buffer.data(), buffer.capacity() + 1,
             ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CallbackResize, ResizeText, &buffer))
         {
-            commands.Enqueue(std::make_unique<SetComponentFieldCmd>(
+            commands.EnqueueSceneEdit(std::make_unique<SetComponentFieldCmd>(
                 entity, componentType, fieldIndex, SerializedValue{ buffer }));
         }
         if (ImGui::IsItemActive())

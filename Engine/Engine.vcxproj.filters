@@ -493,6 +493,9 @@
     <ClInclude Include="Include\Editor\EditorWindow.h">
       <Filter>_Include\Editor</Filter>
     </ClInclude>
+    <ClInclude Include="Include\Editor\MaterialEditor.h">
+      <Filter>_Include\Editor</Filter>
+    </ClInclude>
     <ClInclude Include="Include\Editor\EditorWindows.h">
       <Filter>_Include\Editor</Filter>
     </ClInclude>
@@ -506,6 +509,9 @@
       <Filter>_Source\Editor</Filter>
     </ClCompile>
     <ClCompile Include="Source\Editor\AssetBrowser.cpp">
+      <Filter>_Source\Editor</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Editor\MaterialEditor.cpp">
       <Filter>_Source\Editor</Filter>
     </ClCompile>
     <ClCompile Include="Source\Editor\AssetBrowserCommands.cpp">

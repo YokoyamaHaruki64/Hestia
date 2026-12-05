@@ -380,9 +380,13 @@ namespace Hestia
         friend class AssetStorage<Material>;
         friend class AssetLoader<Material>;
         friend struct Serializer<Material>;
+        friend class MaterialEditor;
+        friend class SetMaterialPropertyCmd;
+        friend class SetMaterialShaderCmd;
 
         bool SetProperty(MaterialPropertyID id, const MaterialPropertyValue& value);
         const MaterialPropertyValue* FindPropertyValue(MaterialPropertyID id) const;
+        static bool PropertyValuesEqual(const MaterialPropertyValue& left, const MaterialPropertyValue& right);
 
         template<class T>
         bool GetProperty(MaterialPropertyID id, T& out) const

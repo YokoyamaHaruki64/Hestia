@@ -22,8 +22,8 @@
 #include "imgui_internal.h"
 #include "Asset/AssetDB.h"
 #include "Editor/AssetBrowserCommands.h"
+#include "Editor/Editor.h"
 #include "Log/Logger.h"
-#include "Scene/SceneSystem.h"
 #include "Utility/Include/StringUtils.h"
 #include "Utility/Include/WinFileSystem.h"
 
@@ -155,7 +155,8 @@ namespace Hestia
         m_listingDirty = false;
     }
 
-    void AssetBrowser::Draw(AssetDB& database, EditorCommandHistory& commands, bool editing, ImTextureRef iconAtlas)
+    void AssetBrowser::Draw(Editor& editor, AssetDB& database, EditorCommandHistory& commands, bool editing,
+        ImTextureRef iconAtlas)
     {
         m_dropAreas.clear();
         m_editing = editing;
@@ -193,7 +194,7 @@ namespace Hestia
             if (m_listingDirty)
                 UpdateDirectory(database);
             if (ImGui::BeginChild("Assets Grid"))
-                DrawGrid(database, commands, iconAtlas);
+                DrawGrid(editor, database, commands, iconAtlas);
             ImGui::EndChild();
         }
         ImGui::End();
@@ -269,7 +270,7 @@ namespace Hestia
         }
     }
 
-    void AssetBrowser::DrawGrid(AssetDB& database, EditorCommandHistory& commands, ImTextureRef iconAtlas)
+    void AssetBrowser::DrawGrid(Editor& editor, AssetDB& database, EditorCommandHistory& commands, ImTextureRef iconAtlas)
     {
         if (m_scrollToTop)
         {
@@ -295,7 +296,7 @@ namespace Hestia
             for (const auto& tile : m_tiles)
             {
                 ImGui::TableNextColumn();
-                DrawTile(tile, database, commands, iconAtlas);
+                DrawTile(editor, tile, database, commands, iconAtlas);
             }
             ImGui::EndTable();
         }
@@ -310,7 +311,8 @@ namespace Hestia
         }
     }
 
-    void AssetBrowser::DrawTile(const Tile& tile, AssetDB& database, EditorCommandHistory& commands, ImTextureRef iconAtlas)
+    void AssetBrowser::DrawTile(Editor& editor, const Tile& tile, AssetDB& database, EditorCommandHistory& commands,
+        ImTextureRef iconAtlas)
     {
         // 内部ドロップには DB から再解決できる GUID だけを渡す
         ImGui::PushID(tile.m_path.c_str());
@@ -321,8 +323,13 @@ namespace Hestia
         const float tileHeight = m_iconSize + ImGui::GetTextLineHeightWithSpacing();
         if (ImGui::InvisibleButton("##Tile", { m_iconSize, renaming ? m_iconSize : tileHeight }))
             Select(tile);
-        if (folder && ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
-            NavigateTo(tile.m_path);
+        if (!renaming && ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+        {
+            if (folder)
+                NavigateTo(tile.m_path);
+            else if (tile.m_type == AssetType::Material)
+                editor.OpenMaterial(tile.m_guid);
+        }
         if (tile.m_guid && ImGui::BeginDragDropSource())
         {
             ImGui::SetDragDropPayload(ASSET_PAYLOAD, &tile.m_guid, sizeof(tile.m_guid));
@@ -386,11 +393,17 @@ namespace Hestia
             {
                 ImGui::Separator();
                 if (ImGui::MenuItem("Rename", "F2"))
-                    BeginRename(tile);
+                    RenameSelection();
                 if (ImGui::MenuItem("Delete", "Del"))
-                    RequestDelete(tile, database);
+                    DeleteSelection(database);
             }
-            if (folder || (m_editing && info && !info->m_builtin && info->m_type == AssetType::Scene))
+            if (tile.m_type == AssetType::Material)
+            {
+                ImGui::Separator();
+                if (ImGui::MenuItem("Edit Material"))
+                    editor.OpenMaterial(tile.m_guid);
+            }
+            else if (folder || (m_editing && info && !info->m_builtin && info->m_type == AssetType::Scene))
             {
                 ImGui::Separator();
                 if (ImGui::MenuItem(folder ? "Open" : "Open Scene"))
@@ -398,7 +411,7 @@ namespace Hestia
                     if (folder)
                         NavigateTo(tile.m_path);
                     else
-                        SceneSystem::LoadScene(info->m_path);
+                        editor.OpenScene(info->m_path);
                 }
             }
             ImGui::EndPopup();
@@ -531,17 +544,24 @@ namespace Hestia
         return std::exchange(m_deleteRequest, std::nullopt);
     }
 
-    void AssetBrowser::HandleShortcuts(AssetDB& database)
+    const AssetBrowser::Tile* AssetBrowser::GetEditableSelection() const
     {
         if (!m_editing || m_renaming)
-            return;
+            return nullptr;
 
         const auto tile = std::ranges::find_if(m_tiles, [this](const Tile& item) { return IsSelected(item); });
-        if (tile == m_tiles.end() || !GameDirectory(tile->m_path))
-            return;
-        if (ImGui::IsKeyPressed(ImGuiKey_F2, false))
+        return tile != m_tiles.end() && GameDirectory(tile->m_path) ? &*tile : nullptr;
+    }
+
+    void AssetBrowser::RenameSelection()
+    {
+        if (const auto* tile = GetEditableSelection())
             BeginRename(*tile);
-        else if (ImGui::IsKeyPressed(ImGuiKey_Delete, false))
+    }
+
+    void AssetBrowser::DeleteSelection(AssetDB& database)
+    {
+        if (const auto* tile = GetEditableSelection())
             RequestDelete(*tile, database);
     }
 

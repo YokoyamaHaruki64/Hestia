@@ -26,6 +26,11 @@
 
 namespace Hestia
 {
+    class Editor;
+
+    /// @brief Asset の参照欄を描画し、型が合うドロップを GUID に反映する
+    bool DrawAssetReference(AssetGuid& guid, AssetType expected, bool editable, bool clearable, Editor* editor = nullptr);
+
     /// @brief SceneColor を表示して次に使う 16:9 の描画サイズを保持する
     class GameWindow : public EditorWindow
     {
@@ -65,7 +70,7 @@ namespace Hestia
     public:
         InspectorWindow() : EditorWindow(EditorWindowKind::Inspector, "Inspector") {}
         /// @brief Entity の現在値を表示し、World の変更を保留キューへ積む
-        void Draw(EntityHandle entity, EditorCommandHistory& commands,
+        void Draw(Editor& editor, EntityHandle entity, EditorCommandHistory& commands,
             const GameRuntimeAPI* scriptAPI, void* scriptRuntime, bool editing);
         /// @brief 選択変更や Scene 切り替えで編集中の値を破棄する
         void Reset();
@@ -86,9 +91,9 @@ namespace Hestia
             std::array<float, 3> m_axes;
         };
 
-        void DrawEntity(EntityHandle entity, EditorCommandHistory& commands,
+        void DrawEntity(Editor& editor, EntityHandle entity, EditorCommandHistory& commands,
             const GameRuntimeAPI* scriptAPI, void* scriptRuntime);
-        void DrawScripts(EntityHandle entity, EditorCommandHistory& commands,
+        void DrawScripts(Editor& editor, EntityHandle entity, EditorCommandHistory& commands,
             const GameRuntimeAPI& api, void* runtime);
         void DrawText(EntityHandle entity, ComponentTypeId componentType, std::size_t fieldIndex,
             std::string current, EditorCommandHistory& commands);

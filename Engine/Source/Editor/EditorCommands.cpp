@@ -17,6 +17,10 @@
 #include <utility>
 
 #include "API/ECSProcess/TransformAPI.h"
+#include "Asset/AssetDB.h"
+#include "Asset/AssetSystem.h"
+#include "Asset/Material.h"
+#include "Asset/MaterialShader.h"
 #include "Engine/Include/API/GameRuntimeAPI.h"
 #include "Engine/Include/API/ScriptFieldValue.h"
 #include "ECS/ECSSystem.h"
@@ -26,6 +30,20 @@ namespace Hestia
 {
     namespace
     {
+        Material* FindEditableMaterial(AssetGuid guid)
+        {
+            const auto* database = AssetSystem::GetActiveDatabase();
+            const auto* info = database ? database->FindByGuid(guid) : nullptr;
+            return info && !info->m_builtin && info->m_type == AssetType::Material
+                ? AssetSystem::Get(AssetSystem::Load<Material>(guid)) : nullptr;
+        }
+
+        AssetGuid GetShaderGuid(const Material& material)
+        {
+            const auto* shader = material.GetShader();
+            return shader ? AssetSystem::GetReference(shader->GetHandle()) : AssetGuid{};
+        }
+
         bool EqualFieldValue(const SerializeFieldDescriptor& field,
             const SerializedValue& lhs, const SerializedValue& rhs)
         {
@@ -322,6 +340,128 @@ namespace Hestia
             EditorCommandResult::Applied : EditorCommandResult::Rejected;
     }
 
+    SetMaterialPropertyCmd::SetMaterialPropertyCmd(AssetGuid material, MaterialPropertyID property,
+        MaterialPropertyValue value) : m_material(material), m_property(property), m_after(std::move(value))
+    {
+    }
+
+    EditorCommandResult SetMaterialPropertyCmd::Execute()
+    {
+        return Apply(m_after, nullptr);
+    }
+
+    EditorCommandResult SetMaterialPropertyCmd::Undo()
+    {
+        return m_before ? Apply(*m_before, &m_after) : EditorCommandResult::Rejected;
+    }
+
+    EditorCommandResult SetMaterialPropertyCmd::Redo()
+    {
+        return m_before ? Apply(m_after, &*m_before) : EditorCommandResult::Rejected;
+    }
+
+    EditorCommandResult SetMaterialPropertyCmd::Apply(const MaterialPropertyValue& value,
+        const MaterialPropertyValue* expected)
+    {
+        // Shader が替わった履歴や、別の処理が更新した値を上書きしない
+        auto* material = FindEditableMaterial(m_material);
+        if (!material || (expected && GetShaderGuid(*material) != m_shader))
+            return EditorCommandResult::Expired;
+        const auto* current = material->FindPropertyValue(m_property);
+        if (!current || current->index() != value.index())
+            return expected ? EditorCommandResult::Expired : EditorCommandResult::Rejected;
+        if (expected && !Material::PropertyValuesEqual(*current, *expected))
+            return EditorCommandResult::Expired;
+        if (Material::PropertyValuesEqual(*current, value))
+            return EditorCommandResult::NoChange;
+
+        // 最初の実値を残し、キャッシュ更新は Material の Setter に委ねる
+        if (!m_before)
+        {
+            m_before = *current;
+            m_shader = GetShaderGuid(*material);
+        }
+        return material->SetProperty(m_property, value) ? EditorCommandResult::Applied : EditorCommandResult::Rejected;
+    }
+
+    EditorCommandResult SetMaterialPropertyCmd::Continue(const SetMaterialPropertyCmd& next)
+    {
+        if (m_material != next.m_material || m_property != next.m_property)
+            return EditorCommandResult::Expired;
+        const auto result = Apply(next.m_after, &m_after);
+        if (result == EditorCommandResult::Applied)
+            m_after = next.m_after;
+        return result;
+    }
+
+    bool SetMaterialPropertyCmd::HasChange() const
+    {
+        return m_before && !Material::PropertyValuesEqual(*m_before, m_after);
+    }
+
+    SetMaterialShaderCmd::SetMaterialShaderCmd(AssetGuid material, AssetGuid shader)
+        : m_material(material), m_after(shader)
+    {
+    }
+
+    EditorCommandResult SetMaterialShaderCmd::Execute()
+    {
+        // 新しい Shader にない Property も、旧 Shader の宣言順で保存する
+        auto* material = FindEditableMaterial(m_material);
+        if (!material)
+            return EditorCommandResult::Expired;
+        m_before = GetShaderGuid(*material);
+        if (m_before == m_after)
+            return EditorCommandResult::NoChange;
+        if (!m_before)
+            return EditorCommandResult::Rejected;
+        m_previousValues = material->m_values;
+        return Apply(m_after, m_before, false);
+    }
+
+    EditorCommandResult SetMaterialShaderCmd::Undo()
+    {
+        return Apply(m_before, m_after, true);
+    }
+
+    EditorCommandResult SetMaterialShaderCmd::Redo()
+    {
+        return Apply(m_after, m_before, false);
+    }
+
+    EditorCommandResult SetMaterialShaderCmd::Apply(AssetGuid target, AssetGuid expected, bool restore)
+    {
+        auto* material = FindEditableMaterial(m_material);
+        if (!material || GetShaderGuid(*material) != expected)
+            return EditorCommandResult::Expired;
+        const auto* info = AssetSystem::GetActiveDatabase()->FindByGuid(target);
+        if (!info || info->m_type != AssetType::MaterialShader)
+            return EditorCommandResult::Expired;
+        auto* shader = AssetSystem::Get(AssetSystem::Load<MaterialShader>(target));
+        if (!shader)
+            return EditorCommandResult::Rejected;
+
+        // 復元に必要な型が揃っていることを差し替え前に確認する
+        const auto properties = shader->GetProperties();
+        if (restore)
+        {
+            if (properties.size() != m_previousValues.size())
+                return EditorCommandResult::Expired;
+            for (std::size_t index = 0; index < properties.size(); ++index)
+            {
+                if (properties[index].m_defaultValue.index() != m_previousValues[index].index())
+                    return EditorCommandResult::Expired;
+            }
+        }
+        material->SetShader(shader);
+        if (restore)
+        {
+            for (std::size_t index = 0; index < properties.size(); ++index)
+                material->SetProperty(Material::MakePropertyID(properties[index].m_name), m_previousValues[index]);
+        }
+        return EditorCommandResult::Applied;
+    }
+
     LambdaEditorCommand::LambdaEditorCommand(Action execute, Action undo, Action redo)
         : m_execute(std::move(execute)), m_undo(std::move(undo)), m_redo(std::move(redo))
     {
@@ -351,10 +491,50 @@ namespace Hestia
             m_pending.emplace_back(Entry{ std::move(command), 0, std::move(name) });
     }
 
-    void EditorCommandHistory::EnqueueFieldEdit(std::unique_ptr<SetComponentFieldCmd> command, std::size_t dragId)
+    void EditorCommandHistory::EnqueueSceneEdit(std::unique_ptr<IEditorCommand> command, std::string name)
     {
         if (command)
-            m_pending.emplace_back(Entry{ std::move(command), dragId });
+            m_pending.emplace_back(Entry{ std::move(command), 0, std::move(name), AssetGuid{} });
+    }
+
+    template<class Command>
+    void EditorCommandHistory::EnqueueDrag(std::unique_ptr<Command> command, std::size_t dragId,
+        AssetGuid target, std::string name)
+    {
+        if (!command)
+            return;
+
+        // 継続関数が同じ履歴だけを結合し、投入時に確定した具象型で処理する
+        m_pending.emplace_back(Entry{ std::move(command), dragId, std::move(name), target,
+            [](IEditorCommand& previous, const IEditorCommand& next, bool& hasChange)
+            {
+                auto& edit = static_cast<Command&>(previous);
+                const auto result = edit.Continue(static_cast<const Command&>(next));
+                hasChange = edit.HasChange();
+                return result;
+            } });
+    }
+
+    void EditorCommandHistory::EnqueueFieldEdit(std::unique_ptr<SetComponentFieldCmd> command, std::size_t dragId)
+    {
+        EnqueueDrag(std::move(command), dragId, {}, {});
+    }
+
+    void EditorCommandHistory::EnqueueMaterialEdit(std::unique_ptr<SetMaterialPropertyCmd> command, std::size_t dragId)
+    {
+        if (!command)
+            return;
+        const auto guid = command->m_material;
+        EnqueueDrag(std::move(command), dragId, guid, "Edit Material Property");
+    }
+
+    void EditorCommandHistory::EnqueueMaterialEdit(std::unique_ptr<SetMaterialShaderCmd> command)
+    {
+        if (command)
+        {
+            const auto guid = command->m_material;
+            m_pending.emplace_back(Entry{ std::move(command), 0, "Change Material Shader", guid });
+        }
     }
 
     void EditorCommandHistory::RequestUndo()
@@ -367,7 +547,7 @@ namespace Hestia
         m_pending.emplace_back(RedoRequest{});
     }
 
-    void EditorCommandHistory::ApplyPending()
+    void EditorCommandHistory::ApplyPending(const std::function<void(AssetGuid)>& onChange)
     {
         if (m_pending.empty())
             return;
@@ -377,9 +557,9 @@ namespace Hestia
         for (auto& request : pending)
         {
             if (auto* entry = std::get_if<Entry>(&request))
-                Execute(std::move(*entry));
+                Execute(std::move(*entry), onChange);
             else
-                MoveHistory(std::holds_alternative<UndoRequest>(request));
+                MoveHistory(std::holds_alternative<UndoRequest>(request), onChange);
         }
     }
 
@@ -393,24 +573,27 @@ namespace Hestia
         m_status.clear();
     }
 
-    void EditorCommandHistory::Execute(Entry entry)
+    void EditorCommandHistory::Execute(Entry entry, const std::function<void(AssetGuid)>& onChange)
     {
         // ドラッグ中の競合後は残りの入力で同じフィールドを上書きしない
         if (entry.m_dragId != 0 && entry.m_dragId == m_interruptedDragId)
             return;
         if (entry.m_dragId != 0 && entry.m_dragId == m_dragId && !m_undo.empty() &&
-            m_undo.back().m_dragId == m_dragId)
+            m_undo.back().m_dragId == m_dragId && m_undo.back().m_continue == entry.m_continue)
         {
-            // 非 0 の dragId は型付きの EnqueueFieldEdit からだけ渡される
             auto& previousEntry = m_undo.back();
-            auto& previous = static_cast<SetComponentFieldCmd&>(*previousEntry.m_command);
-            const auto& next = static_cast<const SetComponentFieldCmd&>(*entry.m_command);
-            const auto result = previous.Continue(next);
+            bool hasChange = false;
+            const auto result = entry.m_continue(*previousEntry.m_command, *entry.m_command, hasChange);
             if (result == EditorCommandResult::Expired)
                 m_interruptedDragId = m_dragId;
             ShowResult(result, previousEntry.m_name);
-            if (result == EditorCommandResult::Applied && !previous.HasChange())
-                m_undo.pop_back();
+            if (result == EditorCommandResult::Applied)
+            {
+                if (onChange && entry.m_saveTarget)
+                    onChange(*entry.m_saveTarget);
+                if (!hasChange)
+                    m_undo.pop_back();
+            }
             return;
         }
 
@@ -418,6 +601,8 @@ namespace Hestia
         m_dragId = entry.m_dragId;
         const auto result = entry.m_command->Execute();
         ShowResult(result, entry.m_name);
+        if (result == EditorCommandResult::Applied && onChange && entry.m_saveTarget)
+            onChange(*entry.m_saveTarget);
         if (result == EditorCommandResult::Applied && entry.m_command->CanUndo())
         {
             m_redo.clear();
@@ -427,7 +612,7 @@ namespace Hestia
             m_interruptedDragId = m_dragId;
     }
 
-    void EditorCommandHistory::MoveHistory(bool undo)
+    void EditorCommandHistory::MoveHistory(bool undo, const std::function<void(AssetGuid)>& onChange)
     {
         // 履歴操作によって適用先が変わるため、進行中のドラッグを終了する
         if (m_dragId != 0)
@@ -445,6 +630,8 @@ namespace Hestia
         ShowResult(result, entry.m_name);
         if (result == EditorCommandResult::Applied)
         {
+            if (onChange && entry.m_saveTarget)
+                onChange(*entry.m_saveTarget);
             to.push_back(std::move(entry));
             from.pop_back();
         }
