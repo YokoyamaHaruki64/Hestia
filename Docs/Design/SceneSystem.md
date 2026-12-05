@@ -13,15 +13,17 @@
 | `SaveScene(path)` | 指定された保存先を保留し、フレーム末尾に書き出す。パス省略時は現在の Scene、直近に保存した Scene、自動命名の順に選ぶ。現在または直近の Scene に保存する場合は、実行時にその GUID からパスを引く。 |
 | `LoadScene(path)` | `.scene` の Asset ルート相対パスを一時的な切り替え要求として保留する。処理前に複数回呼ばれた場合は最後の要求を使う。 |
 
-保存とロードはそれぞれの処理を始める時点で保留要求を取り出す。ロード要求があれば、同じ GUID の Scene を開く場合もファイルを読み直して World を再構築する。改名・移動で AssetDB のパスが変わった場合、現在の Scene の表示と次回の上書き保存は新しいパスを使う。改名・移動自体は World の再構築を伴わない。 [Asset Browser の改名・移動](Editor/AssetBrowser.md#フォルダ作成と-asset-の移動)
+保存とロードはそれぞれの処理を始める時点で保留要求を取り出す。ロード要求があれば、同じ GUID の Scene を開く場合もファイルを読み直して World を再構築する。改名・移動で AssetDB のパスが変わった場合、現在の Scene の表示と次回の上書き保存は新しいパスを使う。改名・移動自体は World の再構築を伴わない。 [Asset Browser の改名・移動](Editor/AssetBrowser.md#フォルダ作成改名移動)
 
-Editor の `File/SaveScene` は現在の Scene の GUID が指す先に保存する。現在の Scene が未設定の場合と `File/SaveSceneAs...` では保存ダイアログを開き、選択した `.scene` の Asset ルート相対パスで保存を予約する。ダイアログをキャンセルした場合は要求を残さない。新規保存・別名保存後も現在の GUID はロード済みの Scene を指す。
+Editor の `File > Save` は現在の Scene の GUID が指す先に Scene を保存し、未保存の Material も書き出す。Scene の保存先が未設定なら保存ダイアログを開く。 [Editor の未保存管理](Editor.md#未保存の変更と保存)
+
+`File > Save Scene As…` と `Ctrl+Shift+S` は保存ダイアログを開き、選択した `.scene` の Asset ルート相対パスで Scene の書き出しを予約する。書き出しに成功したら Editor が未保存 Asset を保存する。ダイアログをキャンセルした場合は要求を残さない。別名保存後も現在の GUID はロード済みの Scene を指し、別ファイルへ書き出した場合は現在の Scene の未保存状態を保持する。 [Editor の保存とショートカット](Editor.md#未保存の変更と保存)
 
 File メニューの登録とダイアログは Editor が担当する。Engine はフレーム末尾に保存・復元の予約を処理する。 [Editor の File メニュー](../../Engine/Source/Editor/Editor.cpp)
 
 Pause 中は `File/SaveSceneAs...` で実行中の World を書き出せる。保存先に登録済み Scene がある場合は、Play 開始前に保持した編集 Scene の GUID と照合して上書きを防ぐ。フレーム末尾で Script と ECS の変更を確定した後、Stop や Scene の切り替えを処理する前に書き出す。Stop の復元先は Play 開始前の編集 Scene の GUID から解決する。
 
-`File/OpenScene...` は読み込みダイアログで選んだ `.scene` の Asset ルート相対パスを `LoadScene` に渡す。現在の Scene はフレーム末尾の復元が成功した時点で更新する。
+`File/OpenScene...` は読み込みダイアログで選んだ `.scene` の Asset ルート相対パスを保持し、未保存の確認が済んだら `LoadScene` に渡す。現在の Scene はフレーム末尾の復元が成功した時点で更新する。 [Scene を開く前の確認](Editor.md#未保存の変更と保存)
 
 ## Game への公開
 

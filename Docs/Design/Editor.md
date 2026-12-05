@@ -8,6 +8,8 @@
 
 Asset Browser のフォルダツリー、グリッド、フォルダ移動とタイル操作は専用の設計にまとめる。 [Asset Browser の機能とレイアウト](Editor/AssetBrowser.md)
 
+Material の Shader と Property は専用の MaterialEditor で編集する。 [Material Editor の設計](Editor/MaterialEditor.md)
+
 ## 初期化と所有
 
 1. App がメインの HWND を作り、既存の Engine API から Engine を初期化する。
@@ -65,11 +67,11 @@ SceneColor は DX12Presentation が所有する。Editor は最終 SceneColor �
    - **Editor あり**。SceneColor を `PIXEL_SHADER_RESOURCE` に移す。メインが表示中なら BackBuffer を `PRESENT` から `RENDER_TARGET` に移してクリアする。`Editor::Render` は DX12／Win32 と ImGui のフレームを始め、GameWindow を含む各パネルを構築する。Hierarchy の選択は同じフレームの Inspector に表示し、Performance は Profiler のフレーム履歴を表示する。メインが表示中なら `ImGui::Render` 後に UI 用ヒープをバインドして DrawData を BackBuffer に描き、BackBuffer を `PRESENT` に戻す。
    - **Scene だけを描画する構成**。既存の `RecordBackBufferCopy` で SceneColor を BackBuffer へコピーする。
 3. 主コマンドリストを Direct Queue に送信する。Editor がある場合は、その後に `UpdatePlatformWindows` と `RenderPlatformWindowsDefault` で切り離し先の描画を同じ Queue に送る。SceneColor は両方から参照できるよう `PIXEL_SHADER_RESOURCE` に保ち、次の Scene 描画直前に `RENDER_TARGET` へ戻す。既存のフレームフェンスは両方の描画送信より後に Signal し、メインウィンドウが表示中なら Present する。 [公式 Win32／DX12 サンプル](https://github.com/ocornut/imgui/blob/v1.93.1-docking/examples/example_win32_directx12/main.cpp)
-4. `GraphicsSystem::Render` が戻った後、Engine は Editor の操作キューを順に処理する。続いて既存の `GameRuntime::EndFrame`、`ECSSystem::EndFrame`、Scene 保存、Scene 切り替えを実行する。Active 変更に伴う Script 通知は World の構成を変え得るため、すべてのパネルが World の参照を使い終わった後にコマンドを実行する。同じフレームに保存要求がある場合は、編集と `EndFrame` を経た World が保存対象となる。 [SceneSystem のフレーム末尾処理](SceneSystem.md#フレーム末尾での処理) ・ [Script と Entity の寿命](GameRuntime/Script.md#entity-との寿命の同期)
+4. `GraphicsSystem::Render` が戻った後、Engine は Editor の操作キューを順に処理する。続いて既存の `GameRuntime::EndFrame`、`ECSSystem::EndFrame`、保存、Scene 切り替えを実行する。Active 変更に伴う Script 通知は World の構成を変え得るため、すべてのパネルが World の参照を使い終わった後にコマンドを実行する。同じフレームに保存要求がある場合は、編集と `EndFrame` を経た World が保存対象となる。 [未保存の変更と保存](#未保存の変更と保存) ・ [SceneSystem のフレーム末尾処理](SceneSystem.md#フレーム末尾での処理) ・ [Script と Entity の寿命](GameRuntime/Script.md#entity-との寿命の同期)
 
 ## EditorWindow とフォーカス遷移
 
-`EditorWindow` は Game、Hierarchy、Inspector、Asset Browser、Performance などのパネルの共通基底とする。`Editor` が具体型を所有し、共通基底は `EditorWindowKind` と `EditorWindowState` を持つ。各具体型が表示・入力と操作対象を担当する。Window の状態は、対象の有無や [Editor の Edit／Play](EditorPlayMode.md) とは独立して扱う。
+`EditorWindow` は Game、Hierarchy、Inspector、Asset Browser、Performance、Material Editor などのパネルの共通基底とする。`Editor` が具体型を所有し、共通基底は `EditorWindowKind` と `EditorWindowState` を持つ。各具体型が表示・入力と操作対象を担当する。Window の状態は、対象の有無や [Editor の Edit／Play](EditorPlayMode.md) とは独立して扱う。
 
 | 状態 | 扱い |
 | --- | --- |
@@ -104,7 +106,31 @@ constexpr WindowTransition WINDOW_TRANSITIONS[] = {
 | Asset Browser → Inspector | Asset Browser は `SemiSelect`、Inspector は `Select` |
 | 続けて Inspector → Hierarchy | Asset Browser と Inspector は `None`、Hierarchy は `Select` |
 
-対象を保持するか解除するかは各 Window が決める。Hierarchy と Asset Browser は `SemiSelect` で対象を保持し、`None` で選択を解除する。ショートカットはそのフレームのフォーカスを確定した後、`Select` の Window に一度だけ配送する。対象操作には有効な操作対象が必要で、テキスト編集中は入力欄にキーを渡す。 [Asset Browser の選択と操作](Editor/AssetBrowser.md#対象の選択とショートカット)
+対象を保持するか解除するかは各 Window が決める。Hierarchy と Asset Browser は `SemiSelect` で対象を保持し、`None` で選択を解除する。Window の対象に作用するショートカットは、アクティブ Window が `Select` で、有効な対象を持つときに受け付ける。 [Asset Browser の選択と操作](Editor/AssetBrowser.md#対象の選択とショートカット)
+
+## ショートカット
+
+`Editor::CheckShortcutKey()` に Editor 操作のキー判定をまとめる。`Editor::Render()` は各パネルを描画し、`UpdateWindowFocus()` でフォーカスを確定した後、`ImGui::Render()` の前に一度だけ呼ぶ。既存の F2、Delete、Undo／Redo のキー判定もここに置く。新しいショートカットを追加するときはキーと配送条件を加え、メニューやボタンと共通の操作関数を呼ぶ。操作の実行条件、対象の照合、保存の予約、コマンドの発行は呼び出した関数が担当する。
+
+キーの取得には ImGui の入力を使う。現行の `InputSystem` は Editor がキャプチャしている間のキーボード入力をゲーム側へ渡さない。保存と Undo／Redo は Editor 全体の操作として `ImGui::Shortcut()` のグローバルルートで受け取る。パネル固有のキーは確定したフォーカスを基準に配送する。文字入力中は入力欄の Undo／Redo と Delete を優先する。 [ゲーム入力の抑止](#win32-メッセージ) ・ [InputSystem のキーボード処理](../../Engine/Source/Input/InputSystem.cpp)
+
+| キー | 呼び出す操作 | 配送先 |
+| --- | --- | --- |
+| `Ctrl+S` | `Save()` | Editor 全体 |
+| `Ctrl+Shift+S` | `SaveSceneAs()` | Editor 全体 |
+| `Ctrl+Z` | Undo | Editor 全体 |
+| `Ctrl+Y`／`Ctrl+Shift+Z` | Redo | Editor 全体 |
+| `F2` | Rename | Asset Browser |
+| `Delete` | Delete | Asset Browser |
+
+保存のキー判定は次のように分ける。各操作関数が現在のモードと保存要求を扱う。
+
+```cpp
+if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_S, ImGuiInputFlags_RouteGlobal))
+    SaveSceneAs();
+else if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_S, ImGuiInputFlags_RouteGlobal))
+    Save();
+```
 
 ## Hierarchy と Inspector
 
@@ -112,6 +138,8 @@ Hierarchy は選択した Entity の `EntityHandle` を保持し、Inspector は
 
 - **Hierarchy** は現在の Scene 名と親子ツリーを表示する。`TransformHierarchy` の Archetype クエリでルートを収集し、ルートは Handle のインデックス順、展開した子は `m_children` の順に表示する。非 Active は薄く表示し、破棄予約済みは表示対象から除く。行クリックで単一選択、余白クリックで解除し、展開矢印は開閉を担当する。行の ImGui ID は表示名から独立させ、Handle のインデックスと世代を使う。 [Transform の親子関係](Transform.md#transformhierarchy) ・ [Dear ImGui の ID Stack](https://github.com/ocornut/imgui/blob/v1.93.1-docking/docs/FAQ.md)
 - **Inspector** は選択中の Entity の Active と、その Entity が持つ Component を表示する。Component は `ArchetypeSignature::m_types` の順、フィールドは `ComponentInfo::serializeFields` の配列順とする。将来、表示順を設定できるようにする段階で、Editor 側が `ComponentTypeId` と登録時のフィールドインデックスを持って並べ替える。
+
+Component と Script の Material 参照欄では、設定済みの参照を開く操作を `Editor::OpenMaterial(AssetGuid)` に渡す。参照の差し替えは従来どおり Inspector のフィールド操作で行う。 [Material Editor の開き方](Editor/MaterialEditor.md#開き方とフォーカス)
 
 ### 選択から表示・編集まで
 
@@ -169,7 +197,24 @@ Active は `SetEntityActiveCmd(EntityHandle entity, bool active)` で扱う。�
 - Undo では現在値がコマンドの変更後、Redo では変更前と一致するときに適用する。値の一致判定は `SerializedValue` の比較を基本とし、回転など独自の等価性が必要なフィールドは登録した判定を使う。回転は Quaternion の符号違いと正規化による丸めを考慮する。対象の Entity や Component が失われた場合や、Script が同じフィールドを書き換えた場合は、その 1 件を失効として取り除き、理由を表示する。同じ要求で次の履歴は実行しない。ドラッグ中に競合した場合も、その入力操作の追加更新を止める。
 - Active の Undo／Redo は通常の `OnEnable`／`OnDisable` 通知を伴う。履歴が復元するのは Active の値で、通知先の Script がすでに行った処理の巻き戻しは含まない。 [Script のコールバック](GameRuntime/Script.md#コールバック)
 - Scene の再構築が完了したときに、Engine は同じパスの再ロードも含めて Editor の選択・入力途中の値・実行キュー・履歴をリセットする。解除の基準はパスの変化ではなく World の再構築完了とする。 [Scene の切り替え](SceneSystem.md#切り替え)
-- Editor の `Undo`／`Redo` 操作は同じ実行キューに要求を積む。ショートカットは Editor パネルのフォーカス中に受け付け、文字入力中は入力欄自身の Undo／Redo を優先する。
+- Editor が実行キューと Undo／Redo 履歴を一組所有する。各パネルのボタンと Editor 全体のショートカットは、同じキューに Undo／Redo の要求を積む。操作対象はアクティブパネルの選択にかかわらず、共通履歴の先頭から決まる。
+
+## 未保存の変更と保存
+
+`Editor` は Scene の未保存フラグと、未保存の Asset GUID の集合を持つ。初版の Asset 保存対象は Material とする。編集コマンドの Execute／Undo／Redo で実際に保存対象が変わったとき、Scene の変更は `MarkSceneDirty()`、Asset の変更は `MarkAssetDirty(guid)` を呼ぶ。同じ GUID の編集は集合の一件にまとまる。Scene のフラグは初回保存前から使え、Component と Script のフィールドは Scene に含めて保存する。
+
+| 操作 | 処理 |
+| --- | --- |
+| `Save()` | `File > Save` と `Ctrl+S` の共通入口。Edit 中に `SaveScene()` を行い、成功後に `SaveAsset()` を行う。Play 開始前もこの入口を使う |
+| `SaveSceneAs()` | `File > Save Scene As…` と `Ctrl+Shift+S` の共通入口。保存ダイアログで選んだパスに `SaveScene(path)` で書き出し、成功後に `SaveAsset()` を行う。別名保存後も現在の Scene は元の GUID を使う |
+| `SaveScene()` | SceneSystem の保存経路を使う。通常保存は現在の Scene のパスを使い、未設定ならダイアログを開く。別名保存では指定されたパスを使う |
+| `SaveAsset()` | 未保存の GUID を順に `AssetSystem::Save(guid)` に渡す。成功した GUID を集合から外し、失敗した GUID は次の保存に残す |
+
+書き出しは描画後に Editor コマンド、Script、ECS の変更が反映された状態で行う。Scene の書き出しが成功してから Asset を保存する。保存先の選択をキャンセルした場合は、その操作の保存要求を取り消す。通常保存で Scene の書き出しに成功したら、Scene の未保存フラグを解除する。別ファイルへの別名保存では現在の Scene の未保存状態を維持する。保存操作は Undo／Redo 履歴の外で扱う。 [Scene の保存と別名保存](SceneSystem.md#guid-とパスの要求) ・ [Play 開始時の保存](EditorPlayMode.md#compile-と-play-の共通処理) ・ [GUID 指定の Asset 保存](AssetSystem.md#guid-で編集中の-asset-を保存)
+
+Material を改名・移動した場合は同じ GUID で追跡する。Asset やフォルダの削除で AssetDB から登録を外した Material は未保存集合から除き、開いていれば MaterialEditor の対象を解除する。Scene の切り替えや MaterialEditor の開閉をまたいで、未保存の Material を追跡する。 [Asset Browser の削除](Editor/AssetBrowser.md#asset-とフォルダの削除)
+
+別の Scene を開くとき、現在の Scene に未保存の変更があれば「保存／破棄／キャンセル」を確認する。保存を選んだ場合は Scene の保存成功後に切り替える。Editor を閉じるときは Scene と未保存の Material を確認し、保存を選んだ場合は Save の成功後に終了する。保存先ダイアログのキャンセルや書き込み失敗時は、進行中の切り替えまたは終了を取り消す。
 
 ## 初版の確認項目
 
@@ -182,6 +227,10 @@ Active は `SetEntityActiveCmd(EntityHandle entity, bool active)` で扱う。�
 - 別の Component のフィールドを登録し、同じコマンドで変更と Undo／Redo ができる。登録されていないフィールドや値型の不一致は適用拒否となる。履歴の対象 Component を外した場合はその履歴が失効する。
 - Script が書き換えた値や、再利用された Entity Slot の値を古いコマンドが上書きしない。失効は 1 回につき履歴 1 件を処理する。
 - ラムダを使ったコマンドを同じキューから実行し、Undo／Redo できる。編集・Undo・Redo と同一フレームの保存に、それぞれの結果が含まれる。
+- Inspector や Asset Browser で編集した後に別のパネルへ移っても、Editor 全体の Undo／Redo は共通履歴を操作する。文字入力中は入力欄の Undo／Redo を優先する。
+- Scene と複数の Material を `Save` で書き出し、成功した項目だけ未保存状態を解除する。保存先の選択をキャンセルした場合や書き出しに失敗した場合は、Play への移行を止める。
+- `Ctrl+S` と `Ctrl+Shift+S` が対応するメニュー操作と同じ結果になる。別名保存では現在の Scene を維持し、未保存 Asset を書き出す。ドックしたパネルと切り離したパネルの両方から操作できる。
+- 未保存の Scene を開き直すときと、未保存の Scene または Material がある状態で終了するときに、保存・破棄・キャンセルを選べる。
 - ドック中と切り離し中にパネルを操作できる。Editor へのマウス・キー入力がゲーム操作に伝わらず、入力先を切り替えた後も押下状態が残らない。
 
 ## 終了

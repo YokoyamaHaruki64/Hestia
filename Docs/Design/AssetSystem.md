@@ -40,6 +40,12 @@ Material、Scene、Prefab の保存は `AssetSystem::Save` に揃える。保存
 
 自動命名では、ファイル名に使える名前があればそれを使う。使える名前がなければ `NewMaterial.material`、`NewScene.scene`、`NewPrefab.prefab` のような型別の名前を使う。既存のファイルや隣接する `.meta` と重なる候補には連番を付ける。呼び出し側は返された相対パスを保持し、以降の保存先に使える。
 
+### GUID で編集中の Asset を保存
+
+`AssetSystem::Save(const AssetGuid& guid)` は、ロード済みの既存 Asset を GUID で指定して上書きする。AssetDB で現在の登録情報と型を確認し、対応する AssetStorage からロード済みの Handle を取得して既存の型別 `Save` に渡す。初版では Material を扱い、`Save(AssetHandle<Material>)` で AssetDB が示す現在のパスに書き出す。
+
+戻り値は既存の保存と同じ `std::optional<std::string>` とする。GUID が未登録、Builtin、保存未対応の型、またはロード済み Handle が見つからない場合は、理由をログに出して `std::nullopt` を返す。保存するのはストレージにある編集済みの実体とする。Scene と Prefab の保存は、呼び出し側が取得したスナップショットを渡す既存の入口を使う。 [Editor の保存](Editor.md#未保存の変更と保存)
+
 ## 組み込みMesh
 
 組み込みMeshは、それぞれに一度発行してコードに固定したGUIDを持つ。名前指定の `Load<Mesh>` は名前を固定の `AssetGuid` に解決する。永続参照からのロードと同じ経路を使い、初回に生成して型別Storageへ登録する。以後はどちらの指定でも同じHandleを返す。次の名前は組み込みMesh用に予約し、手動登録では拒否する。

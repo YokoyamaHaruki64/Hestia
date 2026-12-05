@@ -27,6 +27,7 @@ AssetDB の登録情報を読み取り専用で列挙し、`AssetInfo::m_builtin
 | フォルダタイルをダブルクリック | フォルダへ移動する |
 | パンくずのリンクをクリック | 指した上位フォルダへ移動する |
 | Asset タイルをシングルクリック | タイルを選択する |
+| Material タイルをダブルクリック | `Editor::OpenMaterial(guid)` で対象を開く |
 | 検索語を入力 | 現在地とその配下の Asset を対象に絞り込む。ホバーで相対パスも確認できる |
 | 型フィルターを変更 | Asset を型で絞る。通常のフォルダ表示ではフォルダタイルも表示する |
 
@@ -45,7 +46,8 @@ AssetDB の登録情報を読み取り専用で列挙し、`AssetInfo::m_builtin
 | 共通のファイル操作 | Rename | タイルの名前欄を入力欄に切り替える。Edit 中の `Assets` 側のファイルとフォルダで使う |
 | 共通のファイル操作 | Delete | Edit 中の `Assets` 側のファイルとフォルダを、Windows の確認後にゴミ箱へ移す |
 | 種別操作 | Open | フォルダに対して `NavigateTo(directory)` を呼ぶ |
-| 種別操作 | Open Scene | Edit 中に Scene の読み込みを予約する。 [Scene の読み込み](../SceneSystem.md) |
+| 種別操作 | Open Scene | Edit 中に Scene を開く。未保存の確認は File メニューから開く場合と同じ処理を使う。 [Editor の保存](../Editor.md#未保存の変更と保存) |
+| 種別操作 | Edit Material | ダブルクリックと同じ入口で Material Editor を開く。 [Material Editor の開き方](MaterialEditor.md#開き方とフォーカス) |
 
 Explorer を開く操作は WinFileSystem へ渡す。メニューの描画と入力は、Hierarchy と同じ ImGui の `BeginPopupContextItem()` を使う。 [Hierarchy の右クリック処理](../../../Engine/Source/Editor/EditorWindows.cpp)
 
@@ -53,7 +55,7 @@ Explorer を開く操作は WinFileSystem へ渡す。メニューの描画と�
 
 `AssetBrowser` は選択した Asset を `AssetGuid`、フォルダを相対パスで保持する。`Select` では選択を強調し、`SemiSelect` では弱く強調する。`None` に遷移したら対象の選択と入力中の名前を解除する。 [EditorWindow とフォーカス遷移](../Editor.md#editorwindow-とフォーカス遷移)
 
-`F2` は Rename、`Delete` キーは Delete と同じ入口に渡す。Asset Browser が `Select` で、有効な選択対象があるときに受け付ける。名前の入力中は入力欄がキーを使う。編集可能な対象は Edit 中の `Assets` 配下の項目とする。ルートと `Builtin` は閲覧に使う。
+`Editor::CheckShortcutKey()` は Asset Browser が `Select` のとき、`F2` を Rename、`Delete` を Delete の操作へ配送する。各操作はコンテキストメニューと同じ入口で選択対象を照合する。名前の入力中は入力欄がキーを使う。編集可能な対象は Edit 中の `Assets` 配下の項目とする。ルートと `Builtin` は閲覧に使う。 [Editor のショートカット](../Editor.md#ショートカット)
 
 ## フォルダ作成・改名・移動
 
@@ -81,6 +83,8 @@ Asset タイルを、左のツリーのフォルダ行か右のフォルダタ�
 3. 削除した Asset の登録を AssetDB から外し、フォルダ一覧とグリッドを更新する。一部で失敗した場合も、削除された本体を確認してその登録を解除し、失敗した操作をログに記録する。
 
 `DeleteAssetItemCmd::CanUndo()` は `false` を返す。削除後も既存の Undo／Redo 履歴を維持する。開いている Scene を含む削除の可否は別途決める。 [Editor の編集コマンド](../Editor.md#編集コマンド) ・ [WinFileSystem のパス操作](../WinFileSystem.md#パス操作)
+
+登録を解除した Material の GUID は Editor の未保存集合から除く。Material Editor で開いていた対象なら表示も解除する。 [未保存の変更と保存](../Editor.md#未保存の変更と保存)
 
 ## ウィンドウ間の Asset ドロップ
 
