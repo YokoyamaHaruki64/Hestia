@@ -48,10 +48,16 @@ namespace Hestia
 
     struct PerFrameConstants
     {
-        Matrix4x4_SIMD viewMatrix;
-        Matrix4x4_SIMD projectionMatrix;
-        Vector3 cameraPosition;
-        float time; // 経過時間
+        float m_time;
+    };
+
+    enum class DX12View { Game, Scene };
+
+    struct CameraConstants
+    {
+        Matrix4x4_SIMD m_view = Matrix4x4_SIMD::Identity();
+        Matrix4x4_SIMD m_projection = Matrix4x4_SIMD::Identity();
+        Vector3 m_position{};
     };
 
     struct PerObjectConstants

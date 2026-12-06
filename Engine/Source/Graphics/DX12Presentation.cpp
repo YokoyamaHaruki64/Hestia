@@ -79,16 +79,17 @@ bool DX12Presentation::GetBackBuffers()
     return true;
 }
 
-bool DX12Presentation::CreateTargets(ID3D12Device* device, DX12Descriptors& descriptors, int width, int height)
+bool DX12Presentation::CreateTargets(ID3D12Device* device, DX12Descriptors& descriptors, DX12ViewTarget& target,
+    int width, int height)
 {
     // 確保に失敗したときに以前の描画先を使えるよう、資源を先に揃える
     const CD3DX12_HEAP_PROPERTIES heap(D3D12_HEAP_TYPE_DEFAULT);
     const auto colorDesc = CD3DX12_RESOURCE_DESC::Tex2D(DXGI_FORMAT_R8G8B8A8_UNORM, width, height,
         1, 1, 1, 0, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET);
     const CD3DX12_CLEAR_VALUE colorClear(colorDesc.Format, CLEAR_COLOR);
-    ComPtr<ID3D12Resource> sceneColor;
+    ComPtr<ID3D12Resource> color;
     const auto colorResult = device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &colorDesc,
-        D3D12_RESOURCE_STATE_RENDER_TARGET, &colorClear, IID_PPV_ARGS(sceneColor.GetAddressOf()));
+        D3D12_RESOURCE_STATE_RENDER_TARGET, &colorClear, IID_PPV_ARGS(color.GetAddressOf()));
     if (!CheckDX12Result(colorResult, L"Failed to create render target."))
         return false;
 
@@ -102,24 +103,31 @@ bool DX12Presentation::CreateTargets(ID3D12Device* device, DX12Descriptors& desc
         return false;
 
     // 既存のスロットに新しい資源を結び付ける
-    if (m_sceneColorRtv >= 0)
-    {
-        device->CreateRenderTargetView(sceneColor.Get(), nullptr, descriptors.GetRTVHandle(m_sceneColorRtv));
-        device->CreateDepthStencilView(depth.Get(), nullptr, descriptors.GetDSVHandle(m_depthDsv));
-    }
-    else if (!descriptors.CreateRenderTargetView(device, sceneColor.Get(), m_sceneColorRtv) ||
-        !descriptors.CreateDepthStencilView(device, depth.Get(), m_depthDsv))
+    if (target.m_rtv >= 0)
+        device->CreateRenderTargetView(color.Get(), nullptr, descriptors.GetRTVHandle(target.m_rtv));
+    else if (!descriptors.CreateRenderTargetView(device, color.Get(), target.m_rtv))
         return false;
-    m_sceneColor = std::move(sceneColor);
-    m_depth = std::move(depth);
+    if (target.m_dsv >= 0)
+        device->CreateDepthStencilView(depth.Get(), nullptr, descriptors.GetDSVHandle(target.m_dsv));
+    else if (!descriptors.CreateDepthStencilView(device, depth.Get(), target.m_dsv))
+        return false;
+    target.m_color = std::move(color);
+    target.m_depth = std::move(depth);
 
-    // ゲームの Viewport は SceneColor 全体を使い、余白は GameWindow で処理する
-    m_Viewport = { 0.0f, 0.0f, static_cast<float>(width), static_cast<float>(height), 0.0f, 1.0f };
-    m_ScissorRect = { 0, 0, width, height };
-#if HESTIA_EDITOR
-    m_sceneColorReadable = false;
-#endif
+    // 各ビューの描画範囲を新しい資源の寸法に合わせる
+    target.m_viewport = { 0.0f, 0.0f, static_cast<float>(width), static_cast<float>(height), 0.0f, 1.0f };
+    target.m_scissor = { 0, 0, width, height };
+    target.m_colorState = D3D12_RESOURCE_STATE_RENDER_TARGET;
     return true;
+}
+
+DX12ViewTarget& DX12Presentation::GetTarget([[maybe_unused]] DX12View view)
+{
+#if HESTIA_EDITOR
+    if (view == DX12View::Scene)
+        return m_sceneTarget;
+#endif
+    return m_gameTarget;
 }
 
 bool DX12Presentation::ResizeBackBuffers([[maybe_unused]] ID3D12Device* device,
@@ -141,32 +149,37 @@ bool DX12Presentation::ResizeBackBuffers([[maybe_unused]] ID3D12Device* device,
     return true;
 }
 
-void DX12Presentation::BeginDraw(ID3D12GraphicsCommandList* cmd, const DX12Descriptors& descriptors)
+void DX12Presentation::TransitionColor(ID3D12GraphicsCommandList* cmd, DX12ViewTarget& target,
+    D3D12_RESOURCE_STATES state)
 {
-#if HESTIA_EDITOR
-    // 直前のメインと切り離し先の参照が終わった後に、同じ Queue 上で SceneColor を描画先へ戻す
-    if (m_sceneColorReadable)
-    {
-        const auto barrier = CD3DX12_RESOURCE_BARRIER::Transition(GetSceneColor(),
-            D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET);
-        cmd->ResourceBarrier(1, &barrier);
-        m_sceneColorReadable = false;
-    }
-#endif
+    if (target.m_colorState == state)
+        return;
+
+    const auto barrier = CD3DX12_RESOURCE_BARRIER::Transition(target.m_color.Get(), target.m_colorState, state);
+    cmd->ResourceBarrier(1, &barrier);
+    target.m_colorState = state;
+}
+
+void DX12Presentation::BeginDraw(ID3D12GraphicsCommandList* cmd, const DX12Descriptors& descriptors,
+    DX12ViewTarget& target)
+{
+    // 直前の UI の参照が終わった後に、同じ Queue 上で描画先へ戻す
+    TransitionColor(cmd, target, D3D12_RESOURCE_STATE_RENDER_TARGET);
+
     // ViewportとScissorRectの設定
-    cmd->RSSetViewports(1, &m_Viewport);
-    cmd->RSSetScissorRects(1, &m_ScissorRect);
+    cmd->RSSetViewports(1, &target.m_viewport);
+    cmd->RSSetScissorRects(1, &target.m_scissor);
 
     // RenderTargetとDepthStencilの設定
-    const auto rtvHandle = descriptors.GetRTVHandle(m_sceneColorRtv);
-    const auto dsvHandle = descriptors.GetDSVHandle(m_depthDsv);
+    const auto rtvHandle = descriptors.GetRTVHandle(target.m_rtv);
+    const auto dsvHandle = descriptors.GetDSVHandle(target.m_dsv);
     cmd->OMSetRenderTargets(
         1, 
         &rtvHandle,
         FALSE, 
         &dsvHandle);
 
-    // 新しいフレームの SceneColor と Depth をクリアする
+    // このビューの Color と Depth をクリアする
     cmd->ClearRenderTargetView(rtvHandle, CLEAR_COLOR, 0, nullptr);
     cmd->ClearDepthStencilView(
         dsvHandle,
@@ -190,16 +203,13 @@ bool DX12Presentation::CreateBackBufferViews(ID3D12Device* device, DX12Descripto
 }
 
 void DX12Presentation::BeginEditorDraw(ID3D12GraphicsCommandList* cmd, const DX12Descriptors& descriptors,
-    bool drewScene, bool presentMain)
+    bool drewGame, bool drewScene, bool presentMain)
 {
-    // 今フレームの SceneColor をメインと切り離し先から参照できるようにする
+    // 描画済みの Color をメインと切り離し先から参照できるようにする
+    if (drewGame)
+        TransitionColor(cmd, m_gameTarget, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     if (drewScene)
-    {
-        const auto barrier = CD3DX12_RESOURCE_BARRIER::Transition(GetSceneColor(),
-            D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-        cmd->ResourceBarrier(1, &barrier);
-        m_sceneColorReadable = true;
-    }
+        TransitionColor(cmd, m_sceneTarget, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     if (!presentMain)
         return;
 
@@ -231,7 +241,7 @@ void DX12Presentation::RecordBackBufferCopy(ID3D12GraphicsCommandList* commandLi
     // 描画先から転送できる状態へ移し、コピー後は次の描画と Present に備えて戻す。
     std::array<D3D12_RESOURCE_BARRIER, 2> barriers{};
     barriers[0] = CD3DX12_RESOURCE_BARRIER::Transition(
-        m_sceneColor.Get(),
+        m_gameTarget.m_color.Get(),
         D3D12_RESOURCE_STATE_RENDER_TARGET,
         D3D12_RESOURCE_STATE_COPY_SOURCE);
     // BackBufferの状態をCOPY_DESTに変更
@@ -244,11 +254,11 @@ void DX12Presentation::RecordBackBufferCopy(ID3D12GraphicsCommandList* commandLi
 
     commandList->CopyResource(
         m_BackBuffers[backBufferIndex].Get(),
-        m_sceneColor.Get());
+        m_gameTarget.m_color.Get());
 
     // RTVの状態をRENDER_TARGETに戻す
     barriers[0] = CD3DX12_RESOURCE_BARRIER::Transition(
-        m_sceneColor.Get(),
+        m_gameTarget.m_color.Get(),
         D3D12_RESOURCE_STATE_COPY_SOURCE,
         D3D12_RESOURCE_STATE_RENDER_TARGET);
 
@@ -275,17 +285,14 @@ void DX12Presentation::Present()
 void DX12Presentation::Finalize()
 {
     // GPU 完了後に描画先を解放する。
-    m_sceneColor.Reset();
-    m_depth.Reset();
-    m_sceneColorRtv = -1;
-    m_depthDsv = -1;
+    m_gameTarget = {};
     for (auto& backBuffer : m_BackBuffers)
         backBuffer.Reset();
     m_SwapChain.Reset();
 #if HESTIA_EDITOR
     for (auto& index : m_backBufferRtvIndices)
         index = -1;
-    m_sceneColorReadable = false;
+    m_sceneTarget = {};
 #endif
     m_AllowTearing = false;
 }

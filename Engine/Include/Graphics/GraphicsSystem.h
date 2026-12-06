@@ -34,8 +34,8 @@ namespace Hestia
         /// @return 受付成功: true / 未初期化・容量超過・Mesh が null: false
         static bool Submit(RenderData renderData);
 
-        /// @brief 次の Render が使用する行ベクトル用 View を設定する
-        static void SetView(const Matrix4x4_SIMD& view);
+        /// @brief 次のゲーム描画が使用する View とカメラの World 位置を設定する
+        static void SetView(const Matrix4x4_SIMD& view, const Vector3& position);
 
         /// @brief 次の Render が使用する行ベクトル用 Projection を設定する
         static void SetProj(const Matrix4x4_SIMD& projection);
@@ -99,8 +99,7 @@ namespace Hestia
         inline static GraphicsSystem* s_instance = nullptr;
 
         std::vector<RenderData> m_renderQueue;
-        Matrix4x4_SIMD m_view = Matrix4x4_SIMD::Identity();
-        Matrix4x4_SIMD m_projection = Matrix4x4_SIMD::Identity();
+        CameraConstants m_gameCamera;
         Vector2 m_screenSize;
 
         std::unique_ptr<DX12Backend> m_DX12Backend;

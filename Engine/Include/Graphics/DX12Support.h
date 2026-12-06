@@ -21,7 +21,7 @@ namespace Hestia
     inline constexpr int DX12_MAX_MATERIAL_COUNT = 1 << 15;
 
     // 共通 Root Signature で使用する CBV と Descriptor Table の位置。
-    enum class DX12RootParameterIndex { PerFrameCBV, PerObjectCBV, PerMaterialCBV, PerSystemSRV, PerMaterialSRV, InstancesSRV };
+    enum class DX12RootParameterIndex { PerFrameCBV, PerObjectCBV, PerMaterialCBV, CameraCBV, PerSystemSRV, PerMaterialSRV, InstancesSRV };
 
     inline bool CheckDX12Result(HRESULT hr, const wchar_t* message)
     {

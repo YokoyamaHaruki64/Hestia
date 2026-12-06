@@ -18,10 +18,14 @@ struct PSInput_Sprite
 
 cbuffer PerFrameBuffer : register(b0)
 {
+    float time;
+};
+
+cbuffer CameraBuffer : register(b3)
+{
     float4x4 view;
     float4x4 proj;
     float3 cameraPos;
-    float time;
 };
 
 cbuffer PerObjectBuffer : register(b1)

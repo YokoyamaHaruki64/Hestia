@@ -36,11 +36,13 @@ namespace Hestia
         bool CreateVisibleHeaps(ID3D12Device* device, const DX12Descriptors& descriptors);
         bool CreateCommandLists(ID3D12Device* device);
         bool CreateConstants(ID3D12Device* device);
-        bool BeginDraw(DX12Device& device, DX12Presentation& presentation, const DX12Descriptors& descriptors,
-            const DX12Pipelines& pipelines, const Matrix4x4_SIMD& view, const Matrix4x4_SIMD& projection,
-            bool drawScene);
+        bool BeginDraw(DX12Device& device, const DX12Pipelines& pipelines,
+            const CameraConstants* gameCamera, const CameraConstants* sceneCamera);
+        /// @brief 指定ビューの記録前に、そのフレームへ書き込んだカメラ定数をバインドする
+        void BindCamera(DX12View view);
         bool EndDraw(DX12Device& device, DX12Presentation& presentation, const DX12Descriptors& descriptors,
-            bool presentMain, Editor* editor = nullptr, D3D12_GPU_DESCRIPTOR_HANDLE gameSrv = {});
+            bool presentMain, Editor* editor = nullptr, D3D12_GPU_DESCRIPTOR_HANDLE gameSrv = {},
+            D3D12_GPU_DESCRIPTOR_HANDLE sceneSrv = {});
         D3D12_GPU_VIRTUAL_ADDRESS UploadDrawData(ID3D12Device* device, std::span<const std::byte> bytes);
         void Finalize();
 

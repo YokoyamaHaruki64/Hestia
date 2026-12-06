@@ -74,14 +74,17 @@ namespace Hestia
         void OpenMaterial(AssetGuid guid);
         void Finalize();
         WindowMessageResult ProcessMessage(HWND window, UINT message, WPARAM wParam, LPARAM lParam);
-        /// @brief SceneColor の SRV を UI 用ヒープの同じスロットに設定する
+        /// @brief ビューの Color を UI 用ヒープに予約したスロットへ設定する
         /// @pre 書き換え時は Direct Queue が既存の SRV を使い終わっていること
-        D3D12_GPU_DESCRIPTOR_HANDLE SetGameTexture(ID3D12Device* device, ID3D12Resource* sceneColor);
+        D3D12_GPU_DESCRIPTOR_HANDLE SetViewTexture(ID3D12Device* device, DX12View view, ID3D12Resource* color);
         /// @brief パネルを構築し、コマンドリストがあればメインの DrawData を記録する
-        void Render(ID3D12GraphicsCommandList* commandList, D3D12_GPU_DESCRIPTOR_HANDLE gameSrv);
+        void Render(ID3D12GraphicsCommandList* commandList, D3D12_GPU_DESCRIPTOR_HANDLE gameSrv,
+            D3D12_GPU_DESCRIPTOR_HANDLE sceneSrv);
         void RenderPlatformWindows();
         bool HasVisiblePlatformWindow() const;
         bool IsGameDisplayed(bool presentMain) const;
+        /// @brief Scene の表示先が有効なとき、前フレームの描画要求を借用する
+        const SceneViewRequest* GetSceneView(bool presentMain) const;
         Vector2 GetGameScreenSize() const { return m_gameWindow.GetScreenSize(); }
 
         /// @brief パネルの読み取り終了後に操作を World へ反映する
@@ -109,6 +112,7 @@ namespace Hestia
         static void FreeSrv(ImGui_ImplDX12_InitInfo* info, D3D12_CPU_DESCRIPTOR_HANDLE cpu,
             D3D12_GPU_DESCRIPTOR_HANDLE gpu);
         void UpdateWindowFocus();
+        bool IsViewportDisplayed(unsigned int viewportId, bool presentMain) const;
         void CheckShortcutKey();
         void DrawToolbar();
         bool CanEditScene() const noexcept;
@@ -136,6 +140,7 @@ namespace Hestia
         HierarchyWindow m_hierarchy;
         InspectorWindow m_inspector;
         GameWindow m_gameWindow;
+        SceneWindow m_sceneWindow;
         PerformanceWindow m_performance;
         ImTextureData m_assetBrowserIcons;
         AssetBrowser m_assetBrowser;

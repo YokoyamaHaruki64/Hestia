@@ -38,11 +38,12 @@ bool DX12Backend::Initialize(HWND hWnd, int width, int height, [[maybe_unused]] 
 
     // Device と Queue を先に作り、描画先と Descriptor が同じ Device を使う
     ComPtr<IDXGIFactory7> factory;
+    auto& gameTarget = m_presentation.GetTarget(DX12View::Game);
     if (!m_device.CreateDevice(factory) || !m_device.CreateQueue() ||
         !m_presentation.CreateSwapChain(factory.Get(), m_device.GetQueue(), hWnd, width, height) ||
         !m_descriptors.Initialize(m_device.GetDevice()) ||
         !m_frames.CreateVisibleHeaps(m_device.GetDevice(), m_descriptors) ||
-        !m_presentation.CreateTargets(m_device.GetDevice(), m_descriptors, screenSize.cx, screenSize.cy))
+        !m_presentation.CreateTargets(m_device.GetDevice(), m_descriptors, gameTarget, screenSize.cx, screenSize.cy))
         return false;
 
     // 転送と描画でフェンスを共用する。白 Texture は公開 Upload API を有効化する前に用意する。
@@ -65,7 +66,7 @@ bool DX12Backend::Initialize(HWND hWnd, int width, int height, [[maybe_unused]] 
                 DXGI_FORMAT_R8G8B8A8_UNORM, DX12_FRAME_COUNT))
             return false;
         m_editor = editor;
-        m_gameSrv = m_editor->SetGameTexture(m_device.GetDevice(), m_presentation.GetSceneColor());
+        m_gameSrv = m_editor->SetViewTexture(m_device.GetDevice(), DX12View::Game, gameTarget.m_color.Get());
     }
 #endif
 
@@ -88,6 +89,7 @@ void DX12Backend::Finalize()
         m_editor->Finalize();
         m_editor = nullptr;
         m_gameSrv = {};
+        m_sceneSrv = {};
     }
 #endif
 
@@ -113,14 +115,15 @@ bool DX12Backend::ResizeScreen(int width, int height)
 {
     // メインと切り離し先の両方が、既存の描画先と Descriptor を使い終わるまで待つ
     auto* device = m_device.GetDevice();
+    auto& target = m_presentation.GetTarget(DX12View::Game);
     if (!m_IsInitialized || !m_device.WaitForGPU() ||
-        !m_presentation.CreateTargets(device, m_descriptors, width, height))
+        !m_presentation.CreateTargets(device, m_descriptors, target, width, height))
         return false;
 
 #if HESTIA_EDITOR
     if (m_editor)
     {
-        m_gameSrv = m_editor->SetGameTexture(device, m_presentation.GetSceneColor());
+        m_gameSrv = m_editor->SetViewTexture(device, DX12View::Game, target.m_color.Get());
         return true;
     }
 #endif
@@ -136,21 +139,24 @@ bool DX12Backend::ResizeScreen(int width, int height)
 }
 
 bool DX12Backend::BeginDraw(std::vector<RenderData>& renderData, const Matrix4x4_SIMD& view,
-    const Matrix4x4_SIMD& projection)
+    const Matrix4x4_SIMD& projection, const Vector3& position)
 {
     if (!m_IsInitialized || renderData.size() > MAX_DRAW_COUNT)
         return false;
 
-    // メインの Present と Scene 描画は、切り離した GameWindow の表示先に応じて決める
+    // メインの Present と各ビューの描画は、それぞれの表示先の状態で決める
     RECT client{};
     m_presentMain = !IsIconic(m_window) && GetClientRect(m_window, &client) &&
         client.right > 0 && client.bottom > 0;
-    m_drawScene = m_presentMain;
+    m_drawGame = m_presentMain;
+    const CameraConstants* sceneCamera = nullptr;
 #if HESTIA_EDITOR
+    m_drawScene = false;
     if (m_editor)
     {
-        m_drawScene = m_editor->IsGameDisplayed(m_presentMain);
-        if (!m_presentMain && !m_drawScene && !m_editor->HasVisiblePlatformWindow())
+        m_drawGame = m_editor->IsGameDisplayed(m_presentMain);
+        const auto* scene = m_editor->GetSceneView(m_presentMain);
+        if (!m_presentMain && !m_drawGame && !scene && !m_editor->HasVisiblePlatformWindow())
             return false;
 
         // Editor のメインの BackBuffer は GameWindow の寸法から独立している
@@ -164,17 +170,37 @@ bool DX12Backend::BeginDraw(std::vector<RenderData>& renderData, const Matrix4x4
             }
             m_clientSize = { client.right, client.bottom };
         }
+
+        if (scene)
+        {
+            // Scene の投影と描画先は同じ要求寸法を使う
+            auto& target = m_presentation.GetTarget(DX12View::Scene);
+            if (target.m_viewport.Width != scene->m_size.x || target.m_viewport.Height != scene->m_size.y)
+            {
+                auto* device = m_device.GetDevice();
+                if ((!target.m_color || m_device.WaitForGPU()) &&
+                    m_presentation.CreateTargets(device, m_descriptors, target,
+                        static_cast<int>(scene->m_size.x), static_cast<int>(scene->m_size.y)))
+                    m_sceneSrv = m_editor->SetViewTexture(device, DX12View::Scene, target.m_color.Get());
+            }
+
+            // リサイズに失敗した場合は、ほかの描画を続けて次のフレームで再試行する
+            m_drawScene = target.m_viewport.Width == scene->m_size.x && target.m_viewport.Height == scene->m_size.y;
+            if (m_drawScene)
+                sceneCamera = &scene->m_camera;
+        }
     }
     else
 #endif
     if (!m_presentMain)
         return false;
 
-    if (!m_frames.BeginDraw(m_device, m_presentation, m_descriptors, m_pipelines, view, projection, m_drawScene))
+    const CameraConstants gameCamera{ view, projection, position };
+    if (!m_frames.BeginDraw(m_device, m_pipelines, m_drawGame ? &gameCamera : nullptr, sceneCamera))
         return false;
 
-    // 表示先のないゲーム描画の提出はそのフレームで破棄する
-    if (m_drawScene)
+    // 表示先があるビューで描画提出を共有する
+    if (m_drawGame || sceneCamera)
         m_submissions.swap(renderData);
     else
         renderData.clear();
@@ -183,15 +209,32 @@ bool DX12Backend::BeginDraw(std::vector<RenderData>& renderData, const Matrix4x4
 
 void DX12Backend::Draw()
 {
-    if (!m_drawScene)
+    if (!m_drawGame
+#if HESTIA_EDITOR
+        && !m_drawScene
+#endif
+        )
         return;
 
     HESTIA_PROFILE_SCOPE(Profiler::Section::DrawCPU);
-    // 同じ提出列をBuildとRecordで参照し、Sortで記録順とバッチを確定
+    // ビュー共通の記録順とバッチを確定する
     IRenderPass& pass = m_forwardPass;
     pass.Build(m_submissions, m_resources);
     pass.Sort();
-    pass.Record(m_submissions, { m_device.GetDevice(), m_frames, m_resources, m_descriptors, m_pipelines });
+    if (m_drawGame)
+        RecordView(DX12View::Game);
+#if HESTIA_EDITOR
+    if (m_drawScene)
+        RecordView(DX12View::Scene);
+#endif
+}
+
+void DX12Backend::RecordView(DX12View view)
+{
+    // 描画先とカメラを切り替え、確定済みの Forward Pass を同じコマンドリストに記録する
+    m_presentation.BeginDraw(m_frames.GetCommandList(), m_descriptors, m_presentation.GetTarget(view));
+    m_frames.BindCamera(view);
+    m_forwardPass.Record(m_submissions, { m_device.GetDevice(), m_frames, m_resources, m_descriptors, m_pipelines });
 }
 
 void DX12Backend::EndDraw()
@@ -201,7 +244,8 @@ void DX12Backend::EndDraw()
     m_submissions.clear();
 #if HESTIA_EDITOR
     const bool submitted = m_frames.EndDraw(m_device, m_presentation, m_descriptors,
-        m_presentMain, m_editor, m_drawScene ? m_gameSrv : D3D12_GPU_DESCRIPTOR_HANDLE{});
+        m_presentMain, m_editor, m_drawGame ? m_gameSrv : D3D12_GPU_DESCRIPTOR_HANDLE{},
+        m_drawScene ? m_sceneSrv : D3D12_GPU_DESCRIPTOR_HANDLE{});
 #else
     const bool submitted = m_frames.EndDraw(m_device, m_presentation, m_descriptors, m_presentMain);
 #endif

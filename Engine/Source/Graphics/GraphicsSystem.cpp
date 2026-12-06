@@ -48,8 +48,8 @@ namespace Hestia
 #endif
 
         // 既存の正射影生成を使い、初期値を作るときだけSIMD版へ変換する
-        m_view = Matrix4x4_SIMD::Identity();
-        m_projection = Matrix4x4_SIMD::Load(Matrix4x4::OrthographicLH(
+        m_gameCamera = {};
+        m_gameCamera.m_projection = Matrix4x4_SIMD::Load(Matrix4x4::OrthographicLH(
             m_screenSize.x, m_screenSize.y, 0.1f, 100.0f));
 
         m_renderQueue.reserve(DX12Backend::MAX_DRAW_COUNT);
@@ -82,21 +82,24 @@ namespace Hestia
         return true;
     }
 
-    void GraphicsSystem::SetView(const Matrix4x4_SIMD& view)
+    void GraphicsSystem::SetView(const Matrix4x4_SIMD& view, const Vector3& position)
     {
         if (s_instance)
-            s_instance->m_view = view;
+        {
+            s_instance->m_gameCamera.m_view = view;
+            s_instance->m_gameCamera.m_position = position;
+        }
     }
 
     void GraphicsSystem::SetProj(const Matrix4x4_SIMD& projection)
     {
         if (s_instance)
-            s_instance->m_projection = projection;
+            s_instance->m_gameCamera.m_projection = projection;
     }
 
     Matrix4x4_SIMD GraphicsSystem::GetView()
     {
-        return s_instance ? s_instance->m_view : Matrix4x4_SIMD::Identity();
+        return s_instance ? s_instance->m_gameCamera.m_view : Matrix4x4_SIMD::Identity();
     }
 
     Matrix4x4_SIMD GraphicsSystem::GetProjection()
@@ -105,7 +108,7 @@ namespace Hestia
             return Matrix4x4_SIMD::Identity();
 
         // カメラの縦の倍率と奥行きを保ち、クリップ空間の X だけ描画サイズに合わせる
-        auto projection = s_instance->m_projection;
+        auto projection = s_instance->m_gameCamera.m_projection;
         const float xScale = projection.At(0);
         const float yScale = projection.At(5);
         if (xScale != 0.0f && yScale != 0.0f)
@@ -165,7 +168,7 @@ namespace Hestia
 
         m_DX12Backend->Update();
 
-        if (!m_DX12Backend->BeginDraw(m_renderQueue, m_view, GetProjection()))
+        if (!m_DX12Backend->BeginDraw(m_renderQueue, m_gameCamera.m_view, GetProjection(), m_gameCamera.m_position))
         {
             // 最小化などで描画を見送ったフレームの提出を持ち越さない
             m_renderQueue.clear();

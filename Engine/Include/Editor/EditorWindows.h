@@ -23,6 +23,8 @@
 #include "Editor/EditorCommands.h"
 #include "Editor/EditorWindow.h"
 #include "Editor/Profiler.h"
+#include "Graphics/DX12Object.h"
+#include "Utility/Include/Math/Quaternion.h"
 #include "Utility/Include/Math/Vector2.h"
 
 namespace Hestia
@@ -44,6 +46,33 @@ namespace Hestia
     private:
         Vector2 m_screenSize{ 1600.0f, 900.0f };
         unsigned int m_viewportId = 0;
+    };
+
+    /// @brief SceneWindow が次の描画へ渡すサイズ、表示先、カメラ定数
+    struct SceneViewRequest
+    {
+        Vector2 m_size;
+        unsigned int m_viewportId;
+        CameraConstants m_camera;
+    };
+
+    /// @brief Editor 専用のカメラから現在の World を表示する
+    class SceneWindow : public EditorWindow
+    {
+    public:
+        SceneWindow() : EditorWindow(EditorWindowKind::Scene, "Scene") {}
+        /// @brief Scene を表示し、入力を次の描画要求に反映する
+        void Draw(std::uint64_t textureId);
+        const std::optional<SceneViewRequest>& GetRequest() const noexcept { return m_request; }
+        bool HasCameraInput() const noexcept { return m_dragButton != -1; }
+
+    private:
+        void UpdateCamera(bool hovered);
+
+        Vector3 m_position{ 440.0f, 275.0f, -820.0f };
+        Quaternion m_rotation = Quaternion::LookRotation(-m_position);
+        std::optional<SceneViewRequest> m_request;
+        int m_dragButton = -1;
     };
 
     /// @brief 現在の Scene にある Entity の親子関係を表示する

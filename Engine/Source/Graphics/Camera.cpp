@@ -37,7 +37,7 @@ namespace Hestia
             // このフレームの描画で使用する行列を設定する
             auto& camera = cameras[index];
             camera.m_view = Matrix4x4_SIMD::LookToLH(eye, forward, up);
-            GraphicsSystem::SetView(camera.m_view);
+            GraphicsSystem::SetView(camera.m_view, Vector3(world[3][0], world[3][1], world[3][2]));
             GraphicsSystem::SetProj(camera.m_proj);
         }
     }

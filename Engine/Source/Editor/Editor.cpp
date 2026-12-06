@@ -126,8 +126,9 @@ namespace Hestia
             return false;
         }
         m_srvStride = device->GetDescriptorHandleIncrementSize(heapDesc.Type);
-        // ヒープの先頭は GameWindow の SRV に予約する
-        m_srvUsed.front() = true;
+        // ヒープの先頭は Game と Scene の各 SRV に予約する
+        m_srvUsed[static_cast<std::size_t>(DX12View::Game)] = true;
+        m_srvUsed[static_cast<std::size_t>(DX12View::Scene)] = true;
 
         // メインの HWND に Win32 バックエンドを結び、外部ウィンドウの管理も委ねる
         IMGUI_CHECKVERSION();
@@ -421,6 +422,7 @@ namespace Hestia
         m_srvHeap.Reset();
         m_srvUsed.fill(false);
         m_gameWindow = {};
+        m_sceneWindow = {};
     }
 
     WindowMessageResult Editor::ProcessMessage(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
@@ -460,11 +462,11 @@ namespace Hestia
         return { result != 0, result };
     }
 
-    D3D12_GPU_DESCRIPTOR_HANDLE Editor::SetGameTexture(ID3D12Device* device, ID3D12Resource* sceneColor)
+    D3D12_GPU_DESCRIPTOR_HANDLE Editor::SetViewTexture(ID3D12Device* device, DX12View kind, ID3D12Resource* color)
     {
-        // 合成済みの SceneColor は、ImGui のブレンドでも不透明なゲーム映像として表示する
+        // 描画済み Color は ImGui 上で不透明な映像として表示する
         D3D12_SHADER_RESOURCE_VIEW_DESC view{};
-        view.Format = sceneColor->GetDesc().Format;
+        view.Format = color->GetDesc().Format;
         view.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
         view.Shader4ComponentMapping = D3D12_ENCODE_SHADER_4_COMPONENT_MAPPING(
             D3D12_SHADER_COMPONENT_MAPPING_FROM_MEMORY_COMPONENT_0,
@@ -472,11 +474,17 @@ namespace Hestia
             D3D12_SHADER_COMPONENT_MAPPING_FROM_MEMORY_COMPONENT_2,
             D3D12_SHADER_COMPONENT_MAPPING_FORCE_VALUE_1);
         view.Texture2D.MipLevels = 1;
-        device->CreateShaderResourceView(sceneColor, &view, m_srvHeap->GetCPUDescriptorHandleForHeapStart());
-        return m_srvHeap->GetGPUDescriptorHandleForHeapStart();
+        const auto offset = static_cast<SIZE_T>(kind) * m_srvStride;
+        auto cpu = m_srvHeap->GetCPUDescriptorHandleForHeapStart();
+        auto gpu = m_srvHeap->GetGPUDescriptorHandleForHeapStart();
+        cpu.ptr += offset;
+        gpu.ptr += offset;
+        device->CreateShaderResourceView(color, &view, cpu);
+        return gpu;
     }
 
-    void Editor::Render(ID3D12GraphicsCommandList* commandList, D3D12_GPU_DESCRIPTOR_HANDLE gameSrv)
+    void Editor::Render(ID3D12GraphicsCommandList* commandList, D3D12_GPU_DESCRIPTOR_HANDLE gameSrv,
+        D3D12_GPU_DESCRIPTOR_HANDLE sceneSrv)
     {
         // 主画面と切り離し先の DrawData を作る。グラフは確定済みのフレームを参照する
         ImGui_ImplDX12_NewFrame();
@@ -496,6 +504,8 @@ namespace Hestia
         }
         ImGui::SetNextWindowDockID(gameDock, ImGuiCond_FirstUseEver);
         m_gameWindow.Draw(gameSrv.ptr);
+        ImGui::SetNextWindowDockID(gameDock, ImGuiCond_FirstUseEver);
+        m_sceneWindow.Draw(sceneSrv.ptr);
         if (m_fileMenuDatabase)
         {
             if (browserDock)
@@ -517,7 +527,8 @@ namespace Hestia
 
         // メッセージ配送とゲームの更新に、今フレームの入力所有を引き継ぐ
         const auto& io = ImGui::GetIO();
-        InputSystem::SetEditorCapture(io.WantCaptureMouse, io.WantCaptureKeyboard);
+        const bool sceneInput = m_sceneWindow.HasCameraInput();
+        InputSystem::SetEditorCapture(io.WantCaptureMouse || sceneInput, io.WantCaptureKeyboard || sceneInput);
 
         // メインが最小化されていても、外部 Viewport 用の DrawData は上で構築する
         if (!commandList)
@@ -652,8 +663,19 @@ namespace Hestia
 
     bool Editor::IsGameDisplayed(bool presentMain) const
     {
+        return IsViewportDisplayed(m_gameWindow.GetViewportId(), presentMain);
+    }
+
+    const SceneViewRequest* Editor::GetSceneView(bool presentMain) const
+    {
+        const auto& request = m_sceneWindow.GetRequest();
+        return request && IsViewportDisplayed(request->m_viewportId, presentMain) ? &*request : nullptr;
+    }
+
+    bool Editor::IsViewportDisplayed(unsigned int viewportId, bool presentMain) const
+    {
         // 切り離しと再ドックで Viewport の寿命が変わるため、ID で引き直す
-        const auto* viewport = ImGui::FindViewportByID(m_gameWindow.GetViewportId());
+        const auto* viewport = ImGui::FindViewportByID(viewportId);
         if (!viewport)
             return false;
         if (viewport == ImGui::GetMainViewport())
@@ -748,7 +770,7 @@ namespace Hestia
             return;
 
         // 同じパネルの子領域へ移った場合は、対象と準選択をそのまま使う
-        EditorWindow* windows[] = { &m_gameWindow, &m_hierarchy, &m_inspector, &m_assetBrowser, &m_performance,
+        EditorWindow* windows[] = { &m_gameWindow, &m_sceneWindow, &m_hierarchy, &m_inspector, &m_assetBrowser, &m_performance,
             &m_materialEditor };
         const auto found = std::ranges::find_if(windows, &EditorWindow::HasFocus);
         auto* next = found != std::end(windows) ? *found : nullptr;

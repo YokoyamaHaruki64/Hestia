@@ -22,6 +22,7 @@ CPU Asset のアドレスは所有側から解放されるまで安定する。M
 - 共通 CBuffer の Offset、サイズ、行列の格納順、Texture の Slot は Reflection に従う。同じ Property を複数の Stage や Pass が使うときは、配置が一致することをロード時に確認する。
 - Shader の付け替えでは同名・同型の値を引き継ぎ、それ以外は新しい Shader の既定値を使う。
 - CPU の行列は行優先、変換は行ベクトル規約とする。HLSL の通常のコンパイルは `-Zpr` で行優先配置に揃え、式は `mul(v, M)` と書く。列優先が指定された場合は CBuffer へ詰める段階で Reflection に合わせる。
+- 共通 HLSL は `PerFrameBuffer`（`b0`）から時刻、`CameraBuffer`（`b3`）からカメラ定数を読む。 [カメラ定数と Shader の接続](RenderPass.md#カメラ定数と-shader-の接続)
 
 ## .matsh の読み込み
 
