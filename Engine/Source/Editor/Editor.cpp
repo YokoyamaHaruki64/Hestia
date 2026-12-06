@@ -14,6 +14,7 @@
 #include "Editor/Editor.h"
 
 #include <algorithm>
+#include <commctrl.h>
 #include <cstring>
 #include <exception>
 #include <shellapi.h>
@@ -38,6 +39,9 @@
 #include "Utility/Include/StringUtils.h"
 #include "Utility/Include/WinFileSystem.h"
 
+#pragma comment(lib, "Comctl32.lib")
+#pragma comment(linker, "\"/manifestdependency:type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'\"")
+
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(
     HWND window, UINT message, WPARAM wParam, LPARAM lParam);
 
@@ -60,6 +64,33 @@ namespace Hestia
             { ANY_WINDOW, EditorWindowKind::Inspector, EditorWindowState::SemiSelect },
             { ANY_WINDOW, ANY_WINDOW, EditorWindowState::None },
         };
+
+        int ConfirmUnsavedChanges(HWND parent, const wchar_t* title, const wchar_t* question)
+        {
+            // 保存・破棄・中止をボタン名で示し、既定は Cancel にする
+            const TASKDIALOG_BUTTON buttons[] = {
+                { IDYES, L"Save" },
+                { IDNO, L"Don't Save" },
+                { IDCANCEL, L"Cancel" },
+            };
+            TASKDIALOGCONFIG dialog{};
+            dialog.cbSize = sizeof(dialog);
+            dialog.hwndParent = parent;
+            dialog.pszWindowTitle = title;
+            dialog.pszMainInstruction = question;
+            dialog.pszMainIcon = TD_WARNING_ICON;
+            dialog.cButtons = ARRAYSIZE(buttons);
+            dialog.pButtons = buttons;
+            dialog.nDefaultButton = IDCANCEL;
+
+            int answer = IDCANCEL;
+            if (FAILED(TaskDialogIndirect(&dialog, &answer, nullptr, nullptr)))
+            {
+                Logger::Error("Could not show the unsaved changes dialog");
+                return IDCANCEL;
+            }
+            return answer;
+        }
 
         std::string SelectAssetFile(WinFileSystem::DialogMode mode, const std::filesystem::path& root,
             std::span<const wchar_t* const> extensions)
@@ -323,9 +354,9 @@ namespace Hestia
         {
             if (m_sceneDirty || !m_unsavedAssets.empty())
             {
-                const auto answer = MessageBoxW(m_window, L"Save changes before closing the Editor?",
-                    L"Unsaved Changes", MB_YESNOCANCEL | MB_ICONWARNING | MB_DEFBUTTON3);
-                if (answer == IDCANCEL || answer == 0)
+                const auto answer = ConfirmUnsavedChanges(m_window, L"Unsaved Changes",
+                    L"Save changes before closing the Editor?");
+                if (answer == IDCANCEL)
                     return false;
                 if (answer == IDYES)
                 {
@@ -342,9 +373,9 @@ namespace Hestia
 
         if (m_sceneDirty)
         {
-            const auto answer = MessageBoxW(m_window, L"Save changes to the current Scene before opening another?",
-                L"Unsaved Scene", MB_YESNOCANCEL | MB_ICONWARNING | MB_DEFBUTTON3);
-            if (answer == IDCANCEL || answer == 0 || (answer == IDYES && !SaveScene()))
+            const auto answer = ConfirmUnsavedChanges(m_window, L"Unsaved Scene",
+                L"Save changes to the current Scene before opening another?");
+            if (answer == IDCANCEL || (answer == IDYES && !SaveScene()))
                 return false;
         }
         return SceneSystem::LoadScene(open);
