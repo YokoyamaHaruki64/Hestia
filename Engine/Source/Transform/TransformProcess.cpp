@@ -13,6 +13,7 @@
 #include "pch.h"
 #include "Transform/TransformProcess.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <limits>
@@ -69,6 +70,158 @@ namespace Hestia
         // 操作のたびにHandleを引き直し、破棄予約済みのEntityを除く
         Entity* entity = system->m_world.GetEntity(handle);
         return entity != nullptr && !entity->IsDestroy() ? &system->m_world : nullptr;
+    }
+
+    EntityHandle TransformProcess::GetParent(EntityHandle entity)
+    {
+        auto* world = Resolve(entity);
+        return world != nullptr ? GetParent(*world, entity) : EntityHandle{};
+    }
+
+    EntityHandle TransformProcess::GetParent(ECSWorld& world, EntityHandle entity)
+    {
+        return world.GetComponent<const TransformHierarchy>(entity)->m_parent;
+    }
+
+    std::span<const EntityHandle> TransformProcess::GetChildren(EntityHandle entity)
+    {
+        auto* world = Resolve(entity);
+        if (world == nullptr)
+            return {};
+        return world->GetComponent<const TransformHierarchy>(entity)->m_children;
+    }
+
+    std::vector<EntityHandle> TransformProcess::GetAllHierarchy(EntityHandle root)
+    {
+        return GetAllHierarchy(std::span{ &root, 1 });
+    }
+
+    std::vector<EntityHandle> TransformProcess::GetAllHierarchy(std::span<const EntityHandle> roots)
+    {
+        auto* system = ECSSystem::s_instance;
+        if (system == nullptr || !system->m_isInitialized)
+            return {};
+        auto& world = system->m_world;
+
+        // PrefabのUndo/Redoで旧Handleと対応付けられるよう、登録順で幅優先に辿る
+        std::vector<EntityHandle> entities;
+        const auto appendLive = [&](EntityHandle handle)
+        {
+            const auto* entity = world.GetEntity(handle);
+            if (entity != nullptr && !entity->IsDestroy())
+                entities.push_back(handle);
+        };
+        for (const auto root : roots)
+            appendLive(root);
+        for (std::size_t index = 0; index < entities.size(); ++index)
+        {
+            const auto* hierarchy = world.GetComponent<const TransformHierarchy>(entities[index]);
+            for (const auto child : hierarchy->m_children)
+                appendLive(child);
+        }
+        return entities;
+    }
+
+    void TransformProcess::CollectRoots(std::vector<EntityHandle>& roots, std::vector<EntityHandle>* entities)
+    {
+        const auto* registry = ECSSystem::GetRegistry();
+        if (registry == nullptr)
+            return;
+
+        // Chunkの列を直接読み、Scene保存に必要な全Handleも同じ走査で集める
+        const std::array required{ *registry->GetId<TransformHierarchy>() };
+        for (const auto* archetype : ECSSystem::QueryArchetypes(required))
+        {
+            const auto column = archetype->FindColumn(required.front());
+            for (std::size_t index = 0; index < archetype->GetChunkCount(); ++index)
+            {
+                const auto& chunk = archetype->GetChunk(index);
+                const auto rows = chunk.GetEntities();
+                for (std::size_t row = 0; row < rows.size(); ++row)
+                {
+                    if (rows[row].IsDestroy())
+                        continue;
+                    const auto handle = rows[row].GetHandle();
+                    const auto* hierarchy = static_cast<const TransformHierarchy*>(chunk.GetElement(column, row));
+                    if (!hierarchy->m_parent.IsValid())
+                        roots.push_back(handle);
+                    if (entities != nullptr)
+                        entities->push_back(handle);
+                }
+            }
+        }
+    }
+
+    void TransformProcess::UnlinkFromParent(ECSWorld& world, EntityHandle entity, EntityHandle parent)
+    {
+        auto* hierarchy = world.GetComponent<TransformHierarchy>(parent);
+        if (hierarchy != nullptr)
+            std::erase(hierarchy->m_children, entity);
+    }
+
+    void TransformProcess::UnlinkDestroyed(ECSWorld& world, std::span<const EntityHandle> entities)
+    {
+        // 破棄予定の親子も参照できる間に、Handleを親の子一覧から外す
+        for (const auto entity : entities)
+        {
+            const auto* hierarchy = world.GetComponent<const TransformHierarchy>(entity);
+            if (hierarchy != nullptr && hierarchy->m_parent.IsValid())
+                UnlinkFromParent(world, entity, hierarchy->m_parent);
+        }
+    }
+
+    bool TransformProcess::SetParent(EntityHandle entity, EntityHandle parent, ParentMode mode)
+    {
+        // 自身と新しい親の生存状態を確認する。空の親は解除として扱う
+        auto* world = Resolve(entity);
+        if (world == nullptr)
+        {
+            Logger::Error("Transform Set requires a live Entity");
+            return false;
+        }
+        if ((mode != ParentMode::KeepWorld && mode != ParentMode::KeepLocal) ||
+            (parent != EntityHandle{} && Resolve(parent) != world))
+        {
+            Logger::Error("Transform received an invalid parent or ParentMode");
+            return false;
+        }
+
+        // 新しい親から祖先を辿り、自身を見つけた場合は循環になるため拒否する
+        for (auto ancestor = parent; ancestor.IsValid(); ancestor = GetParent(*world, ancestor))
+        {
+            if (ancestor == entity)
+            {
+                Logger::Error("Transform parent would form a cycle");
+                return false;
+            }
+        }
+
+        auto& hierarchy = *world->GetComponent<TransformHierarchy>(entity);
+        if (hierarchy.m_parent == parent)
+            return true;
+
+        // 変更前に子一覧の容量を確保し、KeepWorldの逆算も旧階層のまま行う
+        auto* newParent = parent.IsValid() ? world->GetComponent<TransformHierarchy>(parent) : nullptr;
+        if (newParent != nullptr)
+            newParent->m_children.reserve(newParent->m_children.size() + 1);
+        auto& transform = *world->GetComponent<Transform>(entity);
+        if (mode == ParentMode::KeepWorld)
+        {
+            const auto& oldWorld = EnsureWorld(*world, entity);
+            const Vector3 position{ oldWorld[3][0], oldWorld[3][1], oldWorld[3][2] };
+            if (!WriteWorld(*world, parent, transform, hierarchy, position, WorldRotation(*world, entity),
+                WorldScale(*world, entity)))
+                return false;
+        }
+
+        // リンクを更新し、新しい親でWorldを再計算するよう子孫まで無効化する
+        if (hierarchy.m_parent.IsValid())
+            UnlinkFromParent(*world, entity, hierarchy.m_parent);
+        if (newParent != nullptr)
+            newParent->m_children.push_back(entity);
+        hierarchy.m_parent = parent;
+        MarkWorldDirty(*world, transform, hierarchy);
+        return true;
     }
 
     void TransformProcess::MarkWorldDirty(ECSWorld& world, Transform& transform,

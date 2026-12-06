@@ -147,7 +147,8 @@ namespace Hestia
         static bool ClearSceneEntities(void* context, void (*clearScripts)(void*));
         /// @brief 全ルートを展開し、新しいHandleとScript型の対応を返す。
         static bool InstantiateScene(std::span<const SerializedEntity> roots,
-            std::vector<SceneScriptAttachment>& scripts);
+            std::vector<SceneScriptAttachment>& scripts, std::span<const EntityHandle> parents = {},
+            InstantiatedEntityHierarchies* result = nullptr);
 
         /// @brief YAML入出力で参照する登録情報を借用する。ECS未初期化時はnullptr
         static const ComponentRegistry* GetRegistry() noexcept;
@@ -224,7 +225,8 @@ namespace Hestia
             const Vector3* position, const Quaternion* rotation, const Vector3* scale);
         EntityHandle InstantiateNode(const SerializedEntity& source, EntityHandle parent,
             const Vector3* position = nullptr, const Quaternion* rotation = nullptr, const Vector3* scale = nullptr,
-            std::vector<SceneScriptAttachment>* sceneScripts = nullptr);
+            std::vector<SceneScriptAttachment>* sceneScripts = nullptr,
+            std::vector<EntityHandle>* entities = nullptr);
         EntityHandle FailPrefabNode(EntityHandle handle, std::string_view reason);
         /// @brief Initialize中に標準Componentを登録してWorldを初期化する
         bool RegisterECS();

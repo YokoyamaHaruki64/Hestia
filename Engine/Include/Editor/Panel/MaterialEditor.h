@@ -17,7 +17,7 @@
 #include <optional>
 
 #include "API/AssetTypes.h"
-#include "Editor/EditorWindow.h"
+#include "Editor/Panel/EditorWindow.h"
 
 namespace Hestia
 {

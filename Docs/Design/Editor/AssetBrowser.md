@@ -49,7 +49,7 @@ AssetDB の登録情報を読み取り専用で列挙し、`AssetInfo::m_builtin
 | 種別操作 | Open Scene | Edit 中に Scene を開く。未保存の確認は File メニューから開く場合と同じ処理を使う。 [Editor の保存](../Editor.md#未保存の変更と保存) |
 | 種別操作 | Edit Material | ダブルクリックと同じ入口で Material Editor を開く。 [Material Editor の開き方](MaterialEditor.md#開き方とフォーカス) |
 
-Explorer を開く操作は WinFileSystem へ渡す。メニューの描画と入力は、Hierarchy と同じ ImGui の `BeginPopupContextItem()` を使う。 [Hierarchy の右クリック処理](../../../Engine/Source/Editor/EditorWindows.cpp)
+Explorer を開く操作は WinFileSystem へ渡す。メニューの描画と入力は、Hierarchy と同じ ImGui の `BeginPopupContextItem()` を使う。 [Hierarchy の右クリック処理](../../../Engine/Source/Editor/Panel/HierarchyWindow.cpp)
 
 ## 対象の選択とショートカット
 

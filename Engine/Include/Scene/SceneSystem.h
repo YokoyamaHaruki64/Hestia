@@ -13,6 +13,8 @@
 #ifndef _SCENE_SYSTEM_H_
 #define _SCENE_SYSTEM_H_
 
+#include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -22,6 +24,7 @@ namespace Hestia
 {
     class AssetDB;
     struct GameRuntimeAPI;
+    struct SceneScriptAttachment;
 
     /// @brief 同一World上で現在のSceneと保留要求を管理する。
     class SceneSystem
@@ -56,9 +59,22 @@ namespace Hestia
         /// @brief 対象 Entity に保存されている未登録 Script の GUID を返す。
         static std::vector<AssetGuid> GetMissingScriptGuids(EntityHandle entity);
 #endif
+#if HESTIA_EDITOR || HESTIA_TEST
+        /// @brief 選択ルートの階層を Scene 保存と同じ形式で取得する
+        static std::optional<std::vector<SerializedEntity>> CaptureEntityHierarchies(std::span<const EntityHandle> roots);
+        /// @brief Edit 中の階層を指定した親の下に構築し、生成した Handle を返す
+        static std::optional<InstantiatedEntityHierarchies> InstantiateEntityHierarchies(
+            std::span<const SerializedEntity> roots, std::span<const EntityHandle> parents,
+            const GameRuntimeAPI& runtimeAPI, void* runtime);
+#endif
 
     private:
         SceneSystem() = delete;
+
+        static std::optional<std::vector<SerializedEntity>> CaptureHierarchies(
+            std::span<const EntityHandle> roots, std::span<const EntityHandle> entities);
+        static bool RestoreHierarchyScripts(std::span<const SceneScriptAttachment> scripts,
+            const GameRuntimeAPI& runtimeAPI, void* runtime, std::string_view scope, bool startScripts);
 
         static AssetGuid s_currentSceneGuid;
         static std::string s_nextScenePath;

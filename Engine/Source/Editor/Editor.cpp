@@ -26,6 +26,8 @@
 #include "backends/imgui_impl_dx12.h"
 #include "backends/imgui_impl_win32.h"
 #include "implot.h"
+#include "Editor/Command/EntityHierarchyCommands.h"
+#include "Editor/Panel/AssetReferenceField.h"
 #include "Application/Include/ApplicationAPI.h"
 #include "API/EngineAPI.h"
 #include "Asset/AssetDB.h"
@@ -387,6 +389,7 @@ namespace Hestia
         if (m_window)
             DragAcceptFiles(std::exchange(m_window, nullptr), FALSE);
         ResetWorld();
+        m_hierarchyClipboard.clear();
         m_activeWindow = nullptr;
         m_semiSelectedWindow = nullptr;
         m_assetBrowser = {};
@@ -516,7 +519,7 @@ namespace Hestia
         // Hierarchy の入力を確定してから Inspector に対象を渡す
         const bool editing = !m_building && m_scriptRuntime != nullptr;
         const bool sceneEditing = CanEditScene();
-        m_hierarchy.Draw(m_commands, editing, sceneEditing);
+        m_hierarchy.Draw(*this, m_commands, editing, sceneEditing);
         m_inspector.Draw(*this, m_hierarchy.GetSelection(), m_commands, m_scriptAPI, m_scriptRuntime, editing, sceneEditing);
         m_performance.Draw();
         if (m_fileMenuDatabase)
@@ -737,6 +740,45 @@ namespace Hestia
         m_commands.EnqueueSceneEdit(std::move(command), std::move(name));
     }
 
+    void Editor::CreateHierarchyEntity(EntityHandle parent)
+    {
+        auto select = [this](EntityHandle created) { m_hierarchy.SelectCreated(created); };
+        EnqueueCommand(std::make_unique<CreateEntityCmd>(parent, m_commands, select), "Create Entity");
+    }
+
+    void Editor::DuplicateHierarchy(EntityHandle entity)
+    {
+        auto select = [this](EntityHandle created) { m_hierarchy.SelectCreated(created); };
+        EnqueueCommand(std::make_unique<DuplicateEntitiesCmd>(std::vector{ entity }, m_commands,
+            *m_scriptAPI, m_scriptRuntime, select), "Duplicate Entity");
+    }
+
+    void Editor::CopyHierarchy(EntityHandle entity)
+    {
+        if (!entity.IsValid())
+            return;
+        if (auto data = SceneSystem::CaptureEntityHierarchies(std::span{ &entity, 1 }))
+            m_hierarchyClipboard = std::move(*data);
+    }
+
+    void Editor::PasteHierarchy(EntityHandle parent)
+    {
+        if (m_hierarchyClipboard.empty())
+            return;
+
+        // 実行待ちの間に Clipboard が更新されても、この貼り付けの内容を保持する
+        auto select = [this](EntityHandle created) { m_hierarchy.SelectCreated(created); };
+        EnqueueCommand(std::make_unique<PasteEntitiesCmd>(m_hierarchyClipboard, parent, m_commands,
+            *m_scriptAPI, m_scriptRuntime, select), "Paste Entities");
+    }
+
+    void Editor::DeleteHierarchy(EntityHandle entity)
+    {
+        if (entity.IsValid())
+            EnqueueCommand(std::make_unique<DeleteEntitiesCmd>(std::vector{ entity }, m_commands,
+                *m_scriptAPI, m_scriptRuntime), "Delete Entity");
+    }
+
     void Editor::CheckShortcutKey()
     {
         constexpr auto route = ImGuiInputFlags_RouteGlobal;
@@ -754,7 +796,22 @@ namespace Hestia
         if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_Z, route) || redo)
             m_commands.RequestRedo();
 
-        if (m_activeWindow != &m_assetBrowser || !m_fileMenuDatabase || !CanEditScene() || ImGui::IsAnyItemActive())
+        if (!CanEditScene() || ImGui::IsAnyItemActive())
+            return;
+
+        // 階層と Asset Browser は同じ Delete キーをアクティブなパネルへ配送する
+        if (m_activeWindow == &m_hierarchy)
+        {
+            const auto entity = m_hierarchy.GetSelection();
+            if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_C, route))
+                CopyHierarchy(entity);
+            if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_V, route))
+                PasteHierarchy(entity);
+            if (ImGui::IsKeyPressed(ImGuiKey_Delete, false))
+                DeleteHierarchy(entity);
+            return;
+        }
+        if (m_activeWindow != &m_assetBrowser || !m_fileMenuDatabase)
             return;
         if (ImGui::IsKeyPressed(ImGuiKey_F2, false))
             m_assetBrowser.RenameSelection();
@@ -766,7 +823,7 @@ namespace Hestia
     {
         // Asset タイルの押下からドロップ確定までは、Inspector の Entity 選択を維持する
         const auto* payload = ImGui::GetDragDropPayload();
-        if (m_assetBrowser.IsHoldingAssetTile() || (payload && payload->IsDataType(AssetBrowser::ASSET_PAYLOAD)))
+        if (m_assetBrowser.IsHoldingAssetTile() || (payload && payload->IsDataType(ASSET_PAYLOAD)))
             return;
 
         // 同じパネルの子領域へ移った場合は、対象と準選択をそのまま使う
@@ -795,87 +852,6 @@ namespace Hestia
         if (next)
             next->SetState(EditorWindowState::Select);
         m_activeWindow = next;
-    }
-
-    void PerformanceWindow::Draw()
-    {
-        // 設計書の系列順と配色を、チェックボックスと線の両方で使う
-        static constexpr struct { const char* m_name; ImU32 m_color; } series[] =
-        {
-            { "Fixed Update",   IM_COL32(218, 128, 177, 255) },
-            { "ECS",            IM_COL32(86, 180, 233, 255) },
-            { "Script",         IM_COL32(245, 158, 66, 255) },
-            { "Draw CPU",       IM_COL32(82, 200, 142, 255) },
-            { "Editor UI",      IM_COL32(183, 160, 245, 255) },
-            { "GPU Wait",       IM_COL32(255, 107, 107, 255) },
-            { "Frame End",      IM_COL32(232, 222, 104, 255) },
-        };
-        static_assert(std::size(series) == Profiler::SECTION_COUNT);
-
-        const auto position = ImGui::GetMainViewport()->WorkPos;
-        ImGui::SetNextWindowPos(ImVec2(position.x + 24.0f, position.y + 24.0f), ImGuiCond_FirstUseEver);
-        ImGui::SetNextWindowSize(ImVec2(420.0f, 330.0f), ImGuiCond_FirstUseEver);
-        if (Begin())
-        {
-            // 最新の確定フレームから、FPS と FrameTime を同じ値で表示する
-            const auto count = Profiler::GetFrameCount();
-            const float frameTime = count > 0 ? Profiler::GetFrame(count - 1).m_frameTimeMilliseconds : 0.0f;
-            if (frameTime > 0.0f)
-                ImGui::Text("FPS: %.1f   FrameTime: %.2f ms", 1000.0f / frameTime, frameTime);
-            else
-                ImGui::TextUnformatted("FPS: --   FrameTime: -- ms");
-
-            if (ImGui::BeginTable("##ProfilerSeries", 2))
-            {
-                for (std::size_t index = 0; index < std::size(series); ++index)
-                {
-                    ImGui::TableNextColumn();
-                    ImGui::PushStyleColor(ImGuiCol_Text, series[index].m_color);
-                    ImGui::Checkbox(series[index].m_name, &m_visibleSeries[index]);
-                    ImGui::PopStyleColor();
-                }
-                ImGui::EndTable();
-            }
-
-            // 履歴から同じフレーム番号を引き、各区間を同じゼロ基準の軸に描く
-            if (count > 0 && ImPlot::BeginPlot("##Profiler", ImVec2(-1.0f, -1.0f),
-                ImPlotFlags_NoLegend | ImPlotFlags_NoMouseText | ImPlotFlags_NoInputs))
-            {
-                float peak = 1.0f;
-                for (std::size_t frame = 0; frame < count; ++frame)
-                {
-                    const auto& sample = Profiler::GetFrame(frame);
-                    for (std::size_t index = 0; index < std::size(series); ++index)
-                    {
-                        if (m_visibleSeries[index])
-                            peak = std::max(peak, sample.m_milliseconds[index]);
-                    }
-                }
-                const auto first = Profiler::GetFrame(0).m_number;
-                const auto end = first + Profiler::HISTORY_SIZE - 1;
-                ImPlot::SetupAxes("Frame", "ms");
-                ImPlot::SetupAxisLimits(ImAxis_X1, static_cast<double>(first), static_cast<double>(end), ImPlotCond_Always);
-                ImPlot::SetupAxisLimits(ImAxis_Y1, 0, peak * 1.1f, ImPlotCond_Always);
-
-                for (std::size_t index = 0; index < std::size(series); ++index)
-                {
-                    if (!m_visibleSeries[index])
-                        continue;
-
-                    ImPlotSpec spec;
-                    spec.LineColor = ImGui::ColorConvertU32ToFloat4(series[index].m_color);
-                    spec.LineWeight = 2.0f;
-                    ImPlot::PlotLineG(series[index].m_name, [](int frame, void* context)
-                    {
-                        const auto seriesIndex = *static_cast<const std::size_t*>(context);
-                        const auto& sample = Profiler::GetFrame(static_cast<std::size_t>(frame));
-                        return ImPlotPoint(static_cast<double>(sample.m_number), sample.m_milliseconds[seriesIndex]);
-                    }, &index, static_cast<int>(count), spec);
-                }
-                ImPlot::EndPlot();
-            }
-        }
-        ImGui::End();
     }
 
     void Editor::AllocateSrv(ImGui_ImplDX12_InitInfo* info, D3D12_CPU_DESCRIPTOR_HANDLE* cpu,

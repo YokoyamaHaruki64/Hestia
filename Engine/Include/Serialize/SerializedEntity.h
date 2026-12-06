@@ -56,6 +56,13 @@ namespace Hestia
         bool m_active = true;
         std::vector<SerializedScript> m_scripts;
     };
+
+    /// @brief 階層の構築結果。全 Entity は保存データを親から子へ辿った順に並ぶ
+    struct InstantiatedEntityHierarchies
+    {
+        std::vector<EntityHandle> m_roots;
+        std::vector<EntityHandle> m_entities;
+    };
 }
 
 #endif // _SERIALIZED_ENTITY_H_

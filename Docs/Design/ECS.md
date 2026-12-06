@@ -6,14 +6,14 @@ Engine は `ECSSystem` を所有し、`ECSSystem` は Component の登録情報�
 
 - `EntityHandle` は Index と Generation を持つ。World は Index から Slot を引き、Generation を照合して現在の Archetype、Chunk、行を解決する。行が移動したら Slot を更新し、Slot を再利用したときは世代照合で古い Handle を拒否する。
 - Archetype は同じ Component 型の集合を持つ Entity をまとめる。Chunk 内で Entity と型ごとの Component をそれぞれ連続した列に置き、同じ行番号で対応させる。Component のアドレスを借用できるのは構造変更まで。長期保持には Handle を使う。
-- Entity は `Name`、`Tag`、`Layer` と [Transform を構成する三つの Component](Transform.md) を持つ。生成に成功すると Active になり、移行時も必須 Component と既存値を保持する。
+- `ECSSystem` は `Name`、`Tag`、`Layer` と [Transform を構成する三つの Component](Transform.md) の型 ID を必須構成として `ECSWorld` の初期化時に渡す。生成に成功すると Entity は Active になり、移行時も必須 Component と既存値を保持する。
 - `CreateEntity()` は必須 Component の構成を使う。`CreateEntity(componentTypes)` は必須型を含む全 Component の型 ID を受け取り、欠けている必須型または未登録の型があれば生成を拒否する。どちらも構成に対応する Archetype の Chunk に直接生成する。Prefab や Scene を復元するときは、保存された型名を Registry で ID に解決してから渡す。初期値と親子関係は生成後に復元する。 [Componentのシリアライズ](Serialize/ComponentSerialization.md)
 
 ### Archetypeクエリ
 
 `ECSWorld::QueryArchetypes(std::span<const ComponentTypeId> required)` は、指定されたComponentをすべて含むArchetypeを `std::vector<const Archetype*>` として返す。`ECSSystem` はEngine内部からクエリを呼ぶ入口を提供する。照合はArchetypeの署名を対象とし、各Entityの状態による絞り込みは呼び出し側で行う。
 
-ArchetypeとChunkはWorldが所有する。呼び出し側は構造変更のない区間で結果を使い切る。Scene保存では `TransformHierarchy` を持つArchetypeのChunkを順に読み、親を持たないEntityのHandleを集める。 [Sceneの保存・読み込み](Serialize/SceneSerialization.md)
+ArchetypeとChunkはWorldが所有する。呼び出し側は構造変更のない区間で結果を使い切る。Scene 保存で使うルートの列挙は Transform が担当する。 [Sceneの保存・読み込み](Serialize/SceneSerialization.md)
 
 ## Process と構造変更
 
@@ -25,7 +25,9 @@ Process 実行中は生成と Component 構成変更を予約し、その Proces
 
 ## 破棄と Game との受け渡し
 
-生成待ちの Entity に対する破棄は生成を取り消す。生成済みの Entity に対しては子孫も含めて破棄を予約し、`IsActive()` はすぐに `false` を返す。描画後に GameRuntime が所属 Script を除去してから ECS が実体を破棄し、移動した行の Slot を更新する。
+生成待ちの Entity に対する破棄は生成を取り消す。生成済みの Entity では `ECSSystem` が Transform に子孫の列挙を依頼し、`ECSWorld` が渡された Handle をまとめて破棄予約する。`IsActive()` はすぐに `false` を返す。
+
+描画後に GameRuntime が所属 Script を除去する。`ECSWorld` は構造変更を適用した後、行を解放する直前に予約済みの Handle を Transform に渡す。Transform が親子リンクを解除した後、`ECSWorld` が実体を破棄し、移動した行の Slot を更新する。
 
 Game は `World` から Handle と値で操作する。公開する Process だけを型付きの API と Facade に結び付ける。 [World の設計](GameRuntime/World.md) ・ [公開 Process の設計](GameRuntime/APIArchitecture.md)
 

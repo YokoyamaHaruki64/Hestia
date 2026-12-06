@@ -208,7 +208,12 @@ namespace
             ASSERT_TRUE(m_registry.Register<OverAligned>("Test::OverAligned"));
             ASSERT_TRUE(m_registry.Register<ThrowOnConstruction>(
                 "Test::ThrowOnConstruction"));
-            ASSERT_TRUE(m_world.Initialize());
+            const std::array required{
+                *m_registry.GetId<Hestia::Name>(), *m_registry.GetId<Hestia::Tag>(), *m_registry.GetId<Hestia::Layer>(),
+                *m_registry.GetId<Hestia::Transform>(), *m_registry.GetId<Hestia::TransformCache>(),
+                *m_registry.GetId<Hestia::TransformHierarchy>()
+            };
+            ASSERT_TRUE(m_world.Initialize(required));
 
             Position::s_moveCount = 0;
             ThrowOnConstruction::s_shouldThrow = false;
@@ -470,11 +475,6 @@ namespace
         EXPECT_EQ(m_world.GetComponent<Hestia::TransformHierarchy>(parent)->m_children.front(), child);
         m_world.RemoveProcess(child, Hestia::ProcessKey<&VisitPosition>);
         EXPECT_EQ(m_world.GetComponent<Hestia::TransformHierarchy>(child)->m_parent, parent);
-
-        m_world.DestroyEntity(parent);
-        EXPECT_TRUE(m_world.GetEntity(child)->IsDestroy());
-        m_world.EndFrame();
-        EXPECT_EQ(m_world.GetEntity(child), nullptr);
     }
 
     TEST_F(ECSFixture, ConstructionFailureLeavesSourceEntityUnchanged)

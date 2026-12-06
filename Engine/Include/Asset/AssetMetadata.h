@@ -34,6 +34,9 @@ namespace Hestia
 
     namespace AssetMetadata
     {
+        /// @brief Asset 本体に対応する .meta ファイルのパスを返す。
+        std::filesystem::path MetadataPath(std::filesystem::path source);
+
         /// @brief GUID文字列を解釈する。失敗時は空のGUID
         AssetGuid ParseGuid(std::string_view text);
         /// @brief YAMLや生成キャッシュで使うハイフン付きGUIDを返す

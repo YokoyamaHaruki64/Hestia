@@ -22,7 +22,6 @@
 #include "ECS/Component.h"
 #include "ECS/Entity.h"
 #include "Log/Logger.h"
-#include "Transform/TransformData.h"
 
 namespace Hestia
 {
@@ -92,34 +91,23 @@ namespace Hestia
         Finalize();
     }
 
-    bool ECSWorld::Initialize()
+    bool ECSWorld::Initialize(std::span<const ComponentTypeId> requiredTypes)
     {
         if (m_isInitialized || m_chunkByteSize == 0)
             return false;
 
-        // Entity生成とComponent取り外し保護で共用する必須IDを集める
+        // Entity生成と取り外し保護で共用する必須IDを検証する
         m_nameType = m_registry->GetId<Name>();
-        const std::optional<ComponentTypeId> required[] =
+        if (!m_nameType || std::ranges::find(requiredTypes, *m_nameType) == requiredTypes.end())
+            return false;
+        for (const auto id : requiredTypes)
         {
-            m_nameType,
-            m_registry->GetId<Tag>(),
-            m_registry->GetId<Layer>(),
-            m_registry->GetId<Transform>(),
-            m_registry->GetId<TransformCache>(),
-            m_registry->GetId<TransformHierarchy>()
-        };
-
-        m_requiredTypes.clear();
-
-        for (const auto id : required)
-        {
-            if (!id)
+            if (m_registry->GetInfo(id) == nullptr)
                 return false;
-
-            m_requiredTypes.push_back(*id);
         }
 
         // 取り外し時に必須かどうかを二分探索できるよう、ID順に揃える
+        m_requiredTypes.assign(requiredTypes.begin(), requiredTypes.end());
         std::sort(m_requiredTypes.begin(), m_requiredTypes.end());
 
         // 必須型が揃ってからWorldの使用を許可する
@@ -615,7 +603,7 @@ namespace Hestia
         m_pendingChanges.push_back(request);
     }
 
-    void ECSWorld::DestroyEntity(EntityHandle handle)
+    void ECSWorld::DestroyEntity(EntityHandle handle, std::span<const EntityHandle> additional)
     {
         if (!m_isInitialized || m_isApplyingChanges || m_isEndingFrame)
         {
@@ -645,31 +633,20 @@ namespace Hestia
         if (entity->IsDestroy())
             return;
 
-        // 実体を辿れる間に、まだ破棄予約していない子孫を集める
-        std::vector<EntityHandle> subtree{ handle };
-        for (size_t index = 0; index < subtree.size(); ++index)
-        {
-            const auto* hierarchy = GetComponent<TransformHierarchy>(subtree[index]);
-            for (EntityHandle child : hierarchy->m_children)
-            {
-                const Entity* childEntity = GetEntity(child);
-                if (childEntity != nullptr && !childEntity->IsDestroy())
-                    subtree.push_back(child);
-            }
-        }
-
         // 一部だけ予約される事態を避けるため、全件分のqueue容量を先に確保する
-        const size_t requiredCapacity = m_pendingDestroy.size() + subtree.size();
+        const size_t requiredCapacity = m_pendingDestroy.size() + 1 + additional.size();
         const size_t pendingCapacity = m_pendingDestroy.capacity();
         if (requiredCapacity > pendingCapacity)
             m_pendingDestroy.reserve(std::max(requiredCapacity, pendingCapacity + pendingCapacity / 2));
 
-        // 集めたEntityを一括で予約し、実体の解放はEndFrameまで遅らせる
-        for (EntityHandle descendant : subtree)
+        // 渡されたEntityを入力順に予約し、実体の解放はEndFrameまで遅らせる
+        m_pendingDestroy.push_back(handle);
+        entity->MarkDestroy();
+        for (const auto target : additional)
         {
-            m_pendingDestroy.push_back(descendant);
-            EntitySlot* descendantSlot = FindAliveSlot(descendant);
-            descendantSlot->m_chunk->GetEntity(descendantSlot->m_row)->MarkDestroy();
+            m_pendingDestroy.push_back(target);
+            EntitySlot* targetSlot = FindAliveSlot(target);
+            targetSlot->m_chunk->GetEntity(targetSlot->m_row)->MarkDestroy();
         }
     }
 
@@ -1046,28 +1023,6 @@ namespace Hestia
     {
         ScopedFlag applyingChanges(m_isApplyingChanges);
 
-        // 破棄順やSwap Removeに依存しないよう、rowの解放前に親の子一覧から外す
-        const ComponentTypeId hierarchyType = *m_registry->GetId<TransformHierarchy>();
-        for (EntityHandle handle : m_pendingDestroy)
-        {
-            EntitySlot* slot = FindAliveSlot(handle);
-            if (slot == nullptr)
-                continue;
-
-            const auto* hierarchy = static_cast<TransformHierarchy*>(slot->m_chunk->GetElement(
-                slot->m_archetype->FindColumn(hierarchyType), slot->m_row));
-            EntitySlot* parent = FindAliveSlot(hierarchy->m_parent);
-            if (parent == nullptr)
-                continue;
-
-            auto* parentHierarchy = static_cast<TransformHierarchy*>(parent->m_chunk->GetElement(
-                parent->m_archetype->FindColumn(hierarchyType), parent->m_row));
-            auto& children = parentHierarchy->m_children;
-            children.erase(std::remove(children.begin(), children.end(), handle), children.end());
-        }
-
-        // 下のfor文は軽量化対象
-
         // EndFrameで破棄予約を確定し、Component、row、Slotの順に解放する
         for (EntityHandle handle : m_pendingDestroy)
         {
@@ -1182,7 +1137,7 @@ namespace Hestia
         return true;
     }
 
-    void ECSWorld::EndFrame()
+    void ECSWorld::EndFrame(void (*beforeDestroy)(ECSWorld&, std::span<const EntityHandle>))
     {
         if (!m_isInitialized || m_isRunningProcess || m_isApplyingChanges || m_isEndingFrame)
         {
@@ -1193,9 +1148,11 @@ namespace Hestia
         // Entityがない最初のフレームでも、実行開始後のProcess追加は認めない
         m_acceptsProcessRegistration = false;
 
-        // 残った変更を先に適用し、その後に破棄予約済みEntityを実体から除く
+        // 行が確定した後に外部の参照を外し、その後に破棄予約済みEntityの実体を解放する
         m_isEndingFrame = true;
         FlushChanges();
+        if (beforeDestroy != nullptr && !m_pendingDestroy.empty())
+            beforeDestroy(*this, m_pendingDestroy);
         FlushDestroy();
         m_isEndingFrame = false;
     }

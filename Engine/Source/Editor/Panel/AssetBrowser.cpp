@@ -11,7 +11,7 @@
 =============================================================================*/
 
 #include "pch.h"
-#include "Editor/AssetBrowser.h"
+#include "Editor/Panel/AssetBrowser.h"
 
 #include <algorithm>
 #include <cstring>
@@ -21,7 +21,9 @@
 
 #include "imgui_internal.h"
 #include "Asset/AssetDB.h"
-#include "Editor/AssetBrowserCommands.h"
+#include "Editor/Command/EditorCommandHistory.h"
+#include "Editor/Command/AssetBrowserCommands.h"
+#include "Editor/Panel/AssetReferenceField.h"
 #include "Editor/Editor.h"
 #include "Log/Logger.h"
 #include "Utility/Include/StringUtils.h"

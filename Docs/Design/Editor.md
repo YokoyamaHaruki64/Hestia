@@ -116,7 +116,7 @@ constexpr WindowTransition WINDOW_TRANSITIONS[] = {
 
 `Editor::CheckShortcutKey()` に Editor 操作のキー判定をまとめる。`Editor::Render()` は各パネルを描画し、`UpdateWindowFocus()` でフォーカスを確定した後、`ImGui::Render()` の前に一度だけ呼ぶ。既存の F2、Delete、Undo／Redo のキー判定もここに置く。新しいショートカットを追加するときはキーと配送条件を加え、メニューやボタンと共通の操作関数を呼ぶ。操作の実行条件、対象の照合、保存の予約、コマンドの発行は呼び出した関数が担当する。
 
-キーの取得には ImGui の入力を使う。現行の `InputSystem` は Editor がキャプチャしている間のキーボード入力をゲーム側へ渡さない。保存と Undo／Redo は Editor 全体の操作として `ImGui::Shortcut()` のグローバルルートで受け取る。パネル固有のキーは確定したフォーカスを基準に配送する。文字入力中は入力欄の Undo／Redo と Delete を優先する。 [ゲーム入力の抑止](#win32-メッセージ) ・ [InputSystem のキーボード処理](../../Engine/Source/Input/InputSystem.cpp)
+キーの取得には ImGui の入力を使う。現行の `InputSystem` は Editor がキャプチャしている間のキーボード入力をゲーム側へ渡さない。保存と Undo／Redo は Editor 全体の操作として `ImGui::Shortcut()` のグローバルルートで受け取る。パネル固有のキーは確定したフォーカスを基準に配送する。文字入力中は入力欄の Undo／Redo、Copy／Paste、Delete を優先する。 [ゲーム入力の抑止](#win32-メッセージ) ・ [InputSystem のキーボード処理](../../Engine/Source/Input/InputSystem.cpp)
 
 | キー | 呼び出す操作 | 配送先 |
 | --- | --- | --- |
@@ -125,7 +125,9 @@ constexpr WindowTransition WINDOW_TRANSITIONS[] = {
 | `Ctrl+Z` | Undo | Editor 全体 |
 | `Ctrl+Y`／`Ctrl+Shift+Z` | Redo | Editor 全体 |
 | `F2` | Rename | Asset Browser |
-| `Delete` | Delete | Asset Browser |
+| `Delete` | Delete | アクティブな Hierarchy または Asset Browser |
+| `Ctrl+C` | Copy | アクティブな Hierarchy |
+| `Ctrl+V` | Paste | アクティブな Hierarchy |
 
 保存のキー判定は次のように分ける。各操作関数が現在のモードと保存要求を扱う。
 
@@ -139,6 +141,8 @@ else if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_S, ImGuiInputFlags_RouteGlobal
 ## Hierarchy と Inspector
 
 Hierarchy は選択した Entity の `EntityHandle` を保持し、Inspector はその Handle を使う。Entity や Component への参照はそのフレームの読み取り中だけ借用する。描画前に選択の生存と世代を確認し、破棄予約済みの対象は選択から外す。 [ECS の設計](ECS.md)
+
+Hierarchy の右クリックメニュー、Delete と Copy／Paste のショートカット、階層を取得・構築する関数は [Hierarchy の Entity 操作](Editor/Hierarchy.md) に定める。
 
 - **Hierarchy** は現在の Scene 名と親子ツリーを表示する。`TransformHierarchy` の Archetype クエリでルートを収集し、ルートは Handle のインデックス順、展開した子は `m_children` の順に表示する。非 Active は薄く表示し、破棄予約済みは表示対象から除く。行クリックで単一選択、余白クリックで解除し、展開矢印は開閉を担当する。行の ImGui ID は表示名から独立させ、Handle のインデックスと世代を使う。 [Transform の親子関係](Transform.md#transformhierarchy) ・ [Dear ImGui の ID Stack](https://github.com/ocornut/imgui/blob/v1.93.1-docking/docs/FAQ.md)
 - **Inspector** は選択中の Entity の Active と、その Entity が持つ Component を表示する。Component は `ArchetypeSignature::m_types` の順、フィールドは `ComponentInfo::serializeFields` の配列順とする。将来、表示順を設定できるようにする段階で、Editor 側が `ComponentTypeId` と登録時のフィールドインデックスを持って並べ替える。
@@ -231,11 +235,11 @@ Active は `SetEntityActiveCmd(EntityHandle entity, bool active)` で扱う。�
 
 ### 再展開後の EntityHandle
 
-`EditorCommandHistory` は、Prefab の再展開に使う `EntityHandle → NextHandle` の対応表を持つ。
+`EditorCommandHistory` は、同じ履歴上の Entity が作り直されたときに参照を更新できるよう、`EntityHandle → NextHandle` の対応表を持つ。Prefab の再展開と Hierarchy の作成・複製・貼り付け・削除の復元で共用する。 [Hierarchy のコマンドと履歴](Editor/Hierarchy.md#コマンドと履歴)
 
-1. Prefab 配置の Undo で削除する前に、そのインスタンスのルートと全子孫の Handle を登録する。登録時の `NextHandle` は無効値とする。
-2. Prefab 配置の Redo で階層を再展開したら、階層内の同じ位置に生成した Entity 同士を対応づけ、旧 Handle の `NextHandle` に新 Handle を入れる。
-3. 他の Entity コマンドの Redo では、`ECSSystem::GetLiveEntitySlot(handle)` が `nullptr` なら対応表を引く。再展開を繰り返した場合は、生存している Handle に到達するまで `NextHandle` をたどる。解決できたらコマンドが保持する Handle を更新して実行する。解決先がなければ既存の失効扱いとする。
+1. コマンドは後で復元する階層を削除する前に、ルートと全子孫の Handle を登録する。登録時の `NextHandle` は無効値とする。
+2. 階層を再生成したら、再生成前と階層内の同じ位置にある Entity を対応づけ、旧 Handle の `NextHandle` に新 Handle を入れる。Prefab 配置・作成・複製・貼り付けは Redo、削除は Undo で対応を更新する。
+3. Entity を参照するコマンドは、Undo／Redo でその操作に必要な Handle を解決する。`ECSSystem::GetLiveEntitySlot(handle)` が `nullptr` なら対応表を引き、再生成を繰り返した場合は生存している Handle に到達するまで `NextHandle` をたどる。解決できたらコマンドが保持する Handle を更新して実行する。解決先がなければ既存の失効扱いとする。
 
 親子変更などで複数の Entity を参照するコマンドは、それぞれの Handle を解決する。ルート指定の空の親 Handle はそのまま使う。生存確認は Slot の世代と状態を照合する `GetLiveEntitySlot()` を使う。Handle の発行規則と Scene の保存形式は既存の契約に従う。 [EntityHandle の定義](../../Engine/Include/API/EntityHandle.h) ・ [生存中の Slot の取得](../../Engine/Source/ECS/ECSSystem.cpp)
 
@@ -272,6 +276,7 @@ Material を改名・移動した場合は同じ GUID で追跡する。Asset �
 - ラムダを使ったコマンドを同じキューから実行し、Undo／Redo できる。編集・Undo・Redo と同一フレームの保存に、それぞれの結果が含まれる。
 - Inspector や Asset Browser で編集した後に別のパネルへ移っても、Editor 全体の Undo／Redo は共通履歴を操作する。文字入力中は入力欄の Undo／Redo を優先する。
 - Prefab をルートと既存 Entity の子の両方に配置できる。子への配置は Prefab の Local TRS を維持する。Prefab 配置と子 Entity の編集を順に Undo／Redo すると、再展開後の子に編集結果が戻る。履歴をリセットすると Handle の対応表も空になる。
+- Hierarchy の作成・改名・複製・削除と、復元後の Entity に対する Undo／Redo は [Hierarchy の確認項目](Editor/Hierarchy.md#確認項目) に定める。
 - Process と Script の候補は別のポップアップに表示され、英字の大小を区別せず名前の一部で絞り込める。Add Process の Undo で元からあった Component の値が残る。Script は候補選択と D&D の両方で追加でき、Undo でその Script だけを解除できる。
 - Scene と複数の Material を `Save` で書き出し、成功した項目だけ未保存状態を解除する。保存先の選択をキャンセルした場合や書き出しに失敗した場合は、Play への移行を止める。
 - `Ctrl+S` と `Ctrl+Shift+S` が対応するメニュー操作と同じ結果になる。別名保存では現在の Scene を維持し、未保存 Asset を書き出す。ドックしたパネルと切り離したパネルの両方から操作できる。

@@ -68,12 +68,6 @@ namespace Hestia
             return false;
         }
 
-        std::filesystem::path MetadataPath(std::filesystem::path source)
-        {
-            source += L".meta";
-            return source;
-        }
-
         bool ReadId(ryml::ConstNodeRef node, uint32_t& value)
         {
             if (!node.has_val() || node.val().empty())
@@ -168,6 +162,12 @@ namespace Hestia
                 return MetaError(error, path, "Could not generate GUID");
             return WriteFile(path, info, error);
         }
+    }
+
+    std::filesystem::path AssetMetadata::MetadataPath(std::filesystem::path source)
+    {
+        source += L".meta";
+        return source;
     }
 
     AssetGuid AssetMetadata::ParseGuid(std::string_view text)

@@ -11,7 +11,7 @@
 ===============================================================================*/
 
 #include "pch.h"
-#include "Editor/MaterialEditor.h"
+#include "Editor/Panel/MaterialEditor.h"
 
 #include <utility>
 
@@ -19,8 +19,9 @@
 #include "Asset/AssetSystem.h"
 #include "Asset/Material.h"
 #include "Asset/MaterialShader.h"
-#include "Editor/EditorCommands.h"
-#include "Editor/EditorWindows.h"
+#include "Editor/Command/EditorCommandHistory.h"
+#include "Editor/Command/MaterialCommands.h"
+#include "Editor/Panel/AssetReferenceField.h"
 #include "Utility/Include/StringUtils.h"
 
 namespace Hestia

@@ -57,6 +57,8 @@ Game Script は `HestiaGame::Scene` の3つの操作を使う。`SceneAPI` は�
 
 `.scene` の読み込みや Entity 展開、登録済み Script の生成・追加の確定に失敗した場合は、Scene のパスと失敗理由をログに出し、通常の Scene 切り替えでは `ApplicationAPI::RequestQuit()` で終了を要求する。未登録の Script と適用できなかったフィールド値は記録して保持し、残りの復元を続ける。 [Missing Script の扱い](Serialize/ScriptSerialization.md#scene-の保存と復元)
 
+Hierarchy の複製・Copy／Paste・削除の Undo では、この保存・復元の処理から、指定した階層の取得と構築を共用する。構築するコマンドは自身が保持する退避データを使い、構築結果は生成した Entity の Handle として返す。 [階層の取得と構築](Editor/Hierarchy.md#階層の取得と構築)
+
 ## 起動Scene
 
 初版の起動パスは `Engine::Initialize()` 内に `Assets/` 基準の相対パスとして記述する。Asset・ECSを初期化し、GameRuntimeの生成とScript型の登録を済ませてから、`SceneSystem` で最初のSceneを復元する。起動時は最初の更新前に完了させ、失敗は `Engine::Initialize()` の失敗として返す。[Engineの起動実装](../../Engine/Source/Engine.cpp)

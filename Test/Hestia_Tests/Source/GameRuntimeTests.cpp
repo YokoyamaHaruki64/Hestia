@@ -19,10 +19,15 @@
 
 #include "Engine/Include/API/GameRuntimeAPI.h"
 #include "Engine/Include/API/AssetAPI.h"
-#include "Engine/Include/Editor/AssetBrowserCommands.h"
+#include "Engine/Include/API/ECSProcess/TransformAPI.h"
+#include "Engine/Include/Editor/Command/EditorCommandHistory.h"
+#include "Engine/Include/Editor/Command/EntityHierarchyCommands.h"
+#include "Engine/Include/Editor/Command/AssetBrowserCommands.h"
+#include "Engine/Include/Editor/Command/EntityEditCommands.h"
 #include "Engine/Include/API/SceneAPI.h"
 #include "Engine/Include/Asset/AssetMetadata.h"
 #include "Engine/Include/Asset/AssetSystem.h"
+#include "Engine/Include/ECS/Component.h"
 #include "Engine/Include/ECS/ECSSystem.h"
 #include "Engine/Include/Editor/EditorState.h"
 #include "GameCore/Include/ECSFacade/MeshRenderer.h"
@@ -34,6 +39,7 @@
 #include "Engine/Include/Time/TimeSystem.h"
 #include "Engine/Include/Scene/SceneSystem.h"
 #include "Engine/Include/Serialize/EntityYamlReader.h"
+#include "Engine/Include/Transform/TransformData.h"
 #include "GameCore/Include/API/GameInput.h"
 #include "GameCore/Include/API/GameScene.h"
 #include "GameCore/Include/API/GameTime.h"
@@ -652,6 +658,118 @@ namespace
         EXPECT_EQ(playScript->m_updates, 1);
         m_runtimeAPI->ClearSceneScripts(m_runtime);
         EXPECT_EQ(destroyed, 1);
+    }
+
+    TEST_F(GameRuntimeTests, DuplicateHierarchyRestoresSelectedDescendantOnlyOnceWithScriptValues)
+    {
+        using namespace Hestia;
+        RecordProperty("target", "DuplicateEntitiesCmd / SceneSystem hierarchy capture and restore");
+        ECSSystem::BindScriptAttachmentQuery(m_runtime, m_runtimeAPI->QueryAttachedScripts);
+
+        const auto parent = World::CreateEntity();
+        const auto root = World::CreateEntity();
+        const auto child = World::CreateEntity();
+        ASSERT_TRUE(TransformAPIImpl::SetParent(root, parent, ParentMode::KeepLocal));
+        ASSERT_TRUE(TransformAPIImpl::SetParent(child, root, ParentMode::KeepLocal));
+        ASSERT_TRUE(ECSSystem::SetActive(child, false));
+        ECSSystem::GetComponent<Name>(root)->m_value = "Original root";
+
+        const AssetGuid guid{ { 5, 0 } };
+        ASSERT_EQ(m_runtimeAPI->AttachSceneScript(m_runtime, child, guid), SceneScriptResult::Attached);
+        ASSERT_TRUE(m_runtimeAPI->WriteScriptField(m_runtime, child, guid, "m_value", SerializedValue{ int64_t{ 27 } }));
+        ASSERT_TRUE(m_runtimeAPI->FlushScripts(m_runtime, false));
+
+        // 子もルートとして指定しても、親の下の複製に一度だけ含まれる
+        EditorCommandHistory history;
+        history.EnqueueSceneEdit(std::make_unique<DuplicateEntitiesCmd>(std::vector{ child, root, root },
+            history, *m_runtimeAPI, m_runtime));
+        history.ApplyPending();
+        ASSERT_TRUE(history.CanUndo());
+        const auto& siblings = ECSSystem::GetComponent<TransformHierarchy>(parent)->m_children;
+        ASSERT_EQ(siblings.size(), 2u);
+        const auto duplicate = siblings.back();
+        EXPECT_NE(duplicate, root);
+        EXPECT_EQ(ECSSystem::GetComponent<Name>(duplicate)->m_value, "Original root");
+        const auto& children = ECSSystem::GetComponent<TransformHierarchy>(duplicate)->m_children;
+        ASSERT_EQ(children.size(), 1u);
+        EXPECT_FALSE(ECSSystem::GetEntity(children.front())->IsActive());
+        const auto copiedScript = World::GetScript<ValueScript>(children.front());
+        ASSERT_TRUE(copiedScript);
+        EXPECT_EQ(copiedScript->m_value, 27);
+        EXPECT_EQ(copiedScript->m_valueAtStart, -1);
+    }
+
+    TEST_F(GameRuntimeTests, UndoRenameResolvesEntityRestoredByUndoDelete)
+    {
+        using namespace Hestia;
+        RecordProperty("target", "DeleteEntitiesCmd / EditorCommandHistory Undo and Redo remapping");
+        const auto parent = World::CreateEntity();
+        const auto child = World::CreateEntity();
+        ASSERT_TRUE(TransformAPIImpl::SetParent(child, parent, ParentMode::KeepLocal));
+        ECSSystem::GetComponent<Name>(child)->m_value = "Before";
+        const auto nameType = *ECSSystem::GetRegistry()->GetId<Name>();
+
+        EditorCommandHistory history;
+        history.EnqueueSceneEdit(std::make_unique<SetComponentFieldCmd>(child, nameType, 0,
+            SerializedValue{ std::string("After") }));
+        history.EnqueueSceneEdit(std::make_unique<DeleteEntitiesCmd>(std::vector{ child }, history,
+            *m_runtimeAPI, m_runtime));
+        history.ApplyPending();
+        EndFrame();
+        EXPECT_EQ(ECSSystem::GetLiveEntitySlot(child), nullptr);
+
+        history.RequestUndo();
+        history.ApplyPending();
+        const auto& children = ECSSystem::GetComponent<TransformHierarchy>(parent)->m_children;
+        ASSERT_EQ(children.size(), 1u);
+        const auto restored = children.front();
+        ASSERT_NE(restored, child);
+        EXPECT_EQ(ECSSystem::GetComponent<Name>(restored)->m_value, "After");
+
+        // 削除前の Rename の履歴が、復元時に割り当てた Handle へ届く
+        history.RequestUndo();
+        history.ApplyPending();
+        EXPECT_EQ(ECSSystem::GetComponent<Name>(restored)->m_value, "Before");
+        history.RequestRedo();
+        history.ApplyPending();
+        EXPECT_EQ(ECSSystem::GetComponent<Name>(restored)->m_value, "After");
+        history.RequestRedo();
+        history.ApplyPending();
+        EndFrame();
+        EXPECT_TRUE(ECSSystem::GetComponent<TransformHierarchy>(parent)->m_children.empty());
+    }
+
+    TEST_F(GameRuntimeTests, PasteRedoUsesTheDataCapturedBeforeClipboardWasReplaced)
+    {
+        using namespace Hestia;
+        RecordProperty("target", "PasteEntitiesCmd / Clipboard snapshot lifetime");
+        const auto parent = World::CreateEntity();
+        const auto first = World::CreateEntity();
+        const auto second = World::CreateEntity();
+        ECSSystem::GetComponent<Name>(first)->m_value = "First Copy";
+        ECSSystem::GetComponent<Name>(second)->m_value = "Second Copy";
+        auto clipboard = SceneSystem::CaptureEntityHierarchies(std::span{ &first, 1 });
+        ASSERT_TRUE(clipboard);
+
+        EditorCommandHistory history;
+        history.EnqueueSceneEdit(std::make_unique<PasteEntitiesCmd>(*clipboard, parent, history,
+            *m_runtimeAPI, m_runtime));
+        clipboard = SceneSystem::CaptureEntityHierarchies(std::span{ &second, 1 });
+        ASSERT_TRUE(clipboard);
+        history.ApplyPending();
+        const auto& children = ECSSystem::GetComponent<TransformHierarchy>(parent)->m_children;
+        ASSERT_EQ(children.size(), 1u);
+        EXPECT_EQ(ECSSystem::GetComponent<Name>(children.front())->m_value, "First Copy");
+
+        history.RequestUndo();
+        history.ApplyPending();
+        EndFrame();
+        ASSERT_TRUE(ECSSystem::GetComponent<TransformHierarchy>(parent)->m_children.empty());
+        history.RequestRedo();
+        history.ApplyPending();
+        const auto& restored = ECSSystem::GetComponent<TransformHierarchy>(parent)->m_children;
+        ASSERT_EQ(restored.size(), 1u);
+        EXPECT_EQ(ECSSystem::GetComponent<Name>(restored.front())->m_value, "First Copy");
     }
 
     TEST(EditorFrameStep, PermitsOnePausedAppFrameIncludingItsFixedUpdates)

@@ -23,8 +23,8 @@
 #include <vector>
 
 #include "API/AssetTypes.h"
-#include "Editor/EditorCommands.h"
-#include "Editor/EditorWindow.h"
+#include "Editor/Command/IEditorCommand.h"
+#include "Editor/Panel/EditorWindow.h"
 #include "Utility/Include/Math/Vector2.h"
 #include "imgui.h"
 
@@ -39,7 +39,6 @@ namespace Hestia
     {
     public:
         static constexpr const char* WINDOW_NAME = "Asset Browser";
-        static constexpr const char* ASSET_PAYLOAD = "HESTIA_ASSET_GUID";
         static constexpr int ICON_CELL_SIZE = 64;
         static constexpr int ICON_COLUMNS = 4;
         static constexpr int ICON_ROWS = 2;

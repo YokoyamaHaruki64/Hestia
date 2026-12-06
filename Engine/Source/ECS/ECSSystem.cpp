@@ -14,6 +14,7 @@
 #include "ECS/ECSSystem.h"
 
 #include <algorithm>
+#include <array>
 #include "API/ECSProcess/TransformAPI.h"
 #include "Engine/Include/API/ScriptFieldValue.h"
 #include "Asset/AssetSystem.h"
@@ -76,8 +77,12 @@ namespace Hestia
 
         m_world.m_acceptsProcessRegistration = false;
 
-        // Worldの初期化
-        if(!m_world.Initialize())
+        // 登録済みの必須型を渡し、Worldには型IDで構成を管理させる
+        const std::array requiredTypes{
+            *m_registry.GetId<Name>(), *m_registry.GetId<Tag>(), *m_registry.GetId<Layer>(),
+            *m_registry.GetId<Transform>(), *m_registry.GetId<TransformCache>(), *m_registry.GetId<TransformHierarchy>()
+        };
+        if (!m_world.Initialize(requiredTypes))
         {
             Logger::Error("ECSSystem::Initialize failed to initialize ECSWorld");
             Finalize();
@@ -199,7 +204,10 @@ namespace Hestia
             return;
         }
 
-        s_instance->m_world.DestroyEntity(handle);
+        // 生存中の子孫はTransformから取得し、生成待ちの取消しも含めてWorldに任せる
+        const auto hierarchy = TransformProcess::GetAllHierarchy(handle);
+        const auto additional = std::span{ hierarchy }.subspan(hierarchy.empty() ? 0 : 1);
+        s_instance->m_world.DestroyEntity(handle, additional);
     }
 
     Entity* ECSSystem::GetEntity(EntityHandle handle) noexcept
@@ -270,9 +278,9 @@ namespace Hestia
             }
 
             SaveScripts(*snapshot, scripts);
-            const auto* hierarchy = world.GetComponent<const TransformHierarchy>(handle);
-            snapshot->m_children.reserve(hierarchy->m_children.size());
-            for (const auto child : hierarchy->m_children)
+            const auto children = TransformProcess::GetChildren(handle);
+            snapshot->m_children.reserve(children.size());
+            for (const auto child : children)
             {
                 const auto* entity = world.GetEntity(child);
                 if (entity != nullptr && entity->IsDestroy())
@@ -373,18 +381,45 @@ namespace Hestia
         return s_instance && s_instance->m_world.ClearSceneEntities(context, clearScripts);
     }
 
-    bool ECSSystem::InstantiateScene(std::span<const SerializedEntity> roots, std::vector<SceneScriptAttachment>& scripts)
+    bool ECSSystem::InstantiateScene(std::span<const SerializedEntity> roots, std::vector<SceneScriptAttachment>& scripts,
+        std::span<const EntityHandle> parents, InstantiatedEntityHierarchies* result)
     {
         if (!s_instance || !s_instance->m_isInitialized || s_instance->m_world.m_isRunningProcess ||
             s_instance->m_world.m_isApplyingChanges || s_instance->m_world.m_isEndingFrame)
             return false;
 
-        // 全Entityを先に展開し、Scriptの生成はSceneSystemへ返す
-        for (const auto& root : roots)
+        if (!parents.empty() && parents.size() != roots.size())
+            return false;
+        for (const auto parent : parents)
         {
-            if (!s_instance->InstantiateNode(root, {}, nullptr, nullptr, nullptr, &scripts).IsValid())
-                return false;
+            if (parent.IsValid())
+            {
+                const auto* entity = s_instance->m_world.GetEntity(parent);
+                if (!entity || entity->IsDestroy())
+                    return false;
+            }
         }
+
+        // 全 Entity を先に展開し、Script の生成は SceneSystem へ返す
+        InstantiatedEntityHierarchies created;
+        const auto firstScript = scripts.size();
+        for (std::size_t index = 0; index < roots.size(); ++index)
+        {
+            const EntityHandle parent = parents.empty() ? EntityHandle{} : parents[index];
+            const auto root = s_instance->InstantiateNode(roots[index], parent, nullptr, nullptr, nullptr, &scripts,
+                result ? &created.m_entities : nullptr);
+            if (!root.IsValid())
+            {
+                // 現在のルート内は InstantiateNode が破棄予約済みなので、構築済みのルートだけを戻す
+                for (const auto completed : created.m_roots)
+                    DestroyEntity(completed);
+                scripts.resize(firstScript);
+                return false;
+            }
+            created.m_roots.push_back(root);
+        }
+        if (result)
+            *result = std::move(created);
         return true;
     }
 
@@ -434,7 +469,7 @@ namespace Hestia
 
     EntityHandle ECSSystem::InstantiateNode(const SerializedEntity& source, EntityHandle parent,
         const Vector3* position, const Quaternion* rotation, const Vector3* scale,
-        std::vector<SceneScriptAttachment>* sceneScripts)
+        std::vector<SceneScriptAttachment>* sceneScripts, std::vector<EntityHandle>* entities)
     {
         // 保存した構成のArchetypeへ直接生成する
         std::vector<ComponentTypeId> types;
@@ -457,7 +492,7 @@ namespace Hestia
             return {};
 
         // 親が有効ならTransformHierarchyを通じて接続する
-        if (parent.IsValid() && !TransformAPIImpl::SetParent(handle, parent, ParentMode::KeepLocal))
+        if (parent.IsValid() && !TransformProcess::SetParent(handle, parent, ParentMode::KeepLocal))
             return FailPrefabNode(handle, "could not attach child");
 
         // コンポーネントのフィールドを保存値で上書きする
@@ -501,12 +536,14 @@ namespace Hestia
                 sceneScripts->push_back({ handle, &script });
         }
 
-        // 子を再帰的に生成する
+        // 保存データと同じ順で Handle を返し、再展開後の対応付けに使う
+        if (entities)
+            entities->push_back(handle);
         for (const auto& child : source.m_children)
         {
-            if (!InstantiateNode(child, handle, nullptr, nullptr, nullptr, sceneScripts).IsValid())
+            if (!InstantiateNode(child, handle, nullptr, nullptr, nullptr, sceneScripts, entities).IsValid())
             {
-                m_world.DestroyEntity(handle);
+                DestroyEntity(handle);
                 return {};
             }
         }
@@ -517,7 +554,7 @@ namespace Hestia
     {
         Logger::Error(reason);
         // 接続済みの子孫も破棄予約する
-        m_world.DestroyEntity(handle);
+        DestroyEntity(handle);
         return {};
     }
 
@@ -534,7 +571,7 @@ namespace Hestia
 
     void ECSSystem::EndFrameImpl()
     {
-        // Frame中に予約されたEntity破棄をWorldに確定させる
-        m_world.EndFrame();
+        // Transformのリンクを外してから予約済みの行を解放する
+        m_world.EndFrame(&TransformProcess::UnlinkDestroyed);
     }
 }

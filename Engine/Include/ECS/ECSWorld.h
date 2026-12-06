@@ -66,7 +66,7 @@ namespace Hestia
         ECSWorld& operator=(const ECSWorld&) = delete;
 
         /// @brief 必須Componentを接続し、Entity操作を利用可能にする。
-        bool Initialize();
+        bool Initialize(std::span<const ComponentTypeId> requiredTypes);
 
         /// @brief Process参照、Chunk、Registry依存を順に解放する。
         void Finalize();
@@ -111,8 +111,9 @@ namespace Hestia
 
         /// @brief Entityを生成取消、または破棄予約する。
         /// @param handle 対象EntityのHandle
-        /// @note 生成待ちは取消し、生存中のEntityと子孫は破棄予約してEndFrameまで実体を保持する
-        void DestroyEntity(EntityHandle handle);
+        /// @param additional 同時に予約する生存中のHandle。対象自身と重複を含めない
+        /// @note 生成待ちは取消し、生存中の対象は破棄予約してEndFrameまで実体を保持する
+        void DestroyEntity(EntityHandle handle, std::span<const EntityHandle> additional = {});
 
         /// @brief Handleの現在位置からEntityを取得する。
         /// @param handle 対象EntityのHandle
@@ -168,8 +169,8 @@ namespace Hestia
         void Run(ECSProcessPhase phase);
 
         /// @brief 破棄予約済みEntityを実際に削除する。
-        /// @note Entityの実体とComponentはこの呼び出しまで維持する
-        void EndFrame();
+        /// @param beforeDestroy 構造変更の適用後、予約済みの行を解放する前に呼ぶ処理
+        void EndFrame(void (*beforeDestroy)(ECSWorld&, std::span<const EntityHandle>) = nullptr);
 
         /// @brief 要求型をすべて含むArchetypeを構造変更まで借用する。
         std::vector<const Archetype*> QueryArchetypes(std::span<const ComponentTypeId> required) const;

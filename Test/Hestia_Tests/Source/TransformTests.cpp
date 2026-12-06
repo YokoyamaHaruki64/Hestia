@@ -13,6 +13,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -509,9 +510,29 @@ namespace
         ExpectRotation(child.GetLocalRotation(), Quaternion::Identity());
     }
 
+    TEST_F(TransformTests, GetAllHierarchyReturnsLiveEntitiesInBreadthFirstOrder)
+    {
+        RecordProperty("target", "TransformProcess::GetAllHierarchy");
+        const auto root = ECSSystem::CreateEntity();
+        const auto first = ECSSystem::CreateEntity();
+        const auto second = ECSSystem::CreateEntity();
+        const auto leaf = ECSSystem::CreateEntity();
+        ASSERT_TRUE(Hestia::TransformProcess::SetParent(first, root, ParentMode::KeepLocal));
+        ASSERT_TRUE(Hestia::TransformProcess::SetParent(leaf, first, ParentMode::KeepLocal));
+        ASSERT_TRUE(Hestia::TransformProcess::SetParent(second, root, ParentMode::KeepLocal));
+        ASSERT_TRUE(ECSSystem::SetActive(second, false));
+
+        EXPECT_EQ(Hestia::TransformProcess::GetAllHierarchy(root), (std::vector{ root, first, second, leaf }));
+
+        // 予約済みの枝は、親の子リンクから外れる前でも列挙から除く
+        ECSSystem::DestroyEntity(first);
+        EXPECT_EQ(Hestia::TransformProcess::GetAllHierarchy(root), (std::vector{ root, second }));
+        EXPECT_TRUE(Hestia::TransformProcess::GetAllHierarchy(first).empty());
+    }
+
     TEST_F(TransformTests, DestroyReservesTheWholeSubtreeAndUnlinksSurvivingParent)
     {
-        RecordProperty("target", "ECSWorld::DestroyEntity / FlushDestroy hierarchy");
+        RecordProperty("target", "ECSSystem::DestroyEntity / Transform hierarchy unlink");
         const auto anchorHandle = ECSSystem::CreateEntity();
         const auto rootHandle = ECSSystem::CreateEntity();
         const auto childHandle = ECSSystem::CreateEntity();
@@ -598,7 +619,12 @@ namespace
         ASSERT_TRUE(registry.Register<Hestia::TransformCache>("Hestia::TransformCache"));
         ASSERT_TRUE(registry.Register<Hestia::TransformHierarchy>("Hestia::TransformHierarchy"));
         Hestia::ECSWorld world(registry, 1024);
-        ASSERT_TRUE(world.Initialize());
+        const std::array required{
+            *registry.GetId<Hestia::Name>(), *registry.GetId<Hestia::Tag>(), *registry.GetId<Hestia::Layer>(),
+            *registry.GetId<Hestia::Transform>(), *registry.GetId<Hestia::TransformCache>(),
+            *registry.GetId<Hestia::TransformHierarchy>()
+        };
+        ASSERT_TRUE(world.Initialize(required));
         ASSERT_TRUE(world.RegisterProcess<&CollectWorldMatrices>(Hestia::ECSProcessPhase::PreRender));
         for (int index = 0; index < 12; ++index)
         {

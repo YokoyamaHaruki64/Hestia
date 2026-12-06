@@ -54,10 +54,29 @@
     </ClCompile>
     <ClCompile Include="Source\Asset\AssetLoader.cpp" />
     <ClCompile Include="Source\Asset\MeshLoader.cpp" />
-    <ClCompile Include="Source\Editor\EditorCommands.cpp">
+    <ClInclude Include="Include\Editor\Command\EntityEditCommands.h" />
+    <ClInclude Include="Include\Editor\Command\EntityHierarchyCommands.h" />
+    <ClInclude Include="Include\Editor\Command\AssetBrowserCommands.h" />
+    <ClInclude Include="Include\Editor\Command\EditorCommandHistory.h" />
+    <ClInclude Include="Include\Editor\Command\IEditorCommand.h" />
+    <ClInclude Include="Include\Editor\Command\LambdaEditorCommand.h" />
+    <ClInclude Include="Include\Editor\Command\MaterialCommands.h" />
+    <ClCompile Include="Source\Editor\Command\EntityEditCommands.cpp">
       <ExcludedFromBuild Condition="'$(Configuration)'!='Editor' and '$(Configuration)'!='Test'">true</ExcludedFromBuild>
     </ClCompile>
-    <ClCompile Include="Source\Editor\AssetBrowserCommands.cpp">
+    <ClCompile Include="Source\Editor\Command\EntityHierarchyCommands.cpp">
+      <ExcludedFromBuild Condition="'$(Configuration)'!='Editor' and '$(Configuration)'!='Test'">true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="Source\Editor\Command\AssetBrowserCommands.cpp">
+      <ExcludedFromBuild Condition="'$(Configuration)'!='Editor' and '$(Configuration)'!='Test'">true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="Source\Editor\Command\EditorCommandHistory.cpp">
+      <ExcludedFromBuild Condition="'$(Configuration)'!='Editor' and '$(Configuration)'!='Test'">true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="Source\Editor\Command\LambdaEditorCommand.cpp">
+      <ExcludedFromBuild Condition="'$(Configuration)'!='Editor' and '$(Configuration)'!='Test'">true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="Source\Editor\Command\MaterialCommands.cpp">
       <ExcludedFromBuild Condition="'$(Configuration)'!='Editor' and '$(Configuration)'!='Test'">true</ExcludedFromBuild>
     </ClCompile>
     <ClCompile Include="Source\Asset\ModelImporter.cpp">
@@ -204,18 +223,29 @@
   </ImportGroup>
   <PropertyGroup Label="UserMacros" />
   <ItemGroup Condition="'$(Configuration)'=='Editor'">
-    <ClInclude Include="Include\Editor\AssetBrowser.h" />
-    <ClInclude Include="Include\Editor\AssetBrowserCommands.h" />
+    <ClInclude Include="Include\Editor\ImGuiUtil.h" />
+    <ClInclude Include="Include\Editor\Panel\AssetBrowser.h" />
+    <ClInclude Include="Include\Editor\Panel\AssetReferenceField.h" />
+    <ClInclude Include="Include\Editor\Panel\EditorWindow.h" />
+    <ClInclude Include="Include\Editor\Panel\GameWindow.h" />
+    <ClInclude Include="Include\Editor\Panel\HierarchyWindow.h" />
+    <ClInclude Include="Include\Editor\Panel\InspectorWindow.h" />
+    <ClInclude Include="Include\Editor\Panel\MaterialEditor.h" />
+    <ClInclude Include="Include\Editor\Panel\PerformanceWindow.h" />
+    <ClInclude Include="Include\Editor\Panel\SceneWindow.h" />
+    <ClCompile Include="Source\Editor\ImGuiUtil.cpp" />
+    <ClCompile Include="Source\Editor\Panel\AssetBrowser.cpp" />
+    <ClCompile Include="Source\Editor\Panel\AssetReferenceField.cpp" />
+    <ClCompile Include="Source\Editor\Panel\EditorWindow.cpp" />
+    <ClCompile Include="Source\Editor\Panel\GameWindow.cpp" />
+    <ClCompile Include="Source\Editor\Panel\HierarchyWindow.cpp" />
+    <ClCompile Include="Source\Editor\Panel\InspectorWindow.cpp" />
+    <ClCompile Include="Source\Editor\Panel\MaterialEditor.cpp" />
+    <ClCompile Include="Source\Editor\Panel\PerformanceWindow.cpp" />
+    <ClCompile Include="Source\Editor\Panel\SceneWindow.cpp" />
     <ClInclude Include="Include\Editor\Editor.h" />
-    <ClInclude Include="Include\Editor\EditorCommands.h" />
-    <ClInclude Include="Include\Editor\EditorWindow.h" />
-    <ClInclude Include="Include\Editor\MaterialEditor.h" />
-    <ClInclude Include="Include\Editor\EditorWindows.h" />
     <ClInclude Include="Include\Editor\Profiler.h" />
-    <ClCompile Include="Source\Editor\AssetBrowser.cpp" />
-    <ClCompile Include="Source\Editor\MaterialEditor.cpp" />
     <ClCompile Include="Source\Editor\Editor.cpp" />
-    <ClCompile Include="Source\Editor\EditorWindows.cpp" />
     <ClCompile Include="Source\Editor\Profiler.cpp" />
     <ClCompile Include="..\ThirdParty\Source\ImGui\imgui.cpp;..\ThirdParty\Source\ImGui\imgui_draw.cpp;..\ThirdParty\Source\ImGui\imgui_tables.cpp;..\ThirdParty\Source\ImGui\imgui_widgets.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>

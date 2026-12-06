@@ -1,59 +1,41 @@
 ﻿/*=============================================================================
 
- File   : EditorWindows.cpp
- Desc   : ゲーム映像、Hierarchy のツリー、Inspector を ImGui で描画する。
+ File   : InspectorWindow.cpp
+ Desc   : 選択 Entity の Component を表示して、編集コマンドを発行する
 
 ------------------------------------------------------------------------------
 
- Date   : 2026/11/30
+ Date   : 2026/12/06
  Author : Yokoyama Haruki
 
 =============================================================================*/
 
 #include "pch.h"
-#include "Editor/EditorWindows.h"
+#include "Editor/Panel/InspectorWindow.h"
 
 #include <algorithm>
-#include <cmath>
-#include <cstring>
 #include <memory>
 #include <numbers>
 #include <type_traits>
 #include <utility>
-
-#include "imgui.h"
-#include "imgui_internal.h"
-#include "Asset/AssetMetadata.h"
-#include "Asset/AssetSystem.h"
-#include "Editor/AssetBrowser.h"
+#include "Editor/Command/EditorCommandHistory.h"
+#include "Editor/Command/EntityEditCommands.h"
 #include "Editor/Editor.h"
+#include "Editor/ImGuiUtil.h"
+#include "Editor/Panel/AssetReferenceField.h"
+#include "Engine/Include/API/GameRuntimeAPI.h"
 #include "Engine/Include/API/ScriptFieldValue.h"
-#include "ECS/Component.h"
 #include "ECS/ECSSystem.h"
 #include "Scene/SceneSystem.h"
-#include "Transform/TransformData.h"
+#include "Asset/AssetMetadata.h"
 #include "Utility/Include/StringUtils.h"
+#include "Utility/Include/Math/Quaternion.h"
+#include "imgui_internal.h"
 
 namespace Hestia
 {
     namespace
     {
-        // 呼び出し元で現在の ImGui アイテムをドロップ先にしてから、受け付ける型を照合する
-        AssetGuid AcceptAssetDrop(AssetType expected)
-        {
-            const auto* database = AssetSystem::GetActiveDatabase();
-            const auto* payload = ImGui::GetDragDropPayload();
-            if (!database || !payload || !payload->IsDataType(AssetBrowser::ASSET_PAYLOAD) ||
-                payload->DataSize != sizeof(AssetGuid))
-                return {};
-
-            AssetGuid dropped;
-            std::memcpy(&dropped, payload->Data, sizeof(dropped));
-            const auto* asset = database->FindByGuid(dropped);
-            return asset && asset->m_type == expected && ImGui::AcceptDragDropPayload(AssetBrowser::ASSET_PAYLOAD) ?
-                dropped : AssetGuid{};
-        }
-
         // 検索欄は Popup に置き、候補だけを Child のスクロール領域に収める
         void DrawAddPopup(const char* popup, auto& search, auto drawResults)
         {
@@ -72,219 +54,6 @@ namespace Hestia
                 ImGui::CloseCurrentPopup();
             ImGui::EndPopup();
         }
-    }
-
-    bool EditorWindow::Begin(ImGuiWindowFlags flags)
-    {
-        const bool visible = ImGui::Begin(m_title, nullptr, flags);
-        m_window = ImGui::GetCurrentWindowRead();
-        return visible;
-    }
-
-    bool EditorWindow::HasFocus() const
-    {
-        // 子ウィンドウとコンテキストメニューの入力も、元のパネルに帰属する
-        auto* focused = ImGui::GetCurrentContext()->NavWindow;
-        return m_window && m_window->Active && focused && ImGui::IsWindowChildOf(focused, m_window, true, false);
-    }
-
-    void EditorWindow::SetState(EditorWindowState state)
-    {
-        if (m_state == state)
-            return;
-        m_state = state;
-        OnStateChanged(state);
-    }
-
-    void GameWindow::Draw(std::uint64_t textureId)
-    {
-        m_viewportId = 0;
-        if (Begin(ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse))
-        {
-            // Win32 の内容領域から 16:9 の整数ピクセル寸法を求める
-            const auto available = ImGui::GetContentRegionAvail();
-            const float units = std::floor(std::min(available.x / 16.0f, available.y / 9.0f));
-            if (units >= 1.0f)
-            {
-                m_screenSize = { units * 16.0f, units * 9.0f };
-                m_viewportId = ImGui::GetWindowViewport()->ID;
-
-                // 表示を再開したフレームは、次フレームの Scene 描画に向けてサイズだけ反映する
-                if (textureId)
-                {
-                    const auto cursor = ImGui::GetCursorPos();
-                    ImGui::SetCursorPos({ cursor.x + (available.x - m_screenSize.x) * 0.5f,
-                        cursor.y + (available.y - m_screenSize.y) * 0.5f });
-                    ImGui::Image(static_cast<ImTextureID>(textureId), { m_screenSize.x, m_screenSize.y });
-                }
-            }
-        }
-        ImGui::End();
-    }
-
-    void SceneWindow::Draw(std::uint64_t textureId)
-    {
-        m_request.reset();
-        if (Begin(ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse))
-        {
-            // Scene は内容領域のアスペクト比をそのまま使う
-            const auto available = ImGui::GetContentRegionAvail();
-            const auto maxSize = static_cast<float>(D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION);
-            const Vector2 size{ std::floor(std::min(available.x, maxSize)),
-                std::floor(std::min(available.y, maxSize)) };
-            if (size.x >= 1.0f && size.y >= 1.0f)
-            {
-                // 映像が得られる前も、画像と同じ領域でカメラ入力を受け付ける
-                const auto origin = ImGui::GetCursorScreenPos();
-                UpdateCamera(ImGui::IsWindowHovered() &&
-                    ImGui::IsMouseHoveringRect(origin, { origin.x + size.x, origin.y + size.y }));
-
-                const auto view = Matrix4x4_SIMD::LookToLH(Vector3_SIMD::Load(m_position),
-                    Vector3_SIMD::Load(m_rotation.Forward()), Vector3_SIMD::Load(m_rotation.Up()));
-                const auto projection = Matrix4x4_SIMD::PerspectiveFovLH(0.8f, size.x / size.y, 0.2f, 1600.0f);
-                m_request = SceneViewRequest{ size, ImGui::GetWindowViewport()->ID, { view, projection, m_position } };
-                if (textureId)
-                    ImGui::Image(static_cast<ImTextureID>(textureId), { size.x, size.y });
-            }
-        }
-        if (!m_request)
-            m_dragButton = -1;
-        ImGui::End();
-    }
-
-    void SceneWindow::UpdateCamera(bool hovered)
-    {
-        constexpr float rotationSensitivity = 0.003f;
-        constexpr float panSensitivity = 0.5f;
-        constexpr float dollySensitivity = 2.0f;
-        constexpr float wheelDistance = 50.0f;
-        constexpr float moveSpeed = 100.0f;
-        constexpr float fastMoveMultiplier = 10.0f;
-        constexpr float pitchLimit = 89.0f * std::numbers::pi_v<float> / 180.0f;
-
-        // ホイールは画像領域の上で、ボタンを押さずに前後移動できる
-        const auto& io = ImGui::GetIO();
-        if (hovered && io.MouseWheel != 0.0f)
-            m_position += m_rotation.Forward() * (io.MouseWheel * wheelDistance);
-
-        // 画像内で押したボタンを保持し、範囲外でも解放かフォーカス喪失まで追う
-        if (m_dragButton != -1 && (!ImGui::IsMouseDown(m_dragButton) || !ImGui::IsWindowFocused()))
-            m_dragButton = -1;
-        if (m_dragButton == -1)
-        {
-            if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Right))
-                m_dragButton = ImGuiMouseButton_Right;
-            else if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Middle))
-                m_dragButton = ImGuiMouseButton_Middle;
-            if (m_dragButton != -1)
-                ImGui::SetWindowFocus();
-            return;
-        }
-
-        // 中ドラッグと Alt＋右ドラッグは、カメラのローカル軸に沿って移動する
-        if (m_dragButton == ImGuiMouseButton_Middle)
-        {
-            m_position += (m_rotation.Up() * io.MouseDelta.y - m_rotation.Right() * io.MouseDelta.x) * panSensitivity;
-            return;
-        }
-        if (io.KeyAlt)
-        {
-            m_position -= m_rotation.Forward() * (io.MouseDelta.y * dollySensitivity);
-            return;
-        }
-
-        // World の上軸で水平回転し、カメラの右軸で上下を向く
-        if (io.MouseDelta.x != 0.0f || io.MouseDelta.y != 0.0f)
-        {
-            const auto yaw = Quaternion::FromAxisAngle(Vector3::Up(), io.MouseDelta.x * rotationSensitivity);
-            const auto orientation = m_rotation * yaw;
-            const float pitch = std::asin(std::clamp(orientation.Forward().y, -1.0f, 1.0f));
-            const float nextPitch = std::clamp(pitch - io.MouseDelta.y * rotationSensitivity, -pitchLimit, pitchLimit);
-            m_rotation = (orientation * Quaternion::FromAxisAngle(orientation.Right(), pitch - nextPitch)).Normalized();
-        }
-
-        // 斜めの入力も同じ速度に揃え、Editor の実経過時間で移動する
-        const float forward = static_cast<float>(ImGui::IsKeyDown(ImGuiKey_W) - ImGui::IsKeyDown(ImGuiKey_S));
-        const float right = static_cast<float>(ImGui::IsKeyDown(ImGuiKey_D) - ImGui::IsKeyDown(ImGuiKey_A));
-        if (forward != 0.0f || right != 0.0f)
-        {
-            const auto direction = m_rotation.Forward() * forward + m_rotation.Right() * right;
-            const float speed = io.KeyShift ? moveSpeed * fastMoveMultiplier : moveSpeed;
-            m_position += direction.Normalized() * (speed * io.DeltaTime);
-        }
-    }
-
-    bool DrawAssetReference(AssetGuid& guid, AssetType expected, bool editable, bool clearable, Editor* editor)
-    {
-        const auto* database = AssetSystem::GetActiveDatabase();
-        // パスを後ろから表示し、文字が欠けるときもファイル名側を見せる
-        const auto* info = guid && database ? database->FindByGuid(guid) : nullptr;
-        const auto& style = ImGui::GetStyle();
-        const float clear = ImGui::GetFrameHeight();
-        const bool canClear = editable && clearable && guid;
-        const bool canOpen = editor && expected == AssetType::Material && info && info->m_type == expected;
-        const float openWidth = ImGui::CalcTextSize("Open").x + style.FramePadding.x * 2.0f;
-        const float width = std::max(1.0f, ImGui::GetContentRegionAvail().x -
-            (canClear ? clear + style.ItemSpacing.x : 0.0f) -
-            (canOpen ? openWidth + style.ItemSpacing.x : 0.0f));
-        const std::string full = info ? info->m_path : guid ? "Missing Asset" : "None";
-        const float maxTextWidth = width - style.FramePadding.x * 2.0f;
-        std::string display = full;
-        if (ImGui::CalcTextSize(display.c_str()).x > maxTextWidth)
-        {
-            constexpr auto prefix = "...";
-            const float available = maxTextWidth - ImGui::CalcTextSize(prefix).x;
-            const char* suffix = full.c_str();
-            while (*suffix && ImGui::CalcTextSize(suffix).x > available)
-            {
-                ++suffix;
-                while ((static_cast<unsigned char>(*suffix) & 0xc0) == 0x80)
-                    ++suffix;
-            }
-            display = prefix + std::string(suffix);
-        }
-
-        ImGui::Button("##AssetRef", { width, clear });
-        const auto min = ImGui::GetItemRectMin();
-        const auto max = ImGui::GetItemRectMax();
-        auto* draw = ImGui::GetWindowDrawList();
-        draw->PushClipRect(min, max, true);
-        draw->AddText({ min.x + style.FramePadding.x, min.y + style.FramePadding.y },
-            ImGui::GetColorU32(ImGuiCol_Text), display.c_str());
-        draw->PopClipRect();
-        ImGui::SetItemTooltip("%s", !info && guid ? AssetMetadata::FormatGuid(guid).c_str() : full.c_str());
-
-        // 型が一致する受け入れ先だけをドラッグ中にハイライトする
-        auto updated = guid;
-        if (editable && database && ImGui::BeginDragDropTarget())
-        {
-            if (const auto dropped = AcceptAssetDrop(expected))
-                updated = dropped;
-            ImGui::EndDragDropTarget();
-        }
-        if (canClear)
-        {
-            ImGui::SameLine();
-            if (ImGui::Button("\xc3\x97", { clear, clear }))
-                updated = {};
-        }
-
-        if (canOpen)
-        {
-            ImGui::SameLine();
-            if (ImGui::Button("Open"))
-                editor->OpenMaterial(guid);
-        }
-
-        if (updated == guid)
-            return false;
-        guid = updated;
-        return true;
-    }
-
-    namespace
-    {
-        constexpr char ENTITY_PAYLOAD_TYPE[] = "HestiaHierarchyEntity";
 
         struct DrawReadOnlyValueVisitor
         {
@@ -350,14 +119,6 @@ namespace Hestia
             return changed;
         }
 
-        int ResizeText(ImGuiInputTextCallbackData* data)
-        {
-            auto& text = *static_cast<std::string*>(data->UserData);
-            text.resize(data->BufTextLen);
-            data->Buf = text.data();
-            return 0;
-        }
-
         struct DrawScriptValueVisitor
         {
             static constexpr auto INPUT_FLAGS = ImGuiInputTextFlags_EnterReturnsTrue;
@@ -377,8 +138,7 @@ namespace Hestia
             }
             bool operator()(std::string& item) const
             {
-                return ImGui::InputText("##Value", item.data(), item.capacity() + 1,
-                    INPUT_FLAGS | ImGuiInputTextFlags_CallbackResize, ResizeText, &item);
+                return ImGuiUtil::InputText("##Value", item, INPUT_FLAGS);
             }
             bool operator()(const AssetGuid& item) const
             {
@@ -443,220 +203,6 @@ namespace Hestia
             }
             return changed;
         }
-    }
-
-    void HierarchyWindow::OnStateChanged(EditorWindowState state)
-    {
-        if (state == EditorWindowState::None)
-            ResetSelection();
-    }
-
-    void HierarchyWindow::Reset()
-    {
-        ResetSelection();
-        m_expanded.clear();
-        m_roots.clear();
-        m_rows.clear();
-    }
-
-    void HierarchyWindow::Draw(EditorCommandHistory& commands, bool editing, bool sceneEditing)
-    {
-        if (m_selected.IsValid() && !ECSSystem::GetLiveEntitySlot(m_selected))
-            ResetSelection();
-
-        const auto position = ImGui::GetMainViewport()->WorkPos;
-        ImGui::SetNextWindowPos({ position.x + 24.0f, position.y + 370.0f }, ImGuiCond_FirstUseEver);
-        ImGui::SetNextWindowSize({ 280.0f, 420.0f }, ImGuiCond_FirstUseEver);
-        if (Begin())
-        {
-            ImGui::BeginDisabled(!editing);
-
-            // スクロール範囲の外にルートのドロップ先を表示する
-            const auto scene = SceneSystem::GetCurrentSceneName();
-            if (scene.empty())
-                ImGui::TextUnformatted("Scene Root");
-            else
-                ImGui::Text("Scene Root (%.*s)", static_cast<int>(scene.size()), scene.data());
-            if (editing)
-                AcceptDrop({}, commands, sceneEditing);
-
-            if (ImGui::BeginChild("EntityTree"))
-            {
-                // 開いている枝を行に並べ、スクロール範囲に合わせて ImGui に渡す
-                CollectRows();
-                ImGuiListClipper clipper;
-                clipper.Begin(static_cast<int>(m_rows.size()));
-
-                // ドラッグ元が画面外へスクロールしてもプレビューを維持する
-                const auto* payload = ImGui::GetDragDropPayload();
-                if (payload && payload->IsDataType(ENTITY_PAYLOAD_TYPE) && payload->DataSize == sizeof(EntityHandle))
-                {
-                    EntityHandle source;
-                    std::memcpy(&source, payload->Data, sizeof(source));
-                    const auto row = std::ranges::find(m_rows, source, &Row::m_entity);
-                    if (row != m_rows.end())
-                        clipper.IncludeItemByIndex(static_cast<int>(row - m_rows.begin()));
-                }
-                while (clipper.Step())
-                {
-                    for (int index = clipper.DisplayStart; index < clipper.DisplayEnd; ++index)
-                        DrawRow(m_rows[index], commands, sceneEditing);
-                }
-
-                // 行の下に残った余白は選択解除と Scene ルートへの Prefab ドロップに使う
-                const auto remaining = ImGui::GetContentRegionAvail();
-                if (remaining.x > 0.0f && remaining.y > 0.0f)
-                {
-                    ImGui::InvisibleButton("##TreeSpace", remaining);
-                    if (ImGui::IsItemClicked())
-                        ResetSelection();
-                    if (sceneEditing && ImGui::BeginDragDropTarget())
-                    {
-                        if (const auto prefab = AcceptAssetDrop(AssetType::Prefab))
-                            commands.EnqueueSceneEdit(std::make_unique<InstantiatePrefabCmd>(prefab, EntityHandle{}, commands),
-                                "Instantiate Prefab");
-                        ImGui::EndDragDropTarget();
-                    }
-                }
-            }
-            ImGui::EndChild();
-            ImGui::EndDisabled();
-        }
-        ImGui::End();
-    }
-
-    void HierarchyWindow::CollectRows()
-    {
-        m_roots.clear();
-        m_rows.clear();
-        const auto* registry = ECSSystem::GetRegistry();
-        if (!registry)
-            return;
-
-        // ルートは Handle 順、子は TransformHierarchy の登録順を使う
-        const std::array required{ *registry->GetId<TransformHierarchy>() };
-        for (const auto* archetype : ECSSystem::QueryArchetypes(required))
-        {
-            const auto column = archetype->FindColumn(required.front());
-            for (std::size_t i = 0; i < archetype->GetChunkCount(); ++i)
-            {
-                const auto& chunk = archetype->GetChunk(i);
-                const auto rows = chunk.GetEntities();
-                for (std::size_t row = 0; row < rows.size(); ++row)
-                {
-                    const auto* hierarchy = static_cast<const TransformHierarchy*>(chunk.GetElement(column, row));
-                    if (!rows[row].IsDestroy() && !hierarchy->m_parent.IsValid())
-                        m_roots.push_back(rows[row].GetHandle());
-                }
-            }
-        }
-        std::ranges::sort(m_roots, {}, &EntityHandle::m_index);
-        for (const auto root : m_roots)
-            AppendRows(root, 0);
-    }
-
-    void HierarchyWindow::AppendRows(EntityHandle handle, int depth)
-    {
-        const auto* entity = ECSSystem::GetEntity(handle);
-        if (entity == nullptr || entity->IsDestroy())
-            return;
-
-        m_rows.push_back({ handle, depth });
-        if (m_expanded.contains(handle))
-        {
-            for (const auto child : ECSSystem::GetComponent<const TransformHierarchy>(handle)->m_children)
-                AppendRows(child, depth + 1);
-        }
-    }
-
-    void HierarchyWindow::DrawRow(const Row& row, EditorCommandHistory& commands, bool sceneEditing)
-    {
-        const auto handle = row.m_entity;
-        const auto& entity = *ECSSystem::GetEntity(handle);
-        const auto& hierarchy = *ECSSystem::GetComponent<const TransformHierarchy>(handle);
-
-        // クリップ範囲を行番号で求められるよう、名前は一行に収める
-        const std::string_view fullName = ECSSystem::GetComponent<const Name>(handle)->m_value;
-        auto name = fullName.substr(0, fullName.find_first_of("\r\n"));
-        if (name.empty())
-            name = "(Unnamed)";
-
-        auto flags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth |
-            ImGuiTreeNodeFlags_NoTreePushOnOpen;
-        if (hierarchy.m_children.empty())
-            flags |= ImGuiTreeNodeFlags_Leaf;
-        const bool selected = handle == m_selected && GetState() != EditorWindowState::None;
-        const bool semiSelected = selected && GetState() == EditorWindowState::SemiSelect;
-        if (selected)
-            flags |= ImGuiTreeNodeFlags_Selected;
-        const float indent = row.m_depth * ImGui::GetStyle().IndentSpacing;
-        if (row.m_depth > 0)
-            ImGui::Indent(indent);
-        ImGui::PushID(static_cast<int>(handle.m_index));
-        ImGui::PushID(static_cast<int>(handle.m_generation));
-        const bool inactive = !entity.IsActive();
-        if (inactive)
-            ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-        if (semiSelected)
-            ImGui::PushStyleColor(ImGuiCol_Header, ImGui::GetColorU32(ImGuiCol_Header, 0.45f));
-        ImGui::SetNextItemOpen(m_expanded.contains(handle), ImGuiCond_Always);
-        const bool open = ImGui::TreeNodeEx("Entity", flags, "%.*s", static_cast<int>(name.size()), name.data());
-        if (semiSelected)
-            ImGui::PopStyleColor();
-        if (inactive)
-            ImGui::PopStyleColor();
-        // 開閉は Handle に記録し、次のフレームで行リストに反映する
-        if (ImGui::IsItemToggledOpen())
-        {
-            if (open)
-                m_expanded.insert(handle);
-            else
-                m_expanded.erase(handle);
-        }
-        else if (ImGui::IsItemClicked())
-            m_selected = handle;
-
-        // ツリーの走査が終わるまで World を変更せず、Handle だけを渡す
-        if (!(ImGui::GetItemFlags() & ImGuiItemFlags_Disabled))
-            AcceptDrop(handle, commands, sceneEditing);
-        if (ImGui::BeginDragDropSource())
-        {
-            ImGui::SetDragDropPayload(ENTITY_PAYLOAD_TYPE, &handle, sizeof(handle));
-            ImGui::TextUnformatted(name.data(), name.data() + name.size());
-            ImGui::EndDragDropSource();
-        }
-        if (hierarchy.m_parent.IsValid() && ImGui::BeginPopupContextItem("##EntityActions"))
-        {
-            if (ImGui::MenuItem("Move to Root"))
-                commands.EnqueueSceneEdit(std::make_unique<ReparentEntityCmd>(handle, EntityHandle{}), "Move to Root");
-            ImGui::EndPopup();
-        }
-
-        ImGui::PopID();
-        ImGui::PopID();
-        if (row.m_depth > 0)
-            ImGui::Unindent(indent);
-    }
-
-    void HierarchyWindow::AcceptDrop(EntityHandle parent, EditorCommandHistory& commands, bool sceneEditing)
-    {
-        if (!ImGui::BeginDragDropTarget())
-            return;
-
-        // ImGui が保持するバイト列から Handle を取り出し、ドロップを予約する
-        const auto* payload = ImGui::AcceptDragDropPayload(ENTITY_PAYLOAD_TYPE);
-        if (payload != nullptr && payload->DataSize == sizeof(EntityHandle))
-        {
-            EntityHandle child;
-            std::memcpy(&child, payload->Data, sizeof(child));
-            commands.EnqueueSceneEdit(std::make_unique<ReparentEntityCmd>(child, parent), "Change Parent");
-        }
-        if (sceneEditing)
-        {
-            if (const auto prefab = AcceptAssetDrop(AssetType::Prefab))
-                commands.EnqueueSceneEdit(std::make_unique<InstantiatePrefabCmd>(prefab, parent, commands), "Instantiate Prefab");
-        }
-        ImGui::EndDragDropTarget();
     }
 
     void InspectorWindow::Draw(Editor& editor, EntityHandle entity, EditorCommandHistory& commands,
@@ -917,9 +463,8 @@ namespace Hestia
             m_textEdit->m_fieldIndex == fieldIndex;
         auto buffer = continuing ? std::move(m_textEdit->m_buffer) : std::move(current);
 
-        // ImGui から増量を求められた時点で String の入力バッファを伸ばす
-        if (ImGui::InputText("##Value", buffer.data(), buffer.capacity() + 1,
-            ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CallbackResize, ResizeText, &buffer))
+        // Enter で確定した値を Component の編集履歴へ送る
+        if (ImGuiUtil::InputText("##Value", buffer, ImGuiInputTextFlags_EnterReturnsTrue))
         {
             commands.EnqueueSceneEdit(std::make_unique<SetComponentFieldCmd>(
                 entity, componentType, fieldIndex, SerializedValue{ buffer }));

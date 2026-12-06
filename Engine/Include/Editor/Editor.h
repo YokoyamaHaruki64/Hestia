@@ -24,10 +24,15 @@
 #include <d3d12.h>
 #include <wrl/client.h>
 
-#include "Editor/AssetBrowser.h"
-#include "Editor/EditorWindows.h"
+#include "Editor/Command/EditorCommandHistory.h"
 #include "Editor/EditorState.h"
-#include "Editor/MaterialEditor.h"
+#include "Editor/Panel/AssetBrowser.h"
+#include "Editor/Panel/GameWindow.h"
+#include "Editor/Panel/HierarchyWindow.h"
+#include "Editor/Panel/InspectorWindow.h"
+#include "Editor/Panel/MaterialEditor.h"
+#include "Editor/Panel/PerformanceWindow.h"
+#include "Editor/Panel/SceneWindow.h"
 #include "Editor/Profiler.h"
 
 struct ImGuiContext;
@@ -107,6 +112,14 @@ namespace Hestia
         void SetActionMessage(std::string message);
 
     private:
+        friend class HierarchyWindow;
+
+        void CreateHierarchyEntity(EntityHandle parent);
+        void DuplicateHierarchy(EntityHandle entity);
+        void CopyHierarchy(EntityHandle entity);
+        void PasteHierarchy(EntityHandle parent);
+        void DeleteHierarchy(EntityHandle entity);
+
         static void AllocateSrv(ImGui_ImplDX12_InitInfo* info, D3D12_CPU_DESCRIPTOR_HANDLE* cpu,
             D3D12_GPU_DESCRIPTOR_HANDLE* gpu);
         static void FreeSrv(ImGui_ImplDX12_InitInfo* info, D3D12_CPU_DESCRIPTOR_HANDLE cpu,
@@ -146,6 +159,7 @@ namespace Hestia
         AssetBrowser m_assetBrowser;
         MaterialEditor m_materialEditor;
         EditorCommandHistory m_commands;
+        std::vector<SerializedEntity> m_hierarchyClipboard;
         std::unordered_set<AssetGuid, AssetGuid::Hash> m_unsavedAssets;
         std::optional<SaveMode> m_saveRequest;
         std::string m_sceneToOpen;

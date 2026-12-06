@@ -1,11 +1,11 @@
 ﻿/*=============================================================================
 
  File   : AssetBrowserCommands.h
- Desc   : Asset Browser のファイル操作を Editor の履歴と接続する。
+ Desc   : Asset Browser のファイルとフォルダの操作を扱う
 
 ------------------------------------------------------------------------------
 
- Date   : 2026/12/04
+ Date   : 2026/12/06
  Author : Yokoyama Haruki
 
 =============================================================================*/
@@ -14,8 +14,11 @@
 #define _ASSET_BROWSER_COMMANDS_H_
 
 #include <filesystem>
+#include <string>
+#include <vector>
 
-#include "Editor/EditorCommands.h"
+#include "API/AssetTypes.h"
+#include "Editor/Command/IEditorCommand.h"
 
 namespace Hestia
 {

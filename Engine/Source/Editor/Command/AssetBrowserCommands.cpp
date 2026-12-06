@@ -1,23 +1,26 @@
 ﻿/*=============================================================================
 
  File   : AssetBrowserCommands.cpp
- Desc   : Asset Browser のコピー・改名・移動を一件ずつ確定する。
+ Desc   : Asset Browser のファイルとフォルダの操作を扱う
 
 ------------------------------------------------------------------------------
 
- Date   : 2026/12/04
+ Date   : 2026/12/06
  Author : Yokoyama Haruki
 
 =============================================================================*/
 
 #include "pch.h"
-#include "Editor/AssetBrowserCommands.h"
+#include "Editor/Command/AssetBrowserCommands.h"
 
 #include <algorithm>
 #include <ranges>
 #include <unordered_set>
+#include <utility>
+#include <vector>
 
 #include "Asset/AssetDB.h"
+#include "Asset/AssetMetadata.h"
 #include "Asset/ModelImporter.h"
 #include "Log/Logger.h"
 #include "Scene/SceneSystem.h"
@@ -26,15 +29,6 @@
 
 namespace Hestia
 {
-    namespace
-    {
-        std::filesystem::path MetadataPath(std::filesystem::path path)
-        {
-            path += L".meta";
-            return path;
-        }
-    }
-
     CreateFolderCmd::CreateFolderCmd(AssetDB& database, std::string path, bool& foldersDirty, std::string* created)
         : m_database(database), m_path(std::move(path)), m_foldersDirty(foldersDirty), m_created(created)
     {
@@ -111,7 +105,7 @@ namespace Hestia
         // 本体と .meta の移動を揃えてから、参照に使うパスを切り替える
         if (!WinFileSystem::MoveItem(source, target))
             return EditorCommandResult::Rejected;
-        if (!WinFileSystem::MoveItem(MetadataPath(source), MetadataPath(target)))
+        if (!WinFileSystem::MoveItem(AssetMetadata::MetadataPath(source), AssetMetadata::MetadataPath(target)))
         {
             if (!WinFileSystem::MoveItem(target, source))
                 Logger::Error("Could not restore Asset after a metadata move failure: " + from);
@@ -120,7 +114,7 @@ namespace Hestia
         if (m_database.UpdatePath(m_guid, to))
             return EditorCommandResult::Applied;
 
-        const bool restoredMetadata = WinFileSystem::MoveItem(MetadataPath(target), MetadataPath(source));
+        const bool restoredMetadata = WinFileSystem::MoveItem(AssetMetadata::MetadataPath(target), AssetMetadata::MetadataPath(source));
         const bool restoredSource = WinFileSystem::MoveItem(target, source);
         if (!restoredMetadata || !restoredSource)
             Logger::Error("Could not restore Asset after an index update failure: " + from);
@@ -231,7 +225,7 @@ namespace Hestia
                 return EditorCommandResult::Expired;
 
             affected.push_back(m_guid);
-            deleted = WinFileSystem::DeleteItem(path) && WinFileSystem::DeleteItem(MetadataPath(path));
+            deleted = WinFileSystem::DeleteItem(path) && WinFileSystem::DeleteItem(AssetMetadata::MetadataPath(path));
         }
         else
         {
@@ -305,7 +299,7 @@ namespace Hestia
             if (AssetMetadata::GetType(source) != AssetType::None)
             {
                 bool hasMetadata = false;
-                const auto meta = MetadataPath(source);
+                const auto meta = AssetMetadata::MetadataPath(source);
                 if (!WinFileSystem::ExistsItem(meta, hasMetadata))
                     return reject(PathToUtf8(meta));
                 if (hasMetadata)
@@ -379,7 +373,7 @@ namespace Hestia
                 return reject("already registered: " + path);
             AssetInfo info;
             std::string error;
-            const auto meta = MetadataPath(file);
+            const auto meta = AssetMetadata::MetadataPath(file);
             if (wasCopied(meta))
             {
                 if (!AssetMetadata::Read(file, info, error))
@@ -405,7 +399,7 @@ namespace Hestia
             const auto output = file.parent_path() / file.stem();
             auto prefab = output / file.stem();
             prefab += L".prefab";
-            if (wasCopied(prefab) && wasCopied(MetadataPath(prefab)))
+            if (wasCopied(prefab) && wasCopied(AssetMetadata::MetadataPath(prefab)))
                 continue;
             if (!ModelImporter::Import(file, m_database, &registered))
                 return reject(PathToUtf8(file));
