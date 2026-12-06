@@ -895,6 +895,31 @@ namespace Hestia
             Logger::Error("ECS structure change preparation failed");
     }
 
+#if HESTIA_EDITOR || HESTIA_TEST
+    bool ECSWorld::RemoveEditorComponents(EntityHandle entity, std::span<const ComponentTypeId> types)
+    {
+        if (!m_isInitialized || m_isRunningProcess || m_isApplyingChanges || m_isEndingFrame)
+            return false;
+        auto* slot = FindAliveSlot(entity);
+        if (!slot || slot->m_chunk->GetEntity(slot->m_row)->IsDestroy())
+            return false;
+
+        // 記録済みの全 Component が残っているときだけ、一度の移行で取り除く
+        auto signature = slot->m_archetype->GetSignature();
+        for (const auto type : types)
+        {
+            const auto found = std::ranges::lower_bound(signature.m_types, type);
+            if (found == signature.m_types.end() || *found != type || std::ranges::binary_search(m_requiredTypes, type))
+                return false;
+            signature.m_types.erase(found);
+        }
+
+        ScopedFlag applyingChanges(m_isApplyingChanges);
+        auto* destination = GetOrCreateArchetype(std::move(signature));
+        return destination && MoveEntity(*slot, *destination);
+    }
+#endif
+
     bool ECSWorld::MoveEntity(EntitySlot& slot, Archetype& destination)
     {
         // 移行元のArchetype、Chunk、rowを保持する

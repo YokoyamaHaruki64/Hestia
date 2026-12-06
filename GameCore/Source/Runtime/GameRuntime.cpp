@@ -263,6 +263,23 @@ namespace HestiaGame::Detail
         }
     }
 
+    void GameRuntime::QueryRegisteredScripts(void* context, Hestia::RegisteredScriptVisitor visitor) const
+    {
+        if (!m_initialized || !visitor)
+            return;
+
+        // 型を追加した順に、選択に必要な GUID と名前だけを返す
+        for (std::size_t index = 0; index < m_storages.size(); ++index)
+            visitor(context, m_storageGuids[index], m_storages[index]->GetClassName());
+    }
+
+    bool GameRuntime::DetachSceneScript(Hestia::EntityHandle entity, Hestia::AssetGuid guid)
+    {
+        // 型登録の逆引きから既存の個別削除を使う
+        const auto found = m_guidStorageIndices.find(guid);
+        return m_initialized && found != m_guidStorageIndices.end() && m_storages[found->second]->Remove(entity);
+    }
+
     void GameRuntime::OnEntityActiveChanged(Hestia::EntityHandle entity, bool active)
     {
         if (!m_initialized)

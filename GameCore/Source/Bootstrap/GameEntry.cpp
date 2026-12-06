@@ -60,6 +60,14 @@ extern "C" HESTIA_GAME_API const Hestia::GameRuntimeAPI* GetGameRuntimeAPI()
             return static_cast<GameRuntime*>(handle)->FlushScripts(startScripts);
         },
         .ClearSceneScripts = [](void* handle) { static_cast<GameRuntime*>(handle)->ClearSceneScripts(); },
+        .QueryRegisteredScripts = [](void* handle, void* context, Hestia::RegisteredScriptVisitor visitor)
+        {
+            static_cast<GameRuntime*>(handle)->QueryRegisteredScripts(context, visitor);
+        },
+        .DetachSceneScript = [](void* handle, Hestia::EntityHandle entity, Hestia::AssetGuid guid)
+        {
+            return static_cast<GameRuntime*>(handle)->DetachSceneScript(entity, guid);
+        },
     };
     return &api;
 }

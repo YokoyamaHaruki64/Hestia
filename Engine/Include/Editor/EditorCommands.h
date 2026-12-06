@@ -17,15 +17,18 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include <variant>
 #include <vector>
 
 #include "API/MaterialPropertyValue.h"
+#include "API/EntityAPI.h"
 #include "ECS/ComponentRegistry.h"
 
 namespace Hestia
 {
     struct GameRuntimeAPI;
+    class EditorCommandHistory;
 
     /// @brief World への適用と履歴の処理結果
     enum class EditorCommandResult
@@ -50,6 +53,11 @@ namespace Hestia
         virtual EditorCommandResult Redo() = 0;
         /// @brief 適用後に Undo 履歴へ記録する操作なら true。
         virtual bool CanUndo() const noexcept { return true; }
+
+    private:
+        friend class EditorCommandHistory;
+        // Redo の前に、再展開された Entity を参照するコマンドだけが Handle を更新する
+        virtual bool ResolveEntities(const EditorCommandHistory&) { return true; }
     };
 
     /// @brief Component の登録済みフィールドを変更する
@@ -68,6 +76,7 @@ namespace Hestia
 
         enum class FieldChange { FirstEdit, ContinueEdit, Undo, Redo };
 
+        bool ResolveEntities(const EditorCommandHistory& history) override;
         EditorCommandResult Continue(const SetComponentFieldCmd& next);
         bool HasChange() const;
         EditorCommandResult ApplyValue(const SerializedValue& value, const SerializedValue* expected,
@@ -92,6 +101,7 @@ namespace Hestia
         EditorCommandResult Redo() override;
 
     private:
+        bool ResolveEntities(const EditorCommandHistory& history) override;
         EditorCommandResult Apply(const SerializedValue& value, const SerializedValue* expected);
 
         const GameRuntimeAPI& m_api;
@@ -114,6 +124,7 @@ namespace Hestia
         EditorCommandResult Redo() override;
 
     private:
+        bool ResolveEntities(const EditorCommandHistory& history) override;
         std::optional<bool> ReadActive() const;
         EditorCommandResult WriteActive(bool current, bool value);
 
@@ -135,12 +146,68 @@ namespace Hestia
         EditorCommandResult Redo() override;
 
     private:
+        bool ResolveEntities(const EditorCommandHistory& history) override;
         std::optional<EntityHandle> ReadParent() const;
         EditorCommandResult RestoreParent(EntityHandle expected, EntityHandle parent);
 
         EntityHandle m_entity;
         EntityHandle m_parent;
         std::optional<EntityHandle> m_previousParent;
+    };
+
+    /// @brief Prefab を配置し、Undo で生成した階層を取り除く
+    class InstantiatePrefabCmd final : public IEditorCommand
+    {
+    public:
+        InstantiatePrefabCmd(AssetGuid prefab, EntityHandle parent, EditorCommandHistory& history);
+        EditorCommandResult Execute() override;
+        EditorCommandResult Undo() override;
+        EditorCommandResult Redo() override;
+
+    private:
+        bool ResolveEntities(const EditorCommandHistory& history) override;
+        EditorCommandResult CreateInstance(std::vector<EntityHandle>& instance);
+        static std::vector<EntityHandle> CollectInstance(EntityHandle root);
+
+        AssetGuid m_prefab;
+        EntityHandle m_parent;
+        EditorCommandHistory& m_history;
+        std::vector<EntityHandle> m_instance;
+    };
+
+    /// @brief Process の要求を満たすために必要な Component だけを追加する
+    class AddProcessCmd final : public IEditorCommand
+    {
+    public:
+        AddProcessCmd(EntityHandle entity, ProcessHandle process);
+        EditorCommandResult Execute() override;
+        EditorCommandResult Undo() override;
+        EditorCommandResult Redo() override;
+
+    private:
+        bool ResolveEntities(const EditorCommandHistory& history) override;
+
+        EntityHandle m_entity;
+        ProcessHandle m_process;
+        std::vector<ComponentTypeId> m_added;
+    };
+
+    /// @brief Edit 中の Entity に指定 GUID の Script を追加する
+    class AddScriptCmd final : public IEditorCommand
+    {
+    public:
+        AddScriptCmd(const GameRuntimeAPI& api, void* runtime, EntityHandle entity, AssetGuid script);
+        EditorCommandResult Execute() override;
+        EditorCommandResult Undo() override;
+        EditorCommandResult Redo() override;
+
+    private:
+        bool ResolveEntities(const EditorCommandHistory& history) override;
+
+        const GameRuntimeAPI& m_api;
+        void* m_runtime;
+        EntityHandle m_entity;
+        AssetGuid m_script;
     };
 
     /// @brief 既存 Material の型付き Property を設定する
@@ -230,12 +297,15 @@ namespace Hestia
         void ApplyPending(const std::function<void(AssetGuid)>& onChange = {});
         /// @brief 現在の World に対する要求と履歴を破棄する
         void Reset();
+        /// @brief 生存する Handle を確認し、Prefab の再展開で差し替わっていた場合は更新する
+        bool ResolveEntity(EntityHandle& entity) const;
 
         bool CanUndo() const noexcept { return !m_undo.empty(); }
         bool CanRedo() const noexcept { return !m_redo.empty(); }
         const std::string& GetStatus() const noexcept { return m_status; }
 
     private:
+        friend class InstantiatePrefabCmd;
         struct Entry
         {
             std::unique_ptr<IEditorCommand> m_command;
@@ -258,6 +328,7 @@ namespace Hestia
         std::vector<Request> m_pending;
         std::vector<Entry> m_undo;
         std::vector<Entry> m_redo;
+        std::unordered_map<EntityHandle, EntityHandle, EntityHandleHash> m_nextEntities;
         std::size_t m_dragId = 0;
         std::size_t m_interruptedDragId = 0;
         std::string m_status;

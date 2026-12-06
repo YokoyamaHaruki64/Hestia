@@ -554,6 +554,11 @@ namespace Hestia
         }
         const GameRuntimeAPI* runtimeAPI = getRuntimeAPI();
 #endif
+        if (runtimeAPI != nullptr && runtimeAPI->m_abiVersion != GameRuntimeAPI::ABI_VERSION)
+        {
+            Logger::Error("Game.dll: GameRuntimeAPI ABI mismatch. Rebuild the Game project.");
+            return false;
+        }
         if (runtimeAPI == nullptr ||
             runtimeAPI->Create == nullptr ||
             runtimeAPI->Destroy == nullptr ||
@@ -563,7 +568,8 @@ namespace Hestia
             runtimeAPI->EndFrame == nullptr || runtimeAPI->QueryAttachedScripts == nullptr ||
             runtimeAPI->ReadScriptField == nullptr || runtimeAPI->WriteScriptField == nullptr ||
             runtimeAPI->AttachSceneScript == nullptr || runtimeAPI->FlushScripts == nullptr ||
-            runtimeAPI->ClearSceneScripts == nullptr)
+            runtimeAPI->ClearSceneScripts == nullptr || runtimeAPI->QueryRegisteredScripts == nullptr ||
+            runtimeAPI->DetachSceneScript == nullptr)
         {
             Logger::Error("Game.dll: invalid GameRuntimeAPI table");
             return false;

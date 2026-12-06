@@ -32,9 +32,48 @@
 #include "ECS/ECSSystem.h"
 #include "Scene/SceneSystem.h"
 #include "Transform/TransformData.h"
+#include "Utility/Include/StringUtils.h"
 
 namespace Hestia
 {
+    namespace
+    {
+        // 呼び出し元で現在の ImGui アイテムをドロップ先にしてから、受け付ける型を照合する
+        AssetGuid AcceptAssetDrop(AssetType expected)
+        {
+            const auto* database = AssetSystem::GetActiveDatabase();
+            const auto* payload = ImGui::GetDragDropPayload();
+            if (!database || !payload || !payload->IsDataType(AssetBrowser::ASSET_PAYLOAD) ||
+                payload->DataSize != sizeof(AssetGuid))
+                return {};
+
+            AssetGuid dropped;
+            std::memcpy(&dropped, payload->Data, sizeof(dropped));
+            const auto* asset = database->FindByGuid(dropped);
+            return asset && asset->m_type == expected && ImGui::AcceptDragDropPayload(AssetBrowser::ASSET_PAYLOAD) ?
+                dropped : AssetGuid{};
+        }
+
+        // 検索欄は Popup に置き、候補だけを Child のスクロール領域に収める
+        void DrawAddPopup(const char* popup, auto& search, auto drawResults)
+        {
+            if (!ImGui::BeginPopup(popup))
+                return;
+
+            if (ImGui::IsWindowAppearing())
+                ImGui::SetKeyboardFocusHere();
+            ImGui::SetNextItemWidth(240.0f);
+            ImGui::InputTextWithHint("##Search", "Search", search.data(), search.size());
+            bool selected = false;
+            if (ImGui::BeginChild("##Results", { 240.0f, ImGui::GetTextLineHeightWithSpacing() * 8.0f }))
+                selected = drawResults(ToLowerAscii(search.data()));
+            ImGui::EndChild();
+            if (selected)
+                ImGui::CloseCurrentPopup();
+            ImGui::EndPopup();
+        }
+    }
+
     bool EditorWindow::Begin(ImGuiWindowFlags flags)
     {
         const bool visible = ImGui::Begin(m_title, nullptr, flags);
@@ -127,15 +166,8 @@ namespace Hestia
         auto updated = guid;
         if (editable && database && ImGui::BeginDragDropTarget())
         {
-            const auto* payload = ImGui::GetDragDropPayload();
-            if (payload && payload->IsDataType(AssetBrowser::ASSET_PAYLOAD) && payload->DataSize == sizeof(AssetGuid))
-            {
-                AssetGuid dropped;
-                std::memcpy(&dropped, payload->Data, sizeof(dropped));
-                const auto* asset = database->FindByGuid(dropped);
-                if (asset && asset->m_type == expected && ImGui::AcceptDragDropPayload(AssetBrowser::ASSET_PAYLOAD))
-                    updated = dropped;
-            }
+            if (const auto dropped = AcceptAssetDrop(expected))
+                updated = dropped;
             ImGui::EndDragDropTarget();
         }
         if (canClear)
@@ -327,7 +359,7 @@ namespace Hestia
             ResetSelection();
     }
 
-    void HierarchyWindow::Draw(EditorCommandHistory& commands, bool editing)
+    void HierarchyWindow::Draw(EditorCommandHistory& commands, bool editing, bool sceneEditing)
     {
         if (m_selected.IsValid() && !ECSSystem::GetLiveEntitySlot(m_selected))
             ResetSelection();
@@ -345,7 +377,8 @@ namespace Hestia
                 ImGui::TextUnformatted("Scene Root");
             else
                 ImGui::Text("Scene Root (%.*s)", static_cast<int>(scene.size()), scene.data());
-            AcceptParentDrop({}, commands);
+            if (editing)
+                AcceptDrop({}, commands, sceneEditing);
 
             // 現フレームのルートだけを収集し、展開された子を描画時に辿る
             m_roots.clear();
@@ -370,14 +403,25 @@ namespace Hestia
                 std::ranges::sort(m_roots, {}, &EntityHandle::m_index);
             }
 
-            // 子ウィンドウの空白だけを選択解除に使う
+            // 行の下に残った余白は選択解除と Scene ルートへの Prefab ドロップに使う
             if (ImGui::BeginChild("EntityTree"))
             {
                 for (const auto root : m_roots)
-                    DrawNode(root, commands);
-                if (ImGui::IsWindowHovered() && !ImGui::IsAnyItemHovered() &&
-                    ImGui::IsMouseClicked(ImGuiMouseButton_Left))
-                    ResetSelection();
+                    DrawNode(root, commands, sceneEditing);
+                const auto remaining = ImGui::GetContentRegionAvail();
+                if (remaining.x > 0.0f && remaining.y > 0.0f)
+                {
+                    ImGui::InvisibleButton("##TreeSpace", remaining);
+                    if (ImGui::IsItemClicked())
+                        ResetSelection();
+                    if (sceneEditing && ImGui::BeginDragDropTarget())
+                    {
+                        if (const auto prefab = AcceptAssetDrop(AssetType::Prefab))
+                            commands.EnqueueSceneEdit(std::make_unique<InstantiatePrefabCmd>(prefab, EntityHandle{}, commands),
+                                "Instantiate Prefab");
+                        ImGui::EndDragDropTarget();
+                    }
+                }
             }
             ImGui::EndChild();
             ImGui::EndDisabled();
@@ -385,7 +429,7 @@ namespace Hestia
         ImGui::End();
     }
 
-    void HierarchyWindow::DrawNode(EntityHandle handle, EditorCommandHistory& commands)
+    void HierarchyWindow::DrawNode(EntityHandle handle, EditorCommandHistory& commands, bool sceneEditing)
     {
         const auto* entity = ECSSystem::GetEntity(handle);
         if (entity == nullptr || entity->IsDestroy())
@@ -417,7 +461,8 @@ namespace Hestia
             m_selected = handle;
 
         // ツリーの走査が終わるまで World を変更せず、Handle だけを渡す
-        AcceptParentDrop(handle, commands);
+        if (!(ImGui::GetItemFlags() & ImGuiItemFlags_Disabled))
+            AcceptDrop(handle, commands, sceneEditing);
         if (ImGui::BeginDragDropSource())
         {
             ImGui::SetDragDropPayload(ENTITY_PAYLOAD_TYPE, &handle, sizeof(handle));
@@ -434,14 +479,14 @@ namespace Hestia
         if (open)
         {
             for (const auto child : hierarchy.m_children)
-                DrawNode(child, commands);
+                DrawNode(child, commands, sceneEditing);
             ImGui::TreePop();
         }
         ImGui::PopID();
         ImGui::PopID();
     }
 
-    void HierarchyWindow::AcceptParentDrop(EntityHandle parent, EditorCommandHistory& commands)
+    void HierarchyWindow::AcceptDrop(EntityHandle parent, EditorCommandHistory& commands, bool sceneEditing)
     {
         if (!ImGui::BeginDragDropTarget())
             return;
@@ -454,11 +499,16 @@ namespace Hestia
             std::memcpy(&child, payload->Data, sizeof(child));
             commands.EnqueueSceneEdit(std::make_unique<ReparentEntityCmd>(child, parent), "Change Parent");
         }
+        if (sceneEditing)
+        {
+            if (const auto prefab = AcceptAssetDrop(AssetType::Prefab))
+                commands.EnqueueSceneEdit(std::make_unique<InstantiatePrefabCmd>(prefab, parent, commands), "Instantiate Prefab");
+        }
         ImGui::EndDragDropTarget();
     }
 
     void InspectorWindow::Draw(Editor& editor, EntityHandle entity, EditorCommandHistory& commands,
-        const GameRuntimeAPI* scriptAPI, void* scriptRuntime, bool editing)
+        const GameRuntimeAPI* scriptAPI, void* scriptRuntime, bool editing, bool sceneEditing)
     {
         if (m_entity != entity)
         {
@@ -492,7 +542,7 @@ namespace Hestia
             ImGui::Separator();
 
             if (entity.IsValid())
-                DrawEntity(editor, entity, commands, scriptAPI, scriptRuntime);
+                DrawEntity(editor, entity, commands, scriptAPI, scriptRuntime, sceneEditing);
             else
                 ImGui::TextDisabled("No Entity selected");
             ImGui::EndDisabled();
@@ -510,10 +560,11 @@ namespace Hestia
         m_entity = {};
         m_textEdit.reset();
         m_numericEdit.reset();
+        m_addSearch.fill('\0');
     }
 
     void InspectorWindow::DrawEntity(Editor& editor, EntityHandle entity, EditorCommandHistory& commands,
-        const GameRuntimeAPI* scriptAPI, void* scriptRuntime)
+        const GameRuntimeAPI* scriptAPI, void* scriptRuntime, bool sceneEditing)
     {
         const auto* slot = ECSSystem::GetLiveEntitySlot(entity);
         if (slot == nullptr)
@@ -580,7 +631,11 @@ namespace Hestia
             ImGui::PopID();
         }
         if (scriptAPI)
+        {
             DrawScripts(editor, entity, commands, *scriptAPI, scriptRuntime);
+            if (sceneEditing)
+                DrawAddActions(entity, commands, *scriptAPI, scriptRuntime);
+        }
         ImGui::PopID();
         ImGui::PopID();
     }
@@ -638,6 +693,68 @@ namespace Hestia
 
         for (const auto guid : SceneSystem::GetMissingScriptGuids(entity))
             ImGui::TextDisabled("Missing Script (%s)", AssetMetadata::FormatGuid(guid).c_str());
+    }
+
+    void InspectorWindow::DrawAddActions(EntityHandle entity, EditorCommandHistory& commands,
+        const GameRuntimeAPI& api, void* runtime)
+    {
+        ImGui::Separator();
+        if (ImGui::Button("Add Process"))
+        {
+            m_addSearch.fill('\0');
+            ImGui::OpenPopup("Add Process");
+        }
+        DrawAddPopup("Add Process", m_addSearch, [&](const std::string& search)
+        {
+            for (const auto& process : ECSSystem::GetEditorProcesses())
+            {
+                if (!ToLowerAscii(process.m_name).contains(search))
+                    continue;
+                ImGui::PushID(static_cast<int>(process.m_handle.m_index));
+                const bool selected = ImGui::Selectable(std::string(process.m_name).c_str());
+                ImGui::PopID();
+                if (selected)
+                {
+                    commands.EnqueueSceneEdit(std::make_unique<AddProcessCmd>(entity, process.m_handle), "Add Process");
+                    return true;
+                }
+            }
+            return false;
+        });
+
+        ImGui::SameLine();
+        if (ImGui::Button("Add Script"))
+        {
+            m_addSearch.fill('\0');
+            ImGui::OpenPopup("Add Script");
+        }
+
+        // ドロップと候補選択は同じ GUID の追加要求に合流させる
+        AssetGuid selectedScript;
+        if (ImGui::BeginDragDropTarget())
+        {
+            selectedScript = AcceptAssetDrop(AssetType::Script);
+            if (selectedScript)
+                ImGui::SetWindowFocus();
+            ImGui::EndDragDropTarget();
+        }
+        DrawAddPopup("Add Script", m_addSearch, [&](const std::string& search)
+        {
+            struct Selection { const std::string& m_search; AssetGuid& m_guid; } selection{ search, selectedScript };
+            api.QueryRegisteredScripts(runtime, &selection, [](void* context, AssetGuid guid, std::string_view name)
+            {
+                auto& result = *static_cast<Selection*>(context);
+                if (name.empty() || !ToLowerAscii(name).contains(result.m_search))
+                    return;
+                ImGui::PushID(AssetMetadata::FormatGuid(guid).c_str());
+                if (ImGui::Selectable(std::string(name).c_str()))
+                    result.m_guid = guid;
+                ImGui::PopID();
+            });
+            return static_cast<bool>(selectedScript);
+        });
+        if (selectedScript)
+            commands.EnqueueSceneEdit(std::make_unique<AddScriptCmd>(api, runtime, entity, selectedScript), "Add Script");
     }
 
     void InspectorWindow::DrawText(EntityHandle entity, ComponentTypeId componentType, std::size_t fieldIndex,

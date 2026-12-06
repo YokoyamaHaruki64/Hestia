@@ -55,6 +55,8 @@ namespace Hestia
 
         void Draw(Editor& editor, AssetDB& database, EditorCommandHistory& commands, bool editing, ImTextureRef iconAtlas);
         void ResetSelection();
+        /// @brief Asset タイルからドラッグを始められる間は true
+        bool IsHoldingAssetTile() const noexcept { return m_holdingAssetTile; }
         /// @brief 選択した項目のインライン改名を始める
         void RenameSelection();
         /// @brief 選択した項目の削除確認を予約する
@@ -115,6 +117,7 @@ namespace Hestia
         bool m_listingDirty = true;
         bool m_scrollToTop = false;
         bool m_editing = false;
+        bool m_holdingAssetTile = false;
         bool m_mainViewport = false;
         bool m_renaming = false;
         bool m_focusName = false;

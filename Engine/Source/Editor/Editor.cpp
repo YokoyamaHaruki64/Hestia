@@ -474,8 +474,9 @@ namespace Hestia
 
         // Hierarchy の入力を確定してから Inspector に対象を渡す
         const bool editing = !m_building && m_scriptRuntime != nullptr;
-        m_hierarchy.Draw(m_commands, editing);
-        m_inspector.Draw(*this, m_hierarchy.GetSelection(), m_commands, m_scriptAPI, m_scriptRuntime, editing);
+        const bool sceneEditing = CanEditScene();
+        m_hierarchy.Draw(m_commands, editing, sceneEditing);
+        m_inspector.Draw(*this, m_hierarchy.GetSelection(), m_commands, m_scriptAPI, m_scriptRuntime, editing, sceneEditing);
         m_performance.Draw();
         if (m_fileMenuDatabase)
             m_materialEditor.Draw(*m_fileMenuDatabase, m_commands, CanEditScene());
@@ -710,6 +711,11 @@ namespace Hestia
 
     void Editor::UpdateWindowFocus()
     {
+        // Asset タイルの押下からドロップ確定までは、Inspector の Entity 選択を維持する
+        const auto* payload = ImGui::GetDragDropPayload();
+        if (m_assetBrowser.IsHoldingAssetTile() || (payload && payload->IsDataType(AssetBrowser::ASSET_PAYLOAD)))
+            return;
+
         // 同じパネルの子領域へ移った場合は、対象と準選択をそのまま使う
         EditorWindow* windows[] = { &m_gameWindow, &m_hierarchy, &m_inspector, &m_assetBrowser, &m_performance,
             &m_materialEditor };

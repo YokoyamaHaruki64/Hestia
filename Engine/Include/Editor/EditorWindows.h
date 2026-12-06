@@ -51,14 +51,14 @@ namespace Hestia
     public:
         HierarchyWindow() : EditorWindow(EditorWindowKind::Hierarchy, "Hierarchy") {}
         /// @brief ツリーに対する入力を選択 Handle に反映する
-        void Draw(EditorCommandHistory& commands, bool editing);
+        void Draw(EditorCommandHistory& commands, bool editing, bool sceneEditing);
         EntityHandle GetSelection() const noexcept { return m_selected; }
         void ResetSelection() noexcept { m_selected = {}; }
 
     private:
         void OnStateChanged(EditorWindowState state) override;
-        void DrawNode(EntityHandle entity, EditorCommandHistory& commands);
-        void AcceptParentDrop(EntityHandle parent, EditorCommandHistory& commands);
+        void DrawNode(EntityHandle entity, EditorCommandHistory& commands, bool sceneEditing);
+        void AcceptDrop(EntityHandle parent, EditorCommandHistory& commands, bool sceneEditing);
 
         EntityHandle m_selected;
         std::vector<EntityHandle> m_roots;
@@ -71,7 +71,7 @@ namespace Hestia
         InspectorWindow() : EditorWindow(EditorWindowKind::Inspector, "Inspector") {}
         /// @brief Entity の現在値を表示し、World の変更を保留キューへ積む
         void Draw(Editor& editor, EntityHandle entity, EditorCommandHistory& commands,
-            const GameRuntimeAPI* scriptAPI, void* scriptRuntime, bool editing);
+            const GameRuntimeAPI* scriptAPI, void* scriptRuntime, bool editing, bool sceneEditing);
         /// @brief 選択変更や Scene 切り替えで編集中の値を破棄する
         void Reset();
 
@@ -92,9 +92,10 @@ namespace Hestia
         };
 
         void DrawEntity(Editor& editor, EntityHandle entity, EditorCommandHistory& commands,
-            const GameRuntimeAPI* scriptAPI, void* scriptRuntime);
+            const GameRuntimeAPI* scriptAPI, void* scriptRuntime, bool sceneEditing);
         void DrawScripts(Editor& editor, EntityHandle entity, EditorCommandHistory& commands,
             const GameRuntimeAPI& api, void* runtime);
+        void DrawAddActions(EntityHandle entity, EditorCommandHistory& commands, const GameRuntimeAPI& api, void* runtime);
         void DrawText(EntityHandle entity, ComponentTypeId componentType, std::size_t fieldIndex,
             std::string current, EditorCommandHistory& commands);
         void DrawNumeric(EntityHandle entity, ComponentTypeId componentType, std::size_t fieldIndex,
@@ -102,6 +103,7 @@ namespace Hestia
             EditorCommandHistory& commands);
 
         EntityHandle m_entity;
+        std::array<char, 128> m_addSearch{};
         std::optional<TextEdit> m_textEdit;
         bool m_textDrawn = false;
         std::optional<NumericEdit> m_numericEdit;

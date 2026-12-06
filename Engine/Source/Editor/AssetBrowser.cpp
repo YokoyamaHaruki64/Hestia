@@ -159,6 +159,7 @@ namespace Hestia
         ImTextureRef iconAtlas)
     {
         m_dropAreas.clear();
+        m_holdingAssetTile = false;
         m_editing = editing;
         if (m_revision != database.GetRevision())
         {
@@ -323,6 +324,8 @@ namespace Hestia
         const float tileHeight = m_iconSize + ImGui::GetTextLineHeightWithSpacing();
         if (ImGui::InvisibleButton("##Tile", { m_iconSize, renaming ? m_iconSize : tileHeight }))
             Select(tile);
+        if (!folder && ImGui::IsItemActive())
+            m_holdingAssetTile = true;
         if (!renaming && ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
         {
             if (folder)

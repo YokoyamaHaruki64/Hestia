@@ -45,6 +45,8 @@ namespace HestiaGame::Detail
         bool WriteScriptField(Hestia::EntityHandle entity, Hestia::AssetGuid guid, std::string_view name,
             const Hestia::SerializedValue& value);
         Hestia::SceneScriptResult AttachSceneScript(Hestia::EntityHandle entity, Hestia::AssetGuid guid);
+        void QueryRegisteredScripts(void* context, Hestia::RegisteredScriptVisitor visitor) const;
+        bool DetachSceneScript(Hestia::EntityHandle entity, Hestia::AssetGuid guid);
         void OnEntityActiveChanged(Hestia::EntityHandle entity, bool active);
 
         const Hestia::GameEngineAPI& GetEngineAPI() const noexcept { return m_engineAPI; }

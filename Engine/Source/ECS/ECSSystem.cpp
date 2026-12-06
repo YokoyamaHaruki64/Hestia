@@ -101,14 +101,14 @@ namespace Hestia
         return false; \
     }
 
-#define REGISTER_PROCESS(Func, Phase) \
-    if (!m_world.RegisterProcess<Func>(Phase)) { \
+#define REGISTER_PROCESS(Func, Phase, Name) \
+    if (!RegisterProcess<Func>(Phase, Name)) { \
         Logger::Error("ECS: Failed to Process Register: " #Func); \
         return false; \
     }
 
-#define REGISTER_GAME_PROCESS(API, Func, Phase) \
-    if (!RegisterGameProcess<API, Func>(Phase)) { \
+#define REGISTER_GAME_PROCESS(API, Func, Phase, Name) \
+    if (!RegisterGameProcess<API, Func>(Phase, Name)) { \
         Logger::Error("ECS: Failed to Game Process Register: " #Func); \
         return false; \
     }
@@ -124,10 +124,9 @@ namespace Hestia
         REGISTER_COMPONENT(MeshRenderer, "Hestia::MeshRenderer");
 
         // World 行列を確定し、視点を更新してから描画を収集する
-        REGISTER_GAME_PROCESS(TransformAPI, &TransformProcess::Run, PreRender);
-        REGISTER_PROCESS(&CameraProcess::Run, PreRender);
-        REGISTER_GAME_PROCESS(MeshRendererAPI, &MeshRendererProcess::Run, PreRender);
-        // REGISTER_PROCESS(&MoveTransform, Update);
+        REGISTER_GAME_PROCESS(TransformAPI, &TransformProcess::Run, PreRender, "Transform");
+        REGISTER_PROCESS(&CameraProcess::Run, PreRender, "Camera");
+        REGISTER_GAME_PROCESS(MeshRendererAPI, &MeshRendererProcess::Run, PreRender, "Mesh Renderer");
 
         // マクロ解除
 #undef REGISTER_COMPONENT
@@ -149,6 +148,9 @@ namespace Hestia
         m_isInitializing = false;
         m_isInitialized = false;
         m_processAPI = {};
+#if HESTIA_EDITOR || HESTIA_TEST
+        m_editorProcesses.clear();
+#endif
         // ArchetypeのLayoutがRegistry情報を参照するためWorldを先に解放する
         m_world.Finalize();
         m_registry.Finalize();
@@ -321,6 +323,43 @@ namespace Hestia
     {
         const auto* slot = s_instance == nullptr ? nullptr : s_instance->m_world.FindAliveSlot(handle);
         return slot != nullptr && !slot->m_chunk->GetEntity(slot->m_row)->IsDestroy() ? slot : nullptr;
+    }
+#endif
+
+#if HESTIA_EDITOR || HESTIA_TEST
+    std::span<const EditorProcess> ECSSystem::GetEditorProcesses() noexcept
+    {
+        return s_instance ? std::span<const EditorProcess>{ s_instance->m_editorProcesses } : std::span<const EditorProcess>{};
+    }
+
+    std::optional<std::vector<ComponentTypeId>> ECSSystem::AddEditorProcess(EntityHandle entity, ProcessHandle process)
+    {
+        const auto* slot = GetLiveEntitySlot(entity);
+        if (!slot || process.m_index >= s_instance->m_world.m_processes.size())
+            return std::nullopt;
+
+        // Process が要求する型のうち、この操作が増やす型だけを記録する
+        auto& world = s_instance->m_world;
+        const auto& registered = *world.m_processes[process.m_index];
+        const auto& signature = slot->m_archetype->GetSignature().m_types;
+        std::vector<ComponentTypeId> added;
+        for (const auto& component : registered.GetComponents())
+        {
+            if (!std::ranges::binary_search(signature, component.m_type))
+                added.push_back(component.m_type);
+        }
+        if (added.empty())
+            return added;
+
+        // AddProcess の戻り値は受理を示すため、移行後の構成も確認する
+        if (!world.AddProcess(entity, registered.GetInvoke()) || !registered.MatchesArchetype(*slot->m_archetype))
+            return std::nullopt;
+        return added;
+    }
+
+    bool ECSSystem::RemoveEditorComponents(EntityHandle entity, std::span<const ComponentTypeId> types)
+    {
+        return s_instance && s_instance->m_world.RemoveEditorComponents(entity, types);
     }
 #endif
 

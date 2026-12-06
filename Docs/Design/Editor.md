@@ -141,6 +141,32 @@ Hierarchy は選択した Entity の `EntityHandle` を保持し、Inspector は
 
 Component と Script の Material 参照欄では、設定済みの参照を開く操作を `Editor::OpenMaterial(AssetGuid)` に渡す。参照の差し替えは従来どおり Inspector のフィールド操作で行う。 [Material Editor の開き方](Editor/MaterialEditor.md#開き方とフォーカス)
 
+### Hierarchy への Prefab ドロップ
+
+Asset Browser から `.prefab` をドロップすると、Hierarchy はペイロードの GUID を AssetDB で照合する。`AssetType::Prefab` に一致したら `InstantiatePrefabCmd(prefabGuid, parent)` を発行する。 [ウィンドウ間の Asset ドロップ](Editor/AssetBrowser.md#ウィンドウ間の-asset-ドロップ)
+
+| ドロップ先 | 配置 |
+| --- | --- |
+| Scene Root またはツリーの余白 | Scene のルートに追加する |
+| Entity の行 | その Entity の子に追加し、Prefab に保存された Local TRS を使う |
+
+コマンドは描画後に既存の `ECSSystem::Instantiate()` で展開し、生成したルートの Handle を保持する。Undo はこの配置で生成した階層を配下ごと削除し、Redo は同じドロップ先へ再展開する。親を指定した場合は実行時に親を照合する。Edit 中の適用・Undo・Redo が成功したら Scene を未保存にする。 [Prefab の展開](Serialize/ComponentSerialization.md) ・ [再展開後の EntityHandle](#再展開後の-entityhandle)
+
+### Process と Script の追加
+
+選択中の Entity を Inspector で編集できるとき、末尾に `Add Process` と `Add Script` を並べる。各ボタンは検索欄付きのポップアップを開く。検索欄は上に固定し、候補一覧だけをスクロールさせる。検索は名前の部分一致で、英字の大文字・小文字を区別しない。ポップアップの描画は共用し、候補と発行するコマンドをボタンごとに切り替える。
+
+| 操作 | 候補と発行するコマンド |
+| --- | --- |
+| Add Process | 既存の Process 登録に表示名を持たせる。Inspector は登録済みの表示名と `ProcessHandle` を取得し、選択すると `AddProcessCmd(entity, processHandle)` を発行する |
+| Add Script | GameRuntime に登録されたクラス名と GUID を照会する。候補の選択と、Asset Browser から `Add Script` 欄への Script のドロップは、同じ `AddScriptCmd(entity, scriptGuid)` を発行する |
+
+`AddProcessCmd` は既存の `AddProcess` で、不足している要求 Component を追加する。要求が揃っていれば変更なしとする。Undo はこの操作で追加した Component だけを取り除き、Redo は再追加する。既存 Component の値は維持し、保存は Scene の Component 構成に従う。 [Process と構造変更](ECS.md#process-と構造変更)
+
+`AddScriptCmd` は既存の `AttachSceneScript` で Script の実体を追加する。同じ Entity への同じ Script の重複を防ぐ。Undo は GUID で Script を個別に解除し、Redo は再アタッチする。GameRuntime 側には登録候補の照会と、既存の個別解除を GUID で呼ぶ入口を用意する。Edit 中は Script のライフサイクルコールバックを呼ばない。 [Script の設計](GameRuntime/Script.md) ・ [Script の保存](Serialize/ScriptSerialization.md)
+
+両方のコマンドを Editor の共通履歴に積む。Edit 中の適用・Undo・Redo で Scene に変更があった場合は、未保存状態を更新する。 [未保存の変更と保存](#未保存の変更と保存)
+
 ### 選択から表示・編集まで
 
 1. Hierarchy で行を選択し、自身が保持する `EntityHandle` を更新する。
@@ -194,10 +220,22 @@ Active は `SetEntityActiveCmd(EntityHandle entity, bool active)` で扱う。�
 
 - `Execute` が適用を返し、`CanUndo()` が `true` のコマンドを Undo 履歴に追加し、Redo 履歴を消去する。Undo／Redo が成功したときは、実行した 1 件を反対側の履歴に移す。
 - 数値ドラッグは変更があったフレームごとに適用し、同じ入力操作・対象 Handle・フィールドの連続更新を履歴 1 件にまとめる。最初の成功で変更前の値を保存し、以降は同じコマンドの変更後の値だけを更新する。入力の終了、選択の変更、別の履歴操作でこのまとまりを確定する。
-- Undo では現在値がコマンドの変更後、Redo では変更前と一致するときに適用する。値の一致判定は `SerializedValue` の比較を基本とし、回転など独自の等価性が必要なフィールドは登録した判定を使う。回転は Quaternion の符号違いと正規化による丸めを考慮する。対象の Entity や Component が失われた場合や、Script が同じフィールドを書き換えた場合は、その 1 件を失効として取り除き、理由を表示する。同じ要求で次の履歴は実行しない。ドラッグ中に競合した場合も、その入力操作の追加更新を止める。
+- Undo では現在値がコマンドの変更後、Redo では変更前と一致するときに適用する。値の一致判定は `SerializedValue` の比較を基本とし、回転など独自の等価性が必要なフィールドは登録した判定を使う。回転は Quaternion の符号違いと正規化による丸めを考慮する。再展開後の Handle 解決を含めても対象の Entity や Component を取得できない場合や、Script が同じフィールドを書き換えた場合は、その 1 件を失効として取り除き、理由を表示する。同じ要求で次の履歴は実行しない。ドラッグ中に競合した場合も、その入力操作の追加更新を止める。
 - Active の Undo／Redo は通常の `OnEnable`／`OnDisable` 通知を伴う。履歴が復元するのは Active の値で、通知先の Script がすでに行った処理の巻き戻しは含まない。 [Script のコールバック](GameRuntime/Script.md#コールバック)
 - Scene の再構築が完了したときに、Engine は同じパスの再ロードも含めて Editor の選択・入力途中の値・実行キュー・履歴をリセットする。解除の基準はパスの変化ではなく World の再構築完了とする。 [Scene の切り替え](SceneSystem.md#切り替え)
 - Editor が実行キューと Undo／Redo 履歴を一組所有する。各パネルのボタンと Editor 全体のショートカットは、同じキューに Undo／Redo の要求を積む。操作対象はアクティブパネルの選択にかかわらず、共通履歴の先頭から決まる。
+
+### 再展開後の EntityHandle
+
+`EditorCommandHistory` は、Prefab の再展開に使う `EntityHandle → NextHandle` の対応表を持つ。
+
+1. Prefab 配置の Undo で削除する前に、そのインスタンスのルートと全子孫の Handle を登録する。登録時の `NextHandle` は無効値とする。
+2. Prefab 配置の Redo で階層を再展開したら、階層内の同じ位置に生成した Entity 同士を対応づけ、旧 Handle の `NextHandle` に新 Handle を入れる。
+3. 他の Entity コマンドの Redo では、`ECSSystem::GetLiveEntitySlot(handle)` が `nullptr` なら対応表を引く。再展開を繰り返した場合は、生存している Handle に到達するまで `NextHandle` をたどる。解決できたらコマンドが保持する Handle を更新して実行する。解決先がなければ既存の失効扱いとする。
+
+親子変更などで複数の Entity を参照するコマンドは、それぞれの Handle を解決する。ルート指定の空の親 Handle はそのまま使う。生存確認は Slot の世代と状態を照合する `GetLiveEntitySlot()` を使う。Handle の発行規則と Scene の保存形式は既存の契約に従う。 [EntityHandle の定義](../../Engine/Include/API/EntityHandle.h) ・ [生存中の Slot の取得](../../Engine/Source/ECS/ECSSystem.cpp)
+
+対応表は `EditorCommandHistory::Reset()` で履歴と一緒にクリアする。Scene の切り替え・再読み込み、Play／Stop に伴う World の再構築、Editor の終了では既存のリセット経路を使う。保存時や、新規編集で Redo スタックだけを消すときは対応表を保持する。
 
 ## 未保存の変更と保存
 
@@ -228,6 +266,8 @@ Material を改名・移動した場合は同じ GUID で追跡する。Asset �
 - Script が書き換えた値や、再利用された Entity Slot の値を古いコマンドが上書きしない。失効は 1 回につき履歴 1 件を処理する。
 - ラムダを使ったコマンドを同じキューから実行し、Undo／Redo できる。編集・Undo・Redo と同一フレームの保存に、それぞれの結果が含まれる。
 - Inspector や Asset Browser で編集した後に別のパネルへ移っても、Editor 全体の Undo／Redo は共通履歴を操作する。文字入力中は入力欄の Undo／Redo を優先する。
+- Prefab をルートと既存 Entity の子の両方に配置できる。子への配置は Prefab の Local TRS を維持する。Prefab 配置と子 Entity の編集を順に Undo／Redo すると、再展開後の子に編集結果が戻る。履歴をリセットすると Handle の対応表も空になる。
+- Process と Script の候補は別のポップアップに表示され、英字の大小を区別せず名前の一部で絞り込める。Add Process の Undo で元からあった Component の値が残る。Script は候補選択と D&D の両方で追加でき、Undo でその Script だけを解除できる。
 - Scene と複数の Material を `Save` で書き出し、成功した項目だけ未保存状態を解除する。保存先の選択をキャンセルした場合や書き出しに失敗した場合は、Play への移行を止める。
 - `Ctrl+S` と `Ctrl+Shift+S` が対応するメニュー操作と同じ結果になる。別名保存では現在の Scene を維持し、未保存 Asset を書き出す。ドックしたパネルと切り離したパネルの両方から操作できる。
 - 未保存の Scene を開き直すときと、未保存の Scene または Material がある状態で終了するときに、保存・破棄・キャンセルを選べる。

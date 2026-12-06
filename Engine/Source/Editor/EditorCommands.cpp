@@ -13,11 +13,13 @@
 #include "pch.h"
 #include "Editor/EditorCommands.h"
 
+#include <algorithm>
 #include <cmath>
 #include <utility>
 
 #include "API/ECSProcess/TransformAPI.h"
 #include "Asset/AssetDB.h"
+#include "Asset/AssetData.h"
 #include "Asset/AssetSystem.h"
 #include "Asset/Material.h"
 #include "Asset/MaterialShader.h"
@@ -90,6 +92,11 @@ namespace Hestia
         return m_before ? Apply(m_after, &*m_before) : EditorCommandResult::Rejected;
     }
 
+    bool SetScriptFieldCmd::ResolveEntities(const EditorCommandHistory& history)
+    {
+        return history.ResolveEntity(m_entity);
+    }
+
     EditorCommandResult SetScriptFieldCmd::Apply(const SerializedValue& value, const SerializedValue* expected)
     {
         if (!ECSSystem::GetLiveEntitySlot(m_entity))
@@ -149,6 +156,11 @@ namespace Hestia
         if (!m_before)
             return EditorCommandResult::Rejected;
         return ApplyValue(m_after, &*m_before, FieldChange::Redo);
+    }
+
+    bool SetComponentFieldCmd::ResolveEntities(const EditorCommandHistory& history)
+    {
+        return history.ResolveEntity(m_entity);
     }
 
     EditorCommandResult SetComponentFieldCmd::Continue(const SetComponentFieldCmd& next)
@@ -263,6 +275,11 @@ namespace Hestia
         return WriteActive(*m_before, m_after);
     }
 
+    bool SetEntityActiveCmd::ResolveEntities(const EditorCommandHistory& history)
+    {
+        return history.ResolveEntity(m_entity);
+    }
+
     std::optional<bool> SetEntityActiveCmd::ReadActive() const
     {
         const Entity* entity = ECSSystem::GetEntity(m_entity);
@@ -319,6 +336,13 @@ namespace Hestia
         return RestoreParent(*m_previousParent, m_parent);
     }
 
+    bool ReparentEntityCmd::ResolveEntities(const EditorCommandHistory& history)
+    {
+        return m_previousParent && history.ResolveEntity(m_entity) &&
+            (!m_parent.IsValid() || history.ResolveEntity(m_parent)) &&
+            (!m_previousParent->IsValid() || history.ResolveEntity(*m_previousParent));
+    }
+
     std::optional<EntityHandle> ReparentEntityCmd::ReadParent() const
     {
         if (ECSSystem::GetLiveEntitySlot(m_entity) == nullptr)
@@ -338,6 +362,157 @@ namespace Hestia
         // 付け替え以降の移動や回転を含め、その瞬間の World TRS を維持する
         return TransformAPIImpl::SetParent(m_entity, parent, ParentMode::KeepWorld) ?
             EditorCommandResult::Applied : EditorCommandResult::Rejected;
+    }
+
+    InstantiatePrefabCmd::InstantiatePrefabCmd(AssetGuid prefab, EntityHandle parent, EditorCommandHistory& history)
+        : m_prefab(prefab), m_parent(parent), m_history(history)
+    {
+    }
+
+    EditorCommandResult InstantiatePrefabCmd::Execute()
+    {
+        return CreateInstance(m_instance);
+    }
+
+    EditorCommandResult InstantiatePrefabCmd::Undo()
+    {
+        if (m_instance.empty() || !ECSSystem::GetLiveEntitySlot(m_instance.front()))
+            return EditorCommandResult::Expired;
+
+        // 配置時の順序を保持しつつ、別の Entity を巻き込まず階層全体を削除できるか確認する
+        const auto current = CollectInstance(m_instance.front());
+        if (!std::ranges::is_permutation(current, m_instance))
+            return EditorCommandResult::Expired;
+
+        for (const auto entity : m_instance)
+            m_history.m_nextEntities.insert_or_assign(entity, EntityHandle{});
+        ECSSystem::DestroyEntity(m_instance.front());
+        return EditorCommandResult::Applied;
+    }
+
+    EditorCommandResult InstantiatePrefabCmd::Redo()
+    {
+        std::vector<EntityHandle> instance;
+        const auto result = CreateInstance(instance);
+        if (result != EditorCommandResult::Applied)
+            return result;
+
+        // 元の展開順で対応づけることで、後から変わった兄弟の並びに影響されない
+        if (instance.size() != m_instance.size())
+        {
+            ECSSystem::DestroyEntity(instance.front());
+            return EditorCommandResult::Expired;
+        }
+        for (std::size_t index = 0; index < instance.size(); ++index)
+            m_history.m_nextEntities.insert_or_assign(m_instance[index], instance[index]);
+        m_instance = std::move(instance);
+        return EditorCommandResult::Applied;
+    }
+
+    bool InstantiatePrefabCmd::ResolveEntities(const EditorCommandHistory& history)
+    {
+        return !m_parent.IsValid() || history.ResolveEntity(m_parent);
+    }
+
+    EditorCommandResult InstantiatePrefabCmd::CreateInstance(std::vector<EntityHandle>& instance)
+    {
+        if (m_parent.IsValid() && !ECSSystem::GetLiveEntitySlot(m_parent))
+            return EditorCommandResult::Expired;
+
+        // Prefab の保存値で展開し、親がある場合もルートの Local TRS を維持する
+        const auto root = ECSSystem::Instantiate(AssetSystem::Load<Prefab>(m_prefab));
+        if (!root.IsValid())
+            return EditorCommandResult::Rejected;
+        if (m_parent.IsValid() && !TransformAPIImpl::SetParent(root, m_parent, ParentMode::KeepLocal))
+        {
+            ECSSystem::DestroyEntity(root);
+            return EditorCommandResult::Rejected;
+        }
+
+        instance = CollectInstance(root);
+        return EditorCommandResult::Applied;
+    }
+
+    std::vector<EntityHandle> InstantiatePrefabCmd::CollectInstance(EntityHandle root)
+    {
+        std::vector<EntityHandle> entities{ root };
+        for (std::size_t index = 0; index < entities.size(); ++index)
+        {
+            const auto& hierarchy = *ECSSystem::GetComponent<const TransformHierarchy>(entities[index]);
+            for (const auto child : hierarchy.m_children)
+            {
+                if (ECSSystem::GetLiveEntitySlot(child))
+                    entities.push_back(child);
+            }
+        }
+        return entities;
+    }
+
+    AddProcessCmd::AddProcessCmd(EntityHandle entity, ProcessHandle process)
+        : m_entity(entity), m_process(process)
+    {
+    }
+
+    EditorCommandResult AddProcessCmd::Execute()
+    {
+        auto added = ECSSystem::AddEditorProcess(m_entity, m_process);
+        if (!added)
+            return EditorCommandResult::Rejected;
+        if (added->empty())
+            return EditorCommandResult::NoChange;
+
+        m_added = std::move(*added);
+        return EditorCommandResult::Applied;
+    }
+
+    EditorCommandResult AddProcessCmd::Undo()
+    {
+        if (m_added.empty())
+            return EditorCommandResult::Rejected;
+        return ECSSystem::RemoveEditorComponents(m_entity, m_added) ?
+            EditorCommandResult::Applied : EditorCommandResult::Expired;
+    }
+
+    EditorCommandResult AddProcessCmd::Redo()
+    {
+        const auto result = Execute();
+        return result == EditorCommandResult::NoChange ? EditorCommandResult::Expired : result;
+    }
+
+    bool AddProcessCmd::ResolveEntities(const EditorCommandHistory& history)
+    {
+        return history.ResolveEntity(m_entity);
+    }
+
+    AddScriptCmd::AddScriptCmd(const GameRuntimeAPI& api, void* runtime, EntityHandle entity, AssetGuid script)
+        : m_api(api), m_runtime(runtime), m_entity(entity), m_script(script)
+    {
+    }
+
+    EditorCommandResult AddScriptCmd::Execute()
+    {
+        if (!ECSSystem::GetLiveEntitySlot(m_entity))
+            return EditorCommandResult::Expired;
+
+        // Scene と同じ生成経路を使い、開始通知は Play 開始まで送らない
+        return m_api.AttachSceneScript(m_runtime, m_entity, m_script) == SceneScriptResult::Attached ?
+            EditorCommandResult::Applied : EditorCommandResult::Rejected;
+    }
+
+    EditorCommandResult AddScriptCmd::Undo()
+    {
+        return ECSSystem::GetLiveEntitySlot(m_entity) && m_api.DetachSceneScript(m_runtime, m_entity, m_script) ?
+            EditorCommandResult::Applied : EditorCommandResult::Expired;
+    }
+
+    EditorCommandResult AddScriptCmd::Redo()
+    {
+        return Execute();
+    }
+
+    bool AddScriptCmd::ResolveEntities(const EditorCommandHistory& history)
+    {
+        return history.ResolveEntity(m_entity);
     }
 
     SetMaterialPropertyCmd::SetMaterialPropertyCmd(AssetGuid material, MaterialPropertyID property,
@@ -568,9 +743,28 @@ namespace Hestia
         m_pending.clear();
         m_undo.clear();
         m_redo.clear();
+        m_nextEntities.clear();
         m_dragId = 0;
         m_interruptedDragId = 0;
         m_status.clear();
+    }
+
+    bool EditorCommandHistory::ResolveEntity(EntityHandle& entity) const
+    {
+        // 何度か再展開された場合は、元の Handle から生存する世代までたどる
+        for (auto current = entity; current.IsValid();)
+        {
+            if (ECSSystem::GetLiveEntitySlot(current))
+            {
+                entity = current;
+                return true;
+            }
+            const auto found = m_nextEntities.find(current);
+            if (found == m_nextEntities.end())
+                return false;
+            current = found->second;
+        }
+        return false;
     }
 
     void EditorCommandHistory::Execute(Entry entry, const std::function<void(AssetGuid)>& onChange)
@@ -626,7 +820,8 @@ namespace Hestia
 
         // 失効した要素を飛び越えて別の編集を戻さない
         auto& entry = from.back();
-        const auto result = undo ? entry.m_command->Undo() : entry.m_command->Redo();
+        const auto result = undo ? entry.m_command->Undo() :
+            (entry.m_command->ResolveEntities(*this) ? entry.m_command->Redo() : EditorCommandResult::Expired);
         ShowResult(result, entry.m_name);
         if (result == EditorCommandResult::Applied)
         {

@@ -35,12 +35,17 @@ namespace Hestia
         std::string_view, const ScriptFieldValue*, std::size_t);
     using ScriptAttachmentQuery = bool (*)(void*, const EntityHandle*, std::size_t, ScriptQueryMode,
         void*, ScriptAttachmentVisitor);
+    using RegisteredScriptVisitor = void (*)(void*, AssetGuid, std::string_view);
 
     enum class SceneScriptResult { Attached, UnknownType, Failed };
 
     /// @brief Game 内の Runtime を Engine から操作する関数テーブル。
     struct GameRuntimeAPI
     {
+        // 古い DLL のテーブルを参照する前に先頭の ABI 版を照合する
+        static constexpr std::uint64_t ABI_VERSION = 2;
+        std::uint64_t m_abiVersion = ABI_VERSION;
+
         /// @brief 初期化済み Runtime の不透明ハンドルを返す。失敗時は nullptr。
         void* (*Create)(const GameEngineAPI*) = nullptr;
         /// @brief Script を終了してから、指定した Runtime を破棄する。
@@ -62,6 +67,10 @@ namespace Hestia
         bool (*FlushScripts)(void*, bool startScripts) = nullptr;
         /// @brief 登録を維持したまま旧SceneのScriptを終了して解放する。
         void (*ClearSceneScripts)(void*) = nullptr;
+        /// @brief 登録済み Script の GUID とクラス名を列挙する。名前は visitor の間だけ借用する。
+        void (*QueryRegisteredScripts)(void*, void*, RegisteredScriptVisitor) = nullptr;
+        /// @brief 対象 Entity から指定 GUID の Script だけを取り除く。
+        bool (*DetachSceneScript)(void*, EntityHandle, AssetGuid) = nullptr;
     };
 }
 

@@ -17,6 +17,7 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <vector>
 
 #include "API/ECSProcessAPI.h"
 #include "ECS/ComponentRegistry.h"
@@ -27,6 +28,14 @@
 namespace Hestia
 {
     struct Prefab;
+#if HESTIA_EDITOR || HESTIA_TEST
+    /// @brief Inspector に列挙する登録済み Process
+    struct EditorProcess
+    {
+        ProcessHandle m_handle;
+        std::string_view m_name;
+    };
+#endif
     /// @brief Scene の Entity 展開後に復元する Script。保存データは Scene から借用する。
     struct SceneScriptAttachment
     {
@@ -107,6 +116,15 @@ namespace Hestia
         /// @param handle 対象 Entity
         /// @return 破棄予約済み、生成待ち、無効 Handle の場合は nullptr
         static const EntitySlot* GetLiveEntitySlot(EntityHandle handle) noexcept;
+#endif
+#if HESTIA_EDITOR || HESTIA_TEST
+        /// @brief Inspector で追加できる Process の登録一覧を借用する
+        static std::span<const EditorProcess> GetEditorProcesses() noexcept;
+        /// @brief 既存の Process 追加経路を使い、追加した Component の型だけを返す
+        /// @return 追加不要は空の配列、操作失敗は nullopt
+        static std::optional<std::vector<ComponentTypeId>> AddEditorProcess(EntityHandle entity, ProcessHandle process);
+        /// @brief Process の追加時に記録した Component だけを取り除く
+        static bool RemoveEditorComponents(EntityHandle entity, std::span<const ComponentTypeId> types);
 #endif
 
         /// @brief 生存中のEntityからComponent構成と保存フィールドを取得する
@@ -211,11 +229,23 @@ namespace Hestia
         /// @brief Initialize中に標準Componentを登録してWorldを初期化する
         bool RegisterECS();
 
+        template<auto Function>
+        bool RegisterProcess(ECSProcessPhase phase, [[maybe_unused]] std::string_view name)
+        {
+            if (!m_world.RegisterProcess<Function>(phase))
+                return false;
+
+#if HESTIA_EDITOR || HESTIA_TEST
+            m_editorProcesses.push_back({ { m_world.m_processes.size() - 1 }, name });
+#endif
+            return true;
+        }
+
         template<class API, auto Function>
-        bool RegisterGameProcess(ECSProcessPhase phase)
+        bool RegisterGameProcess(ECSProcessPhase phase, std::string_view name)
         {
             auto& binding = m_processAPI.Get<API>();
-            if (binding.m_process.IsValid() || !m_world.RegisterProcess<Function>(phase))
+            if (binding.m_process.IsValid() || !RegisterProcess<Function>(phase, name))
                 return false;
 
             // ECS の登録が成功してから、追加・検索に使うインデックスを公開する
@@ -230,6 +260,9 @@ namespace Hestia
         void* m_scriptRuntime = nullptr;
         ScriptAttachmentQuery m_scriptQuery = nullptr;
         ECSProcessAPI m_processAPI;
+#if HESTIA_EDITOR || HESTIA_TEST
+        std::vector<EditorProcess> m_editorProcesses;
+#endif
         bool m_isInitializing = false;
         bool m_isInitialized = false;
 

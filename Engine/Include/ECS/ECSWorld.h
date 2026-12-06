@@ -219,6 +219,9 @@ namespace Hestia
             ECSProcess& process,
             bool add);
 
+#if HESTIA_EDITOR || HESTIA_TEST
+        bool RemoveEditorComponents(EntityHandle entity, std::span<const ComponentTypeId> types);
+#endif
         bool MoveEntity(EntitySlot& slot, Archetype& destination);
         void RemoveRow(Archetype& archetype, Chunk& chunk, size_t row) noexcept;
         void FlushChanges();
