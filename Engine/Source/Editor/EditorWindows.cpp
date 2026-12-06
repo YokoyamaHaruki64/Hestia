@@ -359,6 +359,14 @@ namespace Hestia
             ResetSelection();
     }
 
+    void HierarchyWindow::Reset()
+    {
+        ResetSelection();
+        m_expanded.clear();
+        m_roots.clear();
+        m_rows.clear();
+    }
+
     void HierarchyWindow::Draw(EditorCommandHistory& commands, bool editing, bool sceneEditing)
     {
         if (m_selected.IsValid() && !ECSSystem::GetLiveEntitySlot(m_selected))
@@ -380,34 +388,30 @@ namespace Hestia
             if (editing)
                 AcceptDrop({}, commands, sceneEditing);
 
-            // 現フレームのルートだけを収集し、展開された子を描画時に辿る
-            m_roots.clear();
-            if (const auto* registry = ECSSystem::GetRegistry())
-            {
-                const std::array required{ *registry->GetId<TransformHierarchy>() };
-                for (const auto* archetype : ECSSystem::QueryArchetypes(required))
-                {
-                    const auto column = archetype->FindColumn(required.front());
-                    for (std::size_t i = 0; i < archetype->GetChunkCount(); ++i)
-                    {
-                        const auto& chunk = archetype->GetChunk(i);
-                        const auto rows = chunk.GetEntities();
-                        for (std::size_t row = 0; row < rows.size(); ++row)
-                        {
-                            const auto* hierarchy = static_cast<const TransformHierarchy*>(chunk.GetElement(column, row));
-                            if (!rows[row].IsDestroy() && !hierarchy->m_parent.IsValid())
-                                m_roots.push_back(rows[row].GetHandle());
-                        }
-                    }
-                }
-                std::ranges::sort(m_roots, {}, &EntityHandle::m_index);
-            }
-
-            // 行の下に残った余白は選択解除と Scene ルートへの Prefab ドロップに使う
             if (ImGui::BeginChild("EntityTree"))
             {
-                for (const auto root : m_roots)
-                    DrawNode(root, commands, sceneEditing);
+                // 開いている枝を行に並べ、スクロール範囲に合わせて ImGui に渡す
+                CollectRows();
+                ImGuiListClipper clipper;
+                clipper.Begin(static_cast<int>(m_rows.size()));
+
+                // ドラッグ元が画面外へスクロールしてもプレビューを維持する
+                const auto* payload = ImGui::GetDragDropPayload();
+                if (payload && payload->IsDataType(ENTITY_PAYLOAD_TYPE) && payload->DataSize == sizeof(EntityHandle))
+                {
+                    EntityHandle source;
+                    std::memcpy(&source, payload->Data, sizeof(source));
+                    const auto row = std::ranges::find(m_rows, source, &Row::m_entity);
+                    if (row != m_rows.end())
+                        clipper.IncludeItemByIndex(static_cast<int>(row - m_rows.begin()));
+                }
+                while (clipper.Step())
+                {
+                    for (int index = clipper.DisplayStart; index < clipper.DisplayEnd; ++index)
+                        DrawRow(m_rows[index], commands, sceneEditing);
+                }
+
+                // 行の下に残った余白は選択解除と Scene ルートへの Prefab ドロップに使う
                 const auto remaining = ImGui::GetContentRegionAvail();
                 if (remaining.x > 0.0f && remaining.y > 0.0f)
                 {
@@ -429,35 +433,95 @@ namespace Hestia
         ImGui::End();
     }
 
-    void HierarchyWindow::DrawNode(EntityHandle handle, EditorCommandHistory& commands, bool sceneEditing)
+    void HierarchyWindow::CollectRows()
+    {
+        m_roots.clear();
+        m_rows.clear();
+        const auto* registry = ECSSystem::GetRegistry();
+        if (!registry)
+            return;
+
+        // ルートは Handle 順、子は TransformHierarchy の登録順を使う
+        const std::array required{ *registry->GetId<TransformHierarchy>() };
+        for (const auto* archetype : ECSSystem::QueryArchetypes(required))
+        {
+            const auto column = archetype->FindColumn(required.front());
+            for (std::size_t i = 0; i < archetype->GetChunkCount(); ++i)
+            {
+                const auto& chunk = archetype->GetChunk(i);
+                const auto rows = chunk.GetEntities();
+                for (std::size_t row = 0; row < rows.size(); ++row)
+                {
+                    const auto* hierarchy = static_cast<const TransformHierarchy*>(chunk.GetElement(column, row));
+                    if (!rows[row].IsDestroy() && !hierarchy->m_parent.IsValid())
+                        m_roots.push_back(rows[row].GetHandle());
+                }
+            }
+        }
+        std::ranges::sort(m_roots, {}, &EntityHandle::m_index);
+        for (const auto root : m_roots)
+            AppendRows(root, 0);
+    }
+
+    void HierarchyWindow::AppendRows(EntityHandle handle, int depth)
     {
         const auto* entity = ECSSystem::GetEntity(handle);
         if (entity == nullptr || entity->IsDestroy())
             return;
 
-        // 表示名が変わっても同じ Handle の選択と開閉を保持する
+        m_rows.push_back({ handle, depth });
+        if (m_expanded.contains(handle))
+        {
+            for (const auto child : ECSSystem::GetComponent<const TransformHierarchy>(handle)->m_children)
+                AppendRows(child, depth + 1);
+        }
+    }
+
+    void HierarchyWindow::DrawRow(const Row& row, EditorCommandHistory& commands, bool sceneEditing)
+    {
+        const auto handle = row.m_entity;
+        const auto& entity = *ECSSystem::GetEntity(handle);
         const auto& hierarchy = *ECSSystem::GetComponent<const TransformHierarchy>(handle);
-        const auto& name = ECSSystem::GetComponent<const Name>(handle)->m_value;
-        auto flags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth;
+
+        // クリップ範囲を行番号で求められるよう、名前は一行に収める
+        const std::string_view fullName = ECSSystem::GetComponent<const Name>(handle)->m_value;
+        auto name = fullName.substr(0, fullName.find_first_of("\r\n"));
+        if (name.empty())
+            name = "(Unnamed)";
+
+        auto flags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth |
+            ImGuiTreeNodeFlags_NoTreePushOnOpen;
         if (hierarchy.m_children.empty())
             flags |= ImGuiTreeNodeFlags_Leaf;
         const bool selected = handle == m_selected && GetState() != EditorWindowState::None;
         const bool semiSelected = selected && GetState() == EditorWindowState::SemiSelect;
         if (selected)
             flags |= ImGuiTreeNodeFlags_Selected;
+        const float indent = row.m_depth * ImGui::GetStyle().IndentSpacing;
+        if (row.m_depth > 0)
+            ImGui::Indent(indent);
         ImGui::PushID(static_cast<int>(handle.m_index));
         ImGui::PushID(static_cast<int>(handle.m_generation));
-        const bool inactive = !entity->IsActive();
+        const bool inactive = !entity.IsActive();
         if (inactive)
             ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
         if (semiSelected)
             ImGui::PushStyleColor(ImGuiCol_Header, ImGui::GetColorU32(ImGuiCol_Header, 0.45f));
-        const bool open = ImGui::TreeNodeEx("Entity", flags, "%s", name.empty() ? "(Unnamed)" : name.c_str());
+        ImGui::SetNextItemOpen(m_expanded.contains(handle), ImGuiCond_Always);
+        const bool open = ImGui::TreeNodeEx("Entity", flags, "%.*s", static_cast<int>(name.size()), name.data());
         if (semiSelected)
             ImGui::PopStyleColor();
         if (inactive)
             ImGui::PopStyleColor();
-        if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen())
+        // 開閉は Handle に記録し、次のフレームで行リストに反映する
+        if (ImGui::IsItemToggledOpen())
+        {
+            if (open)
+                m_expanded.insert(handle);
+            else
+                m_expanded.erase(handle);
+        }
+        else if (ImGui::IsItemClicked())
             m_selected = handle;
 
         // ツリーの走査が終わるまで World を変更せず、Handle だけを渡す
@@ -466,7 +530,7 @@ namespace Hestia
         if (ImGui::BeginDragDropSource())
         {
             ImGui::SetDragDropPayload(ENTITY_PAYLOAD_TYPE, &handle, sizeof(handle));
-            ImGui::TextUnformatted(name.empty() ? "(Unnamed)" : name.c_str());
+            ImGui::TextUnformatted(name.data(), name.data() + name.size());
             ImGui::EndDragDropSource();
         }
         if (hierarchy.m_parent.IsValid() && ImGui::BeginPopupContextItem("##EntityActions"))
@@ -476,14 +540,10 @@ namespace Hestia
             ImGui::EndPopup();
         }
 
-        if (open)
-        {
-            for (const auto child : hierarchy.m_children)
-                DrawNode(child, commands, sceneEditing);
-            ImGui::TreePop();
-        }
         ImGui::PopID();
         ImGui::PopID();
+        if (row.m_depth > 0)
+            ImGui::Unindent(indent);
     }
 
     void HierarchyWindow::AcceptDrop(EntityHandle parent, EditorCommandHistory& commands, bool sceneEditing)

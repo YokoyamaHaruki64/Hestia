@@ -17,6 +17,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 #include "Editor/EditorCommands.h"
@@ -53,15 +54,27 @@ namespace Hestia
         /// @brief ツリーに対する入力を選択 Handle に反映する
         void Draw(EditorCommandHistory& commands, bool editing, bool sceneEditing);
         EntityHandle GetSelection() const noexcept { return m_selected; }
-        void ResetSelection() noexcept { m_selected = {}; }
+        /// @brief World の再構築時に選択と開閉状態を破棄する
+        void Reset();
 
     private:
+        struct Row
+        {
+            EntityHandle m_entity;
+            int m_depth;
+        };
+
         void OnStateChanged(EditorWindowState state) override;
-        void DrawNode(EntityHandle entity, EditorCommandHistory& commands, bool sceneEditing);
+        void ResetSelection() noexcept { m_selected = {}; }
+        void CollectRows();
+        void AppendRows(EntityHandle entity, int depth);
+        void DrawRow(const Row& row, EditorCommandHistory& commands, bool sceneEditing);
         void AcceptDrop(EntityHandle parent, EditorCommandHistory& commands, bool sceneEditing);
 
         EntityHandle m_selected;
+        std::unordered_set<EntityHandle, EntityHandleHash> m_expanded;
         std::vector<EntityHandle> m_roots;
+        std::vector<Row> m_rows;
     };
 
     /// @brief 選択 Entity の Component を表示して、編集コマンドを発行する

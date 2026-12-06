@@ -704,7 +704,7 @@ namespace Hestia
     void Editor::ResetWorld()
     {
         m_sceneDirty = false;
-        m_hierarchy.ResetSelection();
+        m_hierarchy.Reset();
         m_assetBrowser.ResetSelection();
         m_inspector.Reset();
         m_commands.Reset();
