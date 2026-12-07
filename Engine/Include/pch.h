@@ -48,6 +48,8 @@
 #include <memory>
 #include <optional>
 #include <utility>
+#include <variant>
+#include <filesystem>
 
 // 時間・数学
 #include <chrono>

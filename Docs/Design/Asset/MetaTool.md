@@ -20,8 +20,6 @@ guid: 2db48ec9-7a6f-49a2-8c79-73639d0a8572
 | `type` | 元ファイルの拡張子に対応するAsset型。既存ファイルの型も対応表と照合する。 |
 | `guid` | 元ファイルに割り当てた128bitの永続ID。ハイフン付きの文字列で保存する。 |
 
-モデルの `nextLocalId`、`subAssets`、`materials` も共通の読み書き処理が扱う。これらの値はモデル変換時にImporterが決める。既存のGUIDとSubAsset IDの割り当ては引き継ぐ。 [モデルのSubAsset ID](AssetDB.md#モデルのsubasset-id)
-
 拡張子と型の対応表は `AssetMetadata.cpp` に一つ置く。照合時は拡張子を小文字に揃える。
 
 | 拡張子 | 型 |
@@ -29,7 +27,7 @@ guid: 2db48ec9-7a6f-49a2-8c79-73639d0a8572
 | `.png` | `Texture` |
 | `.matsh` | `MaterialShader` |
 | `.material` | `Material` |
-| `.fbx`、`.obj`、`.gltf`、`.glb` | `Model` |
+| `.mesh` | `Mesh` |
 | `.prefab` | `Prefab` |
 | `.scene` | `Scene` |
 | `.cpp` | `Script` |
@@ -38,15 +36,15 @@ guid: 2db48ec9-7a6f-49a2-8c79-73639d0a8572
 
 - `.meta` のUTF-8 YAMLと型付きデータを相互変換し、形式・バージョン・型・IDを検証する。YAMLの読み書きには既存のRapidYAMLを使う。
 - GUID の発行と文字列との相互変換を扱う。Prefab、Scene、Generator は同じ GUID 表記を使う。`AssetGuid` の値型は公開 Asset 型として定義する。 [公開 Asset 型](../GameRuntime/APIArchitecture.md#script-に公開する型と操作)
-- Assetルートと拡張子の絞り込みを受け取り、走査・検証・不足分の作成を行う。成功時に元ファイルのルート相対パス、型、GUID、モデルのID割り当てを呼び出し側に返す。
+- Assetルートと拡張子の絞り込みを受け取り、走査・検証・不足分の作成を行う。成功時に元ファイルのルート相対パス、型、GUIDを呼び出し側に返す。
 
 操作の宣言は `Engine/Include/Asset/AssetMetadata.h` に置く。実装は `Engine/Source/Asset/AssetMetadata.cpp` に集約し、既存の `Engine.vcxproj`、`MetaTool.vcxproj`、`GameCodeGenerator.vcxproj` の `ClCompile` で同じファイルを参照する。各プロジェクトが自身の出力にその実装を組み込む。
 
 ## 走査と作成の順序
 
 1. Assetルートを再帰的に走査し、指定された拡張子と対応する `.meta` を集める。絞り込みが空なら、対応表の全拡張子を対象にする。
-2. 元ファイルごとに `.meta` の有無を調べる。既存ファイルを読み、YAML、必須項目、型、GUID、およびモデル固有のIDを検証する。走査対象内でGUIDが重複した場合は両方のパスを報告する。
-3. 既存ファイルの検証が成功したら、`.meta` が欠けている元ファイルにGUIDを発行し、隣接ファイルを作成する。既存ファイルのGUIDは再利用し、メタデータが不正ならパスと理由を報告して失敗とする。
+2. 元ファイルごとに `.meta` の有無を調べる。既存ファイルを読み、YAML、必須項目、型、GUIDを検証する。走査対象内でGUIDが重複した場合は両方のパスを報告する。
+3. 既存の `.meta` を検証した後、対応する元ファイルに不足分を発行する。`.mesh`、`.material`、`.prefab` とSDK Assetでは `.meta` が不足していればエラーとする。
 4. 全件が揃ったら走査結果を返す。元ファイルが存在しない `.meta` は警告を出し、ファイルを保持したまま結果から除く。
 
 走査または書き込みに失敗した場合、診断を返して処理を止める。途中で作成に成功した `.meta` は残し、次回の実行で同じGUIDを使う。
@@ -73,4 +71,4 @@ GameビルドではGeneratorが `MetaTool.exe --ext .cpp` を実行し、メタ�
 
 Engine起動時は、AssetDBが `AssetMetadata::Scan` を直接呼び、返された一覧からパスとGUIDの索引を構築する。走査とメタデータの読み取りはこの呼び出しで完結し、診断は Engine のログへ出す。
 
-モデルを変換した後のSubAsset情報の更新には、共通のメタデータ書き込み処理を使う。Importerが決めた割り当てに変更があれば、元のGUIDを維持して保存する。
+Importerと新規保存はGUIDを発行し、共通のメタデータ書き込み処理で .meta を作る。モデル素材の拡張子は索引の対象外。 [モデルの分割インポート](ModelImportProposal.md)

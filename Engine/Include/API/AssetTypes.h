@@ -16,6 +16,7 @@
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <type_traits>
 
 namespace Hestia
 {
@@ -23,8 +24,25 @@ namespace Hestia
     struct Texture;
     class Material;
     struct Prefab;
+    class MaterialShader;
 
-    /// @brief 元Assetファイルの永続ID
+    /// @brief メタデータと Inspector が共有する Asset 種別。
+    enum class AssetType { Mesh, Texture, MaterialShader, Prefab, Scene, Script, Material, None };
+
+    /// @brief Engine の Asset 実体型から種別を求める。
+    template<class T>
+    constexpr AssetType AssetTypeOf() noexcept
+    {
+        using Asset = std::remove_cv_t<T>;
+        if constexpr (std::is_same_v<Asset, Mesh>) return AssetType::Mesh;
+        if constexpr (std::is_same_v<Asset, Texture>) return AssetType::Texture;
+        if constexpr (std::is_same_v<Asset, MaterialShader>) return AssetType::MaterialShader;
+        if constexpr (std::is_same_v<Asset, Prefab>) return AssetType::Prefab;
+        if constexpr (std::is_same_v<Asset, Material>) return AssetType::Material;
+        return AssetType::None;
+    }
+
+    /// @brief 正規 Asset ファイルの永続 ID
     struct AssetGuid
     {
         std::array<uint64_t, 2> m_words{};
@@ -37,22 +55,6 @@ namespace Hestia
             {
                 return std::hash<uint64_t>{}(guid.m_words[0]) ^
                     (std::hash<uint64_t>{}(guid.m_words[1]) >> 1);
-            }
-        };
-    };
-
-    /// @brief 主Assetを0、SubAssetを正のIDで指定する永続参照
-    struct AssetRef
-    {
-        AssetGuid m_guid;
-        uint32_t m_localId = 0;
-        bool operator==(const AssetRef&) const = default;
-
-        struct Hash
-        {
-            size_t operator()(const AssetRef& ref) const noexcept
-            {
-                return AssetGuid::Hash{}(ref.m_guid) ^ std::hash<uint32_t>{}(ref.m_localId);
             }
         };
     };

@@ -1,0 +1,23 @@
+MaterialShader "Hestia/Missing"
+{
+    RenderType = Forward;
+
+    Pass "Missing"
+    {
+        HLSL_BEGIN
+        #include "../Common.hlsl"
+        #pragma vertex VSMain
+        #pragma pixel PSMain
+
+        float4 VSMain(float3 position : POSITION) : SV_Position
+        {
+            return mul(mul(mul(float4(position, 1.0f), world), view), proj);
+        }
+
+        float4 PSMain() : SV_Target0
+        {
+            return float4(1.0f, 0.0f, 1.0f, 1.0f);
+        }
+        HLSL_END
+    }
+}

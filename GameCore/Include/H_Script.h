@@ -37,13 +37,6 @@ namespace HestiaGame
     using Hestia::InspectorMode;
 
     using Hestia::AssetGuid;
-    using Hestia::AssetHandle;
-    using Hestia::AssetRef;
-    using Hestia::Material;
-    using Hestia::Mesh;
-    using Hestia::Prefab;
-    using Hestia::Texture;
-
     // 数学型は通常型を Script と共有する
     using ::Matrix3x3;
     using ::Matrix4x4;

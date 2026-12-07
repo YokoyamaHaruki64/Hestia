@@ -23,19 +23,21 @@ bool DX12Pipelines::Initialize(ID3D12Device* device)
 {
     HRESULT hr;
     // すべての MaterialShader Pass で使う CBV と SRV のスロットを定義する。
-    const int rootParamCount = 6;
+    const int rootParamCount = 8;
     std::array<D3D12_ROOT_PARAMETER, rootParamCount> rootParams{};
     std::array<D3D12_ROOT_PARAMETER_TYPE, rootParamCount> rootParamTypes
     {
         D3D12_ROOT_PARAMETER_TYPE_CBV,	// PerFrame Constant Buffer
         D3D12_ROOT_PARAMETER_TYPE_CBV,	// PerObject Constant Buffer
         D3D12_ROOT_PARAMETER_TYPE_CBV,	// PerMaterial Constant Buffer
+        D3D12_ROOT_PARAMETER_TYPE_CBV,   // Camera Constant Buffer
         D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE,	// System Texture SRV
         D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE,	// Material Texture SRV
-        D3D12_ROOT_PARAMETER_TYPE_SRV                 // インスタンスデータ
+        D3D12_ROOT_PARAMETER_TYPE_SRV,                // インスタンスデータ
+        D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE    // UI MainImage
     };
 
-    std::array<D3D12_DESCRIPTOR_RANGE, 2> descriptorRanges
+    std::array<D3D12_DESCRIPTOR_RANGE, 3> descriptorRanges
     {
         // System Texture SRV
         D3D12_DESCRIPTOR_RANGE
@@ -53,6 +55,15 @@ bool DX12Pipelines::Initialize(ID3D12Device* device)
             MAX_MATERIAL_TEXTURE,
             0,
             MATERIAL_TEXTURE_REGISTER_SPACE,
+            D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND
+        },
+        // UI の MainImage は画像ごとに指定する
+        D3D12_DESCRIPTOR_RANGE
+        {
+            D3D12_DESCRIPTOR_RANGE_TYPE_SRV,
+            1,
+            0,
+            3,
             D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND
         }
     };
@@ -92,7 +103,7 @@ bool DX12Pipelines::Initialize(ID3D12Device* device)
     }
 
     // Static Samplerの設定
-    std::array<D3D12_STATIC_SAMPLER_DESC, 4> staticSamplers{};
+    std::array<D3D12_STATIC_SAMPLER_DESC, 5> staticSamplers{};
     auto CreateSampler = [](D3D12_FILTER filter, D3D12_TEXTURE_ADDRESS_MODE addressMode, UINT shaderRegister)->D3D12_STATIC_SAMPLER_DESC
     {
         D3D12_STATIC_SAMPLER_DESC sampler{};
@@ -122,6 +133,11 @@ bool DX12Pipelines::Initialize(ID3D12Device* device)
     staticSamplers[3] = CreateSampler(
         D3D12_FILTER_MIN_MAG_MIP_POINT,
         D3D12_TEXTURE_ADDRESS_MODE_CLAMP, 3);
+    staticSamplers[4] = CreateSampler(
+        D3D12_FILTER_MIN_MAG_MIP_LINEAR,
+        D3D12_TEXTURE_ADDRESS_MODE_WRAP, 4);
+    staticSamplers[4].AddressV = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+    staticSamplers[4].AddressW = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
 
     // RootSignatureの作成
     D3D12_ROOT_SIGNATURE_DESC rootSignatureDesc{};

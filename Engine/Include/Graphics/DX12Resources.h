@@ -32,12 +32,14 @@ namespace Hestia
         void Update(const DX12Device& device);
         void Finalize();
         bool CreateWhiteTexture(DX12Device& device, DX12Descriptors& descriptors);
+        bool CreateBlackTexture(DX12Device& device, DX12Descriptors& descriptors);
         bool UploadMesh(DX12Device& device, AssetHandle<Mesh> handle, const Mesh& mesh);
         bool UploadTexture(DX12Device& device, DX12Descriptors& descriptors, AssetHandle<Texture> handle,
             const TextureDesc& desc, const void* pixels, size_t rowPitch, size_t slicePitch);
         const DXMesh* GetMesh(AssetHandle<Mesh> handle) const { return m_gpuMeshes.Get(handle); }
         const DXTexture* GetTexture(AssetHandle<Texture> handle) const { return m_gpuTextures.Get(handle); }
         const DXTexture& WhiteTexture() const { return m_whiteTexture; }
+        const DXTexture& BlackTexture() const { return m_blackTexture; }
         const DXVertexBuffer& GetVertexBuffer(const DXMesh& mesh, VertexStream stream) const;
 
     private:
@@ -77,6 +79,7 @@ namespace Hestia
         };
 
         DXTexture m_whiteTexture; // Material の Texture が未設定の場合に使う白 Texture
+        DXTexture m_blackTexture; // System Texture が未設定の場合に使う黒 Texture
         GPUResourceStorage<Mesh, DXMesh> m_gpuMeshes;
         GPUResourceStorage<Texture, DXTexture> m_gpuTextures;
         std::array<DXVertexBuffer, static_cast<size_t>(VertexStream::Count)> m_defaultStreamBuffers;

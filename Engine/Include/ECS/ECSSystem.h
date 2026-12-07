@@ -13,20 +13,33 @@
 #ifndef _ECS_SYSTEM_H_
 #define _ECS_SYSTEM_H_
 
+#include <algorithm>
+#include <array>
 #include <cstddef>
 #include <optional>
 #include <span>
 #include <string_view>
+#include <vector>
 
 #include "API/ECSProcessAPI.h"
 #include "ECS/ComponentRegistry.h"
+#include "ECS/Component.h"
 #include "ECS/ECSWorld.h"
+#include "Transform/TransformData.h"
 
 #include "Engine/Include/API/GameRuntimeAPI.h"
 
 namespace Hestia
 {
     struct Prefab;
+#if HESTIA_EDITOR || HESTIA_TEST
+    /// @brief Inspector に列挙する登録済み Process
+    struct EditorProcess
+    {
+        ProcessHandle m_handle;
+        std::string_view m_name;
+    };
+#endif
     /// @brief Scene の Entity 展開後に復元する Script。保存データは Scene から借用する。
     struct SceneScriptAttachment
     {
@@ -42,6 +55,8 @@ namespace Hestia
     class ECSSystem
     {
         friend class TransformProcess;
+        friend class EntityHierarchy;
+        friend class UITransformProcess;
 
     public:
         ECSSystem();
@@ -91,6 +106,38 @@ namespace Hestia
         /// @return 成功時はEntityHandle、失敗時は無効Handle
         static EntityHandle CreateEntity(std::span<const ComponentTypeId> componentTypes);
 
+        /// @brief 共通Componentと指定型を持つEntityを対象Archetypeへ直接生成
+        /// @return 成功時はEntityHandle、未登録型や無効な構成では無効Handle
+        template<class... Components>
+        static EntityHandle CreateEntity()
+        {
+            const auto* registry = GetRegistry();
+            if (registry == nullptr)
+                return {};
+
+            // 型を生成入口で解決し、既存の型ID指定による生成と検証へ渡す
+            const std::array ids{ registry->GetId<Name>(), registry->GetId<Tag>(), registry->GetId<Layer>(),
+                registry->GetId<TransformHierarchy>(), registry->GetId<Components>()... };
+            if (!std::ranges::all_of(ids, [](const auto& id) { return id.has_value(); }))
+            {
+                Logger::Error("CreateEntity references an unregistered Component type");
+                return {};
+            }
+
+            std::array<ComponentTypeId, sizeof...(Components) + 4> types;
+            std::ranges::transform(ids, types.begin(), [](const auto& id) { return *id; });
+            return CreateEntity(types);
+        }
+
+        /// @brief スクリーンスペースUIのルートCanvasを生成
+        static EntityHandle CreateCanvas();
+
+        /// @brief UI親の下に表示要素を持たないUI Entityを即時生成
+        static EntityHandle CreateUI(EntityHandle parent);
+
+        /// @brief UI親の下にUIImage付きのUI Entityを即時生成
+        static EntityHandle CreateUIImage(EntityHandle parent);
+
         /// @brief Entityを生成取消または破棄予約する。
         /// @param handle 対象EntityのHandle
         /// @note Transformの子孫も同時に破棄予約する。実体の解放はEndFrame
@@ -102,11 +149,20 @@ namespace Hestia
         /// @note 構造変更でポインタは無効になるため、長期保持にはHandleを使う
         static Entity* GetEntity(EntityHandle handle) noexcept;
 
-#if HESTIA_EDITOR
+#if HESTIA_EDITOR || HESTIA_TEST
         /// @brief 生存 Entity の現在行を Editor の走査・フィールド操作中だけ借用する
         /// @param handle 対象 Entity
         /// @return 破棄予約済み、生成待ち、無効 Handle の場合は nullptr
         static const EntitySlot* GetLiveEntitySlot(EntityHandle handle) noexcept;
+#endif
+#if HESTIA_EDITOR || HESTIA_TEST
+        /// @brief Inspector で追加できる Process の登録一覧を借用する
+        static std::span<const EditorProcess> GetEditorProcesses() noexcept;
+        /// @brief 既存の Process 追加経路を使い、追加した Component の型だけを返す
+        /// @return 追加不要は空の配列、操作失敗は nullopt
+        static std::optional<std::vector<ComponentTypeId>> AddEditorProcess(EntityHandle entity, ProcessHandle process);
+        /// @brief Process の追加時に記録した Component だけを取り除く
+        static bool RemoveEditorComponents(EntityHandle entity, std::span<const ComponentTypeId> types);
 #endif
 
         /// @brief 生存中のEntityからComponent構成と保存フィールドを取得する
@@ -129,7 +185,8 @@ namespace Hestia
         static bool ClearSceneEntities(void* context, void (*clearScripts)(void*));
         /// @brief 全ルートを展開し、新しいHandleとScript型の対応を返す。
         static bool InstantiateScene(std::span<const SerializedEntity> roots,
-            std::vector<SceneScriptAttachment>& scripts);
+            std::vector<SceneScriptAttachment>& scripts, std::span<const EntityHandle> parents = {},
+            InstantiatedEntityHierarchies* result = nullptr);
 
         /// @brief YAML入出力で参照する登録情報を借用する。ECS未初期化時はnullptr
         static const ComponentRegistry* GetRegistry() noexcept;
@@ -202,20 +259,34 @@ namespace Hestia
         void EndFrameImpl();
 
     private:
+        static EntityHandle CreateUI(EntityHandle parent, bool withImage);
         EntityHandle InstantiateImpl(const Prefab& prefab,
             const Vector3* position, const Quaternion* rotation, const Vector3* scale);
         EntityHandle InstantiateNode(const SerializedEntity& source, EntityHandle parent,
             const Vector3* position = nullptr, const Quaternion* rotation = nullptr, const Vector3* scale = nullptr,
-            std::vector<SceneScriptAttachment>* sceneScripts = nullptr);
+            std::vector<SceneScriptAttachment>* sceneScripts = nullptr,
+            std::vector<EntityHandle>* entities = nullptr);
         EntityHandle FailPrefabNode(EntityHandle handle, std::string_view reason);
         /// @brief Initialize中に標準Componentを登録してWorldを初期化する
         bool RegisterECS();
 
+        template<auto Function>
+        bool RegisterProcess(ECSProcessPhase phase, [[maybe_unused]] std::string_view name)
+        {
+            if (!m_world.RegisterProcess<Function>(phase))
+                return false;
+
+#if HESTIA_EDITOR || HESTIA_TEST
+            m_editorProcesses.push_back({ { m_world.m_processes.size() - 1 }, name });
+#endif
+            return true;
+        }
+
         template<class API, auto Function>
-        bool RegisterGameProcess(ECSProcessPhase phase)
+        bool RegisterGameProcess(ECSProcessPhase phase, std::string_view name)
         {
             auto& binding = m_processAPI.Get<API>();
-            if (binding.m_process.IsValid() || !m_world.RegisterProcess<Function>(phase))
+            if (binding.m_process.IsValid() || !RegisterProcess<Function>(phase, name))
                 return false;
 
             // ECS の登録が成功してから、追加・検索に使うインデックスを公開する
@@ -230,6 +301,9 @@ namespace Hestia
         void* m_scriptRuntime = nullptr;
         ScriptAttachmentQuery m_scriptQuery = nullptr;
         ECSProcessAPI m_processAPI;
+#if HESTIA_EDITOR || HESTIA_TEST
+        std::vector<EditorProcess> m_editorProcesses;
+#endif
         bool m_isInitializing = false;
         bool m_isInitialized = false;
 

@@ -499,7 +499,11 @@ namespace Hestia
                 const auto type = m_token.m_text;
                 Advance();
 
-                // Range の端点を検証し、値型は float として保持
+                ParsedMaterialShaderProperty property;
+                property.m_desc.m_name = name.m_text;
+                property.m_desc.m_displayName = std::move(displayName);
+
+                // Range は値型を float のまま保ち、入力欄に使う端点も記録する
                 if (type == "Range")
                 {
                     const Token rangeStart = m_token;
@@ -508,10 +512,9 @@ namespace Hestia
                         return false;
                     if (range[0] > range[1])
                         return Fail(rangeStart, "Range minimum exceeds its maximum");
+                    property.m_desc.m_range = range;
                 }
 
-                ParsedMaterialShaderProperty property;
-                property.m_desc.m_name = name.m_text;
                 if (!Expect(")") || !Expect("=") || !ReadPropertyDefault(type, property))
                     return false;
                 Consume(";");

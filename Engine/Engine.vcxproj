@@ -37,6 +37,8 @@
     <ClCompile Include="Source\Scene\SceneSystem.cpp" />
     <ClCompile Include="Source\ECS\ECSSystem.cpp" />
     <ClCompile Include="Source\Transform\TransformProcess.cpp" />
+    <ClCompile Include="Source\Transform\EntityHierarchy.cpp" />
+    <ClCompile Include="Source\UI\UIProcess.cpp" />
     <ClCompile Include="Source\API\ECSProcess\TransformAPI.cpp" />
     <ClCompile Include="Source\API\ECSProcess\MeshRendererAPI.cpp" />
     <ClCompile Include="Source\API\Generated\ECSProcessAPI.generated.cpp" />
@@ -54,6 +56,34 @@
     </ClCompile>
     <ClCompile Include="Source\Asset\AssetLoader.cpp" />
     <ClCompile Include="Source\Asset\MeshLoader.cpp" />
+    <ClInclude Include="Include\Editor\Command\EntityEditCommands.h" />
+    <ClInclude Include="Include\Editor\Command\EntityHierarchyCommands.h" />
+    <ClInclude Include="Include\Editor\Command\AssetBrowserCommands.h" />
+    <ClInclude Include="Include\Editor\Command\EditorCommandHistory.h" />
+    <ClInclude Include="Include\Editor\Command\IEditorCommand.h" />
+    <ClInclude Include="Include\Editor\Command\LambdaEditorCommand.h" />
+    <ClInclude Include="Include\Editor\Command\MaterialCommands.h" />
+    <ClCompile Include="Source\Editor\Command\EntityEditCommands.cpp">
+      <ExcludedFromBuild Condition="'$(Configuration)'!='Editor' and '$(Configuration)'!='Test'">true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="Source\Editor\Command\EntityHierarchyCommands.cpp">
+      <ExcludedFromBuild Condition="'$(Configuration)'!='Editor' and '$(Configuration)'!='Test'">true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="Source\Editor\Command\AssetBrowserCommands.cpp">
+      <ExcludedFromBuild Condition="'$(Configuration)'!='Editor' and '$(Configuration)'!='Test'">true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="Source\Editor\Command\EditorCommandHistory.cpp">
+      <ExcludedFromBuild Condition="'$(Configuration)'!='Editor' and '$(Configuration)'!='Test'">true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="Source\Editor\Command\LambdaEditorCommand.cpp">
+      <ExcludedFromBuild Condition="'$(Configuration)'!='Editor' and '$(Configuration)'!='Test'">true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="Source\Editor\Command\MaterialCommands.cpp">
+      <ExcludedFromBuild Condition="'$(Configuration)'!='Editor' and '$(Configuration)'!='Test'">true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="Source\Asset\ModelImporter.cpp">
+      <ExcludedFromBuild Condition="'$(Configuration)'!='Editor' and '$(Configuration)'!='Test'">true</ExcludedFromBuild>
+    </ClCompile>
     <ClCompile Include="Source\Asset\AssetSystem.cpp" />
     <ClCompile Include="Source\API\AssetAPI.cpp" />
     <ClCompile Include="Source\Graphics\DX12Device.cpp" />
@@ -63,6 +93,8 @@
     <ClCompile Include="Source\Graphics\DX12Resources.cpp" />
     <ClCompile Include="Source\Graphics\DX12Frames.cpp" />
     <ClCompile Include="Source\Graphics\ForwardRenderPass.cpp" />
+    <ClCompile Include="Source\Graphics\UIRenderPass.cpp" />
+    <ClCompile Include="Source\Graphics\SkyRenderPass.cpp" />
     <ClCompile Include="Source\Graphics\DX12Backend.cpp" />
     <ClCompile Include="Source\Graphics\DX12MaterialPipeline.cpp" />
     <ClCompile Include="Source\Graphics\DXMaterialShaderCompiler.cpp" />
@@ -99,6 +131,7 @@
     <ClInclude Include="Include\Serialize\YamlFile.h" />
     <ClInclude Include="Include\Serialize\EntityYamlReader.h" />
     <ClInclude Include="Include\Scene\SceneSystem.h" />
+    <ClInclude Include="Include\Scene\SceneSettings.h" />
     <ClInclude Include="Include\ECS\Component.h" />
     <ClInclude Include="Include\ECS\Entity.h" />
     <ClInclude Include="Include\ECS\Archetype.h" />
@@ -109,12 +142,16 @@
     <ClInclude Include="Include\ECS\ECSSystem.h" />
     <ClInclude Include="Include\Transform\TransformData.h" />
     <ClInclude Include="Include\Transform\TransformProcess.h" />
+    <ClInclude Include="Include\Transform\EntityHierarchy.h" />
+    <ClInclude Include="Include\UI\UIData.h" />
+    <ClInclude Include="Include\UI\UIProcess.h" />
     <ClInclude Include="Include\API\GameEngineAPI.h" />
     <ClInclude Include="Include\API\ECSProcessAPI.h" />
     <ClInclude Include="Include\API\ECSProcess\TransformAPI.h" />
     <ClInclude Include="Include\API\ECSProcess\MeshRendererAPI.h" />
     <ClInclude Include="Include\API\Generated\ECSProcessAPI.generated.h" />
     <ClInclude Include="Include\API\AssetTypes.h" />
+    <ClInclude Include="Include\API\MaterialPropertyValue.h" />
     <ClInclude Include="Include\Asset\AssetMetadata.h" />
     <ClInclude Include="Include\Asset\AssetData.h" />
     <ClInclude Include="Include\Asset\Material.h" />
@@ -124,6 +161,7 @@
     <ClInclude Include="Include\Asset\AssetDB.h" />
     <ClInclude Include="Include\Asset\AssetStorage.h" />
     <ClInclude Include="Include\Asset\AssetLoader.h" />
+    <ClInclude Include="Include\Asset\ModelImporter.h" />
     <ClInclude Include="Include\Asset\AssetSystem.h" />
     <ClInclude Include="Include\API\AssetAPI.h" />
     <ClInclude Include="Include\Graphics\DX12Support.h" />
@@ -135,6 +173,8 @@
     <ClInclude Include="Include\Graphics\DX12Frames.h" />
     <ClInclude Include="Include\Graphics\IRenderPass.h" />
     <ClInclude Include="Include\Graphics\ForwardRenderPass.h" />
+    <ClInclude Include="Include\Graphics\UIRenderPass.h" />
+    <ClInclude Include="Include\Graphics\SkyRenderPass.h" />
     <ClInclude Include="Include\Graphics\DX12Backend.h" />
     <ClInclude Include="Include\Graphics\DX12Object.h" />
     <ClInclude Include="Include\Graphics\DXMaterialShaderCompiler.h" />
@@ -159,6 +199,8 @@
   <ItemGroup>
     <None Include="..\BuiltinAssets\Shaders\Common.hlsl" />
     <None Include="..\BuiltinAssets\Shaders\MatShaders\Sprite.matsh" />
+    <None Include="..\BuiltinAssets\Shaders\MatShaders\UI.matsh" />
+    <None Include="..\BuiltinAssets\Shaders\MatShaders\Sky.matsh" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Utility\Utility.vcxproj">
@@ -193,13 +235,31 @@
   </ImportGroup>
   <PropertyGroup Label="UserMacros" />
   <ItemGroup Condition="'$(Configuration)'=='Editor'">
+    <ClInclude Include="Include\Editor\ImGuiUtil.h" />
+    <ClInclude Include="Include\Editor\Panel\AssetBrowser.h" />
+    <ClInclude Include="Include\Editor\Panel\AssetReferenceField.h" />
+    <ClInclude Include="Include\Editor\Panel\EditorWindow.h" />
+    <ClInclude Include="Include\Editor\Panel\GameWindow.h" />
+    <ClInclude Include="Include\Editor\Panel\HierarchyWindow.h" />
+    <ClInclude Include="Include\Editor\Panel\InspectorWindow.h" />
+    <ClInclude Include="Include\Editor\Panel\MaterialEditor.h" />
+    <ClInclude Include="Include\Editor\Panel\PerformanceWindow.h" />
+    <ClInclude Include="Include\Editor\Panel\SceneWindow.h" />
+    <ClInclude Include="Include\Editor\Panel\SettingsWindow.h" />
+    <ClCompile Include="Source\Editor\ImGuiUtil.cpp" />
+    <ClCompile Include="Source\Editor\Panel\AssetBrowser.cpp" />
+    <ClCompile Include="Source\Editor\Panel\AssetReferenceField.cpp" />
+    <ClCompile Include="Source\Editor\Panel\EditorWindow.cpp" />
+    <ClCompile Include="Source\Editor\Panel\GameWindow.cpp" />
+    <ClCompile Include="Source\Editor\Panel\HierarchyWindow.cpp" />
+    <ClCompile Include="Source\Editor\Panel\InspectorWindow.cpp" />
+    <ClCompile Include="Source\Editor\Panel\MaterialEditor.cpp" />
+    <ClCompile Include="Source\Editor\Panel\PerformanceWindow.cpp" />
+    <ClCompile Include="Source\Editor\Panel\SceneWindow.cpp" />
+    <ClCompile Include="Source\Editor\Panel\SettingsWindow.cpp" />
     <ClInclude Include="Include\Editor\Editor.h" />
-    <ClInclude Include="Include\Editor\EditorCommands.h" />
-    <ClInclude Include="Include\Editor\EditorWindows.h" />
     <ClInclude Include="Include\Editor\Profiler.h" />
     <ClCompile Include="Source\Editor\Editor.cpp" />
-    <ClCompile Include="Source\Editor\EditorCommands.cpp" />
-    <ClCompile Include="Source\Editor\EditorWindows.cpp" />
     <ClCompile Include="Source\Editor\Profiler.cpp" />
     <ClCompile Include="..\ThirdParty\Source\ImGui\imgui.cpp;..\ThirdParty\Source\ImGui\imgui_draw.cpp;..\ThirdParty\Source\ImGui\imgui_tables.cpp;..\ThirdParty\Source\ImGui\imgui_widgets.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
@@ -235,7 +295,7 @@
       <PreprocessorDefinitions>HESTIA_ENGINE_EXPORTS;_USRDLL;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <Link>
-      <AdditionalDependencies>$(HestiaThirdPartyDir)Library\Assimp\assimp-vc145-mt.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies Condition="'$(Configuration)'=='Editor' or '$(Configuration)'=='Test'">$(HestiaThirdPartyDir)Library\Assimp\assimp-vc145-mt.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
@@ -251,7 +311,7 @@
     </ItemGroup>
     <Copy SourceFiles="@(DxcRuntime)" DestinationFolder="$(DxcRuntimeDir)" SkipUnchangedFiles="true" />
   </Target>
-  <Target Name="CopyAssimpRuntime" AfterTargets="Build">
+  <Target Name="CopyAssimpRuntime" AfterTargets="Build" Condition="'$(Configuration)'=='Editor' or '$(Configuration)'=='Test'">
     <PropertyGroup>
       <AssimpRuntimeDir>$(OutDir)</AssimpRuntimeDir>
       <AssimpRuntimeDir Condition="'$(Configuration)'=='Test'">$(HestiaTestBinDir)</AssimpRuntimeDir>

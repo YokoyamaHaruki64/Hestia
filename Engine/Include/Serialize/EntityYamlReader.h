@@ -27,6 +27,8 @@ namespace Hestia
     public:
         /// @brief Sceneを検証し、ルートの値を返す。読み込み失敗時は空。
         static std::optional<std::vector<SerializedEntity>> LoadScene(const std::filesystem::path& path);
+        /// @brief Scene設定とルートを一度のYAML解析から読み取る。
+        static std::optional<SceneSnapshot> LoadSceneSnapshot(const std::filesystem::path& path);
     };
 }
 

@@ -12,6 +12,8 @@
 
 #include "pch.h"
 #include "Utility/Include/StringUtils.h"
+#include "Utility/Include/WinFileSystem.h"
+#include "Utility/Include/RapidYamlIO.h"
 #include "Asset/AssetSystem.h"
 
 #include "Asset/AssetMetadata.h"
@@ -46,15 +48,6 @@ namespace Hestia
                 return false;
             return base.size() != 4 || (!base.starts_with("com") && !base.starts_with("lpt")) ||
                 base.back() < '1' || base.back() > '9';
-        }
-
-        template<class T>
-        constexpr AssetType GetAssetType()
-        {
-            if constexpr (std::is_same_v<T, Texture>)
-                return AssetType::Texture;
-            else
-                return AssetType::MaterialShader;
         }
 
         std::unique_ptr<Mesh> CreateCubeMesh()
@@ -226,7 +219,7 @@ namespace Hestia
         struct PrimitiveMeshDefinition
         {
             std::string_view m_name;
-            AssetRef m_ref;
+            AssetGuid m_ref;
             std::unique_ptr<Mesh> (*m_create)();
         };
 
@@ -234,10 +227,10 @@ namespace Hestia
         {
             // SceneやPrefabが保持する永続IDなので、形状を修正しても変更しない
             static const std::array definitions{
-                PrimitiveMeshDefinition{ "cube", { AssetMetadata::ParseGuid("e9bba8da-8941-4ec8-9b7a-90ff8eee3708"), 0 }, &CreateCubeMesh },
-                PrimitiveMeshDefinition{ "plane", { AssetMetadata::ParseGuid("52454a7c-e91c-44c5-87b9-54f088acd1af"), 0 }, &CreatePlaneMesh },
-                PrimitiveMeshDefinition{ "quad", { AssetMetadata::ParseGuid("90dabd42-8892-454e-8ba3-8f69759f873e"), 0 }, &CreateQuadMesh },
-                PrimitiveMeshDefinition{ "sphere", { AssetMetadata::ParseGuid("d1e730d4-44f4-4897-bca2-8901c97c2684"), 0 }, &CreateSphereMesh }
+                PrimitiveMeshDefinition{ "cube", AssetMetadata::ParseGuid("e9bba8da-8941-4ec8-9b7a-90ff8eee3708"), &CreateCubeMesh },
+                PrimitiveMeshDefinition{ "plane", AssetMetadata::ParseGuid("52454a7c-e91c-44c5-87b9-54f088acd1af"), &CreatePlaneMesh },
+                PrimitiveMeshDefinition{ "quad", AssetMetadata::ParseGuid("90dabd42-8892-454e-8ba3-8f69759f873e"), &CreateQuadMesh },
+                PrimitiveMeshDefinition{ "sphere", AssetMetadata::ParseGuid("d1e730d4-44f4-4897-bca2-8901c97c2684"), &CreateSphereMesh }
             };
             return definitions;
         }
@@ -249,7 +242,7 @@ namespace Hestia
             return found != definitions.end() ? &*found : nullptr;
         }
 
-        const PrimitiveMeshDefinition* FindPrimitiveMesh(const AssetRef& ref)
+        const PrimitiveMeshDefinition* FindPrimitiveMesh(const AssetGuid& ref)
         {
             const auto& definitions = GetPrimitiveMeshes();
             const auto found = std::ranges::find(definitions, ref, &PrimitiveMeshDefinition::m_ref);
@@ -326,18 +319,18 @@ namespace Hestia
             return {};
         }
 
-        return system->LoadReference<T>({ info->m_guid, 0 }, info);
+        return system->LoadReference<T>(info->m_guid, info);
     }
 
     template<class T>
-    AssetHandle<T> AssetSystem::Load(const AssetRef& ref)
+    AssetHandle<T> AssetSystem::Load(const AssetGuid& ref)
     {
         auto* system = s_instance;
         return system != nullptr ? system->LoadReference<T>(ref, nullptr) : AssetHandle<T>{};
     }
 
     template<class T>
-    AssetHandle<T> AssetSystem::LoadReference(const AssetRef& ref, const AssetInfo* info)
+    AssetHandle<T> AssetSystem::LoadReference(const AssetGuid& ref, const AssetInfo* info)
     {
         auto& storage = GetStorage<T>();
         if (const auto cached = storage.Find(ref); cached.IsValid())
@@ -358,56 +351,29 @@ namespace Hestia
             }
         }
 
-        // PathとGUIDを共通の登録経路へ渡し、モデルのAssetをまとめて生成する
+        // パスとGUIDの入口を同じ型検証と個別ファイルのロードへ揃える
         if (info == nullptr)
-            info = m_assetDB.FindByGuid(ref.m_guid);
+            info = m_assetDB.FindByGuid(ref);
         if (info == nullptr)
         {
-            Logger::Error("Asset GUID is not registered: " + AssetMetadata::FormatGuid(ref.m_guid));
+            Logger::Error("Asset GUID is not registered: " + AssetMetadata::FormatGuid(ref));
             return {};
         }
 
-        if constexpr (std::is_same_v<T, Mesh> || std::is_same_v<T, Material> || std::is_same_v<T, Prefab>)
+        if (info->m_type != AssetTypeOf<T>())
         {
-            if constexpr (std::is_same_v<T, Prefab>)
-            {
-                if (info->m_type == AssetType::Prefab && ref.m_localId == 0)
-                    return GetLoader<Prefab>().LoadYaml(*info, m_assetDB);
-            }
-            else if constexpr (std::is_same_v<T, Material>)
-            {
-                if (info->m_type == AssetType::Material && ref.m_localId == 0)
-                    return GetLoader<Material>().Load(ref, m_assetDB.SourcePath(*info));
-            }
-
-            constexpr bool isSubAsset = !std::is_same_v<T, Prefab>;
-            if (info->m_type == AssetType::Model && isSubAsset == (ref.m_localId != 0))
-            {
-                const AssetRef primary{ ref.m_guid, 0 };
-                if (!GetStorage<Prefab>().Find(primary).IsValid() &&
-                    !GetLoader<Prefab>().Load(*info, m_assetDB).IsValid())
-                    return {};
-
-                if (const auto loaded = storage.Find(ref); loaded.IsValid())
-                    return loaded;
-
-                Logger::Error(std::format("Missing SubAsset {} in '{}'", ref.m_localId, info->m_path));
-                return {};
-            }
-        }
-        else if constexpr (std::is_same_v<T, Texture> || std::is_same_v<T, MaterialShader>)
-        {
-            if (ref.m_localId == 0 && info->m_type == GetAssetType<T>())
-            {
-                if constexpr (std::is_same_v<T, MaterialShader>)
-                    return GetLoader<T>().Load(ref, m_assetDB.SourcePath(*info), m_assetDB.GetBuiltinRoot());
-                else
-                    return GetLoader<T>().Load(ref, m_assetDB.SourcePath(*info));
-            }
+            Logger::Error("Asset type does not match the request: " + info->m_path);
+            return {};
         }
 
-        Logger::Error("Asset type or local ID does not match the request: " + info->m_path);
-        return {};
+        if constexpr (std::is_same_v<T, Prefab>)
+            return GetLoader<T>().Load(*info, m_assetDB);
+        else if constexpr (std::is_same_v<T, Mesh>)
+            return GetLoader<T>().Load(ref, PathFromUtf8(m_assetDB.SourcePath(*info)));
+        else if constexpr (std::is_same_v<T, MaterialShader>)
+            return GetLoader<T>().Load(ref, m_assetDB.SourcePath(*info), m_assetDB.GetBuiltinRoot());
+        else
+            return GetLoader<T>().Load(ref, m_assetDB.SourcePath(*info));
     }
 
     std::optional<std::string> AssetSystem::ResolveSavePath(std::string_view path, std::string_view extension,
@@ -464,17 +430,15 @@ namespace Hestia
     std::optional<std::string> AssetSystem::SaveFile(const std::string& path, bool replaceExisting, Args&&... args)
     {
         const auto output = m_assetDB.SourcePath(path);
-        if (!replaceExisting)
+        auto metadata = output;
+        metadata += L".meta";
+        std::error_code status;
+        const bool hasMetadata = std::filesystem::exists(metadata, status);
+        if (status || (!replaceExisting && hasMetadata))
         {
             // 新しいAssetに別ファイルの永続IDを引き継がせない
-            auto metadata = output;
-            metadata += L".meta";
-            std::error_code error;
-            if (std::filesystem::exists(metadata, error) || error)
-            {
-                Logger::Error("Could not save new Asset '" + path + "': destination metadata is unavailable or in use");
-                return std::nullopt;
-            }
+            Logger::Error("Could not save Asset '" + path + "': destination metadata is unavailable or in use");
+            return std::nullopt;
         }
 
         // Serializerで型ごとの検証を済ませてからファイルを反映する
@@ -484,16 +448,66 @@ namespace Hestia
             Logger::Error("Could not serialize Asset '" + path + "'");
             return std::nullopt;
         }
-        if (!YamlWriter::Write(*tree, output, replaceExisting))
-            return std::nullopt;
+        // 新規保存のGUIDは本体を書き換える前に確定する
+        std::string error;
+        AssetInfo info;
+        if (hasMetadata)
+        {
+            if (!AssetMetadata::Read(output, info, error))
+            {
+                Logger::Error(error);
+                return std::nullopt;
+            }
+        }
+        else
+        {
+            constexpr auto type = std::is_same_v<T, std::span<const SerializedEntity>>
+                ? AssetType::Scene : AssetTypeOf<T>();
+            info = { AssetMetadata::GenerateGuid(), type, path };
+            if (!AssetMetadata::Write(output, info, error))
+            {
+                Logger::Error("Could not prepare metadata for '" + path + "': " + error);
+                return std::nullopt;
+            }
+        }
 
-        // ファイル反映後に索引へ登録し、同じ起動中のロードに使えるようにする
+        // 初回保存に失敗した場合は、この操作で発行した .meta も片付ける
+        if (!WinFileSystem::WriteFile(output, replaceExisting, WriteYaml, &*tree))
+        {
+            if (!hasMetadata)
+                std::filesystem::remove(metadata, status);
+            Logger::Error("Could not save Asset: " + path);
+            return std::nullopt;
+        }
+
+        // 本体と .meta が揃った後に索引へ登録する
         if (!m_assetDB.RegisterFile(path))
         {
             Logger::Error("Asset file was written but could not be registered: " + path);
             return std::nullopt;
         }
         return path;
+    }
+
+    std::optional<std::string> AssetSystem::Save(const AssetGuid& guid)
+    {
+        if (!s_instance)
+            return std::nullopt;
+
+        // 編集済みのストレージだけを使い、書き出しのためにディスクから再ロードしない
+        const auto* info = s_instance->m_assetDB.FindByGuid(guid);
+        if (!info || info->m_builtin || info->m_type != AssetType::Material)
+        {
+            Logger::Error("Asset does not support saving by GUID: " + AssetMetadata::FormatGuid(guid));
+            return std::nullopt;
+        }
+        const auto handle = s_instance->GetStorage<Material>().Find(guid);
+        if (!handle.IsValid())
+        {
+            Logger::Error("Cannot save an unloaded Material: " + info->m_path);
+            return std::nullopt;
+        }
+        return Save(handle);
     }
 
     std::optional<std::string> AssetSystem::Save(AssetHandle<Material> handle, std::string_view path)
@@ -506,10 +520,10 @@ namespace Hestia
             return std::nullopt;
         }
 
-        // 単独の.materialだけを上書き元として扱い、モデルのSubAssetは新規Assetへ保存する
+        // 元のMaterialを保存する場合は既存のGUIDを引き継ぐ
         const auto ref = GetReference(handle);
-        const auto* source = system->m_assetDB.FindByGuid(ref.m_guid);
-        const bool hasSource = source && source->m_type == AssetType::Material && ref.m_localId == 0;
+        const auto* source = system->m_assetDB.FindByGuid(ref);
+        const bool hasSource = source && source->m_type == AssetType::Material;
         if (path.empty() && hasSource)
             path = source->m_path;
 
@@ -528,7 +542,8 @@ namespace Hestia
         return system->SaveFile<Material>(*target, overwriteSource, *material);
     }
 
-    std::optional<std::string> AssetSystem::Save(std::span<const SerializedEntity> roots, std::string_view path)
+    std::optional<std::string> AssetSystem::Save(std::span<const SerializedEntity> roots, std::string_view path,
+        const SceneSettings& settings)
     {
         auto* system = s_instance;
         if (!system)
@@ -538,7 +553,8 @@ namespace Hestia
         }
 
         const auto target = system->ResolveSavePath(path, ".scene", {}, "NewScene");
-        return target ? system->SaveFile<std::span<const SerializedEntity>>(*target, !path.empty(), roots) : std::nullopt;
+        return target ?
+            system->SaveFile<std::span<const SerializedEntity>>(*target, !path.empty(), roots, settings) : std::nullopt;
     }
 
     std::optional<std::string> AssetSystem::Save(const SerializedEntity& root, std::string_view prefabName,
@@ -562,9 +578,9 @@ namespace Hestia
     }
 
     template<class T>
-    AssetRef AssetSystem::GetReference(AssetHandle<T> handle)
+    AssetGuid AssetSystem::GetReference(AssetHandle<T> handle)
     {
-        return s_instance != nullptr ? s_instance->GetStorage<T>().GetReference(handle) : AssetRef{};
+        return s_instance != nullptr ? s_instance->GetStorage<T>().GetReference(handle) : AssetGuid{};
     }
 
     template<class T>
@@ -637,7 +653,7 @@ namespace Hestia
     }
 
     template<class T>
-    AssetHandle<T> AssetSystem::RegisterFromLoader(const AssetRef& ref, std::unique_ptr<T> asset)
+    AssetHandle<T> AssetSystem::RegisterFromLoader(const AssetGuid& ref, std::unique_ptr<T> asset)
     {
         // 生成・検証済みのCPU Assetを永続参照で登録する
         T& registered = *asset;
@@ -675,11 +691,11 @@ namespace Hestia
     template AssetHandle<Material> AssetSystem::Load<Material>(std::string_view);
     template AssetHandle<Prefab> AssetSystem::Load<Prefab>(std::string_view);
 
-    template AssetHandle<Mesh> AssetSystem::Load<Mesh>(const AssetRef&);
-    template AssetHandle<Texture> AssetSystem::Load<Texture>(const AssetRef&);
-    template AssetHandle<MaterialShader> AssetSystem::Load<MaterialShader>(const AssetRef&);
-    template AssetHandle<Material> AssetSystem::Load<Material>(const AssetRef&);
-    template AssetHandle<Prefab> AssetSystem::Load<Prefab>(const AssetRef&);
+    template AssetHandle<Mesh> AssetSystem::Load<Mesh>(const AssetGuid&);
+    template AssetHandle<Texture> AssetSystem::Load<Texture>(const AssetGuid&);
+    template AssetHandle<MaterialShader> AssetSystem::Load<MaterialShader>(const AssetGuid&);
+    template AssetHandle<Material> AssetSystem::Load<Material>(const AssetGuid&);
+    template AssetHandle<Prefab> AssetSystem::Load<Prefab>(const AssetGuid&);
 
     template Mesh* AssetSystem::Get<Mesh>(AssetHandle<Mesh>);
     template Texture* AssetSystem::Get<Texture>(AssetHandle<Texture>);
@@ -687,21 +703,21 @@ namespace Hestia
     template Material* AssetSystem::Get<Material>(AssetHandle<Material>);
     template Prefab* AssetSystem::Get<Prefab>(AssetHandle<Prefab>);
 
-    template AssetRef AssetSystem::GetReference<Mesh>(AssetHandle<Mesh>);
-    template AssetRef AssetSystem::GetReference<Texture>(AssetHandle<Texture>);
-    template AssetRef AssetSystem::GetReference<MaterialShader>(AssetHandle<MaterialShader>);
-    template AssetRef AssetSystem::GetReference<Material>(AssetHandle<Material>);
-    template AssetRef AssetSystem::GetReference<Prefab>(AssetHandle<Prefab>);
+    template AssetGuid AssetSystem::GetReference<Mesh>(AssetHandle<Mesh>);
+    template AssetGuid AssetSystem::GetReference<Texture>(AssetHandle<Texture>);
+    template AssetGuid AssetSystem::GetReference<MaterialShader>(AssetHandle<MaterialShader>);
+    template AssetGuid AssetSystem::GetReference<Material>(AssetHandle<Material>);
+    template AssetGuid AssetSystem::GetReference<Prefab>(AssetHandle<Prefab>);
 
     template AssetHandle<Mesh> AssetSystem::Register<Mesh>(std::string_view, Mesh*);
     template AssetHandle<Texture> AssetSystem::Register<Texture>(std::string_view, Texture*);
     template AssetHandle<MaterialShader> AssetSystem::Register<MaterialShader>(std::string_view, MaterialShader*);
     template AssetHandle<Material> AssetSystem::Register<Material>(std::string_view, Material*);
 
-    template AssetHandle<Mesh> AssetSystem::RegisterFromLoader(const AssetRef&, std::unique_ptr<Mesh>);
-    template AssetHandle<Texture> AssetSystem::RegisterFromLoader(const AssetRef&, std::unique_ptr<Texture>);
+    template AssetHandle<Mesh> AssetSystem::RegisterFromLoader(const AssetGuid&, std::unique_ptr<Mesh>);
+    template AssetHandle<Texture> AssetSystem::RegisterFromLoader(const AssetGuid&, std::unique_ptr<Texture>);
     template AssetHandle<MaterialShader> AssetSystem::RegisterFromLoader(
-        const AssetRef&, std::unique_ptr<MaterialShader>);
-    template AssetHandle<Material> AssetSystem::RegisterFromLoader(const AssetRef&, std::unique_ptr<Material>);
-    template AssetHandle<Prefab> AssetSystem::RegisterFromLoader(const AssetRef&, std::unique_ptr<Prefab>);
+        const AssetGuid&, std::unique_ptr<MaterialShader>);
+    template AssetHandle<Material> AssetSystem::RegisterFromLoader(const AssetGuid&, std::unique_ptr<Material>);
+    template AssetHandle<Prefab> AssetSystem::RegisterFromLoader(const AssetGuid&, std::unique_ptr<Prefab>);
 }

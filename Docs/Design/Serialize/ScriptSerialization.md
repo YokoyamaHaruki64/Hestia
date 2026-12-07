@@ -246,12 +246,11 @@ struct GameRuntimeAPI
 
 Scene 保存時は、GameRuntime が保存対象の Script 型ごとに一時の `T{}` を一度だけ作り、`ReadAll` で比較用の既定値を取得する。一時の実体は値の取得後に破棄し、比較用の値はその保存処理で共有する。各実体の `ReadAll` の結果から差分を取り、Engine が名前・値の組を `.scene` の `fields` に書く。
 
-`scripts` の各項目は既存の `guid` と `localId: 0` に加えて、既定値との差分を任意の `fields` として持つ。差分が空なら `fields` を省く。従来の GUID だけの項目は、全フィールドを型の既定値で復元する。
+`scripts` の各項目は`guid` に加えて、既定値との差分を任意の `fields` として持つ。差分が空なら `fields` を省く。従来の GUID だけの項目は、全フィールドを型の既定値で復元する。
 
 ```yaml
 scripts:
   - guid: 2db48ec9-7a6f-49a2-8c79-73639d0a8572
-    localId: 0
     fields:
       m_speed: 135.0
 ```

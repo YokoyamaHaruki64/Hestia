@@ -77,13 +77,10 @@ namespace Hestia
 
                 SerializedScript script;
                 const auto guid = node.find_child("guid");
-                const auto localId = node.find_child("localId");
                 const auto fields = node.find_child("fields");
-                std::uint64_t id = 0;
                 if (!guid.readable() || !guid.has_val() ||
                     !(script.m_guid = AssetMetadata::ParseGuid(View(guid.val()))) ||
-                    !localId.readable() || !localId.has_val() || !ReadNumber(View(localId.val()), id) || id != 0 ||
-                    node.num_children() != (fields.readable() ? 3 : 2) ||
+                    node.num_children() != (fields.readable() ? 2 : 1) ||
                     std::ranges::find(entity.m_scripts, script.m_guid, &SerializedScript::m_guid) != entity.m_scripts.end())
                     return false;
 
@@ -106,9 +103,9 @@ namespace Hestia
         }
     }
 
-    static std::optional<std::vector<SerializedEntity>> ReadEntities(const std::filesystem::path& path, std::string* prefabName)
+    static std::optional<SceneSnapshot> ReadEntities(const std::filesystem::path& path, std::string* prefabName)
     {
-        const auto fail = [&](std::string_view message) -> std::optional<std::vector<SerializedEntity>>
+        const auto fail = [&](std::string_view message) -> std::optional<SceneSnapshot>
         {
             Logger::Error("Could not load Entity YAML '" + PathToUtf8(path) + "': " + std::string(message));
             return {};
@@ -127,6 +124,8 @@ namespace Hestia
         if (!root.is_map())
             return fail("expected a YAML map");
 
+        SceneSnapshot result;
+
         const auto entities = root.find_child("entities");
         if (!entities.readable() || !entities.is_seq())
             return fail("expected entities");
@@ -142,8 +141,26 @@ namespace Hestia
         else
         {
             uint32_t version = 0;
-            if (!ReadNumber(root.find_child("version"), version) || version != 1)
+            if (!ReadNumber(root.find_child("version"), version) || version != 2)
                 return fail("unsupported Scene version");
+
+            // 設定は同じ構文木から直接読み、未解決AssetのGUIDも保存値として保持する
+            const auto settings = root.find_child("settings");
+            if (settings.readable())
+            {
+                if (!settings.is_map())
+                    return fail("invalid Scene settings");
+                const auto skyTexture = settings.find_child("skyTexture");
+                if (skyTexture.readable())
+                {
+                    if (!skyTexture.is_map() || skyTexture.num_children() != 1)
+                        return fail("invalid Scene sky texture reference");
+                    const auto guid = skyTexture.find_child("guid");
+                    if (!guid.readable() || !guid.has_val() ||
+                        !(result.m_settings.m_skyTexture = AssetMetadata::ParseGuid(View(guid.val()))))
+                        return fail("invalid Scene sky texture reference");
+                }
+            }
         }
 
         // ファイル内IDで各行を索引化し、値をRegistryの宣言に照合する
@@ -212,30 +229,38 @@ namespace Hestia
             }
             return entity;
         };
-        std::vector<SerializedEntity> roots;
+        auto& roots = result.m_roots;
         roots.reserve(rootIds.size());
         for (const auto id : rootIds)
             roots.push_back(build(id));
         if (!byId.empty())
             return fail("Entity hierarchy is disconnected from its roots");
 
-        return roots;
+        return result;
     }
 
-    AssetHandle<Prefab> AssetLoader<Prefab>::LoadYaml(const AssetInfo& info, const AssetDB& database)
+    AssetHandle<Prefab> AssetLoader<Prefab>::Load(const AssetInfo& info, const AssetDB& database)
     {
         std::string name;
-        auto roots = ReadEntities(PathFromUtf8(database.SourcePath(info)), &name);
-        if (!roots)
+        auto scene = ReadEntities(PathFromUtf8(database.SourcePath(info)), &name);
+        if (!scene)
             return {};
 
         auto prefab = std::make_unique<Prefab>();
         prefab->m_name = std::move(name);
-        prefab->m_root = std::move(roots->front());
-        return AssetSystem::RegisterFromLoader(AssetRef{ info.m_guid, 0 }, std::move(prefab));
+        prefab->m_root = std::move(scene->m_roots.front());
+        return AssetSystem::RegisterFromLoader(info.m_guid, std::move(prefab));
     }
 
     std::optional<std::vector<SerializedEntity>> EntityYamlReader::LoadScene(const std::filesystem::path& path)
+    {
+        auto scene = ReadEntities(path, nullptr);
+        if (!scene)
+            return std::nullopt;
+        return std::move(scene->m_roots);
+    }
+
+    std::optional<SceneSnapshot> EntityYamlReader::LoadSceneSnapshot(const std::filesystem::path& path)
     {
         return ReadEntities(path, nullptr);
     }

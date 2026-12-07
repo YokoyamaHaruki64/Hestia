@@ -27,7 +27,7 @@ namespace Hestia
 {
     namespace
     {
-        constexpr uint32_t MATERIAL_VERSION = 1;
+        constexpr uint32_t MATERIAL_VERSION = 2;
 
         std::optional<SerializedValue> EncodeFloats(std::span<const float> values)
         {
@@ -49,7 +49,7 @@ namespace Hestia
                 if constexpr (std::is_same_v<T, AssetHandle<Texture>>)
                 {
                     const auto ref = AssetSystem::GetReference(item);
-                    if (item.IsValid() && (!ref.m_guid || ref.m_localId != 0))
+                    if (item.IsValid() && !ref)
                         return std::nullopt;
                     return SerializedValue{ ref };
                 }
@@ -109,10 +109,10 @@ namespace Hestia
             {
                 if constexpr (std::is_same_v<T, AssetHandle<Texture>>)
                 {
-                    const auto* ref = std::get_if<AssetRef>(&value.m_value);
-                    if (!ref || ref->m_localId != 0)
+                    const auto* ref = std::get_if<AssetGuid>(&value.m_value);
+                    if (!ref)
                         return std::nullopt;
-                    if (!ref->m_guid)
+                    if (!*ref)
                         return T{};
 
                     const auto handle = AssetSystem::Load<Texture>(*ref);
@@ -160,21 +160,15 @@ namespace Hestia
     std::optional<ryml::Tree> Serializer<Material>::Serialize(const Material& material)
     {
         const auto* shader = material.GetShader();
-        const auto shaderRef = shader ? AssetSystem::GetReference(shader->GetHandle()) : AssetRef{};
-        if (!shaderRef.m_guid || shaderRef.m_localId != 0)
+        const auto shaderRef = shader ? AssetSystem::GetReference(shader->GetHandle()) : AssetGuid{};
+        if (!shaderRef)
         {
             Logger::Error("Material requires a persistent MaterialShader reference");
             return std::nullopt;
         }
 
         // 既定値と異なるPropertyをShaderの宣言順で保存する
-        ryml::Tree tree;
-        auto root = tree.rootref();
-        root |= ryml::MAP;
-        root["version"].save(MATERIAL_VERSION);
-        WriteYamlValue(root["shader"], SerializedValue{ shaderRef });
-        auto properties = root["properties"];
-        properties |= ryml::MAP;
+        std::vector<std::pair<std::string_view, SerializedValue>> overrides;
         for (const auto& property : shader->GetProperties())
         {
             const auto* current = material.FindPropertyValue(Material::MakePropertyID(property.m_name));
@@ -188,16 +182,37 @@ namespace Hestia
             if (defaultValue && *defaultValue == *encoded)
                 continue;
 
-            auto node = properties.append_child();
-            node.save_key(ryml::to_csubstr(property.m_name), ryml::KEY_DQUO);
-            WriteYamlValue(node, *encoded);
+            overrides.emplace_back(property.m_name, *encoded);
         }
-        if (properties.num_children() == 0)
+        return Serialize(shaderRef, overrides);
+    }
+
+    std::optional<ryml::Tree> Serializer<Material>::Serialize(const AssetGuid& shader,
+        std::span<const std::pair<std::string_view, SerializedValue>> overrides)
+    {
+        if (!shader)
+            return std::nullopt;
+
+        // Importと保存で同じMaterialファイル形式を使う
+        ryml::Tree tree;
+        auto root = tree.rootref();
+        root |= ryml::MAP;
+        root["version"].save(MATERIAL_VERSION);
+        WriteYamlValue(root["shader"], SerializedValue{ shader });
+        auto properties = root["properties"];
+        properties |= ryml::MAP;
+        for (const auto& [name, value] : overrides)
+        {
+            auto node = properties.append_child();
+            node.save_key(ryml::to_csubstr(name), ryml::KEY_DQUO);
+            WriteYamlValue(node, value);
+        }
+        if (overrides.empty())
             properties |= ryml::FLOW_SL;
         return tree;
     }
 
-    AssetHandle<Material> AssetLoader<Material>::Load(const AssetRef& ref, std::string_view path)
+    AssetHandle<Material> AssetLoader<Material>::Load(const AssetGuid& ref, std::string_view path)
     {
         const auto fail = [&](std::string_view reason)
         {
@@ -223,12 +238,12 @@ namespace Hestia
             return fail("expected version, shader and optional properties");
 
         const auto shaderValue = ReadYamlValue(root.find_child("shader"));
-        const auto* shaderRef = shaderValue ? std::get_if<AssetRef>(&shaderValue->m_value) : nullptr;
-        if (!shaderRef || !shaderRef->m_guid || shaderRef->m_localId != 0)
+        const auto* shaderRef = shaderValue ? std::get_if<AssetGuid>(&shaderValue->m_value) : nullptr;
+        if (!shaderRef || !*shaderRef)
             return fail("invalid MaterialShader reference");
         auto* shader = AssetSystem::Get(AssetSystem::Load<MaterialShader>(*shaderRef));
         if (!shader)
-            return fail("could not load MaterialShader " + AssetMetadata::FormatGuid(shaderRef->m_guid));
+            return fail("could not load MaterialShader " + AssetMetadata::FormatGuid(*shaderRef));
 
         // 既定値を持つ一時Materialに差分を適用し、全項目が揃ってから登録する
         auto material = std::make_unique<Material>();

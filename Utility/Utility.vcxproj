@@ -30,9 +30,14 @@
     <ClInclude Include="Include\Math\Vector4_SIMD.h" />
     <ClInclude Include="Include\Random.h" />
     <ClInclude Include="Include\StringUtils.h" />
+    <ClInclude Include="Include\RapidYamlIO.h" />
+    <ClInclude Include="Include\WinFileSystem.h" />
     <ClInclude Include="Include\WindowsHeaders.h" />
   </ItemGroup>
   <ItemGroup>
+    <ClCompile Include="Source\WinFileSystem.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="Source\RapidYaml.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <ExceptionHandling>Sync</ExceptionHandling>

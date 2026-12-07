@@ -16,7 +16,6 @@
 #include "Utility/Include/StringUtils.h"
 #include "Log/Logger.h"
 
-#include <atomic>
 #include <charconv>
 #include <cmath>
 #include <fstream>
@@ -43,14 +42,6 @@ namespace Hestia
             return result.ec == std::errc{} && result.ptr == end;
         }
 
-        template<class T>
-        bool ReadNumber(ryml::ConstNodeRef node, T& value)
-        {
-            if (!node.readable() || !node.has_val())
-                return false;
-
-            return ReadNumber(View(node.val()), value);
-        }
     }
 
     std::optional<ryml::Tree> YamlReader::Read(const std::filesystem::path& path, std::string& error)
@@ -89,45 +80,12 @@ namespace Hestia
         }
     }
 
-    bool YamlWriter::Write(const ryml::Tree& tree, const std::filesystem::path& path, bool replaceExisting)
-    {
-        const auto fail = [&](std::string_view reason)
-        {
-            Logger::Error("Could not save YAML '" + PathToUtf8(path) + "': " + std::string(reason));
-            return false;
-        };
-
-        // 書き込み途中やclose時の失敗で既存ファイルを壊さないよう同じフォルダで一時保存する
-        std::error_code error;
-        std::filesystem::create_directories(path.parent_path(), error);
-        if (error)
-            return fail(error.message());
-
-        static std::atomic_uint sequence{ 0 };
-        auto temporary = path;
-        temporary += L"." + std::to_wstring(GetCurrentProcessId()) + L"." +
-            std::to_wstring(sequence.fetch_add(1, std::memory_order_relaxed)) + L".tmp";
-        const auto yaml = ryml::emitrs_yaml<std::string>(tree);
-        std::ofstream file(temporary, std::ios::binary | std::ios::trunc);
-        if (!file)
-            return fail("could not open the temporary file");
-        file.write(yaml.data(), static_cast<std::streamsize>(yaml.size()));
-        file.close();
-
-        // 自動命名した新規Assetは、候補が使用済みになった場合も置き換えない
-        if (file && MoveFileExW(temporary.c_str(), path.c_str(), replaceExisting ? MOVEFILE_REPLACE_EXISTING : 0))
-            return true;
-
-        std::filesystem::remove(temporary, error);
-        return fail("could not write or replace the file");
-    }
-
     std::optional<SerializedValue> ReadYamlValue(ryml::ConstNodeRef node)
     {
         if (!node.readable())
             return std::nullopt;
 
-        // 配列とAssetRefはYAMLの構造で区別する
+        // GUID は YAML の map で文字列と区別する
         if (node.is_seq())
         {
             SerializedValue::Array items;
@@ -144,21 +102,17 @@ namespace Hestia
         if (node.is_map())
         {
             const auto guid = node.find_child("guid");
-            AssetRef ref;
-
-            if (node.num_children() != 2 ||
-                !guid.readable() ||
-                !guid.has_val() ||
-                !(ref.m_guid = AssetMetadata::ParseGuid(View(guid.val()))) ||   // GUID文字列をAssetGuidへ変換する
-                !ReadNumber(node.find_child("localId"), ref.m_localId))
+            if (node.num_children() != 1 || !guid.readable() || !guid.has_val())
                 return std::nullopt;
-            return SerializedValue{ ref };
+
+            const auto ref = AssetMetadata::ParseGuid(View(guid.val()));
+            return ref ? std::optional{ SerializedValue{ ref } } : std::nullopt;
         }
 
         if (!node.has_val())
             return std::nullopt;
         if (node.val_is_null())
-            return SerializedValue{ AssetRef{} };
+            return SerializedValue{ AssetGuid{} };
 
         const auto text = View(node.val());
         if (node.is_val_quoted())
@@ -203,17 +157,16 @@ namespace Hestia
             void operator()(int64_t item) { m_node.save(item); }
             void operator()(uint64_t item) { m_node.save(item); }
 
-            void operator()(const AssetRef& item)
+            void operator()(const AssetGuid& item)
             {
-                if (!item.m_guid)
+                if (!item)
                 {
                     m_node.set_val("null");
                     return;
                 }
 
                 m_node |= ryml::MAP | ryml::FLOW_SL;
-                m_node["guid"].save(ryml::to_csubstr(AssetMetadata::FormatGuid(item.m_guid)));
-                m_node["localId"].save(item.m_localId);
+                m_node["guid"].save(ryml::to_csubstr(AssetMetadata::FormatGuid(item)));
             }
 
             void operator()(double item)

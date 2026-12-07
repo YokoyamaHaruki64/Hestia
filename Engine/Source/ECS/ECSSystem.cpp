@@ -14,6 +14,7 @@
 #include "ECS/ECSSystem.h"
 
 #include <algorithm>
+#include <array>
 #include "API/ECSProcess/TransformAPI.h"
 #include "Engine/Include/API/ScriptFieldValue.h"
 #include "Asset/AssetSystem.h"
@@ -23,6 +24,9 @@
 #include "Log/Logger.h"
 #include "Transform/TransformData.h"
 #include "Transform/TransformProcess.h"
+#include "UI/UIData.h"
+#include "UI/UIProcess.h"
+#include "Transform/EntityHierarchy.h"
 
 namespace Hestia
 {
@@ -76,8 +80,14 @@ namespace Hestia
 
         m_world.m_acceptsProcessRegistration = false;
 
-        // Worldの初期化
-        if(!m_world.Initialize())
+        // 登録済みの必須型を渡し、Worldには型IDで構成を管理させる
+        const std::array requiredTypes{
+            *m_registry.GetId<Name>(), *m_registry.GetId<Tag>(), *m_registry.GetId<Layer>(),
+            *m_registry.GetId<TransformHierarchy>()
+        };
+        m_world.m_spatialTypes = ECSWorld::SpatialComponentTypes{
+            *m_registry.GetId<Transform>(), *m_registry.GetId<UITransform>(), *m_registry.GetId<TransformCache>() };
+        if (!m_world.Initialize(requiredTypes))
         {
             Logger::Error("ECSSystem::Initialize failed to initialize ECSWorld");
             Finalize();
@@ -101,14 +111,14 @@ namespace Hestia
         return false; \
     }
 
-#define REGISTER_PROCESS(Func, Phase) \
-    if (!m_world.RegisterProcess<Func>(Phase)) { \
+#define REGISTER_PROCESS(Func, Phase, Name) \
+    if (!RegisterProcess<Func>(Phase, Name)) { \
         Logger::Error("ECS: Failed to Process Register: " #Func); \
         return false; \
     }
 
-#define REGISTER_GAME_PROCESS(API, Func, Phase) \
-    if (!RegisterGameProcess<API, Func>(Phase)) { \
+#define REGISTER_GAME_PROCESS(API, Func, Phase, Name) \
+    if (!RegisterGameProcess<API, Func>(Phase, Name)) { \
         Logger::Error("ECS: Failed to Game Process Register: " #Func); \
         return false; \
     }
@@ -122,12 +132,20 @@ namespace Hestia
         REGISTER_COMPONENT(TransformHierarchy, "Hestia::TransformHierarchy");
         REGISTER_COMPONENT(CameraComponent, "Hestia::CameraComponent");
         REGISTER_COMPONENT(MeshRenderer, "Hestia::MeshRenderer");
+        REGISTER_COMPONENT(Canvas, "Hestia::Canvas");
+        REGISTER_COMPONENT(UITransform, "Hestia::UITransform");
+        REGISTER_COMPONENT(UIImage, "Hestia::UIImage");
 
         // World 行列を確定し、視点を更新してから描画を収集する
-        REGISTER_GAME_PROCESS(TransformAPI, &TransformProcess::Run, PreRender);
-        REGISTER_PROCESS(&CameraProcess::Run, PreRender);
-        REGISTER_GAME_PROCESS(MeshRendererAPI, &MeshRendererProcess::Run, PreRender);
-        // REGISTER_PROCESS(&MoveTransform, Update);
+        REGISTER_GAME_PROCESS(TransformAPI, &TransformProcess::Run, PreRender, "Transform");
+        REGISTER_PROCESS(&CameraProcess::Run, PreRender, "Camera");
+        REGISTER_GAME_PROCESS(MeshRendererAPI, &MeshRendererProcess::Run, PreRender, "Mesh Renderer");
+
+        // CanvasとUI行列を画像の提出前に確定する。座標系のProcessは生成入口で構成する
+        if (!m_world.RegisterProcess<&CanvasProcess::Run>(PreRender) ||
+            !m_world.RegisterProcess<&UITransformProcess::Run>(PreRender))
+            return false;
+        REGISTER_PROCESS(&UIImageProcess::Run, PreRender, "UI Image");
 
         // マクロ解除
 #undef REGISTER_COMPONENT
@@ -149,6 +167,9 @@ namespace Hestia
         m_isInitializing = false;
         m_isInitialized = false;
         m_processAPI = {};
+#if HESTIA_EDITOR || HESTIA_TEST
+        m_editorProcesses.clear();
+#endif
         // ArchetypeのLayoutがRegistry情報を参照するためWorldを先に解放する
         m_world.Finalize();
         m_registry.Finalize();
@@ -175,7 +196,7 @@ namespace Hestia
             return {};
         }
 
-        return s_instance->m_world.CreateEntity();
+        return CreateEntity<Transform, TransformCache>();
     }
 
     EntityHandle ECSSystem::CreateEntity(std::span<const ComponentTypeId> componentTypes)
@@ -189,6 +210,38 @@ namespace Hestia
         return s_instance->m_world.CreateEntity(componentTypes);
     }
 
+    EntityHandle ECSSystem::CreateCanvas()
+    {
+        return CreateEntity<Canvas, UITransform, TransformCache>();
+    }
+
+    EntityHandle ECSSystem::CreateUI(EntityHandle parent)
+    {
+        return CreateUI(parent, false);
+    }
+
+    EntityHandle ECSSystem::CreateUIImage(EntityHandle parent)
+    {
+        return CreateUI(parent, true);
+    }
+
+    EntityHandle ECSSystem::CreateUI(EntityHandle parent, bool withImage)
+    {
+        // 親子リンクまで同じ操作内で確定するため、生存中のUI親と即時生成を要求する
+        const auto* parentEntity = GetEntity(parent);
+        if (parentEntity == nullptr || parentEntity->IsDestroy() || GetComponent<UITransform>(parent) == nullptr ||
+            s_instance->m_world.m_isRunningProcess)
+            return {};
+
+        const auto entity = withImage ? CreateEntity<UITransform, TransformCache, UIImage>() :
+            CreateEntity<UITransform, TransformCache>();
+        if (!entity.IsValid() || UITransformProcess::SetParent(entity, parent))
+            return entity;
+
+        DestroyEntity(entity);
+        return {};
+    }
+
     void ECSSystem::DestroyEntity(EntityHandle handle)
     {
         if (s_instance == nullptr)
@@ -197,7 +250,10 @@ namespace Hestia
             return;
         }
 
-        s_instance->m_world.DestroyEntity(handle);
+        // 生存中の子孫はTransformから取得し、生成待ちの取消しも含めてWorldに任せる
+        const auto hierarchy = TransformProcess::GetAllHierarchy(handle);
+        const auto additional = std::span{ hierarchy }.subspan(hierarchy.empty() ? 0 : 1);
+        s_instance->m_world.DestroyEntity(handle, additional);
     }
 
     Entity* ECSSystem::GetEntity(EntityHandle handle) noexcept
@@ -268,9 +324,9 @@ namespace Hestia
             }
 
             SaveScripts(*snapshot, scripts);
-            const auto* hierarchy = world.GetComponent<const TransformHierarchy>(handle);
-            snapshot->m_children.reserve(hierarchy->m_children.size());
-            for (const auto child : hierarchy->m_children)
+            const auto children = TransformProcess::GetChildren(handle);
+            snapshot->m_children.reserve(children.size());
+            for (const auto child : children)
             {
                 const auto* entity = world.GetEntity(child);
                 if (entity != nullptr && entity->IsDestroy())
@@ -316,11 +372,48 @@ namespace Hestia
         return scripts;
     }
 
-#if HESTIA_EDITOR
+#if HESTIA_EDITOR || HESTIA_TEST
     const EntitySlot* ECSSystem::GetLiveEntitySlot(EntityHandle handle) noexcept
     {
         const auto* slot = s_instance == nullptr ? nullptr : s_instance->m_world.FindAliveSlot(handle);
         return slot != nullptr && !slot->m_chunk->GetEntity(slot->m_row)->IsDestroy() ? slot : nullptr;
+    }
+#endif
+
+#if HESTIA_EDITOR || HESTIA_TEST
+    std::span<const EditorProcess> ECSSystem::GetEditorProcesses() noexcept
+    {
+        return s_instance ? std::span<const EditorProcess>{ s_instance->m_editorProcesses } : std::span<const EditorProcess>{};
+    }
+
+    std::optional<std::vector<ComponentTypeId>> ECSSystem::AddEditorProcess(EntityHandle entity, ProcessHandle process)
+    {
+        const auto* slot = GetLiveEntitySlot(entity);
+        if (!slot || process.m_index >= s_instance->m_world.m_processes.size())
+            return std::nullopt;
+
+        // Process が要求する型のうち、この操作が増やす型だけを記録する
+        auto& world = s_instance->m_world;
+        const auto& registered = *world.m_processes[process.m_index];
+        const auto& signature = slot->m_archetype->GetSignature().m_types;
+        std::vector<ComponentTypeId> added;
+        for (const auto& component : registered.GetComponents())
+        {
+            if (!std::ranges::binary_search(signature, component.m_type))
+                added.push_back(component.m_type);
+        }
+        if (added.empty())
+            return added;
+
+        // AddProcess の戻り値は受理を示すため、移行後の構成も確認する
+        if (!world.AddProcess(entity, registered.GetInvoke()) || !registered.MatchesArchetype(*slot->m_archetype))
+            return std::nullopt;
+        return added;
+    }
+
+    bool ECSSystem::RemoveEditorComponents(EntityHandle entity, std::span<const ComponentTypeId> types)
+    {
+        return s_instance && s_instance->m_world.RemoveEditorComponents(entity, types);
     }
 #endif
 
@@ -334,18 +427,45 @@ namespace Hestia
         return s_instance && s_instance->m_world.ClearSceneEntities(context, clearScripts);
     }
 
-    bool ECSSystem::InstantiateScene(std::span<const SerializedEntity> roots, std::vector<SceneScriptAttachment>& scripts)
+    bool ECSSystem::InstantiateScene(std::span<const SerializedEntity> roots, std::vector<SceneScriptAttachment>& scripts,
+        std::span<const EntityHandle> parents, InstantiatedEntityHierarchies* result)
     {
         if (!s_instance || !s_instance->m_isInitialized || s_instance->m_world.m_isRunningProcess ||
             s_instance->m_world.m_isApplyingChanges || s_instance->m_world.m_isEndingFrame)
             return false;
 
-        // 全Entityを先に展開し、Scriptの生成はSceneSystemへ返す
-        for (const auto& root : roots)
+        if (!parents.empty() && parents.size() != roots.size())
+            return false;
+        for (const auto parent : parents)
         {
-            if (!s_instance->InstantiateNode(root, {}, nullptr, nullptr, nullptr, &scripts).IsValid())
-                return false;
+            if (parent.IsValid())
+            {
+                const auto* entity = s_instance->m_world.GetEntity(parent);
+                if (!entity || entity->IsDestroy())
+                    return false;
+            }
         }
+
+        // 全 Entity を先に展開し、Script の生成は SceneSystem へ返す
+        InstantiatedEntityHierarchies created;
+        const auto firstScript = scripts.size();
+        for (std::size_t index = 0; index < roots.size(); ++index)
+        {
+            const EntityHandle parent = parents.empty() ? EntityHandle{} : parents[index];
+            const auto root = s_instance->InstantiateNode(roots[index], parent, nullptr, nullptr, nullptr, &scripts,
+                result ? &created.m_entities : nullptr);
+            if (!root.IsValid())
+            {
+                // 現在のルート内は InstantiateNode が破棄予約済みなので、構築済みのルートだけを戻す
+                for (const auto completed : created.m_roots)
+                    DestroyEntity(completed);
+                scripts.resize(firstScript);
+                return false;
+            }
+            created.m_roots.push_back(root);
+        }
+        if (result)
+            *result = std::move(created);
         return true;
     }
 
@@ -395,7 +515,7 @@ namespace Hestia
 
     EntityHandle ECSSystem::InstantiateNode(const SerializedEntity& source, EntityHandle parent,
         const Vector3* position, const Quaternion* rotation, const Vector3* scale,
-        std::vector<SceneScriptAttachment>* sceneScripts)
+        std::vector<SceneScriptAttachment>* sceneScripts, std::vector<EntityHandle>* entities)
     {
         // 保存した構成のArchetypeへ直接生成する
         std::vector<ComponentTypeId> types;
@@ -417,9 +537,14 @@ namespace Hestia
         if (!handle.IsValid())
             return {};
 
-        // 親が有効ならTransformHierarchyを通じて接続する
-        if (parent.IsValid() && !TransformAPIImpl::SetParent(handle, parent, ParentMode::KeepLocal))
-            return FailPrefabNode(handle, "could not attach child");
+        // 保存済みリンクとLocal設定を復元する。3DのWorldは新しい親で再計算する
+        if (parent.IsValid())
+        {
+            if (!EntityHierarchy::SetParent(m_world, handle, parent))
+                return FailPrefabNode(handle, "could not attach child");
+            if (auto* transform = m_world.GetComponent<Transform>(handle))
+                transform->m_worldDirty = true;
+        }
 
         // コンポーネントのフィールドを保存値で上書きする
         auto* slot = m_world.FindAliveSlot(handle);
@@ -448,10 +573,13 @@ namespace Hestia
         }
 
         // PrefabのルートにLocal TRSが保存されていれば、Transformを上書きする
-        if (position &&
-            !TransformProcess::SetLocalTRS(*m_world.GetComponent<Transform>(handle),
+        if (position)
+        {
+            auto* transform = m_world.GetComponent<Transform>(handle);
+            if (transform == nullptr || !TransformProcess::SetLocalTRS(*transform,
                 *m_world.GetComponent<TransformHierarchy>(handle), *position, *rotation, *scale))
-            return FailPrefabNode(handle, "invalid root Local TRS");
+                return FailPrefabNode(handle, "invalid root Local TRS");
+        }
 
         // SceneのActiveを適用してから、後で追加するScriptの対応を記録する
         if (sceneScripts)
@@ -462,12 +590,14 @@ namespace Hestia
                 sceneScripts->push_back({ handle, &script });
         }
 
-        // 子を再帰的に生成する
+        // 保存データと同じ順で Handle を返し、再展開後の対応付けに使う
+        if (entities)
+            entities->push_back(handle);
         for (const auto& child : source.m_children)
         {
-            if (!InstantiateNode(child, handle, nullptr, nullptr, nullptr, sceneScripts).IsValid())
+            if (!InstantiateNode(child, handle, nullptr, nullptr, nullptr, sceneScripts, entities).IsValid())
             {
-                m_world.DestroyEntity(handle);
+                DestroyEntity(handle);
                 return {};
             }
         }
@@ -478,7 +608,7 @@ namespace Hestia
     {
         Logger::Error(reason);
         // 接続済みの子孫も破棄予約する
-        m_world.DestroyEntity(handle);
+        DestroyEntity(handle);
         return {};
     }
 
@@ -495,7 +625,7 @@ namespace Hestia
 
     void ECSSystem::EndFrameImpl()
     {
-        // Frame中に予約されたEntity破棄をWorldに確定させる
-        m_world.EndFrame();
+        // Transformのリンクを外してから予約済みの行を解放する
+        m_world.EndFrame(&EntityHierarchy::UnlinkDestroyed);
     }
 }

@@ -12,7 +12,8 @@ Editor が確定した `EditorState` とツールバーからの要求を持つ�
 | ゲームの固定更新、通常更新、Script の開始・終了通知 | 構造変更の確定だけを行う | 再生中は通常のゲーム実行順で呼ぶ。一時停止中はゲーム更新を止める |
 | Transform、Camera、Mesh の描画と Editor UI | 描画する | 描画する |
 | Inspector／Hierarchy の変更 | 編集中の Scene に反映する | Play 中の World に反映する |
-| Editor の Scene 保存・読み込み | File メニューから操作する | Edit に戻ってから操作する |
+| Material Editor | `Assets` 配下の Material を編集できる | Material の値を閲覧できる |
+| Editor の Save と Scene の読み込み | File メニューから操作する | Edit に戻ってから操作する。Pause 中の別名保存は [SceneSystem の契約](SceneSystem.md#guid-とパスの要求)に従う |
 
 ゲーム更新を呼ぶかどうかは Engine のフレーム処理で決める。`HESTIA_EDITOR` では Play の再生中と Step を受けたフレームにゲーム更新を呼ぶ。Development／Shipping は起動直後からゲームを実行する。描画に必要な `PreRender` と World の変更を確定する `EndFrame` は Edit と一時停止中も呼ぶ。ゲームの経過時間と `TimeScale` は Play 開始時に初期化する。 [既存のフレーム処理](../../Engine/Source/Engine.cpp) ・ [既存の ECS Process 登録](../../Engine/Source/ECS/ECSSystem.cpp)
 
@@ -52,7 +53,7 @@ Engine はフレーム末尾に `TakeAction()` を呼ぶ。この関数は `std:
 
 | 遷移 | 処理 |
 | --- | --- |
-| `Edit` → `Play` | Scene 保存、ビルド、DLL の読み直しと Scene 復元を行う。完了時に `Play` を確定する |
+| `Edit` → `Play` | Editor の `Save`、ビルド、DLL の読み直しと Scene 復元を行う。完了時に `Play` を確定する |
 | `Play` ↔ `Pause` | 現在の Play セッションを保持したまま、次のフレームから更新の有無を切り替える |
 | `Play`／`Pause` → `Edit` | Stop で Scene を復元し、成功時に `Edit` を確定する |
 
@@ -62,7 +63,7 @@ Engine はフレーム末尾に `TakeAction()` を呼ぶ。この関数は `std:
 
 ## Compile と Play の共通処理
 
-1. 編集を反映し、現在の Scene を `.scene` に保存する。保存先が未決なら既存の保存ダイアログで指定する。実ファイルへの保存成功をビルド開始の条件とし、復元先としてそのパスを保持する。
+1. 編集を反映する。Play は File メニューと同じ `Save` で Scene と未保存の Material を書き出す。Compile は現在の Scene を保存する。保存先が未決なら既存の保存ダイアログで指定する。要求したファイルの保存成功をビルド開始の条件とし、復元先として保存した Scene の GUID を保持する。キャンセルや書き出し失敗時は Edit に留まる。 [Editor の保存](Editor.md#未保存の変更と保存)
 2. Game プロジェクトを `Editor|x64` で増分ビルドする。Editor はビルド中も描画し、ビルド結果を待つ間は Scene の編集・保存・読み込みと Compile／Play の操作を止める。
 3. ビルド成功後、[Game.dll の差し替え](#gamedll-の差し替え)の手順で DLL を読み直す。
 4. Compile では保存した `.scene` を Edit として、Play では Play として復元する。
@@ -90,7 +91,7 @@ Scene の復元は全 Entity を展開し、`AttachSceneScript` で Script を�
 
 ### Stop
 
-Stop は `Play` と `Pause` で受け付ける。フレーム末尾で、編集コマンドと Script／ECS の `EndFrame` を反映してから処理する。Stop と同じフレームにゲームが Scene 切り替えを予約した場合は、Play 開始前に保存したパスの復元を優先する。Play 中に別の Scene に移動していても、Stop の復元先はこのパスとする。
+Stop は `Play` と `Pause` で受け付ける。フレーム末尾で、編集コマンドと Script／ECS の `EndFrame` を反映してから処理する。Play 開始前に保持した編集 Scene の GUID を AssetDB で引き、その時点のパスから復元する。同じフレームにゲームが Scene 切り替えを予約した場合も、編集 Scene の復元を優先する。 [Scene の GUID とパス](SceneSystem.md#guid-とパスの要求)
 
 既存の Scene 切り替えで、Play を開始した Script の `OnDestroy` を旧 Entity の解放前に呼ぶ。現在の GameRuntime と型登録を使って保存済みの `.scene` を Edit として復元し、復元成功時に Engine のモードを `Edit` にする。
 

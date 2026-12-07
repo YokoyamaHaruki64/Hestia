@@ -22,7 +22,6 @@
 #include "ECS/Component.h"
 #include "ECS/Entity.h"
 #include "Log/Logger.h"
-#include "Transform/TransformData.h"
 
 namespace Hestia
 {
@@ -92,34 +91,23 @@ namespace Hestia
         Finalize();
     }
 
-    bool ECSWorld::Initialize()
+    bool ECSWorld::Initialize(std::span<const ComponentTypeId> requiredTypes)
     {
         if (m_isInitialized || m_chunkByteSize == 0)
             return false;
 
-        // Entity生成とComponent取り外し保護で共用する必須IDを集める
+        // Entity生成と取り外し保護で共用する必須IDを検証する
         m_nameType = m_registry->GetId<Name>();
-        const std::optional<ComponentTypeId> required[] =
+        if (!m_nameType || std::ranges::find(requiredTypes, *m_nameType) == requiredTypes.end())
+            return false;
+        for (const auto id : requiredTypes)
         {
-            m_nameType,
-            m_registry->GetId<Tag>(),
-            m_registry->GetId<Layer>(),
-            m_registry->GetId<Transform>(),
-            m_registry->GetId<TransformCache>(),
-            m_registry->GetId<TransformHierarchy>()
-        };
-
-        m_requiredTypes.clear();
-
-        for (const auto id : required)
-        {
-            if (!id)
+            if (m_registry->GetInfo(id) == nullptr)
                 return false;
-
-            m_requiredTypes.push_back(*id);
         }
 
         // 取り外し時に必須かどうかを二分探索できるよう、ID順に揃える
+        m_requiredTypes.assign(requiredTypes.begin(), requiredTypes.end());
         std::sort(m_requiredTypes.begin(), m_requiredTypes.end());
 
         // 必須型が揃ってからWorldの使用を許可する
@@ -153,6 +141,7 @@ namespace Hestia
         m_freeIndices.clear();
         m_nameType.reset();
         m_requiredTypes.clear();
+        m_spatialTypes.reset();
         m_isInitialized = false;
         m_acceptsProcessRegistration = false;
     }
@@ -330,6 +319,20 @@ namespace Hestia
             if (m_registry->GetInfo(type) == nullptr)
             {
                 Logger::Error("CreateEntity references an unregistered Component type");
+                return {};
+            }
+        }
+
+        // Sceneと生成関数の双方で、座標系とCacheの組を生成時に確定する
+        if (m_spatialTypes)
+        {
+            const auto& spatial = *m_spatialTypes;
+            const auto contains = [&](ComponentTypeId type) {
+                return std::ranges::find(componentTypes, type) != componentTypes.end();
+            };
+            if (contains(spatial.m_transform) == contains(spatial.m_uiTransform) || !contains(spatial.m_cache))
+            {
+                Logger::Warning("CreateEntity requires one coordinate Transform and its Cache");
                 return {};
             }
         }
@@ -615,7 +618,7 @@ namespace Hestia
         m_pendingChanges.push_back(request);
     }
 
-    void ECSWorld::DestroyEntity(EntityHandle handle)
+    void ECSWorld::DestroyEntity(EntityHandle handle, std::span<const EntityHandle> additional)
     {
         if (!m_isInitialized || m_isApplyingChanges || m_isEndingFrame)
         {
@@ -645,31 +648,20 @@ namespace Hestia
         if (entity->IsDestroy())
             return;
 
-        // 実体を辿れる間に、まだ破棄予約していない子孫を集める
-        std::vector<EntityHandle> subtree{ handle };
-        for (size_t index = 0; index < subtree.size(); ++index)
-        {
-            const auto* hierarchy = GetComponent<TransformHierarchy>(subtree[index]);
-            for (EntityHandle child : hierarchy->m_children)
-            {
-                const Entity* childEntity = GetEntity(child);
-                if (childEntity != nullptr && !childEntity->IsDestroy())
-                    subtree.push_back(child);
-            }
-        }
-
         // 一部だけ予約される事態を避けるため、全件分のqueue容量を先に確保する
-        const size_t requiredCapacity = m_pendingDestroy.size() + subtree.size();
+        const size_t requiredCapacity = m_pendingDestroy.size() + 1 + additional.size();
         const size_t pendingCapacity = m_pendingDestroy.capacity();
         if (requiredCapacity > pendingCapacity)
             m_pendingDestroy.reserve(std::max(requiredCapacity, pendingCapacity + pendingCapacity / 2));
 
-        // 集めたEntityを一括で予約し、実体の解放はEndFrameまで遅らせる
-        for (EntityHandle descendant : subtree)
+        // 渡されたEntityを入力順に予約し、実体の解放はEndFrameまで遅らせる
+        m_pendingDestroy.push_back(handle);
+        entity->MarkDestroy();
+        for (const auto target : additional)
         {
-            m_pendingDestroy.push_back(descendant);
-            EntitySlot* descendantSlot = FindAliveSlot(descendant);
-            descendantSlot->m_chunk->GetEntity(descendantSlot->m_row)->MarkDestroy();
+            m_pendingDestroy.push_back(target);
+            EntitySlot* targetSlot = FindAliveSlot(target);
+            targetSlot->m_chunk->GetEntity(targetSlot->m_row)->MarkDestroy();
         }
     }
 
@@ -835,14 +827,29 @@ namespace Hestia
     void ECSWorld::ApplyComponentChange(EntitySlot& slot,
         ECSProcess& process, bool add)
     {
-        // 現在のSignatureへProcess要求を加減して移行先構成を作る
+        // 保留された要求も、適用時点のArchetypeで反対側の座標系がないことを確認する
         const ArchetypeSignature& current = slot.m_archetype->GetSignature();
+        const auto requirements = process.GetComponents();
+        if (add && m_spatialTypes)
+        {
+            const auto& spatial = *m_spatialTypes;
+            const auto requests = [&](ComponentTypeId type) {
+                return std::ranges::any_of(requirements, [type](const auto& component) { return component.m_type == type; });
+            };
+            if ((requests(spatial.m_transform) && std::ranges::binary_search(current.m_types, spatial.m_uiTransform)) ||
+                (requests(spatial.m_uiTransform) && std::ranges::binary_search(current.m_types, spatial.m_transform)))
+            {
+                Logger::Warning("AddProcess would change the Entity coordinate system");
+                return;
+            }
+        }
+
+        // 現在のSignatureへProcess要求を加減して移行先構成を作る
         ArchetypeSignature destination;
         destination.m_types = current.m_types;
-        const auto requirements = process.GetComponents();
 
         if (add)
-        {// 要求を一度すべて追加してから重複を除去する
+        {
             for (const ECSProcessComponent& component : requirements)
                 destination.m_types.push_back(component.m_type);
         }
@@ -858,7 +865,7 @@ namespace Hestia
                 for( const ECSProcessComponent& component : other->GetComponents())
                 {
                     const ComponentTypeId type = component.m_type;
-                    if (std::binary_search(m_requiredTypes.begin(), m_requiredTypes.end(), type))
+                    if (IsPermanentComponent(type))
                         continue;
 
                     protectedTypes.insert(type);
@@ -866,11 +873,10 @@ namespace Hestia
             }
 
             // 保護されないComponentは移行先から削除する
-            auto requirements = process.GetComponents();
-            for(auto& component : requirements)
+            for (const auto& component : requirements)
             {
                 const ComponentTypeId type = component.m_type;
-                if (std::binary_search(m_requiredTypes.begin(), m_requiredTypes.end(), type))
+                if (IsPermanentComponent(type))
                     continue;
 
                 if (protectedTypes.contains(type))
@@ -894,6 +900,39 @@ namespace Hestia
         if (archetype == nullptr || !MoveEntity(slot, *archetype))
             Logger::Error("ECS structure change preparation failed");
     }
+
+    bool ECSWorld::IsPermanentComponent(ComponentTypeId type) const
+    {
+        // 座標系のComponentと共用Cacheは生成から破棄まで保持する
+        return std::ranges::binary_search(m_requiredTypes, type) ||
+            (m_spatialTypes && (type == m_spatialTypes->m_transform ||
+                type == m_spatialTypes->m_uiTransform || type == m_spatialTypes->m_cache));
+    }
+
+#if HESTIA_EDITOR || HESTIA_TEST
+    bool ECSWorld::RemoveEditorComponents(EntityHandle entity, std::span<const ComponentTypeId> types)
+    {
+        if (!m_isInitialized || m_isRunningProcess || m_isApplyingChanges || m_isEndingFrame)
+            return false;
+        auto* slot = FindAliveSlot(entity);
+        if (!slot || slot->m_chunk->GetEntity(slot->m_row)->IsDestroy())
+            return false;
+
+        // 記録済みの全 Component が残っているときだけ、一度の移行で取り除く
+        auto signature = slot->m_archetype->GetSignature();
+        for (const auto type : types)
+        {
+            const auto found = std::ranges::lower_bound(signature.m_types, type);
+            if (found == signature.m_types.end() || *found != type || IsPermanentComponent(type))
+                return false;
+            signature.m_types.erase(found);
+        }
+
+        ScopedFlag applyingChanges(m_isApplyingChanges);
+        auto* destination = GetOrCreateArchetype(std::move(signature));
+        return destination && MoveEntity(*slot, *destination);
+    }
+#endif
 
     bool ECSWorld::MoveEntity(EntitySlot& slot, Archetype& destination)
     {
@@ -1021,28 +1060,6 @@ namespace Hestia
     {
         ScopedFlag applyingChanges(m_isApplyingChanges);
 
-        // 破棄順やSwap Removeに依存しないよう、rowの解放前に親の子一覧から外す
-        const ComponentTypeId hierarchyType = *m_registry->GetId<TransformHierarchy>();
-        for (EntityHandle handle : m_pendingDestroy)
-        {
-            EntitySlot* slot = FindAliveSlot(handle);
-            if (slot == nullptr)
-                continue;
-
-            const auto* hierarchy = static_cast<TransformHierarchy*>(slot->m_chunk->GetElement(
-                slot->m_archetype->FindColumn(hierarchyType), slot->m_row));
-            EntitySlot* parent = FindAliveSlot(hierarchy->m_parent);
-            if (parent == nullptr)
-                continue;
-
-            auto* parentHierarchy = static_cast<TransformHierarchy*>(parent->m_chunk->GetElement(
-                parent->m_archetype->FindColumn(hierarchyType), parent->m_row));
-            auto& children = parentHierarchy->m_children;
-            children.erase(std::remove(children.begin(), children.end(), handle), children.end());
-        }
-
-        // 下のfor文は軽量化対象
-
         // EndFrameで破棄予約を確定し、Component、row、Slotの順に解放する
         for (EntityHandle handle : m_pendingDestroy)
         {
@@ -1157,7 +1174,7 @@ namespace Hestia
         return true;
     }
 
-    void ECSWorld::EndFrame()
+    void ECSWorld::EndFrame(void (*beforeDestroy)(ECSWorld&, std::span<const EntityHandle>))
     {
         if (!m_isInitialized || m_isRunningProcess || m_isApplyingChanges || m_isEndingFrame)
         {
@@ -1168,9 +1185,11 @@ namespace Hestia
         // Entityがない最初のフレームでも、実行開始後のProcess追加は認めない
         m_acceptsProcessRegistration = false;
 
-        // 残った変更を先に適用し、その後に破棄予約済みEntityを実体から除く
+        // 行が確定した後に外部の参照を外し、その後に破棄予約済みEntityの実体を解放する
         m_isEndingFrame = true;
         FlushChanges();
+        if (beforeDestroy != nullptr && !m_pendingDestroy.empty())
+            beforeDestroy(*this, m_pendingDestroy);
         FlushDestroy();
         m_isEndingFrame = false;
     }

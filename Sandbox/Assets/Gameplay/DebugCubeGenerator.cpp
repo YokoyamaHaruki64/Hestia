@@ -14,6 +14,7 @@ private:
     SERIALIZE() float m_spacing = 10.0f;
     SERIALIZE(InspectorMode::Hide)
     float m_scale = 5.5f;
+    SERIALIZE() Material m_material;
     std::vector<EntityHandle> m_pendingRotation;
     std::size_t m_rotationScriptCount = 0;
 };
@@ -31,7 +32,7 @@ void DebugCubeGenerator::OnStart(EntityHandle)
 {
     // 全Cubeで同じMeshとMaterialを共有し、インスタンス描画にまとめる
     const auto mesh = Assets::Load<Mesh>("Cube");
-    const auto material = Assets::LoadMaterial("Materials/DebugCube.material");
+    const auto material = m_material.IsValid() ? m_material : Assets::Load<Material>("Materials/DebugCube.material");
     if (!mesh.IsValid() || !material.IsValid())
     {
         Logger::Error("DebugCubeGenerator: Cube mesh or DebugCubeMaterial is missing");

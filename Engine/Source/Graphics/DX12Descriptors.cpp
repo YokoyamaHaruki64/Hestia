@@ -71,7 +71,8 @@ bool DX12Descriptors::CreateVisibleHeap(ID3D12Device* device, ComPtr<ID3D12Descr
 {
     // Material Texture の連続スロットを Draw ごとに使用する。
     D3D12_DESCRIPTOR_HEAP_DESC desc{};
-    desc.NumDescriptors = MAX_SYSTEM_TEXTURE + MAX_MATERIAL_TEXTURE * DX12_MAX_MATERIAL_COUNT;
+    desc.NumDescriptors = MAX_SYSTEM_TEXTURE + MAX_MATERIAL_TEXTURE * DX12_MAX_MATERIAL_COUNT +
+        DX12_MAX_UI_TEXTURE_COUNT;
     desc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
     desc.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
     return CheckDX12Result(device->CreateDescriptorHeap(&desc, IID_PPV_ARGS(heap.GetAddressOf())),

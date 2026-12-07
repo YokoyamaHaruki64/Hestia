@@ -67,6 +67,7 @@ namespace Hestia
         m_builtinRoot = builtinRoot;
         m_entries.swap(entries);
         m_paths.swap(paths);
+        ++m_revision;
         return true;
     }
 
@@ -108,10 +109,16 @@ namespace Hestia
         if (const auto* existing = FindByPath(path))
             return !existing->m_builtin;
 
-        // メタデータを確定し、GUIDとパスの両方で引ける状態にする
+        // 書き出し時に確定した .meta を読み、同じ GUID で索引に追加する
         AssetInfo info;
         std::string error;
-        if (!AssetMetadata::Ensure(source, info, error))
+        std::error_code status;
+        if (!std::filesystem::is_regular_file(source, status))
+        {
+            Logger::Error("AssetDB source file is missing: " + path);
+            return false;
+        }
+        if (!AssetMetadata::Read(source, info, error))
         {
             Logger::Error("AssetDB " + error);
             return false;
@@ -126,25 +133,44 @@ namespace Hestia
         const auto guid = info.m_guid;
         m_entries.emplace(guid, std::move(info));
         m_paths.emplace(ToLowerAscii(path), guid);
+        ++m_revision;
         return true;
     }
 
-    bool AssetDB::SaveModelMeta(const AssetInfo& previous, const AssetInfo& updated) const
+    bool AssetDB::UpdatePath(const AssetGuid& guid, std::string_view relativePath)
     {
-        if (previous.m_subAssets == updated.m_subAssets && previous.m_materials == updated.m_materials)
-            return true;
-
-        if (previous.m_builtin)
-        {
-            Logger::Error("AssetDB cannot update SDK model metadata: " + SourcePath(previous));
+        const auto found = m_entries.find(guid);
+        if (found == m_entries.end() || found->second.m_builtin)
             return false;
+
+        // 大文字小文字だけの改名では既存のパス索引がそのまま使える
+        const auto source = SourcePath(relativePath);
+        if (source.empty())
+            return false;
+        auto path = PathToUtf8(source.lexically_relative(m_root));
+        const auto key = ToLowerAscii(path);
+        const auto previous = ToLowerAscii(found->second.m_path);
+        if (key != previous)
+        {
+            if (!m_paths.emplace(key, guid).second)
+                return false;
+            m_paths.erase(previous);
         }
 
-        std::string error;
-        if (AssetMetadata::SaveModel(PathFromUtf8(SourcePath(updated)), updated, error))
-            return true;
-
-        Logger::Error("AssetDB " + error);
-        return false;
+        found->second.m_path = std::move(path);
+        ++m_revision;
+        return true;
     }
+
+    void AssetDB::Unregister(const AssetGuid& guid)
+    {
+        const auto found = m_entries.find(guid);
+        if (found == m_entries.end() || found->second.m_builtin)
+            return;
+
+        m_paths.erase(ToLowerAscii(found->second.m_path));
+        m_entries.erase(found);
+        ++m_revision;
+    }
+
 }

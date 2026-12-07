@@ -159,7 +159,11 @@ function Invoke-AppCase {
         New-Item -ItemType Junction -Path (Join-Path $bin 'Assets') -Value $sandboxAssets | Out-Null
         New-Item -ItemType Junction -Path (Join-Path $bin 'BuiltinAssets') -Value $builtinAssets | Out-Null
         @('.', '.') | Set-Content -LiteralPath (Join-Path $bin 'HestiaPaths.txt') -Encoding UTF8
-        foreach ($file in @('App.exe', 'Engine.dll', 'dxcompiler.dll', 'dxil.dll', 'assimp-vc145-mt.dll')) {
+        $runtimeFiles = @('App.exe', 'Engine.dll', 'dxcompiler.dll', 'dxil.dll')
+        if ($BuildConfiguration -eq 'Editor') {
+            $runtimeFiles += 'assimp-vc145-mt.dll'
+        }
+        foreach ($file in $runtimeFiles) {
             Copy-Item -LiteralPath (Join-Path $BinaryDirectory $file) -Destination $bin
         }
         if ($CaseName -eq 'normal') {

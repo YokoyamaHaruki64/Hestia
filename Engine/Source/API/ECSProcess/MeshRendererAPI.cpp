@@ -16,6 +16,9 @@
 #include "Asset/AssetSystem.h"
 #include "ECS/ECSSystem.h"
 #include "Graphics/MeshRenderer.h"
+#include "Log/Logger.h"
+
+#include <format>
 
 namespace Hestia
 {
@@ -32,55 +35,56 @@ namespace Hestia
         }
     }
 
-    AssetRef MeshRenderer::GetMeshReference(EntityHandle entity)
+    AssetGuid MeshRenderer::GetMeshReference(EntityHandle entity)
     {
         const auto* renderer = ResolveMeshRenderer(entity);
         return renderer != nullptr && renderer->m_mesh != nullptr
-            ? AssetSystem::GetReference(renderer->m_mesh->m_handle) : AssetRef{};
+            ? AssetSystem::GetReference(renderer->m_mesh->m_handle) : AssetGuid{};
     }
 
-    bool MeshRenderer::SetMeshReference(EntityHandle entity, const AssetRef& ref)
+    bool MeshRenderer::SetMeshReference(EntityHandle entity, const AssetGuid& ref)
     {
         auto* renderer = ResolveMeshRenderer(entity);
         if (renderer == nullptr)
             return false;
 
-        // 参照が未設定なら解除し、解決失敗なら現在のMeshを保つ
-        const auto* mesh = ref.m_guid ? AssetSystem::Get(AssetSystem::Load<Mesh>(ref)) : nullptr;
-        if (ref.m_guid && mesh == nullptr)
-            return false;
-
+        // 解決できなかった参照は、診断を出して未設定として復元する
+        const auto* mesh = ref ? AssetSystem::Get(AssetSystem::Load<Mesh>(ref)) : nullptr;
+        if (ref && !mesh)
+            Logger::Error(std::format("Missing Mesh '{}' on Entity {}", AssetMetadata::FormatGuid(ref), entity.m_index));
         renderer->m_mesh = mesh;
         return true;
     }
 
-    std::vector<AssetRef> MeshRenderer::GetMaterialReferences(EntityHandle entity)
+    std::vector<AssetGuid> MeshRenderer::GetMaterialReferences(EntityHandle entity)
     {
-        std::vector<AssetRef> refs;
+        std::vector<AssetGuid> refs;
         const auto* renderer = ResolveMeshRenderer(entity);
         if (!renderer)
             return refs;
 
         refs.reserve(renderer->m_materials.size());
         for (const auto* material : renderer->m_materials)
-            refs.push_back(material ? AssetSystem::GetReference(material->GetHandle()) : AssetRef{});
+            refs.push_back(material ? AssetSystem::GetReference(material->GetHandle()) : AssetGuid{});
         return refs;
     }
 
-    bool MeshRenderer::SetMaterialReferences(EntityHandle entity, const std::vector<AssetRef>& refs)
+    bool MeshRenderer::SetMaterialReferences(EntityHandle entity, const std::vector<AssetGuid>& refs)
     {
         auto* renderer = ResolveMeshRenderer(entity);
         if (!renderer)
             return false;
 
-        // 未設定Slotを保持し、全参照が解決してから配列を反映する
+        // スロットの順序を維持し、解決できなかった参照は未設定として復元する
         std::vector<const Material*> materials;
         materials.reserve(refs.size());
-        for (const auto& ref : refs)
+        for (std::size_t index = 0; index < refs.size(); ++index)
         {
-            const auto* material = ref.m_guid ? AssetSystem::Get(AssetSystem::Load<Material>(ref)) : nullptr;
-            if (ref.m_guid && !material)
-                return false;
+            const auto& ref = refs[index];
+            const auto* material = ref ? AssetSystem::Get(AssetSystem::Load<Material>(ref)) : nullptr;
+            if (ref && !material)
+                Logger::Error(std::format("Missing Material '{}' on Entity {}, slot {}",
+                    AssetMetadata::FormatGuid(ref), entity.m_index, index));
             materials.push_back(material);
         }
         renderer->m_materials = std::move(materials);

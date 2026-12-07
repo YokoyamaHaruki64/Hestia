@@ -19,49 +19,37 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <unordered_map>
 #include <vector>
 
 namespace Hestia
 {
-    /// @brief AssetDB がメタデータに記録する元ファイルの種別
-    enum class AssetType
-    {
-        Mesh,
-        Texture,
-        MaterialShader,
-        Model,
-        Prefab,
-        Scene,
-        Script,
-        Material
-    };
-
-    /// @brief 元Assetファイルの索引情報と、モデルのSubAsset割り当て
+    /// @brief 正規 Asset ファイルの索引情報
     struct AssetInfo
     {
         AssetGuid m_guid;
         AssetType m_type = AssetType::Mesh;
         std::string m_path;
-        uint32_t m_nextLocalId = 1;
-        std::unordered_map<std::string, uint32_t> m_subAssets;
-        std::unordered_map<std::string, uint32_t> m_materials;
         bool m_builtin = false;
     };
 
     namespace AssetMetadata
     {
+        /// @brief Asset 本体に対応する .meta ファイルのパスを返す。
+        std::filesystem::path MetadataPath(std::filesystem::path source);
+
         /// @brief GUID文字列を解釈する。失敗時は空のGUID
         AssetGuid ParseGuid(std::string_view text);
         /// @brief YAMLや生成キャッシュで使うハイフン付きGUIDを返す
         std::string FormatGuid(AssetGuid guid);
+        /// @brief 新しい Asset GUID を発行する。失敗時は空。
+        AssetGuid GenerateGuid();
 
+        /// @brief 拡張子から正規 Asset の種別を得る。管理対象外は None。
+        AssetType GetType(const std::filesystem::path& path);
         /// @brief 元Assetの既存メタデータを検証して読み込む。
         bool Read(const std::filesystem::path& source, AssetInfo& info, std::string& error);
-        /// @brief メタデータを取得し、欠けている場合は作成する。
-        bool Ensure(const std::filesystem::path& source, AssetInfo& info, std::string& error);
-        /// @brief モデルのSubAsset割り当てを、元のGUIDを維持して保存する。
-        bool SaveModel(const std::filesystem::path& source, const AssetInfo& info, std::string& error);
+        /// @brief 確定済みの型と GUID を新規 .meta に書き込む。
+        bool Write(const std::filesystem::path& source, const AssetInfo& info, std::string& error);
         /// @brief 既存のメタデータを検証してから不足分を作り、索引の材料を返す。
         /// @param extensions 空なら全対応拡張子を対象とする。
         /// @param createMissingMetadata false の場合は不足した .meta をエラーとする

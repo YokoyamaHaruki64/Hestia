@@ -13,12 +13,14 @@
 #include "pch.h"
 #include "Transform/TransformProcess.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <limits>
 
 #include "ECS/ECSSystem.h"
 #include "Log/Logger.h"
+#include "Transform/EntityHierarchy.h"
 
 namespace Hestia
 {
@@ -71,6 +73,81 @@ namespace Hestia
         return entity != nullptr && !entity->IsDestroy() ? &system->m_world : nullptr;
     }
 
+    EntityHandle TransformProcess::GetParent(EntityHandle entity)
+    {
+        return EntityHierarchy::GetParent(entity);
+    }
+
+    std::span<const EntityHandle> TransformProcess::GetChildren(EntityHandle entity)
+    {
+        return EntityHierarchy::GetChildren(entity);
+    }
+
+    std::vector<EntityHandle> TransformProcess::GetAllHierarchy(EntityHandle root)
+    {
+        return EntityHierarchy::GetAllHierarchy(root);
+    }
+
+    std::vector<EntityHandle> TransformProcess::GetAllHierarchy(std::span<const EntityHandle> roots)
+    {
+        return EntityHierarchy::GetAllHierarchy(roots);
+    }
+
+    void TransformProcess::CollectRoots(std::vector<EntityHandle>& roots, std::vector<EntityHandle>* entities)
+    {
+        EntityHierarchy::CollectRoots(roots, entities);
+    }
+
+    bool TransformProcess::SetParent(EntityHandle entity, EntityHandle parent, ParentMode mode)
+    {
+        // 3D TransformとCacheが揃ったEntityだけを受け付ける
+        auto* world = Resolve(entity);
+        if (world == nullptr || world->GetComponent<Transform>(entity) == nullptr ||
+            world->GetComponent<TransformCache>(entity) == nullptr ||
+            world->GetComponent<TransformHierarchy>(entity) == nullptr)
+        {
+            Logger::Error("Transform SetParent requires a live 3D Entity");
+            return false;
+        }
+        if ((mode != ParentMode::KeepWorld && mode != ParentMode::KeepLocal) ||
+            (parent.IsValid() && (Resolve(parent) != world ||
+                world->GetComponent<Transform>(parent) == nullptr ||
+                world->GetComponent<TransformCache>(parent) == nullptr ||
+                world->GetComponent<TransformHierarchy>(parent) == nullptr)) ||
+            (!parent.IsValid() && parent != EntityHandle{}))
+        {
+            Logger::Error("Transform received an invalid 3D parent or ParentMode");
+            return false;
+        }
+
+        // KeepWorld計算より先に循環を検証し、リンク先の容量も確保する
+        if (!EntityHierarchy::PrepareParentChange(*world, entity, parent))
+        {
+            Logger::Error("Transform parent would form an invalid hierarchy");
+            return false;
+        }
+
+        auto& hierarchy = *world->GetComponent<TransformHierarchy>(entity);
+        if (hierarchy.m_parent == parent)
+            return true;
+
+        // KeepWorldの逆算はリンク変更前のWorldを使い、失敗時は旧階層を保つ
+        auto& transform = *world->GetComponent<Transform>(entity);
+        if (mode == ParentMode::KeepWorld)
+        {
+            const auto& oldWorld = EnsureWorld(*world, entity);
+            const Vector3 position{ oldWorld[3][0], oldWorld[3][1], oldWorld[3][2] };
+            if (!WriteWorld(*world, parent, transform, hierarchy, position, WorldRotation(*world, entity),
+                WorldScale(*world, entity)))
+                return false;
+        }
+
+        // 検証済みのリンクを確定し、新しい親でWorldを再計算するよう無効化する
+        EntityHierarchy::CommitParentChange(*world, entity, parent);
+        MarkWorldDirty(*world, transform, hierarchy);
+        return true;
+    }
+
     void TransformProcess::MarkWorldDirty(ECSWorld& world, Transform& transform,
         const TransformHierarchy& hierarchy)
     {
@@ -86,8 +163,11 @@ namespace Hestia
             if (entity == nullptr || entity->IsDestroy())
                 continue;
 
-            MarkWorldDirty(world, *world.GetComponent<Transform>(child),
-                *world.GetComponent<TransformHierarchy>(child));
+            // UIの子は共通リンクだけを共有し、座標DirtyはUI側が処理する
+            auto* childTransform = world.GetComponent<Transform>(child);
+            auto* childHierarchy = world.GetComponent<TransformHierarchy>(child);
+            if (childTransform != nullptr && childHierarchy != nullptr)
+                MarkWorldDirty(world, *childTransform, *childHierarchy);
         }
     }
 
@@ -123,10 +203,17 @@ namespace Hestia
 
     const Matrix4x4_SIMD& TransformProcess::EnsureWorld(ECSWorld& world, EntityHandle handle)
     {
+        auto* transform = world.GetComponent<Transform>(handle);
+        if (transform == nullptr)
+        {
+            // 3DとUIの境界では親の座標系を合成しない
+            static const auto identity = Matrix4x4_SIMD::Identity();
+            return identity;
+        }
+
         // 現在の列をHandleから解決し、PreRenderと同じ更新経路に渡す
-        auto& transform = *world.GetComponent<Transform>(handle);
         auto& cache = *world.GetComponent<TransformCache>(handle);
-        UpdateWorld(world, transform, cache, *world.GetComponent<TransformHierarchy>(handle));
+        UpdateWorld(world, *transform, cache, *world.GetComponent<TransformHierarchy>(handle));
         return cache.m_worldMatrix;
     }
 
@@ -187,7 +274,10 @@ namespace Hestia
         Quaternion rotation = Quaternion::Identity();
         while (handle.IsValid())
         {
-            rotation = (rotation * world.GetComponent<Transform>(handle)->m_localRotation).Normalized();
+            const auto* transform = world.GetComponent<Transform>(handle);
+            if (transform == nullptr)
+                break;
+            rotation = (rotation * transform->m_localRotation).Normalized();
             handle = world.GetComponent<TransformHierarchy>(handle)->m_parent;
         }
         return rotation;

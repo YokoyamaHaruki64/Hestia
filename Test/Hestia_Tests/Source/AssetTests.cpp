@@ -14,6 +14,7 @@
 
 #include <gtest/gtest.h>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
@@ -30,6 +31,11 @@
 #include "Asset/AssetMetadata.h"
 #include "Asset/AssetStorage.h"
 #include "Asset/AssetSystem.h"
+#include "Asset/ModelImporter.h"
+#include "Editor/Command/EditorCommandHistory.h"
+#include "Editor/Command/AssetBrowserCommands.h"
+#include "Editor/Command/MaterialCommands.h"
+#include "Utility/Include/WinFileSystem.h"
 #include "ECS/Component.h"
 #include "ECS/ECSSystem.h"
 #include "Graphics/GraphicsSystem.h"
@@ -55,6 +61,248 @@ namespace
         ASSERT_TRUE(file.good());
     }
 
+    class AssetBrowserFilesTest : public testing::Test
+    {
+    protected:
+        void SetUp() override
+        {
+            const auto suffix = Hestia::AssetMetadata::FormatGuid(Hestia::AssetMetadata::GenerateGuid());
+            m_root = std::filesystem::temp_directory_path() / ("HestiaBrowser-" + suffix);
+            m_assets = m_root / "Assets";
+            m_sources = m_root / "Sources";
+            ASSERT_TRUE(std::filesystem::create_directories(m_assets));
+            ASSERT_TRUE(std::filesystem::create_directories(m_sources));
+            ASSERT_TRUE(m_database.Initialize(m_assets, BUILTIN_ASSETS_ROOT));
+        }
+
+        void TearDown() override
+        {
+            std::filesystem::remove_all(m_root);
+        }
+
+        std::filesystem::path m_root;
+        std::filesystem::path m_assets;
+        std::filesystem::path m_sources;
+        Hestia::AssetDB m_database;
+        bool m_dirty = false;
+    };
+
+    TEST_F(AssetBrowserFilesTest, MovesAssetAndMetadataWithTheSameGuidThroughUndoAndRedo)
+    {
+        using namespace Hestia;
+        ASSERT_NO_FATAL_FAILURE(WriteAssetFile(m_assets / "Before.scene", "entities: []\n"));
+        ASSERT_TRUE(m_database.Initialize(m_assets));
+        const auto guid = m_database.FindByPath("Before.scene")->m_guid;
+
+        // メタデータ単体が衝突する場合も、元の本体と登録を保つ
+        ASSERT_NO_FATAL_FAILURE(WriteAssetFile(m_assets / "After.scene.meta", "existing"));
+        MoveAssetItemCmd move(m_database, guid, "Before.scene", "After.scene");
+        EXPECT_EQ(move.Execute(), EditorCommandResult::Rejected);
+        EXPECT_TRUE(std::filesystem::exists(m_assets / "Before.scene"));
+        EXPECT_FALSE(std::filesystem::exists(m_assets / "After.scene"));
+        EXPECT_EQ(m_database.FindByGuid(guid)->m_path, "Before.scene");
+
+        ASSERT_TRUE(std::filesystem::remove(m_assets / "After.scene.meta"));
+        ASSERT_EQ(move.Execute(), EditorCommandResult::Applied);
+        EXPECT_EQ(m_database.FindByPath("Before.scene"), nullptr);
+        EXPECT_EQ(m_database.FindByGuid(guid)->m_path, "After.scene");
+        ASSERT_EQ(move.Undo(), EditorCommandResult::Applied);
+        EXPECT_TRUE(std::filesystem::exists(m_assets / "Before.scene.meta"));
+        ASSERT_EQ(move.Redo(), EditorCommandResult::Applied);
+        EXPECT_TRUE(std::filesystem::exists(m_assets / "After.scene.meta"));
+        EXPECT_EQ(m_database.FindByGuid(guid)->m_path, "After.scene");
+
+        MoveAssetItemCmd renameCase(m_database, guid, "After.scene", "after.scene");
+        ASSERT_EQ(renameCase.Execute(), EditorCommandResult::Applied);
+        EXPECT_EQ(m_database.FindByGuid(guid)->m_path, "after.scene");
+    }
+
+    TEST_F(AssetBrowserFilesTest, CopiesFolderAndRegistersItsModelAfterCopyingDependencies)
+    {
+        using namespace Hestia;
+        ECSSystem ecs;
+        ASSERT_TRUE(ecs.Initialize());
+        const auto folder = m_sources / "Collection";
+        ASSERT_TRUE(std::filesystem::create_directory(folder));
+        ASSERT_NO_FATAL_FAILURE(WriteAssetFile(folder / "Body.obj",
+            "mtllib Body.mtl\no Body\nv 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl Paint\nf 1 2 3\n"));
+        ASSERT_NO_FATAL_FAILURE(WriteAssetFile(folder / "Body.mtl", "newmtl Paint\nKd 0 1 0\n"));
+        const AssetGuid guid{ { 310, 137 } };
+        ASSERT_NO_FATAL_FAILURE(WriteAssetFile(m_sources / "Sample.scene", "entities: []\n"));
+        std::string error;
+        ASSERT_TRUE(AssetMetadata::Write(m_sources / "Sample.scene", { guid, AssetType::Scene }, error));
+
+        DropItemCmd drop(m_database, { folder, m_sources / "Sample.scene" }, ".", m_dirty);
+        EXPECT_FALSE(drop.CanUndo());
+        ASSERT_EQ(drop.Execute(), EditorCommandResult::Applied);
+        EXPECT_TRUE(m_dirty);
+        EXPECT_TRUE(std::filesystem::exists(m_sources / "Sample.scene.meta"));
+        EXPECT_FALSE(std::filesystem::exists(folder / "Body"));
+        EXPECT_EQ(m_database.FindByGuid(guid)->m_path, "Sample.scene");
+        EXPECT_EQ(m_database.FindByPath("Collection/Body.obj"), nullptr);
+        const auto* prefab = m_database.FindByPath("Collection/Body/Body.prefab");
+        ASSERT_NE(prefab, nullptr);
+        EXPECT_NE(m_database.FindByPath("Collection/Body/Paint.material"), nullptr);
+
+        // 展開済みフォルダを別プロジェクトへコピーしても既存 .meta の GUID を引き継ぐ
+        const auto secondRoot = m_root / "SecondAssets";
+        ASSERT_TRUE(std::filesystem::create_directory(secondRoot));
+        AssetDB second;
+        ASSERT_TRUE(second.Initialize(secondRoot, BUILTIN_ASSETS_ROOT));
+        DropItemCmd transfer(second, { m_assets / "Collection" }, ".", m_dirty);
+        ASSERT_EQ(transfer.Execute(), EditorCommandResult::Applied);
+        const auto* transferred = second.FindByGuid(prefab->m_guid);
+        ASSERT_NE(transferred, nullptr);
+        EXPECT_EQ(transferred->m_path, prefab->m_path);
+    }
+
+    TEST_F(AssetBrowserFilesTest, NonUndoableDropPreservesExistingRedoAndUndo)
+    {
+        using namespace Hestia;
+        ASSERT_NO_FATAL_FAILURE(WriteAssetFile(m_sources / "Dropped.scene", "entities: []\n"));
+        EditorCommandHistory history;
+        history.Enqueue(std::make_unique<CreateFolderCmd>(m_database, "First", m_dirty));
+        history.Enqueue(std::make_unique<CreateFolderCmd>(m_database, "Second", m_dirty));
+        history.RequestUndo();
+        history.ApplyPending();
+        ASSERT_TRUE(history.CanUndo());
+        ASSERT_TRUE(history.CanRedo());
+
+        history.Enqueue(std::make_unique<DropItemCmd>(m_database,
+            std::vector{ m_sources / "Dropped.scene" }, ".", m_dirty));
+        history.ApplyPending();
+        EXPECT_NE(m_database.FindByPath("Dropped.scene"), nullptr);
+        EXPECT_TRUE(history.CanRedo());
+        history.RequestUndo();
+        history.ApplyPending();
+        EXPECT_FALSE(std::filesystem::exists(m_assets / "First"));
+        EXPECT_TRUE(std::filesystem::exists(m_assets / "Dropped.scene"));
+        EXPECT_FALSE(history.CanUndo());
+
+        history.RequestRedo();
+        history.ApplyPending();
+        ASSERT_TRUE(std::filesystem::is_directory(m_assets / "First"));
+        ASSERT_NO_FATAL_FAILURE(WriteAssetFile(m_assets / "First" / "Keep.txt", "keep"));
+        history.RequestUndo();
+        history.ApplyPending();
+        EXPECT_TRUE(std::filesystem::exists(m_assets / "First" / "Keep.txt"));
+        EXPECT_TRUE(history.CanUndo());
+    }
+
+    TEST_F(AssetBrowserFilesTest, LaterInvalidModelRollsBackOnlyThisDrop)
+    {
+        using namespace Hestia;
+        ECSSystem ecs;
+        ASSERT_TRUE(ecs.Initialize());
+        ASSERT_NO_FATAL_FAILURE(WriteAssetFile(m_assets / "Existing.scene", "entities: []\n"));
+        ASSERT_TRUE(m_database.Initialize(m_assets, BUILTIN_ASSETS_ROOT));
+        const auto guid = m_database.FindByPath("Existing.scene")->m_guid;
+        const auto initialCount = m_database.GetEntries().size();
+        ASSERT_NO_FATAL_FAILURE(WriteAssetFile(m_sources / "Fresh.scene", "entities: []\n"));
+        ASSERT_NO_FATAL_FAILURE(WriteAssetFile(m_sources / "Invalid.obj", ""));
+
+        ASSERT_NO_FATAL_FAILURE(WriteAssetFile(m_sources / "Valid.obj",
+            "o Body\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n"));
+        DropItemCmd drop(m_database, { m_sources / "Fresh.scene", m_sources / "Valid.obj", m_sources / "Invalid.obj" },
+            ".", m_dirty);
+        ASSERT_EQ(drop.Execute(), EditorCommandResult::Rejected);
+        EXPECT_EQ(m_database.FindByPath("Fresh.scene"), nullptr);
+        EXPECT_FALSE(std::filesystem::exists(m_assets / "Fresh.scene"));
+        EXPECT_FALSE(std::filesystem::exists(m_assets / "Fresh.scene.meta"));
+        EXPECT_FALSE(std::filesystem::exists(m_assets / "Invalid.obj"));
+        EXPECT_FALSE(std::filesystem::exists(m_assets / "Invalid"));
+        EXPECT_FALSE(std::filesystem::exists(m_assets / "Valid"));
+        EXPECT_EQ(m_database.FindByPath("Valid/Valid.prefab"), nullptr);
+        EXPECT_EQ(m_database.GetEntries().size(), initialCount);
+        EXPECT_TRUE(std::filesystem::exists(m_assets / "Existing.scene.meta"));
+        EXPECT_TRUE(std::filesystem::exists(m_sources / "Fresh.scene"));
+        EXPECT_EQ(m_database.FindByGuid(guid)->m_path, "Existing.scene");
+    }
+
+    TEST_F(AssetBrowserFilesTest, WriteFailureOrConflictPreservesExistingFile)
+    {
+        using namespace Hestia;
+        const auto file = m_assets / "Existing.txt";
+        ASSERT_NO_FATAL_FAILURE(WriteAssetFile(file, "original"));
+        const auto write = [](std::ostream& output, const void*) -> bool
+        {
+            output << "new";
+            return true;
+        };
+        const auto fail = [](std::ostream& output, const void*) -> bool
+        {
+            output << "partial";
+            return false;
+        };
+        EXPECT_FALSE(WinFileSystem::WriteFile(file, false, write, nullptr));
+        EXPECT_FALSE(WinFileSystem::WriteFile(file, true, fail, nullptr));
+        std::ifstream input(file, std::ios::binary);
+        EXPECT_EQ(std::string((std::istreambuf_iterator<char>(input)), {}), "original");
+        EXPECT_EQ(std::distance(std::filesystem::directory_iterator(m_assets), std::filesystem::directory_iterator{}), 1);
+    }
+
+    TEST(AssetDB, IgnoresExternalModelSources)
+    {
+        using namespace Hestia;
+        const auto directory = std::filesystem::temp_directory_path() /
+            ("HestiaModelSource-" + std::to_string(GetCurrentProcessId()));
+        ASSERT_TRUE(std::filesystem::create_directory(directory));
+        ASSERT_NO_FATAL_FAILURE(WriteAssetFile(directory / "Source.obj", "o Model\n"));
+
+        AssetDB database;
+        EXPECT_TRUE(database.Initialize(directory));
+        EXPECT_EQ(database.FindByPath("Source.obj"), nullptr);
+        EXPECT_FALSE(std::filesystem::exists(directory / "Source.obj.meta"));
+        std::filesystem::remove_all(directory);
+    }
+
+    TEST(Mesh, LoadsStandaloneFileAndRejectsTruncatedPayload)
+    {
+        using namespace Hestia;
+        const auto directory = std::filesystem::temp_directory_path() /
+            ("HestiaMeshFile-" + std::to_string(GetCurrentProcessId()));
+        ASSERT_TRUE(std::filesystem::create_directory(directory));
+
+        // ファイル形式 v1 の固定順で、二つの MaterialSlot がある Mesh を用意する
+        const std::array<uint32_t, 7> header{ 1, 3, 0, 0, 0, 6, 2 };
+        const std::array<float, 9> positions{ 0, 0, 0, 1, 0, 0, 0, 1, 0 };
+        const std::array<uint32_t, 12> indicesAndSlots{ 0, 1, 2, 0, 2, 1, 0, 3, 0, 3, 3, 1 };
+        std::string bytes = "HMSH";
+        const auto append = [&bytes](const auto& array)
+        {
+            bytes.append(reinterpret_cast<const char*>(array.data()), sizeof(array));
+        };
+        append(header);
+        append(positions);
+        append(indicesAndSlots);
+        ASSERT_NO_FATAL_FAILURE(WriteAssetFile(directory / "Body.mesh", bytes));
+        ASSERT_NO_FATAL_FAILURE(WriteAssetFile(directory / "Broken.mesh", std::string_view(bytes).substr(0, bytes.size() - 1)));
+        // ファイル長を変えず、Positionの件数だけをGPUバッファ上限より大きくする
+        bytes.replace(8, sizeof(uint32_t), sizeof(uint32_t), static_cast<char>(0xff));
+        ASSERT_NO_FATAL_FAILURE(WriteAssetFile(directory / "BadCount.mesh", bytes));
+        ASSERT_NO_FATAL_FAILURE(WriteAssetFile(directory / "Body.mesh.meta",
+            "type: Mesh\nguid: 6d6f9ad4-a84a-4c20-8382-4e9d2d694948\n"));
+        ASSERT_NO_FATAL_FAILURE(WriteAssetFile(directory / "Broken.mesh.meta",
+            "type: Mesh\nguid: 57393edc-0252-4c83-ba1c-036ab4762f32\n"));
+        ASSERT_NO_FATAL_FAILURE(WriteAssetFile(directory / "BadCount.mesh.meta",
+            "type: Mesh\nguid: b658b1d6-7928-4d3a-a0b4-b60b561d1501\n"));
+
+        GraphicsSystem graphics;
+        AssetSystem assets;
+        ASSERT_TRUE(assets.Initialize(&graphics, directory));
+        const auto body = AssetSystem::Load<Mesh>("Body.mesh");
+        EXPECT_TRUE(body.IsValid());
+        if (const auto* mesh = AssetSystem::Get(body))
+        {
+            EXPECT_EQ(mesh->m_indices.size(), 6u);
+            ASSERT_EQ(mesh->m_subMeshes.size(), 2u);
+            EXPECT_EQ(mesh->m_subMeshes[1].m_materialSlot, 1u);
+        }
+        EXPECT_FALSE(AssetSystem::Load<Mesh>("Broken.mesh").IsValid());
+        EXPECT_FALSE(AssetSystem::Load<Mesh>("BadCount.mesh").IsValid());
+        std::filesystem::remove_all(directory);
+    }
+
     class MaterialAssetTest : public ::testing::Test
     {
     protected:
@@ -74,7 +322,7 @@ MaterialShader "Tests/Material"
     Properties
     {
         _Color ("Color", Color) = (1, 1, 1, 1)
-        _Roughness ("Roughness", Float) = 0.5
+        _Roughness ("Surface Roughness", Range(0.1, 0.9)) = 0.5
         _Matrix ("Matrix", Matrix3x3) = (1, 0, 0, 0, 1, 0, 0, 0, 1)
         _Albedo ("Albedo", Texture2D) = "white"
     }
@@ -98,7 +346,7 @@ MaterialShader "Tests/Material"
         }
 
         static constexpr std::string_view MATERIAL_HEADER =
-            "version: 1\nshader: { guid: b4c019ce-181f-46c4-bf5f-c6c2cdc634a2, localId: 0 }\n";
+            "version: 2\nshader: { guid: b4c019ce-181f-46c4-bf5f-c6c2cdc634a2 }\n";
 
         std::filesystem::path m_directory;
         Hestia::GraphicsSystem m_graphics;
@@ -113,13 +361,27 @@ MaterialShader "Tests/Material"
         ASSERT_NO_FATAL_FAILURE(WriteAssetFile(m_directory / "Invalid.material", std::string(MATERIAL_HEADER) +
             "properties:\n  _Roughness: 0.25\n  _Roughness: 0.75\n"));
         ASSERT_NO_FATAL_FAILURE(WriteAssetFile(m_directory / "MissingTexture.material", std::string(MATERIAL_HEADER) +
-            "properties:\n  _Albedo: { guid: 8810ccc3-339e-4408-9dc2-57be100dad4a, localId: 0 }\n"));
+            "properties:\n  _Albedo: { guid: 8810ccc3-339e-4408-9dc2-57be100dad4a }\n"));
+        const std::array metadata{
+            std::pair{ "Valid.material.meta", "type: Material\nguid: b1a29e9b-c024-4aa0-9000-2d425a26b33e\n" },
+            std::pair{ "Invalid.material.meta", "type: Material\nguid: b1a29e9b-c024-4aa0-9000-2d425a26b33f\n" },
+            std::pair{ "MissingTexture.material.meta", "type: Material\nguid: b1a29e9b-c024-4aa0-9000-2d425a26b340\n" }
+        };
+        for (const auto& [name, text] : metadata)
+            ASSERT_NO_FATAL_FAILURE(WriteAssetFile(m_directory / name, text));
         ASSERT_TRUE(m_assets.Initialize(&m_graphics, m_directory));
 
         // Shaderから継承した既定値と、ファイル側の上書きを同じMaterialから取得する
         const auto handle = AssetSystem::Load<Material>("Valid.material");
         const auto* material = AssetSystem::Get(handle);
         ASSERT_NE(material, nullptr);
+        ASSERT_NE(material->GetShader(), nullptr);
+        const auto* roughness = material->GetShader()->FindProperty("_Roughness");
+        ASSERT_NE(roughness, nullptr);
+        EXPECT_EQ(roughness->m_displayName, "Surface Roughness");
+        ASSERT_TRUE(roughness->m_range);
+        EXPECT_FLOAT_EQ((*roughness->m_range)[0], 0.1f);
+        EXPECT_FLOAT_EQ((*roughness->m_range)[1], 0.9f);
         EXPECT_FLOAT_EQ(material->GetColor("_Color").r, 0.25f);
         EXPECT_FLOAT_EQ(material->GetFloat("_Roughness"), 0.5f);
         EXPECT_FALSE(material->GetTexture("_Albedo").IsValid());
@@ -165,7 +427,7 @@ MaterialShader "Tests/Material"
         file.close();
         EXPECT_EQ(yaml.find("_Roughness"), std::string::npos);
         const auto ref = AssetSystem::GetReference(loaded);
-        ASSERT_TRUE(ref.m_guid);
+        ASSERT_TRUE(ref);
         ASSERT_TRUE(AssetSystem::Get(loaded)->SetFloat("_Roughness", 0.75f));
         EXPECT_EQ(AssetSystem::Save(loaded), path);
         m_assets.Finalize();
@@ -177,21 +439,128 @@ MaterialShader "Tests/Material"
         EXPECT_FLOAT_EQ(updated->GetFloat("_Roughness"), 0.75f);
     }
 
+    TEST_F(MaterialAssetTest, SavesLoadedValueByGuidAfterRename)
+    {
+        using namespace Hestia;
+        ASSERT_NO_FATAL_FAILURE(WriteAssetFile(m_directory / "Body.material", MATERIAL_HEADER));
+        ASSERT_NO_FATAL_FAILURE(WriteAssetFile(m_directory / "Body.material.meta",
+            "type: Material\nguid: b1a29e9b-c024-4aa0-9000-2d425a26b33e\n"));
+        ASSERT_TRUE(m_assets.Initialize(&m_graphics, m_directory));
+        auto& database = m_assets.GetDatabase();
+        const auto* entry = database.FindByPath("Body.material");
+        ASSERT_NE(entry, nullptr);
+        const auto guid = entry->m_guid;
+        EXPECT_FALSE(AssetSystem::Save(guid));
+
+        // 改名後に現在のパスを引き直し、ディスクの旧値ではなく編集済みの実体を保存する
+        auto* material = AssetSystem::Get(AssetSystem::Load<Material>(guid));
+        ASSERT_NE(material, nullptr);
+        ASSERT_TRUE(material->SetFloat("_Roughness", 0.75f));
+        MoveAssetItemCmd rename(database, guid, "Body.material", "Renamed.material");
+        ASSERT_EQ(rename.Execute(), EditorCommandResult::Applied);
+        EXPECT_EQ(AssetSystem::Save(guid), std::optional<std::string>("Renamed.material"));
+        m_assets.Finalize();
+        ASSERT_TRUE(m_assets.Initialize(&m_graphics, m_directory));
+        const auto* restored = AssetSystem::Get(AssetSystem::Load<Material>(guid));
+        ASSERT_NE(restored, nullptr);
+        EXPECT_FLOAT_EQ(restored->GetFloat("_Roughness"), 0.75f);
+        EXPECT_FALSE(std::filesystem::exists(m_directory / "Body.material"));
+    }
+
+    TEST_F(MaterialAssetTest, MaterialHistoryMergesDragAndRestoresPropertiesRemovedByShader)
+    {
+        using namespace Hestia;
+        ASSERT_NO_FATAL_FAILURE(WriteAssetFile(m_directory / "Body.material", MATERIAL_HEADER));
+        ASSERT_NO_FATAL_FAILURE(WriteAssetFile(m_directory / "Body.material.meta",
+            "type: Material\nguid: b1a29e9b-c024-4aa0-9000-2d425a26b33e\n"));
+        ASSERT_NO_FATAL_FAILURE(WriteAssetFile(m_directory / "Alternate.matsh.meta",
+            "type: MaterialShader\nguid: b1a29e9b-c024-4aa0-9000-2d425a26b33f\n"));
+        ASSERT_NO_FATAL_FAILURE(WriteAssetFile(m_directory / "Alternate.matsh", R"(
+MaterialShader "Tests/Alternate"
+{
+    RenderType = Forward;
+    RenderPhase = Opaque;
+    Properties
+    {
+        _Color ("Color", Color) = (0, 0, 0, 1)
+    }
+    Pass "Forward"
+    {
+        HLSL_BEGIN
+        #pragma vertex VSMain
+        #pragma pixel PSMain
+        float4 VSMain(float3 position : POSITION) : SV_POSITION { return float4(position, 1); }
+        float4 PSMain() : SV_TARGET { return _Color; }
+        HLSL_END
+    }
+}
+)"));
+        ASSERT_TRUE(m_assets.Initialize(&m_graphics, m_directory));
+        const auto handle = AssetSystem::Load<Material>("Body.material");
+        auto* material = AssetSystem::Get(handle);
+        ASSERT_NE(material, nullptr);
+        const auto* original = material->GetShader();
+        ASSERT_NE(original, nullptr);
+        ASSERT_TRUE(material->SetColor("_Color", Color{ 0.25f, 0.5f, 0.75f, 1.0f }));
+        const auto guid = AssetSystem::GetReference(handle);
+        const auto* alternate = m_assets.GetDatabase().FindByPath("Alternate.matsh");
+        ASSERT_NE(alternate, nullptr);
+
+        EditorCommandHistory commands;
+        std::vector<AssetGuid> changes;
+        const auto onChange = [&changes](AssetGuid changed) { changes.push_back(changed); };
+        const auto property = Material::MakePropertyID("_Roughness");
+        for (const float value : { 0.6f, 0.8f })
+        {
+            commands.EnqueueMaterialEdit(std::make_unique<SetMaterialPropertyCmd>(guid, property, value), 1);
+            commands.ApplyPending(onChange);
+        }
+        commands.EnqueueMaterialEdit(std::make_unique<SetMaterialShaderCmd>(guid, alternate->m_guid));
+        commands.ApplyPending(onChange);
+        ASSERT_NE(material->GetShader(), original);
+        ASSERT_EQ(material->GetShader()->FindProperty("_Roughness"), nullptr);
+
+        // 旧 Shader 固有の値を復元してから、ドラッグ全体を一度で取り消す
+        commands.RequestUndo();
+        commands.ApplyPending(onChange);
+        ASSERT_EQ(material->GetShader(), original);
+        EXPECT_FLOAT_EQ(material->GetFloat("_Roughness"), 0.8f);
+        commands.RequestUndo();
+        commands.ApplyPending(onChange);
+        EXPECT_FLOAT_EQ(material->GetFloat("_Roughness"), 0.5f);
+        EXPECT_FALSE(commands.CanUndo());
+        commands.RequestRedo();
+        commands.RequestRedo();
+        commands.ApplyPending(onChange);
+        EXPECT_EQ(material->GetShader()->GetName(), "Tests/Alternate");
+        EXPECT_FLOAT_EQ(material->GetColor("_Color").r, 0.25f);
+        EXPECT_EQ(changes, std::vector<AssetGuid>(7, guid));
+    }
+
     TEST(Prefab, ExposesTheInstantiatedMeshChildThroughTransform)
     {
         using namespace Hestia;
         const auto directory = std::filesystem::temp_directory_path() /
             ("HestiaPrefabChildren-" + std::to_string(GetCurrentProcessId()));
         std::filesystem::create_directory(directory);
-        ASSERT_NO_FATAL_FAILURE(WriteAssetFile(directory / "Triangle.obj",
-            "o Triangle\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n"));
+        const auto source = directory / "Triangle.obj";
+        ASSERT_NO_FATAL_FAILURE(WriteAssetFile(source,
+            "mtllib Triangle.mtl\no Triangle\nv 0 0 0\nv 1 0 0\nv 0 1 0\nv 1 1 0\n"
+            "usemtl Red\nf 1 2 3\nusemtl Green\nf 2 4 3\n"));
+        ASSERT_NO_FATAL_FAILURE(WriteAssetFile(directory / "Triangle.mtl",
+            "newmtl Red\nKd 1 0 0\nnewmtl Green\nKd 0 1 0\n"));
 
         GraphicsSystem graphics;
         AssetSystem assets;
         ECSSystem ecs;
         ASSERT_TRUE(ecs.Initialize());
-        ASSERT_TRUE(assets.Initialize(&graphics, directory));
-        const auto root = ECSSystem::Instantiate(AssetSystem::Load<Prefab>("Triangle.obj"));
+        ASSERT_TRUE(assets.Initialize(&graphics, directory, BUILTIN_ASSETS_ROOT));
+        ASSERT_TRUE(ModelImporter::Import(source, assets.GetDatabase()));
+        EXPECT_FALSE(ModelImporter::Import(source, assets.GetDatabase()));
+        const auto mesh = AssetSystem::Load<Mesh>("Triangle/Triangle.mesh");
+        EXPECT_TRUE(mesh.IsValid());
+        EXPECT_EQ(AssetSystem::Get(AssetSystem::Load<Mesh>(AssetSystem::GetReference(mesh))), AssetSystem::Get(mesh));
+        const auto root = ECSSystem::Instantiate(AssetSystem::Load<Prefab>("Triangle/Triangle.prefab"));
         ASSERT_TRUE(root.IsValid());
 
         // 展開後の直属の子から描画対象を見つけ、破棄予約後の一覧から外れることを確認する
@@ -202,12 +571,59 @@ MaterialShader "Tests/Material"
         const auto* renderer = ECSSystem::GetComponent<MeshRenderer>(children.front());
         ASSERT_NE(renderer, nullptr);
         EXPECT_NE(renderer->m_mesh, nullptr);
+        ASSERT_TRUE(renderer->m_mesh);
+        EXPECT_EQ(renderer->m_mesh->m_subMeshes.size(), 2u);
+        EXPECT_EQ(renderer->m_materials.size(), 2u);
         ECSSystem::DestroyEntity(children.front());
         EXPECT_TRUE(transform.GetChildren(root).empty());
 
-        std::filesystem::remove(directory / "Triangle.obj.meta");
-        std::filesystem::remove(directory / "Triangle.obj");
-        std::filesystem::remove(directory);
+        ASSERT_TRUE(std::filesystem::remove(source));
+        ASSERT_TRUE(std::filesystem::remove(directory / "Triangle.mtl"));
+        ASSERT_TRUE(std::filesystem::is_regular_file(directory / "Triangle/Triangle.mesh.meta"));
+        const auto meshGuid = AssetSystem::GetReference(mesh);
+        std::filesystem::rename(directory / "Triangle/Triangle.mesh", directory / "Moved.mesh");
+        std::filesystem::rename(directory / "Triangle/Triangle.mesh.meta", directory / "Moved.mesh.meta");
+        ASSERT_TRUE(ECSSystem::ClearSceneEntities(nullptr, nullptr));
+        assets.Finalize();
+        ASSERT_TRUE(assets.Initialize(&graphics, directory, BUILTIN_ASSETS_ROOT));
+        const auto reopened = ECSSystem::Instantiate(AssetSystem::Load<Prefab>("Triangle/Triangle.prefab"));
+        ASSERT_TRUE(reopened.IsValid());
+        const auto moved = AssetSystem::Load<Mesh>("Moved.mesh");
+        ASSERT_TRUE(moved.IsValid());
+        EXPECT_EQ(AssetSystem::GetReference(moved), meshGuid);
+        ASSERT_EQ(transform.GetChildren(reopened).size(), 1u);
+        EXPECT_EQ(ECSSystem::GetComponent<MeshRenderer>(transform.GetChildren(reopened).front())->m_mesh,
+            AssetSystem::Get(moved));
+        std::filesystem::remove_all(directory);
+    }
+
+    TEST(Prefab, ModelImportDisambiguatesNamesAndCleansUpInvalidInput)
+    {
+        using namespace Hestia;
+        const auto directory = std::filesystem::temp_directory_path() /
+            ("HestiaImportNames-" + std::to_string(GetCurrentProcessId()));
+        ASSERT_TRUE(std::filesystem::create_directory(directory));
+        const auto source = directory / "Model.obj";
+        const auto invalid = directory / "Invalid.obj";
+        ASSERT_NO_FATAL_FAILURE(WriteAssetFile(source,
+            "o Body\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n"
+            "o body\nv 0 0 1\nv 1 0 1\nv 0 1 1\nf 4 5 6\n"));
+        ASSERT_NO_FATAL_FAILURE(WriteAssetFile(invalid, ""));
+        ECSSystem ecs;
+        AssetDB database;
+        ASSERT_TRUE(ecs.Initialize());
+        ASSERT_TRUE(database.Initialize(directory, BUILTIN_ASSETS_ROOT));
+
+        EXPECT_FALSE(ModelImporter::Import(invalid, database));
+        EXPECT_FALSE(std::filesystem::exists(directory / "Invalid"));
+        EXPECT_TRUE(std::filesystem::is_regular_file(invalid));
+        ASSERT_TRUE(ModelImporter::Import(source, database));
+        const auto* first = database.FindByPath("Model/Body.mesh");
+        const auto* second = database.FindByPath("Model/body_2.mesh");
+        ASSERT_NE(first, nullptr);
+        ASSERT_NE(second, nullptr);
+        EXPECT_NE(first->m_guid, second->m_guid);
+        std::filesystem::remove_all(directory);
     }
 
     TEST(Prefab, SavesLoadsAndInstantiatesIndependentHierarchies)
@@ -223,8 +639,9 @@ MaterialShader "Tests/Material"
         AssetSystem assets;
         ECSSystem ecs;
         ASSERT_TRUE(ecs.Initialize());
-        ASSERT_TRUE(assets.Initialize(&graphics, directory));
-        const auto model = AssetSystem::Load<Prefab>("Triangle.obj");
+        ASSERT_TRUE(assets.Initialize(&graphics, directory, BUILTIN_ASSETS_ROOT));
+        ASSERT_TRUE(ModelImporter::Import(directory / "Triangle.obj", assets.GetDatabase()));
+        const auto model = AssetSystem::Load<Prefab>("Triangle/Triangle.prefab");
         const auto root = ECSSystem::Instantiate(model);
         ASSERT_TRUE(root.IsValid());
         const auto& children = ECSSystem::GetComponent<TransformHierarchy>(root)->m_children;
@@ -233,7 +650,7 @@ MaterialShader "Tests/Material"
         const auto* renderer = ECSSystem::GetComponent<MeshRenderer>(child);
         ASSERT_TRUE(renderer && renderer->m_mesh);
         const auto meshRef = AssetSystem::GetReference(renderer->m_mesh->m_handle);
-        ASSERT_TRUE(static_cast<bool>(meshRef.m_guid));
+        ASSERT_TRUE(meshRef);
         ECSSystem::GetComponent<Name>(child)->m_value = "Saved Triangle";
         ASSERT_TRUE(TransformProcess::SetLocalTRS(*ECSSystem::GetComponent<Transform>(child),
             *ECSSystem::GetComponent<TransformHierarchy>(child), Vector3(4, 5, 6),
@@ -248,7 +665,7 @@ MaterialShader "Tests/Material"
         ECSSystem::DestroyEntity(root);
         ECSSystem::EndFrame();
         assets.Finalize();
-        ASSERT_TRUE(assets.Initialize(&graphics, directory));
+        ASSERT_TRUE(assets.Initialize(&graphics, directory, BUILTIN_ASSETS_ROOT));
 
         const auto handle = AssetSystem::Load<Prefab>("Saved.prefab");
         const auto* prefab = AssetSystem::Get(handle);
@@ -280,11 +697,79 @@ MaterialShader "Tests/Material"
         EXPECT_FLOAT_EQ(overrideTransform->m_localRotation.y, 1.0f);
         EXPECT_FLOAT_EQ(overrideTransform->m_localScale.x, 2.0f);
 
-        std::filesystem::remove(directory / "Saved.prefab.meta");
-        std::filesystem::remove(directory / "Saved.prefab");
-        std::filesystem::remove(directory / "Triangle.obj.meta");
-        std::filesystem::remove(directory / "Triangle.obj");
-        std::filesystem::remove(directory);
+        std::filesystem::remove_all(directory);
+    }
+
+    TEST(Prefab, RestoresMissingMeshAndMaterialAsEmptyReferences)
+    {
+        using namespace Hestia;
+        const auto directory = std::filesystem::temp_directory_path() /
+            ("HestiaMissingAssets-" + std::to_string(GetCurrentProcessId()));
+        ASSERT_TRUE(std::filesystem::create_directory(directory));
+        GraphicsSystem graphics;
+        AssetSystem assets;
+        ECSSystem ecs;
+        ASSERT_TRUE(ecs.Initialize());
+        ASSERT_TRUE(assets.Initialize(&graphics, directory, BUILTIN_ASSETS_ROOT));
+
+        const auto cube = AssetSystem::GetReference(AssetSystem::Load<Mesh>("Cube"));
+        ASSERT_TRUE(cube);
+        const auto missingMesh = AssetMetadata::ParseGuid("3aba726e-bf73-4ff6-8701-4141668a2129");
+        const auto missingMaterial = AssetMetadata::ParseGuid("3aba726e-bf73-4ff6-8701-4141668a2130");
+        Prefab prefab;
+        const std::vector<SerializedComponent> hierarchy{
+            { "Hestia::Name", {} }, { "Hestia::Tag", {} }, { "Hestia::Layer", {} },
+            { "Hestia::Transform", {} }, { "Hestia::TransformCache", {} }, { "Hestia::TransformHierarchy", {} }
+        };
+        prefab.m_root.m_components = hierarchy;
+        prefab.m_root.m_components.push_back({ "Hestia::MeshRenderer", {
+            { "mesh", SerializedValue{ cube } },
+            { "materials", SerializeDetail::ToSerializedValue(std::vector{ missingMaterial, AssetGuid{} }) }
+        } });
+        prefab.m_root.m_children.resize(1);
+        prefab.m_root.m_children.front().m_components = hierarchy;
+        prefab.m_root.m_children.front().m_components.push_back({ "Hestia::MeshRenderer", {
+            { "mesh", SerializedValue{ missingMesh } }
+        } });
+        const auto instance = ECSSystem::Instantiate(prefab);
+        ASSERT_TRUE(instance.IsValid());
+        const auto* renderer = ECSSystem::GetComponent<MeshRenderer>(instance);
+        ASSERT_TRUE(renderer);
+        ASSERT_EQ(renderer->m_materials.size(), 2u);
+        EXPECT_EQ(renderer->m_materials[0], nullptr);
+        EXPECT_EQ(renderer->m_materials[1], nullptr);
+
+        const auto snapshot = ECSSystem::SaveEntity(instance);
+        ASSERT_TRUE(snapshot);
+        ASSERT_EQ(snapshot->m_children.size(), 1u);
+        const auto readRenderer = [](const auto& entity)
+        {
+            return std::ranges::find(entity.m_components, "Hestia::MeshRenderer", &SerializedComponent::m_typeName);
+        };
+        const auto savedRenderer = readRenderer(*snapshot);
+        ASSERT_NE(savedRenderer, snapshot->m_components.end());
+        EXPECT_EQ(SerializeDetail::FromSerializedValue<std::vector<AssetGuid>>(
+            savedRenderer->m_fields.at("materials")), (std::vector<AssetGuid>(2)));
+        const auto& child = snapshot->m_children.front();
+        const auto savedChildRenderer = readRenderer(child);
+        ASSERT_NE(savedChildRenderer, child.m_components.end());
+        EXPECT_FALSE(std::get<AssetGuid>(savedChildRenderer->m_fields.at("mesh").m_value));
+
+        // 代替Materialも永続参照にならず、保存したスロットは未設定のまま復元される
+        const auto path = AssetSystem::Save(*snapshot, "EmptyReferences");
+        ASSERT_TRUE(path);
+        const auto reopened = ECSSystem::Instantiate(AssetSystem::Load<Prefab>(*path));
+        ASSERT_TRUE(reopened.IsValid());
+        const auto* restoredRenderer = ECSSystem::GetComponent<MeshRenderer>(reopened);
+        ASSERT_NE(restoredRenderer, nullptr);
+        ASSERT_EQ(restoredRenderer->m_materials.size(), 2u);
+        EXPECT_EQ(restoredRenderer->m_materials[0], nullptr);
+        const auto children = TransformAPIImpl::CreateAPI().GetChildren(reopened);
+        ASSERT_EQ(children.size(), 1u);
+        const auto* restoredChild = ECSSystem::GetComponent<MeshRenderer>(children.front());
+        ASSERT_NE(restoredChild, nullptr);
+        EXPECT_EQ(restoredChild->m_mesh, nullptr);
+        std::filesystem::remove_all(directory);
     }
 
     TEST(AssetDB, FindsSceneAndNestedScriptWithStableGuids)
@@ -388,7 +873,7 @@ MaterialShader "Tests/Material"
         const auto* restoredRenderer = ECSSystem::GetComponent<MeshRenderer>(restoredScripts.front().m_entity);
         ASSERT_TRUE(restoredRenderer && restoredRenderer->m_mesh);
         const auto* restoredMesh = restoredRenderer->m_mesh;
-        const AssetRef cubeRef{ Hestia::AssetMetadata::ParseGuid("e9bba8da-8941-4ec8-9b7a-90ff8eee3708"), 0 };
+        const auto cubeRef = AssetMetadata::ParseGuid("e9bba8da-8941-4ec8-9b7a-90ff8eee3708");
         EXPECT_EQ(AssetSystem::GetReference(restoredMesh->m_handle), cubeRef);
         EXPECT_EQ(AssetSystem::Get(AssetSystem::Load<Mesh>("Cube")), restoredMesh);
         std::filesystem::remove_all(directory);
@@ -400,7 +885,7 @@ MaterialShader "Tests/Material"
         const auto path = std::filesystem::temp_directory_path() /
             ("HestiaScene-Cycle-" + std::to_string(GetCurrentProcessId()) + ".scene");
         ASSERT_NO_FATAL_FAILURE(WriteAssetFile(path,
-            "version: 1\nentities:\n"
+            "version: 2\nentities:\n"
             "  - { id: 1, parent: 2, active: true, components: {} }\n"
             "  - { id: 2, parent: 1, active: true, components: {} }\n"));
         ECSSystem ecs;
@@ -713,14 +1198,12 @@ MaterialShader "Tests/Material"
         for (const auto handle : { cube, plane, quad, sphere })
         {
             const auto ref = Hestia::AssetSystem::GetReference(handle);
-            ASSERT_TRUE(ref.m_guid);
-            EXPECT_EQ(ref.m_localId, 0u);
-            EXPECT_EQ(std::ranges::find(guids, ref.m_guid), guids.end());
-            guids.push_back(ref.m_guid);
+            ASSERT_TRUE(ref);
+            EXPECT_EQ(std::ranges::find(guids, ref), guids.end());
+            guids.push_back(ref);
             const auto reloaded = Hestia::AssetSystem::Load<Hestia::Mesh>(ref);
             EXPECT_EQ(reloaded.m_index, handle.m_index);
             EXPECT_EQ(reloaded.m_generation, handle.m_generation);
-            EXPECT_FALSE(Hestia::AssetSystem::Load<Hestia::Mesh>(Hestia::AssetRef{ ref.m_guid, 1 }).IsValid());
         }
     }
 
@@ -788,7 +1271,8 @@ MaterialShader "Tests/Material"
             ASSERT_NO_FATAL_FAILURE(WriteShaderSource(source, sourcePath));
 
             // ディスクに用意したShaderをLoaderへ直接渡す
-            EXPECT_FALSE(Hestia::AssetLoader<Hestia::MaterialShader>{}.Load({ Hestia::AssetMetadata::ParseGuid("18f898be-8721-4ee2-a30e-7386a2bb9c2b"), 0 }, sourcePath).IsValid());
+            EXPECT_FALSE(Hestia::AssetLoader<Hestia::MaterialShader>{}.Load(
+                Hestia::AssetMetadata::ParseGuid("18f898be-8721-4ee2-a30e-7386a2bb9c2b"), sourcePath).IsValid());
 
             // 意図した失敗経路を確認してから、通常のAssetパスから正常なファイルをロード
             std::vector<Hestia::LogEntry> entries;
@@ -921,7 +1405,8 @@ MaterialShader "Test/NormalTangent"
 )", sourcePath));
 
         // どの Pass もバッファの要求は NormalTangent 1件
-        const auto handle = Hestia::AssetLoader<Hestia::MaterialShader>{}.Load({ Hestia::AssetMetadata::ParseGuid("18f898be-8721-4ee2-a30e-7386a2bb9c2b"), 0 }, sourcePath);
+        const auto handle = Hestia::AssetLoader<Hestia::MaterialShader>{}.Load(
+            Hestia::AssetMetadata::ParseGuid("18f898be-8721-4ee2-a30e-7386a2bb9c2b"), sourcePath);
         ASSERT_TRUE(handle.IsValid());
         const auto* shader = Hestia::AssetSystem::Get(handle);
         ASSERT_NE(shader, nullptr);
@@ -975,9 +1460,8 @@ MaterialShader "Test/Broken"
 
     TEST(AssetAPI, UnboundGameFacadeFailsSafely)
     {
-        EXPECT_FALSE(HestiaGame::Assets::Load<Hestia::Mesh>("AnyMesh").IsValid());
-        EXPECT_EQ(HestiaGame::Assets::Get<Hestia::Texture>({}), nullptr);
-        EXPECT_FALSE(HestiaGame::Assets::Register<Hestia::Mesh>(
-            "AnyMesh", new Hestia::Mesh(MakeValidMesh())).IsValid());
+        EXPECT_FALSE(HestiaGame::Assets::Load<HestiaGame::Mesh>("AnyMesh").IsValid());
+        EXPECT_FALSE(HestiaGame::Assets::Load<HestiaGame::Texture>(Hestia::AssetGuid{}).IsValid());
+        EXPECT_FALSE(HestiaGame::Material{}.SetFloat("Roughness", 1.0f));
     }
 }

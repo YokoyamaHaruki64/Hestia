@@ -19,9 +19,15 @@
 
 #include "Engine/Include/API/GameRuntimeAPI.h"
 #include "Engine/Include/API/AssetAPI.h"
+#include "Engine/Include/API/ECSProcess/TransformAPI.h"
+#include "Engine/Include/Editor/Command/EditorCommandHistory.h"
+#include "Engine/Include/Editor/Command/EntityHierarchyCommands.h"
+#include "Engine/Include/Editor/Command/AssetBrowserCommands.h"
+#include "Engine/Include/Editor/Command/EntityEditCommands.h"
 #include "Engine/Include/API/SceneAPI.h"
 #include "Engine/Include/Asset/AssetMetadata.h"
 #include "Engine/Include/Asset/AssetSystem.h"
+#include "Engine/Include/ECS/Component.h"
 #include "Engine/Include/ECS/ECSSystem.h"
 #include "Engine/Include/Editor/EditorState.h"
 #include "GameCore/Include/ECSFacade/MeshRenderer.h"
@@ -33,6 +39,7 @@
 #include "Engine/Include/Time/TimeSystem.h"
 #include "Engine/Include/Scene/SceneSystem.h"
 #include "Engine/Include/Serialize/EntityYamlReader.h"
+#include "Engine/Include/Transform/TransformData.h"
 #include "GameCore/Include/API/GameInput.h"
 #include "GameCore/Include/API/GameScene.h"
 #include "GameCore/Include/API/GameTime.h"
@@ -176,6 +183,7 @@ namespace
             // Engine が Runtime に渡すものと同じ API で、描画環境なしに境界を検証する
             m_entityAPI = ECSSystem::CreateEntityAPI();
             m_engineAPI = { &m_time, &m_entityAPI, &m_ecs.GetProcessAPI() };
+            m_engineAPI.m_asset = &m_assetAPI;
             m_engineAPI.m_scene = &Hestia::SceneAPI::Get();
             m_engineAPI.m_input = &InputSystem::GetAPI();
             m_runtimeAPI = GetGameRuntimeAPI();
@@ -232,6 +240,7 @@ namespace
         Hestia::TimeSystem m_timeSystem;
         Hestia::TimeAPI m_time;
         Hestia::EntityAPI m_entityAPI;
+        Hestia::AssetAPI m_assetAPI;
         Hestia::GameEngineAPI m_engineAPI;
         const Hestia::GameRuntimeAPI* m_runtimeAPI = nullptr;
         void* m_runtime = nullptr;
@@ -316,11 +325,14 @@ namespace
                 if (count != 0)
                     static_cast<std::vector<Hestia::ScriptFieldValue>*>(output)->assign(values, values + count);
             }));
-        ASSERT_EQ(fields.size(), 2u);
+        ASSERT_EQ(fields.size(), 3u);
         EXPECT_EQ(fields[0].m_name, "m_spacing");
         EXPECT_EQ(fields[0].m_value, (Hestia::SerializedValue{ 10.0 }));
         EXPECT_EQ(fields[1].m_name, "m_scale");
         EXPECT_EQ(fields[1].m_options.m_mode, Hestia::InspectorMode::Hide);
+        EXPECT_EQ(fields[2].m_name, "m_material");
+        EXPECT_EQ(fields[2].m_assetType, Hestia::AssetType::Material);
+        EXPECT_EQ(fields[2].m_value, (Hestia::SerializedValue{ Hestia::AssetGuid{} }));
 
         // 全Cubeが組み込みMeshと同じMaterialを持つことを確認する
         const auto cubes = World::FindEntitiesWithProcess<HestiaGame::MeshRenderer>();
@@ -334,7 +346,72 @@ namespace
                 renderer->m_materials.front() == sharedMaterial;
         }));
 
+        // 生成済み Script の Facade 欄は GUID を書き戻せ、解決不能な値は既存の参照を壊さない
+        const auto scriptGuid = snapshot->m_scripts.front().m_guid;
+        const auto materialGuid = assets.GetDatabase().FindByPath("Materials/DebugCube.material")->m_guid;
+        ASSERT_TRUE(runtimeAPI->WriteScriptField(runtime.get(), generator, scriptGuid, "m_material",
+            Hestia::SerializedValue{ materialGuid }));
+        const auto shaderGuid = AssetSystem::GetReference(sharedMaterial->GetShader()->GetHandle());
+        ASSERT_TRUE(shaderGuid);
+        EXPECT_FALSE(runtimeAPI->WriteScriptField(runtime.get(), generator, scriptGuid, "m_material",
+            Hestia::SerializedValue{ shaderGuid }));
+
+        const std::array selection{ generator };
+        const auto overrides = ECSSystem::QueryScriptAttachments(selection, Hestia::ScriptQueryMode::Overrides);
+        ASSERT_TRUE(overrides);
+        const auto edited = ECSSystem::SaveEntity(generator, *overrides);
+        ASSERT_TRUE(edited);
+        ASSERT_TRUE(AssetSystem::Save(std::span<const SerializedEntity>{ &*edited, 1 }, "Facades.scene"));
+        ASSERT_TRUE(SceneSystem::LoadScene("Facades.scene"));
+        ASSERT_TRUE(SceneSystem::CheckScene(assets.GetDatabase(), *runtimeAPI, runtime.get(), nullptr, false));
+        const auto restoredEntity = World::FindFirstEntityByName("Debug Cube Generator");
+        Hestia::ScriptFieldValue restored;
+        ASSERT_TRUE(runtimeAPI->ReadScriptField(runtime.get(), restoredEntity, scriptGuid, "m_material",
+            &restored, [](void* out, const Hestia::ScriptFieldValue& field)
+            {
+                *static_cast<Hestia::ScriptFieldValue*>(out) = field;
+            }));
+        EXPECT_EQ(restored.m_value, (Hestia::SerializedValue{ materialGuid }));
+
         ECSSystem::BindScriptAttachmentQuery(nullptr, nullptr);
+        std::filesystem::remove_all(directory);
+    }
+
+    TEST_F(GameRuntimeTests, OpenSceneSavesToItsLatestAssetPath)
+    {
+        using namespace Hestia;
+        const auto directory = std::filesystem::temp_directory_path() /
+            ("HestiaSceneRename-" + std::to_string(GetCurrentProcessId()));
+        ASSERT_TRUE(std::filesystem::create_directory(directory));
+        GraphicsSystem graphics;
+        AssetSystem assets;
+        ASSERT_TRUE(assets.Initialize(&graphics, directory));
+        auto& database = assets.GetDatabase();
+        ECSSystem::BindScriptAttachmentQuery(m_runtime, m_runtimeAPI->QueryAttachedScripts);
+
+        // 復元済み Scene の上書き保存を予約した後で改名する
+        ASSERT_TRUE(SceneSystem::SaveScene("Original.scene"));
+        ASSERT_TRUE(SceneSystem::SerializeScene());
+        ASSERT_TRUE(SceneSystem::LoadScene("Original.scene"));
+        ASSERT_TRUE(SceneSystem::CheckScene(database, *m_runtimeAPI, m_runtime));
+        const auto guid = SceneSystem::GetLastSavedSceneGuid();
+        const auto entity = World::CreateEntity();
+        ASSERT_TRUE(World::SetName(entity, "Survives rename"));
+        EndFrame();
+        ASSERT_TRUE(SceneSystem::SaveScene());
+
+        MoveAssetItemCmd rename(database, guid, "Original.scene", "Moved.scene");
+        ASSERT_EQ(rename.Execute(), EditorCommandResult::Applied);
+        EXPECT_EQ(SceneSystem::GetCurrentScenePath(), "Moved.scene");
+        EXPECT_EQ(SceneSystem::GetCurrentSceneName(), "Moved");
+        EXPECT_NE(ECSSystem::GetEntity(entity), nullptr);
+        ASSERT_TRUE(SceneSystem::SerializeScene());
+        EXPECT_FALSE(std::filesystem::exists(directory / "Original.scene"));
+
+        ASSERT_TRUE(SceneSystem::LoadScene("Moved.scene"));
+        ASSERT_TRUE(SceneSystem::CheckScene(database, *m_runtimeAPI, m_runtime));
+        EXPECT_TRUE(World::FindFirstEntityByName("Survives rename").IsValid());
+        EXPECT_EQ(SceneSystem::GetLastSavedSceneGuid(), guid);
         std::filesystem::remove_all(directory);
     }
 
@@ -581,6 +658,118 @@ namespace
         EXPECT_EQ(playScript->m_updates, 1);
         m_runtimeAPI->ClearSceneScripts(m_runtime);
         EXPECT_EQ(destroyed, 1);
+    }
+
+    TEST_F(GameRuntimeTests, DuplicateHierarchyRestoresSelectedDescendantOnlyOnceWithScriptValues)
+    {
+        using namespace Hestia;
+        RecordProperty("target", "DuplicateEntitiesCmd / SceneSystem hierarchy capture and restore");
+        ECSSystem::BindScriptAttachmentQuery(m_runtime, m_runtimeAPI->QueryAttachedScripts);
+
+        const auto parent = World::CreateEntity();
+        const auto root = World::CreateEntity();
+        const auto child = World::CreateEntity();
+        ASSERT_TRUE(TransformAPIImpl::SetParent(root, parent, ParentMode::KeepLocal));
+        ASSERT_TRUE(TransformAPIImpl::SetParent(child, root, ParentMode::KeepLocal));
+        ASSERT_TRUE(ECSSystem::SetActive(child, false));
+        ECSSystem::GetComponent<Name>(root)->m_value = "Original root";
+
+        const AssetGuid guid{ { 5, 0 } };
+        ASSERT_EQ(m_runtimeAPI->AttachSceneScript(m_runtime, child, guid), SceneScriptResult::Attached);
+        ASSERT_TRUE(m_runtimeAPI->WriteScriptField(m_runtime, child, guid, "m_value", SerializedValue{ int64_t{ 27 } }));
+        ASSERT_TRUE(m_runtimeAPI->FlushScripts(m_runtime, false));
+
+        // 子もルートとして指定しても、親の下の複製に一度だけ含まれる
+        EditorCommandHistory history;
+        history.EnqueueSceneEdit(std::make_unique<DuplicateEntitiesCmd>(std::vector{ child, root, root },
+            history, *m_runtimeAPI, m_runtime));
+        history.ApplyPending();
+        ASSERT_TRUE(history.CanUndo());
+        const auto& siblings = ECSSystem::GetComponent<TransformHierarchy>(parent)->m_children;
+        ASSERT_EQ(siblings.size(), 2u);
+        const auto duplicate = siblings.back();
+        EXPECT_NE(duplicate, root);
+        EXPECT_EQ(ECSSystem::GetComponent<Name>(duplicate)->m_value, "Original root");
+        const auto& children = ECSSystem::GetComponent<TransformHierarchy>(duplicate)->m_children;
+        ASSERT_EQ(children.size(), 1u);
+        EXPECT_FALSE(ECSSystem::GetEntity(children.front())->IsActive());
+        const auto copiedScript = World::GetScript<ValueScript>(children.front());
+        ASSERT_TRUE(copiedScript);
+        EXPECT_EQ(copiedScript->m_value, 27);
+        EXPECT_EQ(copiedScript->m_valueAtStart, -1);
+    }
+
+    TEST_F(GameRuntimeTests, UndoRenameResolvesEntityRestoredByUndoDelete)
+    {
+        using namespace Hestia;
+        RecordProperty("target", "DeleteEntitiesCmd / EditorCommandHistory Undo and Redo remapping");
+        const auto parent = World::CreateEntity();
+        const auto child = World::CreateEntity();
+        ASSERT_TRUE(TransformAPIImpl::SetParent(child, parent, ParentMode::KeepLocal));
+        ECSSystem::GetComponent<Name>(child)->m_value = "Before";
+        const auto nameType = *ECSSystem::GetRegistry()->GetId<Name>();
+
+        EditorCommandHistory history;
+        history.EnqueueSceneEdit(std::make_unique<SetComponentFieldCmd>(child, nameType, 0,
+            SerializedValue{ std::string("After") }));
+        history.EnqueueSceneEdit(std::make_unique<DeleteEntitiesCmd>(std::vector{ child }, history,
+            *m_runtimeAPI, m_runtime));
+        history.ApplyPending();
+        EndFrame();
+        EXPECT_EQ(ECSSystem::GetLiveEntitySlot(child), nullptr);
+
+        history.RequestUndo();
+        history.ApplyPending();
+        const auto& children = ECSSystem::GetComponent<TransformHierarchy>(parent)->m_children;
+        ASSERT_EQ(children.size(), 1u);
+        const auto restored = children.front();
+        ASSERT_NE(restored, child);
+        EXPECT_EQ(ECSSystem::GetComponent<Name>(restored)->m_value, "After");
+
+        // 削除前の Rename の履歴が、復元時に割り当てた Handle へ届く
+        history.RequestUndo();
+        history.ApplyPending();
+        EXPECT_EQ(ECSSystem::GetComponent<Name>(restored)->m_value, "Before");
+        history.RequestRedo();
+        history.ApplyPending();
+        EXPECT_EQ(ECSSystem::GetComponent<Name>(restored)->m_value, "After");
+        history.RequestRedo();
+        history.ApplyPending();
+        EndFrame();
+        EXPECT_TRUE(ECSSystem::GetComponent<TransformHierarchy>(parent)->m_children.empty());
+    }
+
+    TEST_F(GameRuntimeTests, PasteRedoUsesTheDataCapturedBeforeClipboardWasReplaced)
+    {
+        using namespace Hestia;
+        RecordProperty("target", "PasteEntitiesCmd / Clipboard snapshot lifetime");
+        const auto parent = World::CreateEntity();
+        const auto first = World::CreateEntity();
+        const auto second = World::CreateEntity();
+        ECSSystem::GetComponent<Name>(first)->m_value = "First Copy";
+        ECSSystem::GetComponent<Name>(second)->m_value = "Second Copy";
+        auto clipboard = SceneSystem::CaptureEntityHierarchies(std::span{ &first, 1 });
+        ASSERT_TRUE(clipboard);
+
+        EditorCommandHistory history;
+        history.EnqueueSceneEdit(std::make_unique<PasteEntitiesCmd>(*clipboard, parent, history,
+            *m_runtimeAPI, m_runtime));
+        clipboard = SceneSystem::CaptureEntityHierarchies(std::span{ &second, 1 });
+        ASSERT_TRUE(clipboard);
+        history.ApplyPending();
+        const auto& children = ECSSystem::GetComponent<TransformHierarchy>(parent)->m_children;
+        ASSERT_EQ(children.size(), 1u);
+        EXPECT_EQ(ECSSystem::GetComponent<Name>(children.front())->m_value, "First Copy");
+
+        history.RequestUndo();
+        history.ApplyPending();
+        EndFrame();
+        ASSERT_TRUE(ECSSystem::GetComponent<TransformHierarchy>(parent)->m_children.empty());
+        history.RequestRedo();
+        history.ApplyPending();
+        const auto& restored = ECSSystem::GetComponent<TransformHierarchy>(parent)->m_children;
+        ASSERT_EQ(restored.size(), 1u);
+        EXPECT_EQ(ECSSystem::GetComponent<Name>(restored.front())->m_value, "First Copy");
     }
 
     TEST(EditorFrameStep, PermitsOnePausedAppFrameIncludingItsFixedUpdates)
@@ -847,11 +1036,11 @@ namespace
         EndFrame();
     }
 
-    TEST_F(GameRuntimeTests, MeshRendererFacadeUsesAssetHandlesAndMaterialSlotsUntilDestroyReserved)
+    TEST_F(GameRuntimeTests, MeshRendererFacadeUsesAssetsAndMaterialSlotsUntilDestroyReserved)
     {
-        // Graphics は起動せず、CPU に登録した Asset の Handle を受け渡す
+        // Graphics は起動せず、CPU に登録した Asset を型付き Facade から渡す
         Hestia::GraphicsSystem graphics;
-        auto shader = Hestia::MaterialShader::Create("MeshRendererTestShader", {}, 0, {});
+        auto shader = Hestia::MaterialShader::Create("MeshRendererTestShader", { { "Roughness", 0.25f } }, 0, {});
         ASSERT_NE(shader, nullptr);
         Hestia::AssetSystem assets;
         const std::filesystem::path sdkRoot = HESTIA_SDK_ROOT;
@@ -862,11 +1051,20 @@ namespace
         mesh->m_indices = { 0, 1, 2 };
         const auto meshHandle = Hestia::AssetSystem::Register("MeshRendererTestMesh", mesh.release());
         ASSERT_TRUE(meshHandle.IsValid());
+        m_assetAPI.Initialize(&assets);
+        const auto meshFacade = HestiaGame::Assets::Load<HestiaGame::Mesh>("MeshRendererTestMesh");
+        ASSERT_TRUE(meshFacade.IsValid());
 
         auto material = std::make_unique<Hestia::Material>();
         material->SetShader(shader.get());
         const auto materialHandle = Hestia::AssetSystem::Register("MeshRendererTestMaterial", material.release());
         ASSERT_TRUE(materialHandle.IsValid());
+        const auto materialFacade = HestiaGame::Assets::Load<HestiaGame::Material>("MeshRendererTestMaterial");
+        ASSERT_TRUE(materialFacade.IsValid());
+        EXPECT_FLOAT_EQ(materialFacade.GetFloat("Roughness"), 0.25f);
+        EXPECT_TRUE(materialFacade.SetFloat("Roughness", 0.75f));
+        EXPECT_FLOAT_EQ(materialFacade.GetFloat("Roughness"), 0.75f);
+        EXPECT_FLOAT_EQ(Hestia::AssetSystem::Get(materialHandle)->GetFloat("Roughness"), 0.75f);
 
         // 同じ Facade で追加前後の Entity を解決し、検索結果も確認する
         const auto entity = World::CreateEntity();
@@ -881,9 +1079,9 @@ namespace
         ASSERT_TRUE(renderer.SetActive(false));
         EXPECT_FALSE(renderer.IsActive());
         EXPECT_TRUE(World::IsActive(entity));
-        ASSERT_TRUE(renderer.SetMesh(meshHandle));
-        EXPECT_EQ(renderer.GetMesh().m_index, meshHandle.m_index);
-        EXPECT_EQ(renderer.GetMesh().m_generation, meshHandle.m_generation);
+        ASSERT_TRUE(renderer.SetMesh(meshFacade));
+        EXPECT_TRUE(renderer.GetMesh().IsValid());
+        EXPECT_EQ(ECSSystem::GetComponent<Hestia::MeshRenderer>(entity)->m_mesh, Hestia::AssetSystem::Get(meshHandle));
 
         const Vector4 color{ 0.25f, 0.5f, 0.75f, 1.0f };
         ASSERT_TRUE(renderer.SetInstanceColor(color));
@@ -893,16 +1091,14 @@ namespace
         EXPECT_FLOAT_EQ(storedColor.z, color.z);
         EXPECT_FLOAT_EQ(storedColor.w, color.w);
 
-        // Slot 2 の設定で Slot 1 は空のまま残り、無効な書き込みでも設定値を保持する
-        ASSERT_TRUE(renderer.SetMaterial(2, materialHandle));
+        // Slot 2 に設定しても他の Slot は空のまま残り、空の Facade で解除できる
+        ASSERT_TRUE(renderer.SetMaterial(2, materialFacade));
         EXPECT_EQ(renderer.GetMaterialCount(), 3u);
         EXPECT_FALSE(renderer.GetMaterial(1).IsValid());
         EXPECT_FALSE(renderer.GetMaterial(3).IsValid());
-        auto staleMaterialHandle = materialHandle;
-        ++staleMaterialHandle.m_generation;
-        EXPECT_FALSE(renderer.SetMaterial(2, staleMaterialHandle));
-        EXPECT_EQ(renderer.GetMaterial(2).m_index, materialHandle.m_index);
-        EXPECT_EQ(renderer.GetMaterial(2).m_generation, materialHandle.m_generation);
+        EXPECT_TRUE(renderer.GetMaterial(2).IsValid());
+        EXPECT_EQ(ECSSystem::GetComponent<Hestia::MeshRenderer>(entity)->m_materials[2],
+            Hestia::AssetSystem::Get(materialHandle));
         ASSERT_TRUE(renderer.SetMaterial(2, {}));
         EXPECT_FALSE(renderer.GetMaterial(2).IsValid());
         EXPECT_EQ(renderer.GetMaterialCount(), 3u);
@@ -910,7 +1106,7 @@ namespace
         // 破棄予約時点で保持済みの Facade と検索結果の両方から外れる
         World::DestroyEntity(entity);
         EXPECT_FALSE(renderer.IsValid());
-        EXPECT_FALSE(renderer.SetMaterial(0, materialHandle));
+        EXPECT_FALSE(renderer.SetMaterial(0, materialFacade));
         EXPECT_FALSE(renderer.GetMesh().IsValid());
         EXPECT_TRUE(World::FindEntitiesWithProcess<HestiaGame::MeshRenderer>().empty());
         EndFrame();

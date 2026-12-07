@@ -34,6 +34,13 @@ using namespace Hestia;
 namespace
 {
     constexpr UINT Align256(UINT size) { return (size + 255) & ~255u; }
+    constexpr UINT FRAME_CONSTANTS_SIZE = Align256(sizeof(PerFrameConstants));
+    constexpr UINT CAMERA_CONSTANTS_SIZE = Align256(sizeof(CameraConstants));
+
+    constexpr UINT CameraOffset(DX12View view)
+    {
+        return FRAME_CONSTANTS_SIZE + CAMERA_CONSTANTS_SIZE * static_cast<UINT>(view);
+    }
 }
 
 bool DX12Frames::CreateVisibleHeaps(ID3D12Device* device, const DX12Descriptors& descriptors)
@@ -93,10 +100,14 @@ bool DX12Frames::CreateConstants(ID3D12Device* device)
     cbDesc.SampleDesc.Quality = 0;
     cbDesc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
 
-    // PerFrame ConstantBufferの作成
+    // 時刻と各ビューの定数は、同じフレーム資源の別の CBV 領域に置く
+#if HESTIA_EDITOR
+    cbDesc.Width = CameraOffset(DX12View::Scene) + CAMERA_CONSTANTS_SIZE;
+#else
+    cbDesc.Width = CameraOffset(DX12View::Game) + CAMERA_CONSTANTS_SIZE;
+#endif
     for( int i = 0; i < DX12_FRAME_COUNT; ++i)
     {
-        cbDesc.Width = Align256(sizeof(PerFrameConstants));
         hr = device->CreateCommittedResource(
             &heapProperties,
             D3D12_HEAP_FLAG_NONE,
@@ -111,9 +122,8 @@ bool DX12Frames::CreateConstants(ID3D12Device* device)
     return true;
 }
 
-bool DX12Frames::BeginDraw(DX12Device& device, DX12Presentation& presentation, const DX12Descriptors& descriptors,
-    const DX12Pipelines& pipelines, const Matrix4x4_SIMD& view, const Matrix4x4_SIMD& projection,
-    bool drawScene)
+bool DX12Frames::BeginDraw(DX12Device& device, const DX12Pipelines& pipelines,
+    const CameraConstants* gameCamera, [[maybe_unused]] const CameraConstants* sceneCamera)
 {
     m_frameIndex = (m_frameIndex + 1) % DX12_FRAME_COUNT;
     FrameContext& frame = m_FrameContexts[m_frameIndex];
@@ -133,8 +143,8 @@ bool DX12Frames::BeginDraw(DX12Device& device, DX12Presentation& presentation, c
         FAILED(frame.commandList->Reset(frame.commandAllocator.Get(), nullptr)))
         return false;
 
-    // GameWindow が表示されないフレームには UI のコマンドだけを記録する
-    if (!drawScene)
+    // 3D ビューがなければ UI だけを記録する
+    if (!gameCamera && !sceneCamera)
         return true;
 
     // VisibleSRVHeapの設定
@@ -144,7 +154,7 @@ bool DX12Frames::BeginDraw(DX12Device& device, DX12Presentation& presentation, c
     // RootSignatureの設定
     cmd->SetGraphicsRootSignature(pipelines.GetRootSignature());
 
-    // PerFrame ConstantBufferの設定
+    // Fence が完了した領域へ時刻と各ビューの定数を書き込む
     void* pData;
     if (FAILED(frame.perFrameCB->Map(0, nullptr, &pData)))
     {
@@ -152,35 +162,80 @@ bool DX12Frames::BeginDraw(DX12Device& device, DX12Presentation& presentation, c
         return false;
     }
 
-    PerFrameConstants* perFrameConstants = static_cast<PerFrameConstants*>(pData);
-    perFrameConstants->viewMatrix = view;
-    perFrameConstants->projectionMatrix = projection;
-    perFrameConstants->cameraPosition = Vector3(0.0f, 0.0f, 0.0f);
-    perFrameConstants->time = TimeSystem::TotalTime();
+    const PerFrameConstants perFrame{ TimeSystem::TotalTime() };
+    auto* bytes = static_cast<std::byte*>(pData);
+    std::memcpy(bytes, &perFrame, sizeof(perFrame));
+    if (gameCamera)
+        std::memcpy(bytes + CameraOffset(DX12View::Game), gameCamera, sizeof(*gameCamera));
+#if HESTIA_EDITOR
+    if (sceneCamera)
+        std::memcpy(bytes + CameraOffset(DX12View::Scene), sceneCamera, sizeof(*sceneCamera));
+#endif
     frame.perFrameCB->Unmap(0, nullptr);
 
-    presentation.BeginDraw(cmd, descriptors);
-    cmd->SetGraphicsRootConstantBufferView(0, frame.perFrameCB->GetGPUVirtualAddress());
+    cmd->SetGraphicsRootConstantBufferView(static_cast<UINT>(DX12RootParameterIndex::PerFrameCBV),
+        frame.perFrameCB->GetGPUVirtualAddress());
 
     // Fence完了済みのHeapとUpload領域を再利用し、今フレームのMaterialを再取得する
     frame.m_materialBindings.clear();
+    frame.m_uiTextureBindings.clear();
     frame.visibleSRVCount = 0;
     frame.drawDataOffset = 0;
     return true;
 }
+
+void DX12Frames::BindCamera(DX12View view)
+{
+    auto& frame = Current();
+    frame.commandList->SetGraphicsRootConstantBufferView(static_cast<UINT>(DX12RootParameterIndex::CameraCBV),
+        frame.perFrameCB->GetGPUVirtualAddress() + CameraOffset(view));
+}
+
+bool DX12Frames::BindSystemTexture(ID3D12Device* device, const DX12Resources& resources,
+    const DX12Descriptors& descriptors, AssetHandle<Texture> handle)
+{
+    auto& frame = Current();
+    const auto& fallback = resources.BlackTexture();
+    if (!device || !frame.srvVisibleHeap || !fallback.m_resource ||
+        fallback.m_masterSRVIndex == UINT32_MAX)
+        return false;
+
+    // 解決に失敗した Texture は黒へ置き換え、同じ固定長の System table を使う
+    const auto* texture = resources.GetTexture(handle);
+    const UINT textureIndex = texture ? texture->m_masterSRVIndex : fallback.m_masterSRVIndex;
+    if (textureIndex == UINT32_MAX)
+        return false;
+
+    const UINT increment = descriptors.GetSRVIncrementSize();
+    auto destination = frame.srvVisibleHeap->GetCPUDescriptorHandleForHeapStart();
+    for (UINT slot = 0; slot < DX12_SYSTEM_TEXTURE_COUNT; ++slot)
+    {
+        const UINT sourceIndex = slot == 0 ? textureIndex : fallback.m_masterSRVIndex;
+        device->CopyDescriptorsSimple(1, destination, descriptors.GetSRVHandle(sourceIndex),
+            D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+        destination.ptr += increment;
+    }
+
+    auto gpuHandle = frame.srvVisibleHeap->GetGPUDescriptorHandleForHeapStart();
+    frame.commandList->SetGraphicsRootDescriptorTable(
+        static_cast<UINT>(DX12RootParameterIndex::PerSystemSRV), gpuHandle);
+    return true;
+}
+
 bool DX12Frames::EndDraw(DX12Device& device, DX12Presentation& presentation,
     [[maybe_unused]] const DX12Descriptors& descriptors, bool presentMain,
-    [[maybe_unused]] Editor* editor, [[maybe_unused]] D3D12_GPU_DESCRIPTOR_HANDLE gameSrv)
+    [[maybe_unused]] Editor* editor, [[maybe_unused]] D3D12_GPU_DESCRIPTOR_HANDLE gameSrv,
+    [[maybe_unused]] D3D12_GPU_DESCRIPTOR_HANDLE sceneSrv)
 {
     ID3D12GraphicsCommandList* commandList = m_FrameContexts[m_frameIndex].commandList.Get();
 
 #if HESTIA_EDITOR
-    // SceneColor を ImGui の入力にし、メインが表示中なら BackBuffer に UI を描く
+    // 各ビューの Color を ImGui の入力にし、メインが表示中なら BackBuffer に UI を描く
     if (editor)
     {
         HESTIA_PROFILE_SCOPE(Profiler::Section::EditorUI);
-        presentation.BeginEditorDraw(commandList, descriptors, gameSrv.ptr != 0, presentMain);
-        editor->Render(presentMain ? commandList : nullptr, gameSrv);
+        presentation.BeginEditorDraw(commandList, descriptors, gameSrv.ptr != 0, sceneSrv.ptr != 0, presentMain);
+        editor->Render(presentMain ? commandList : nullptr, gameSrv, sceneSrv);
         if (presentMain)
             presentation.EndEditorDraw(commandList);
     }
@@ -274,6 +329,7 @@ void DX12Frames::Finalize()
         frame.fenceValue = 0;
         frame.visibleSRVCount = 0;
         frame.m_materialBindings.clear();
+        frame.m_uiTextureBindings.clear();
         for (auto& page : frame.drawDataPages)
             page.resource->Unmap(0, nullptr);
         frame.drawDataPages.clear();
@@ -324,8 +380,37 @@ bool DX12Frames::BindMaterial(ID3D12Device* device, const DX12Resources& resourc
         static_cast<UINT>(DX12RootParameterIndex::PerMaterialCBV), data.m_constants);
     frame.commandList->SetGraphicsRootDescriptorTable(
         static_cast<UINT>(DX12RootParameterIndex::PerMaterialSRV), data.m_textures);
+    return true;
+}
+
+bool DX12Frames::BindMainImage(ID3D12Device* device, const DX12Resources& resources,
+    const DX12Descriptors& descriptors, AssetHandle<Texture> handle)
+{
+    auto& frame = Current();
+    const auto* texture = resources.GetTexture(handle);
+    const uint32_t srvIndex = texture ? texture->m_masterSRVIndex : resources.WhiteTexture().m_masterSRVIndex;
+    auto binding = frame.m_uiTextureBindings.find(srvIndex);
+    if (binding == frame.m_uiTextureBindings.end())
+    {
+        // Material 用固定領域の後ろへ、SRV ごとに一度だけ UI descriptor を複製
+        if (frame.m_uiTextureBindings.size() >= DX12_MAX_UI_TEXTURE_COUNT)
+            return false;
+
+        const UINT increment = descriptors.GetSRVIncrementSize();
+        const UINT slot = DX12_SYSTEM_TEXTURE_COUNT + DX12_MAX_MATERIAL_COUNT * MAX_MATERIAL_TEXTURE +
+            static_cast<UINT>(frame.m_uiTextureBindings.size());
+        auto destination = frame.srvVisibleHeap->GetCPUDescriptorHandleForHeapStart();
+        destination.ptr += static_cast<SIZE_T>(increment) * slot;
+        device->CopyDescriptorsSimple(1, destination, descriptors.GetSRVHandle(srvIndex),
+            D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+
+        auto gpuHandle = frame.srvVisibleHeap->GetGPUDescriptorHandleForHeapStart();
+        gpuHandle.ptr += static_cast<UINT64>(increment) * slot;
+        binding = frame.m_uiTextureBindings.emplace(srvIndex, gpuHandle).first;
+    }
+
     frame.commandList->SetGraphicsRootDescriptorTable(
-        static_cast<UINT>(DX12RootParameterIndex::PerSystemSRV), data.m_textures);
+        static_cast<UINT>(DX12RootParameterIndex::UITextureSRV), binding->second);
     return true;
 }
 
@@ -335,7 +420,8 @@ D3D12_GPU_DESCRIPTOR_HANDLE DX12Frames::CopyMaterialTextures(ID3D12Device* devic
     // 前の Draw が読むテーブルを残し、現在の Frame の空き範囲へコピーする。
     auto& frame = Current();
     const UINT increment = descriptors.GetSRVIncrementSize();
-    const UINT offset = increment * frame.visibleSRVCount * MAX_MATERIAL_TEXTURE;
+    const UINT offset = increment * (DX12_SYSTEM_TEXTURE_COUNT +
+        frame.visibleSRVCount * MAX_MATERIAL_TEXTURE);
     auto destination = frame.srvVisibleHeap->GetCPUDescriptorHandleForHeapStart();
     destination.ptr += offset;
 

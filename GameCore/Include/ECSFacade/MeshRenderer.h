@@ -14,6 +14,7 @@
 #define _GAME_MESH_RENDERER_H_
 
 #include "Engine/Include/API/ECSProcess/MeshRendererAPI.h"
+#include "GameCore/Include/API/GameAssets.h"
 
 namespace HestiaGame
 {
@@ -38,16 +39,16 @@ namespace HestiaGame
         /// @brief MeshRenderer 自身の有効設定を更新する。成功時は true。
         bool SetActive(bool active) noexcept { return m_api != nullptr && m_api->SetActive(m_entity, active); }
 
-        /// @brief 設定済みの Mesh を返す。未設定または無効な参照は無効 Handle。
-        Hestia::AssetHandle<Hestia::Mesh> GetMesh() const noexcept
+        /// @brief 設定済みの Mesh を返す。未設定時は空の Facade。
+        Mesh GetMesh() const noexcept
         {
-            return m_api != nullptr ? m_api->GetMesh(m_entity) : Hestia::AssetHandle<Hestia::Mesh>{};
+            return m_api ? Detail::AssetAccess::Resolve<Mesh>(m_api->GetMesh(m_entity)) : Mesh{};
         }
 
-        /// @brief Mesh を設定する。空の Handle で解除する。成功時は true。
-        bool SetMesh(Hestia::AssetHandle<Hestia::Mesh> mesh)
+        /// @brief Mesh を設定する。空の Facade で解除する。
+        bool SetMesh(const Mesh& mesh)
         {
-            return m_api != nullptr && m_api->SetMesh(m_entity, mesh);
+            return m_api && m_api->SetMesh(m_entity, Detail::AssetAccess::Handle(mesh));
         }
 
         /// @brief 空きを含む MaterialSlot 数を返す。無効な参照は 0。
@@ -56,17 +57,16 @@ namespace HestiaGame
             return m_api != nullptr ? m_api->GetMaterialCount(m_entity) : 0;
         }
 
-        /// @brief MaterialSlot の値を返す。未設定・範囲外・無効な参照は無効 Handle。
-        Hestia::AssetHandle<Hestia::Material> GetMaterial(std::size_t index) const noexcept
+        /// @brief MaterialSlot の値を返す。未設定・範囲外は空の Facade。
+        Material GetMaterial(std::size_t index) const noexcept
         {
-            return m_api != nullptr ? m_api->GetMaterial(m_entity, index) : Hestia::AssetHandle<Hestia::Material>{};
+            return m_api ? Detail::AssetAccess::Resolve<Material>(m_api->GetMaterial(m_entity, index)) : Material{};
         }
 
-        /// @brief MaterialSlot を設定する。必要なら Slot を増やし、空の Handle で既存 Slot を解除する。
-        /// @return 成功時は true。解除する Slot が範囲外の場合は false。
-        bool SetMaterial(std::size_t index, Hestia::AssetHandle<Hestia::Material> material)
+        /// @brief MaterialSlot を設定する。空の Facade で既存 Slot を解除する。
+        bool SetMaterial(std::size_t index, const Material& material)
         {
-            return m_api != nullptr && m_api->SetMaterial(m_entity, index, material);
+            return m_api && m_api->SetMaterial(m_entity, index, Detail::AssetAccess::Handle(material));
         }
 
         /// @brief インスタンス色を返す。無効な参照は既定色の白。

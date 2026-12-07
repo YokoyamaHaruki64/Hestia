@@ -13,12 +13,12 @@
 #include "pch.h"
 #include "API/ECSProcess/TransformAPI.h"
 
-#include <algorithm>
 #include <cassert>
 #include <cmath>
 
 #include "ECS/ECSWorld.h"
 #include "Log/Logger.h"
+#include "Transform/EntityHierarchy.h"
 #include "Transform/TransformProcess.h"
 
 namespace Hestia
@@ -358,19 +358,13 @@ namespace Hestia
 
     EntityHandle TransformAPIImpl::GetParent(EntityHandle entity)
     {
-        ECSWorld* world = ResolveForGet(entity);
-        return world != nullptr ? world->GetComponent<TransformHierarchy>(entity)->m_parent :
-            EntityHandle{};
+        return ResolveForGet(entity) != nullptr ? EntityHierarchy::GetParent(entity) : EntityHandle{};
     }
 
     std::vector<EntityHandle> TransformAPIImpl::GetChildren(EntityHandle entity)
     {
-        ECSWorld* world = TransformProcess::Resolve(entity);
-        if (world == nullptr)
-            return {};
-
-        // 破棄予約からフレーム末尾までは階層に残るため、生存中の子だけを返す
-        const auto& children = world->GetComponent<TransformHierarchy>(entity)->m_children;
+        // 破棄予約からリンク解除までは子一覧に残るため、生存中の子だけを返す
+        const auto children = EntityHierarchy::GetChildren(entity);
         std::vector<EntityHandle> result;
         result.reserve(children.size());
         for (const auto child : children)
@@ -383,68 +377,6 @@ namespace Hestia
 
     bool TransformAPIImpl::SetParent(EntityHandle entity, EntityHandle parent, ParentMode mode)
     {
-        // 自身と新しい親の生存状態を確認する。空の親は解除として扱う
-        ECSWorld* world = ResolveForSet(entity);
-        if (world == nullptr)
-            return false;
-
-        if ((mode != ParentMode::KeepWorld && mode != ParentMode::KeepLocal) ||
-            (parent != EntityHandle{} && TransformProcess::Resolve(parent) != world))
-        {
-            Logger::Error("Transform received an invalid parent or ParentMode");
-            return false;
-        }
-
-        // 新しい親から祖先を辿り、自身が見つかれば循環になるため拒否する
-        for (EntityHandle ancestor = parent; ancestor.IsValid();
-            ancestor = world->GetComponent<TransformHierarchy>(ancestor)->m_parent)
-        {
-            if (ancestor == entity)
-            {
-                Logger::Error("Transform parent would form a cycle");
-                return false;
-            }
-        }
-
-        auto& hierarchy = *world->GetComponent<TransformHierarchy>(entity);
-        if (hierarchy.m_parent == parent)
-            return true;
-
-        // KeepWorldでは、付け替える前の階層で維持するTRSを取得する
-        auto& transform = *world->GetComponent<Transform>(entity);
-        Vector3 position;
-        Quaternion rotation;
-        Vector3 scale;
-        if (mode == ParentMode::KeepWorld)
-        {
-            position = GetWorldPosition(entity);
-            rotation = TransformProcess::WorldRotation(*world, entity);
-            scale = TransformProcess::WorldScale(*world, entity);
-        }
-
-        // 確保の失敗で変更が途中に残らないよう、新しい親の子一覧に空きを作る
-        TransformHierarchy* newParent = parent.IsValid() ?
-            world->GetComponent<TransformHierarchy>(parent) : nullptr;
-        if (newParent != nullptr)
-            newParent->m_children.reserve(newParent->m_children.size() + 1);
-
-        // 逆算に失敗したら旧階層を維持できるよう、リンクの変更前にLocalを確定する
-        if (mode == ParentMode::KeepWorld &&
-            !TransformProcess::WriteWorld(*world, parent, transform, hierarchy, position, rotation, scale))
-            return false;
-
-        // 旧親と新親の子一覧を更新し、自身の親Handleも付け替える
-        if (hierarchy.m_parent.IsValid())
-        {
-            auto& children = world->GetComponent<TransformHierarchy>(hierarchy.m_parent)->m_children;
-            children.erase(std::remove(children.begin(), children.end(), entity), children.end());
-        }
-        if (newParent != nullptr)
-            newParent->m_children.push_back(entity);
-        hierarchy.m_parent = parent;
-
-        // 新しい親でWorldを再計算するため、配下のCacheまで無効化する
-        TransformProcess::MarkWorldDirty(*world, transform, hierarchy);
-        return true;
+        return TransformProcess::SetParent(entity, parent, mode);
     }
 }

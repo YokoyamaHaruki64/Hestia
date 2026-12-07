@@ -37,6 +37,9 @@ namespace Hestia
         /// @brief Sceneのファイル索引をEngine内部で参照する。
         AssetDB& GetDatabase() noexcept { return m_assetDB; }
 
+        /// @brief 静的な Scene API が稼働中の Asset 索引を借用する。
+        static const AssetDB* GetActiveDatabase() noexcept { return s_instance ? &s_instance->m_assetDB : nullptr; }
+
         /// @brief 未初期化の AssetSystem を生成する。
         AssetSystem() = default;
 
@@ -64,9 +67,9 @@ namespace Hestia
         template<class T>
         static AssetHandle<T> Load(std::string_view path);
 
-        /// @brief 永続参照から主AssetまたはSubAssetをロードする
+        /// @brief 永続GUIDから型付きAssetをロードする
         template<class T>
-        static AssetHandle<T> Load(const AssetRef& ref);
+        static AssetHandle<T> Load(const AssetGuid& ref);
 
         /// @brief 登録済みMaterialのShader参照とPropertyを保存する
         /// @param handle 保存するMaterial
@@ -74,11 +77,17 @@ namespace Hestia
         /// @return 成功時は確定した相対パス、失敗時はstd::nullopt
         static std::optional<std::string> Save(AssetHandle<Material> handle, std::string_view path = {});
 
+        /// @brief ロード済みの編集可能な Asset を現在のパスへ書き出す
+        /// @return 成功時は相対パス。未登録、未ロード、保存対象外、書き込み失敗は std::nullopt
+        static std::optional<std::string> Save(const AssetGuid& guid);
+
         /// @brief 取得済みのSceneスナップショットを保存する
         /// @param roots 保存するルートの列
         /// @param path Assetルート相対の保存先。空なら自動命名を使う
+        /// @param settings 同じファイルに保存するScene固有の値
         /// @return 成功時は確定した相対パス、失敗時はstd::nullopt
-        static std::optional<std::string> Save(std::span<const SerializedEntity> roots, std::string_view path = {});
+        static std::optional<std::string> Save(std::span<const SerializedEntity> roots, std::string_view path = {},
+            const SceneSettings& settings = {});
 
         /// @brief 取得済みのPrefab階層を保存する
         /// @param root 保存するルートと子孫
@@ -90,7 +99,7 @@ namespace Hestia
 
         /// @brief 保存に使う永続参照を取得する。参照がないAssetは空
         template<class T>
-        static AssetRef GetReference(AssetHandle<T> handle);
+        static AssetGuid GetReference(AssetHandle<T> handle);
 
         /// @brief Handle に対応する Asset を借用する。
         /// @param handle 取得する Asset の Handle。
@@ -117,14 +126,14 @@ namespace Hestia
         std::optional<std::string> SaveFile(const std::string& path, bool replaceExisting, Args&&... args);
 
         template<class T>
-        AssetHandle<T> LoadReference(const AssetRef& ref, const AssetInfo* info);
+        AssetHandle<T> LoadReference(const AssetGuid& ref, const AssetInfo* info);
 
         template<class T>
         AssetHandle<T> RegisterNamed(std::string_view name, std::unique_ptr<T> asset);
 
         template<class T>
         static AssetHandle<T> RegisterFromLoader(
-            const AssetRef& ref, std::unique_ptr<T> asset);
+            const AssetGuid& ref, std::unique_ptr<T> asset);
 
         template<class T>
         AssetLoader<T>& GetLoader();
@@ -139,6 +148,7 @@ namespace Hestia
 
         AssetDB m_assetDB;
         std::tuple<
+            AssetLoader<Mesh>,
             AssetLoader<Prefab>,
             AssetLoader<Texture>,
             AssetLoader<MaterialShader>,

@@ -23,9 +23,9 @@ namespace Hestia
     {
         for (std::size_t index = 0; index < count; ++index)
         {
-            // 非アクティブ・破棄予約済み、描画資源が未設定の行を除く
+            // 描画可能なMeshだけを提出する。Materialの代替は描画パスが決める
             const MeshRenderer& renderer = renderers[index];
-            if (!entities[index].IsActive() || !renderer.m_active || !renderer.m_mesh || renderer.m_materials.empty())
+            if (!entities[index].IsActive() || !renderer.m_active || !renderer.m_mesh)
                 continue;
 
             // Chunkの移動後も記録できるよう、行列とSlot配列は描画キューへコピー

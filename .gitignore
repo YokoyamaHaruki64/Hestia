@@ -1,4 +1,4 @@
-# VisualStudio
+﻿# VisualStudio
 .vs/
 Build/
 /Tools/MetaTool/MetaTool.exe
@@ -39,6 +39,7 @@ Build/
 !/Assets/Shaders/**/*.hlsl
 !/Assets/Shaders/**/*.matsh
 !/Assets/Shaders/**/*.matsh.meta
+/Sandbox/Assets/Models/
 
 # Ignore Reference
 Reference/DX12/

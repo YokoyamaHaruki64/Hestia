@@ -14,7 +14,11 @@
 #include "Editor/Editor.h"
 
 #include <algorithm>
+#include <commctrl.h>
+#include <cstring>
 #include <exception>
+#include <shellapi.h>
+#include <span>
 #include <utility>
 
 #include "imgui.h"
@@ -22,16 +26,94 @@
 #include "backends/imgui_impl_dx12.h"
 #include "backends/imgui_impl_win32.h"
 #include "implot.h"
+#include "Editor/Command/EntityHierarchyCommands.h"
+#include "Editor/Panel/AssetReferenceField.h"
+#include "Application/Include/ApplicationAPI.h"
+#include "API/EngineAPI.h"
+#include "Asset/AssetDB.h"
+#include "Asset/AssetSystem.h"
+#include "Asset/ModelImporter.h"
+#include "DirectXTex/DirectXTex.h"
 #include "ECS/ECSSystem.h"
 #include "Input/InputSystem.h"
 #include "Log/Logger.h"
+#include "Scene/SceneSystem.h"
 #include "Utility/Include/StringUtils.h"
+#include "Utility/Include/WinFileSystem.h"
+
+#pragma comment(lib, "Comctl32.lib")
+#pragma comment(linker, "\"/manifestdependency:type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'\"")
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(
     HWND window, UINT message, WPARAM wParam, LPARAM lParam);
 
 namespace Hestia
 {
+    namespace
+    {
+        constexpr const wchar_t* SCENE_EXTENSIONS[] = { L"scene" };
+        constexpr const wchar_t* MODEL_EXTENSIONS[] = { L"fbx", L"obj", L"gltf", L"glb" };
+
+        struct WindowTransition
+        {
+            std::optional<EditorWindowKind> m_from;
+            std::optional<EditorWindowKind> m_to;
+            EditorWindowState m_sourceState;
+        };
+
+        constexpr auto ANY_WINDOW = std::nullopt;
+        constexpr WindowTransition WINDOW_TRANSITIONS[] = {
+            { ANY_WINDOW, EditorWindowKind::Inspector, EditorWindowState::SemiSelect },
+            { ANY_WINDOW, ANY_WINDOW, EditorWindowState::None },
+        };
+
+        int ConfirmUnsavedChanges(HWND parent, const wchar_t* title, const wchar_t* question)
+        {
+            // 保存・破棄・中止をボタン名で示し、既定は Cancel にする
+            const TASKDIALOG_BUTTON buttons[] = {
+                { IDYES, L"Save" },
+                { IDNO, L"Don't Save" },
+                { IDCANCEL, L"Cancel" },
+            };
+            TASKDIALOGCONFIG dialog{};
+            dialog.cbSize = sizeof(dialog);
+            dialog.hwndParent = parent;
+            dialog.pszWindowTitle = title;
+            dialog.pszMainInstruction = question;
+            dialog.pszMainIcon = TD_WARNING_ICON;
+            dialog.cButtons = ARRAYSIZE(buttons);
+            dialog.pButtons = buttons;
+            dialog.nDefaultButton = IDCANCEL;
+
+            int answer = IDCANCEL;
+            if (FAILED(TaskDialogIndirect(&dialog, &answer, nullptr, nullptr)))
+            {
+                Logger::Error("Could not show the unsaved changes dialog");
+                return IDCANCEL;
+            }
+            return answer;
+        }
+
+        std::string SelectAssetFile(WinFileSystem::DialogMode mode, const std::filesystem::path& root,
+            std::span<const wchar_t* const> extensions)
+        {
+            std::filesystem::path selected;
+            if (!WinFileSystem::ShowDialog(mode, root, extensions, selected))
+                return {};
+
+            // 選択されたファイルを Asset ルート相対のパスに変換する
+            std::error_code error;
+            const auto relative = std::filesystem::relative(selected, root, error);
+            if (error || relative.empty() || relative.has_root_path() || *relative.begin() == L"..")
+            {
+                Logger::Warning("Choose a file inside the Asset root");
+                return {};
+            }
+
+            return PathToUtf8(relative);
+        }
+    }
+
     bool Editor::Initialize(HWND window, ID3D12Device* device, ID3D12CommandQueue* queue,
         DXGI_FORMAT format, int framesInFlight)
     {
@@ -46,8 +128,9 @@ namespace Hestia
             return false;
         }
         m_srvStride = device->GetDescriptorHandleIncrementSize(heapDesc.Type);
-        // ヒープの先頭は GameWindow の SRV に予約する
-        m_srvUsed.front() = true;
+        // ヒープの先頭は Game と Scene の各 SRV に予約する
+        m_srvUsed[static_cast<std::size_t>(DX12View::Game)] = true;
+        m_srvUsed[static_cast<std::size_t>(DX12View::Scene)] = true;
 
         // メインの HWND に Win32 バックエンドを結び、外部ウィンドウの管理も委ねる
         IMGUI_CHECKVERSION();
@@ -80,7 +163,38 @@ namespace Hestia
             Finalize();
             return false;
         }
-        m_visibleSeries.fill(true);
+        m_window = window;
+        DragAcceptFiles(m_window, TRUE);
+        return true;
+    }
+
+    bool Editor::LoadAssetBrowserIcons(const std::filesystem::path& path)
+    {
+        // SDK 側の PNG を起動時に読み込み、アトラスの差し替えを反映する
+        DirectX::ScratchImage decoded;
+        if (FAILED(DirectX::LoadFromWICFile(path.c_str(),
+            DirectX::WIC_FLAGS_FORCE_RGB | DirectX::WIC_FLAGS_IGNORE_SRGB, nullptr, decoded)))
+        {
+            Logger::Error("Could not decode Asset Browser icons: " + PathToUtf8(path));
+            return false;
+        }
+
+        // RGBA の画素を ImGui に登録し、最初の描画時の転送と SRV 割り当てを既存バックエンドに任せる
+        constexpr int width = AssetBrowser::ICON_CELL_SIZE * AssetBrowser::ICON_COLUMNS;
+        constexpr int height = AssetBrowser::ICON_CELL_SIZE * AssetBrowser::ICON_ROWS;
+        const auto* image = decoded.GetImage(0, 0, 0);
+        if (!image || image->width != width || image->height != height ||
+            image->format != DXGI_FORMAT_R8G8B8A8_UNORM)
+        {
+            Logger::Error("Asset Browser icon atlas must match the RGBA8 icon grid: " + PathToUtf8(path));
+            return false;
+        }
+        m_assetBrowserIcons.Create(ImTextureFormat_RGBA32, width, height);
+        m_assetBrowserIcons.UseColors = true;
+        const std::size_t pitch = m_assetBrowserIcons.GetPitch();
+        for (int row = 0; row < height; ++row)
+            std::memcpy(m_assetBrowserIcons.GetPixelsAt(0, row), image->pixels + row * image->rowPitch, pitch);
+        ImGui::RegisterUserTexture(&m_assetBrowserIcons);
         return true;
     }
 
@@ -99,9 +213,195 @@ namespace Hestia
         ImGui::GetIO().IniFilename = m_layoutPath.c_str();
     }
 
+    void Editor::RegisterFileMenu(const ApplicationAPI& application, AssetDB& database, const AssetGuid& playSourceSceneGuid)
+    {
+        // 登録先のWindowはEditorの破棄前にコールバックを解放する
+        m_fileMenuDatabase = &database;
+        m_playSourceSceneGuid = &playSourceSceneGuid;
+
+        // Scene の読み込みと保存は、メニューからフレーム末尾の処理を予約する
+        const bool openRegistered = application.RegisterMenuItem("File/OpenScene...", [](void* context)
+        {
+            const auto editor = static_cast<Editor*>(context);
+            if (!editor->CanEditScene())
+                return;
+            const auto path = SelectAssetFile(WinFileSystem::DialogMode::OpenFile,
+                editor->m_fileMenuDatabase->SourcePath("."), SCENE_EXTENSIONS);
+            if (!path.empty())
+                editor->OpenScene(path);
+        }, this);
+        const bool saveRegistered = application.RegisterMenuItem("File/Save", [](void* context)
+        {
+            static_cast<Editor*>(context)->Save();
+        }, this);
+        const bool saveAsRegistered = application.RegisterMenuItem("File/Save Scene As...", [](void* context)
+        {
+            const auto editor = static_cast<Editor*>(context);
+            editor->SaveSceneAs();
+        }, this);
+        if (!openRegistered || !saveRegistered || !saveAsRegistered)
+            Logger::Warning("Could not register Scene menu items");
+
+        const bool importRegistered = application.RegisterMenuItem("File/Import Model...", [](void* context)
+        {
+            const auto editor = static_cast<Editor*>(context);
+            if (!editor->CanEditScene())
+                return;
+            auto& database = *editor->m_fileMenuDatabase;
+            const auto path = SelectAssetFile(WinFileSystem::DialogMode::OpenFile,
+                database.SourcePath("."), MODEL_EXTENSIONS);
+            if (!path.empty())
+                ModelImporter::Import(database.SourcePath(path), database);
+        }, this);
+        if (!importRegistered)
+            Logger::Warning("Could not register Import Model menu item");
+    }
+
+    bool Editor::CanEditScene() const noexcept
+    {
+        return m_state == EditorState::Edit && !m_building && m_scriptRuntime;
+    }
+
+    void Editor::Save()
+    {
+        if (CanEditScene())
+            m_saveRequest = SaveMode::Current;
+    }
+
+    void Editor::SaveSceneAs()
+    {
+        if (m_scriptRuntime && !m_building && m_state != EditorState::Play)
+            m_saveRequest = SaveMode::As;
+    }
+
+    bool Editor::SaveScene()
+    {
+        return SaveScene(false);
+    }
+
+    bool Editor::SaveScene(bool saveAs)
+    {
+        if (!m_scriptRuntime || m_building || m_state == EditorState::Play)
+            return false;
+
+        // 通常保存は現行 Scene を使い、初回と別名保存だけでパスを選ぶ
+        const auto current = SceneSystem::GetCurrentScenePath();
+        const bool choosePath = saveAs || current.empty();
+        const auto path = choosePath
+            ? SelectAssetFile(WinFileSystem::DialogMode::SaveFile, m_fileMenuDatabase->SourcePath("."), SCENE_EXTENSIONS)
+            : std::string{};
+        if (choosePath && path.empty())
+            return false;
+
+        // Pause中は実行結果の保存でStopの復元元を上書きしない
+        const auto* target = choosePath ? m_fileMenuDatabase->FindByPath(path) : nullptr;
+        if (m_state == EditorState::Pause && target && target->m_guid == *m_playSourceSceneGuid)
+        {
+            Logger::Warning("Choose a different file to save the paused Scene: " + path);
+            return false;
+        }
+
+        const bool updatesCurrent = !saveAs || (target && m_fileMenuDatabase->FindByPath(current) == target);
+        if (!SceneSystem::SaveScene(path) || !SceneSystem::SerializeScene())
+        {
+            SetActionMessage("Scene save failed. See Engine log.");
+            return false;
+        }
+        if (updatesCurrent)
+            m_sceneDirty = false;
+        return true;
+    }
+
+    bool Editor::SaveAsset()
+    {
+        // 成功した書き出しだけを外し、残りの Asset も続けて保存する
+        std::erase_if(m_unsavedAssets, [](const AssetGuid& guid) { return AssetSystem::Save(guid).has_value(); });
+        if (!m_unsavedAssets.empty())
+        {
+            SetActionMessage("Asset save failed. See Engine log.");
+            return false;
+        }
+        return true;
+    }
+
+    bool Editor::ProcessSaveRequest()
+    {
+        const auto request = std::exchange(m_saveRequest, std::nullopt);
+        if (!request)
+            return true;
+        if (!SaveScene(*request == SaveMode::As) || !SaveAsset())
+            return false;
+        SetActionMessage({});
+        return true;
+    }
+
+    void Editor::OpenScene(std::string_view path)
+    {
+        if (CanEditScene())
+            m_sceneToOpen = path;
+    }
+
+    void Editor::OpenMaterial(AssetGuid guid)
+    {
+        m_materialEditor.RequestOpen(guid);
+    }
+
+    bool Editor::ProcessFileActions(const ApplicationAPI& application)
+    {
+        // 終了を優先し、拒否や書き込み失敗では同フレームの遷移も見送る
+        const auto open = std::exchange(m_sceneToOpen, {});
+        const bool close = std::exchange(m_closeRequested, false);
+        if (!ProcessSaveRequest())
+            return false;
+        if (close)
+        {
+            if (m_sceneDirty || !m_unsavedAssets.empty())
+            {
+                const auto answer = ConfirmUnsavedChanges(m_window, L"Unsaved Changes",
+                    L"Save changes before closing the Editor?");
+                if (answer == IDCANCEL)
+                    return false;
+                if (answer == IDYES)
+                {
+                    Save();
+                    if (!m_saveRequest || !ProcessSaveRequest())
+                        return false;
+                }
+            }
+            application.RequestQuit();
+            return false;
+        }
+        if (open.empty() || !CanEditScene())
+            return true;
+
+        if (m_sceneDirty)
+        {
+            const auto answer = ConfirmUnsavedChanges(m_window, L"Unsaved Scene",
+                L"Save changes to the current Scene before opening another?");
+            if (answer == IDCANCEL || (answer == IDYES && !SaveScene()))
+                return false;
+        }
+        return SceneSystem::LoadScene(open);
+    }
+
     void Editor::Finalize()
     {
+        if (m_window)
+            DragAcceptFiles(std::exchange(m_window, nullptr), FALSE);
         ResetWorld();
+        m_hierarchyClipboard.clear();
+        m_activeWindow = nullptr;
+        m_semiSelectedWindow = nullptr;
+        m_assetBrowser = {};
+        m_materialEditor = {};
+        m_unsavedAssets.clear();
+        m_saveRequest.reset();
+        m_sceneToOpen.clear();
+        m_closeRequested = false;
+        m_hierarchy = {};
+        m_inspector = {};
+        m_performance = {};
+        m_defaultDockPlaced = false;
         if (!m_imgui)
             return;
 
@@ -109,6 +409,11 @@ namespace Hestia
         const auto& io = ImGui::GetIO();
         if (io.BackendRendererUserData)
             ImGui_ImplDX12_Shutdown();
+        if (m_assetBrowserIcons.RefCount != 0)
+        {
+            ImGui::UnregisterUserTexture(&m_assetBrowserIcons);
+            m_assetBrowserIcons.DestroyPixels();
+        }
         if (io.BackendPlatformUserData)
             ImGui_ImplWin32_Shutdown();
         ImPlot::DestroyContext(m_implot);
@@ -120,18 +425,51 @@ namespace Hestia
         m_srvHeap.Reset();
         m_srvUsed.fill(false);
         m_gameWindow = {};
+        m_sceneWindow = {};
     }
 
-    LRESULT Editor::ProcessMessage(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
+    WindowMessageResult Editor::ProcessMessage(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
     {
-        return m_imgui ? ImGui_ImplWin32_WndProcHandler(window, message, wParam, lParam) : 0;
+        if (message == WM_CLOSE && window == m_window)
+        {
+            m_closeRequested = true;
+            return { true, 0 };
+        }
+        if (message == WM_DROPFILES && window == m_window)
+        {
+            // プラットフォームウィンドウへは登録せず、メイン HWND のクライアント座標だけを受け取る
+            auto drop = reinterpret_cast<HDROP>(wParam);
+            POINT point{};
+            if (m_fileMenuDatabase && CanEditScene() && DragQueryPoint(drop, &point) && ClientToScreen(window, &point))
+            {
+                std::vector<std::filesystem::path> paths;
+                const auto count = DragQueryFileW(drop, UINT_MAX, nullptr, 0);
+                paths.reserve(count);
+                for (UINT i = 0; i < count; ++i)
+                {
+                    const auto size = DragQueryFileW(drop, i, nullptr, 0);
+                    std::wstring path(size + 1, L'\0');
+                    path.resize(DragQueryFileW(drop, i, path.data(), size + 1));
+                    if (!path.empty())
+                        paths.emplace_back(std::move(path));
+                }
+                if (!paths.empty())
+                    m_assetBrowser.AcceptExplorerDrop({ static_cast<float>(point.x), static_cast<float>(point.y) },
+                        std::move(paths), *m_fileMenuDatabase, m_commands);
+            }
+            DragFinish(drop);
+            return { true, 0 };
+        }
+
+        const auto result = m_imgui ? ImGui_ImplWin32_WndProcHandler(window, message, wParam, lParam) : 0;
+        return { result != 0, result };
     }
 
-    D3D12_GPU_DESCRIPTOR_HANDLE Editor::SetGameTexture(ID3D12Device* device, ID3D12Resource* sceneColor)
+    D3D12_GPU_DESCRIPTOR_HANDLE Editor::SetViewTexture(ID3D12Device* device, DX12View kind, ID3D12Resource* color)
     {
-        // 合成済みの SceneColor は、ImGui のブレンドでも不透明なゲーム映像として表示する
+        // 描画済み Color は ImGui 上で不透明な映像として表示する
         D3D12_SHADER_RESOURCE_VIEW_DESC view{};
-        view.Format = sceneColor->GetDesc().Format;
+        view.Format = color->GetDesc().Format;
         view.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
         view.Shader4ComponentMapping = D3D12_ENCODE_SHADER_4_COMPONENT_MAPPING(
             D3D12_SHADER_COMPONENT_MAPPING_FROM_MEMORY_COMPONENT_0,
@@ -139,11 +477,17 @@ namespace Hestia
             D3D12_SHADER_COMPONENT_MAPPING_FROM_MEMORY_COMPONENT_2,
             D3D12_SHADER_COMPONENT_MAPPING_FORCE_VALUE_1);
         view.Texture2D.MipLevels = 1;
-        device->CreateShaderResourceView(sceneColor, &view, m_srvHeap->GetCPUDescriptorHandleForHeapStart());
-        return m_srvHeap->GetGPUDescriptorHandleForHeapStart();
+        const auto offset = static_cast<SIZE_T>(kind) * m_srvStride;
+        auto cpu = m_srvHeap->GetCPUDescriptorHandleForHeapStart();
+        auto gpu = m_srvHeap->GetGPUDescriptorHandleForHeapStart();
+        cpu.ptr += offset;
+        gpu.ptr += offset;
+        device->CreateShaderResourceView(color, &view, cpu);
+        return gpu;
     }
 
-    void Editor::Render(ID3D12GraphicsCommandList* commandList, D3D12_GPU_DESCRIPTOR_HANDLE gameSrv)
+    void Editor::Render(ID3D12GraphicsCommandList* commandList, D3D12_GPU_DESCRIPTOR_HANDLE gameSrv,
+        D3D12_GPU_DESCRIPTOR_HANDLE sceneSrv)
     {
         // 主画面と切り離し先の DrawData を作る。グラフは確定済みのフレームを参照する
         ImGui_ImplDX12_NewFrame();
@@ -151,21 +495,44 @@ namespace Hestia
         ImGui::NewFrame();
         DrawToolbar();
         const auto dockSpace = ImGui::DockSpaceOverViewport(0, nullptr, ImGuiDockNodeFlags_PassthruCentralNode);
-        ImGui::SetNextWindowDockID(dockSpace, ImGuiCond_FirstUseEver);
+        auto gameDock = dockSpace;
+        ImGuiID browserDock = 0;
+        if (!std::exchange(m_defaultDockPlaced, true))
+        {
+            // 初回だけ Game 領域を下に分割し、保存済みのドック設定は引き継ぐ
+            const auto* dock = ImGui::DockBuilderGetCentralNode(dockSpace);
+            if (dock && !dock->IsSplitNode() &&
+                !ImGui::FindWindowSettingsByID(ImHashStr(AssetBrowser::WINDOW_NAME)))
+                ImGui::DockBuilderSplitNode(dock->ID, ImGuiDir_Down, 0.28f, &browserDock, &gameDock);
+        }
+        ImGui::SetNextWindowDockID(gameDock, ImGuiCond_FirstUseEver);
         m_gameWindow.Draw(gameSrv.ptr);
+        ImGui::SetNextWindowDockID(gameDock, ImGuiCond_FirstUseEver);
+        m_sceneWindow.Draw(sceneSrv.ptr);
+        if (m_fileMenuDatabase)
+        {
+            if (browserDock)
+                ImGui::SetNextWindowDockID(browserDock, ImGuiCond_FirstUseEver);
+            m_assetBrowser.Draw(*this, *m_fileMenuDatabase, m_commands, CanEditScene(), m_assetBrowserIcons.GetTexRef());
+        }
 
-        // 前フレームに破棄された Entity の選択を解除してから、Hierarchy の入力を描画へ反映する
-        if (m_selectedEntity.IsValid() && ECSSystem::GetLiveEntitySlot(m_selectedEntity) == nullptr)
-            m_selectedEntity = {};
+        // Hierarchy の入力を確定してから Inspector に対象を渡す
         const bool editing = !m_building && m_scriptRuntime != nullptr;
-        m_hierarchy.Draw(m_selectedEntity, m_commands, editing);
-        m_inspector.Draw(m_selectedEntity, m_commands, m_scriptAPI, m_scriptRuntime, editing);
-        ShowPerformanceWindow();
+        const bool sceneEditing = CanEditScene();
+        m_hierarchy.Draw(*this, m_commands, editing, sceneEditing);
+        m_inspector.Draw(*this, m_hierarchy.GetSelection(), m_commands, m_scriptAPI, m_scriptRuntime, editing, sceneEditing);
+        m_performance.Draw();
+        if (m_fileMenuDatabase)
+            m_materialEditor.Draw(*m_fileMenuDatabase, m_commands, CanEditScene());
+        m_settingsWindow.Draw(*this, m_commands, CanEditScene());
+        UpdateWindowFocus();
+        CheckShortcutKey();
         ImGui::Render();
 
         // メッセージ配送とゲームの更新に、今フレームの入力所有を引き継ぐ
         const auto& io = ImGui::GetIO();
-        InputSystem::SetEditorCapture(io.WantCaptureMouse, io.WantCaptureKeyboard);
+        const bool sceneInput = m_sceneWindow.HasCameraInput();
+        InputSystem::SetEditorCapture(io.WantCaptureMouse || sceneInput, io.WantCaptureKeyboard || sceneInput);
 
         // メインが最小化されていても、外部 Viewport 用の DrawData は上で構築する
         if (!commandList)
@@ -207,13 +574,16 @@ namespace Hestia
             ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse |
             ImGuiWindowFlags_NoBringToFrontOnFocus))
         {
-            // Compile は左、再生ボタンは同じ幅で中央に並べる
+            // CompileとSettingsは左、再生ボタンは同じ幅で中央に並べる
             const bool editing = m_state == EditorState::Edit;
             const bool paused = m_state == EditorState::Pause;
             ImGui::BeginDisabled(!editing || m_building);
             if (ImGui::Button("Compile"))
                 RequestAction(EditorAction::Compile);
             ImGui::EndDisabled();
+            ImGui::SameLine();
+            if (ImGui::Button("Settings"))
+                m_settingsWindow.Toggle();
             ImGui::SameLine();
             const float groupWidth = buttonSize * 3.0f + style.ItemSpacing.x * 2.0f;
             ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), (ImGui::GetWindowWidth() - groupWidth) * 0.5f));
@@ -300,8 +670,19 @@ namespace Hestia
 
     bool Editor::IsGameDisplayed(bool presentMain) const
     {
+        return IsViewportDisplayed(m_gameWindow.GetViewportId(), presentMain);
+    }
+
+    const SceneViewRequest* Editor::GetSceneView(bool presentMain) const
+    {
+        const auto& request = m_sceneWindow.GetRequest();
+        return request && IsViewportDisplayed(request->m_viewportId, presentMain) ? &*request : nullptr;
+    }
+
+    bool Editor::IsViewportDisplayed(unsigned int viewportId, bool presentMain) const
+    {
         // 切り離しと再ドックで Viewport の寿命が変わるため、ID で引き直す
-        const auto* viewport = ImGui::FindViewportByID(m_gameWindow.GetViewportId());
+        const auto* viewport = ImGui::FindViewportByID(viewportId);
         if (!viewport)
             return false;
         if (viewport == ImGui::GetMainViewport())
@@ -313,7 +694,32 @@ namespace Hestia
 
     void Editor::ApplyPendingCommands()
     {
-        m_commands.ApplyPending();
+        // Win32 の確認は ImGui の描画を終えてから出し、同意を得た操作だけ予約する
+        if (auto request = m_assetBrowser.TakeDeleteRequest(); request && CanEditScene())
+        {
+            auto message = L"Move this item to the Recycle Bin?\n\n" + PathFromUtf8(request->m_path).wstring();
+            if (request->m_folder)
+                message += L"\n\nAll files and folders inside will also be moved.";
+            if (MessageBoxW(m_window, message.c_str(), L"Delete Asset", MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES)
+                m_commands.Enqueue(std::move(request->m_command), "Delete Asset");
+        }
+        const auto revision = m_fileMenuDatabase ? m_fileMenuDatabase->GetRevision() : 0;
+        m_commands.ApplyPending([this](AssetGuid guid)
+        {
+            if (guid)
+                MarkAssetDirty(guid);
+            else if (CanEditScene())
+                MarkSceneDirty();
+        });
+
+        // 削除コマンドが登録を外した項目は、編集済み Asset の集合からも外す
+        if (m_fileMenuDatabase && m_fileMenuDatabase->GetRevision() != revision)
+        {
+            std::erase_if(m_unsavedAssets, [this](const AssetGuid& guid)
+            {
+                return m_fileMenuDatabase->FindByGuid(guid) == nullptr;
+            });
+        }
     }
 
     void Editor::BindScriptRuntime(const GameRuntimeAPI* api, void* runtime)
@@ -326,95 +732,133 @@ namespace Hestia
 
     void Editor::ResetWorld()
     {
-        m_selectedEntity = {};
+        m_sceneDirty = false;
+        m_hierarchy.Reset();
+        m_assetBrowser.ResetSelection();
         m_inspector.Reset();
         m_commands.Reset();
     }
 
     void Editor::EnqueueCommand(std::unique_ptr<IEditorCommand> command, std::string name)
     {
-        m_commands.Enqueue(std::move(command), std::move(name));
+        m_commands.EnqueueSceneEdit(std::move(command), std::move(name));
     }
 
-    void Editor::ShowPerformanceWindow()
+    void Editor::CreateHierarchyEntity(EntityHandle parent, EditorEntityKind kind)
     {
-        // 設計書の系列順と配色を、チェックボックスと線の両方で使う
-        static constexpr struct { const char* m_name; ImU32 m_color; } series[] =
+        auto select = [this](EntityHandle created) { m_hierarchy.SelectCreated(created); };
+        const auto commandName = kind == EditorEntityKind::Canvas ? "Create Canvas" :
+            kind == EditorEntityKind::UIImage ? "Create UI Image" :
+            kind == EditorEntityKind::UI ? "Create UI" : "Create Entity";
+        EnqueueCommand(std::make_unique<CreateEntityCmd>(parent, m_commands, select, kind), commandName);
+    }
+
+    void Editor::DuplicateHierarchy(EntityHandle entity)
+    {
+        auto select = [this](EntityHandle created) { m_hierarchy.SelectCreated(created); };
+        EnqueueCommand(std::make_unique<DuplicateEntitiesCmd>(std::vector{ entity }, m_commands,
+            *m_scriptAPI, m_scriptRuntime, select), "Duplicate Entity");
+    }
+
+    void Editor::CopyHierarchy(EntityHandle entity)
+    {
+        if (!entity.IsValid())
+            return;
+        if (auto data = SceneSystem::CaptureEntityHierarchies(std::span{ &entity, 1 }))
+            m_hierarchyClipboard = std::move(*data);
+    }
+
+    void Editor::PasteHierarchy(EntityHandle parent)
+    {
+        if (m_hierarchyClipboard.empty())
+            return;
+
+        // 実行待ちの間に Clipboard が更新されても、この貼り付けの内容を保持する
+        auto select = [this](EntityHandle created) { m_hierarchy.SelectCreated(created); };
+        EnqueueCommand(std::make_unique<PasteEntitiesCmd>(m_hierarchyClipboard, parent, m_commands,
+            *m_scriptAPI, m_scriptRuntime, select), "Paste Entities");
+    }
+
+    void Editor::DeleteHierarchy(EntityHandle entity)
+    {
+        if (entity.IsValid())
+            EnqueueCommand(std::make_unique<DeleteEntitiesCmd>(std::vector{ entity }, m_commands,
+                *m_scriptAPI, m_scriptRuntime), "Delete Entity");
+    }
+
+    void Editor::CheckShortcutKey()
+    {
+        constexpr auto route = ImGuiInputFlags_RouteGlobal;
+        if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_S, route))
+            SaveSceneAs();
+        if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_S, route))
+            Save();
+
+        // 入力欄の書きかけの文字は、その欄自身の履歴で戻す
+        if (m_building || !m_scriptRuntime || ImGui::GetIO().WantTextInput)
+            return;
+        if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_Z, route))
+            m_commands.RequestUndo();
+        const bool redo = ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_Y, route);
+        if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_Z, route) || redo)
+            m_commands.RequestRedo();
+
+        if (!CanEditScene() || ImGui::IsAnyItemActive())
+            return;
+
+        // 階層と Asset Browser は同じ Delete キーをアクティブなパネルへ配送する
+        if (m_activeWindow == &m_hierarchy)
         {
-            { "Fixed Update",   IM_COL32(218, 128, 177, 255) },
-            { "ECS",            IM_COL32(86, 180, 233, 255) },
-            { "Script",         IM_COL32(245, 158, 66, 255) },
-            { "Draw CPU",       IM_COL32(82, 200, 142, 255) },
-            { "Editor UI",      IM_COL32(183, 160, 245, 255) },
-            { "GPU Wait",       IM_COL32(255, 107, 107, 255) },
-            { "Frame End",      IM_COL32(232, 222, 104, 255) },
-        };
-        static_assert(std::size(series) == Profiler::SECTION_COUNT);
-
-        const auto position = ImGui::GetMainViewport()->WorkPos;
-        ImGui::SetNextWindowPos(ImVec2(position.x + 24.0f, position.y + 24.0f), ImGuiCond_FirstUseEver);
-        ImGui::SetNextWindowSize(ImVec2(420.0f, 330.0f), ImGuiCond_FirstUseEver);
-        if (ImGui::Begin("Performance"))
-        {
-            // 最新の確定フレームから、FPS と FrameTime を同じ値で表示する
-            const auto count = Profiler::GetFrameCount();
-            const float frameTime = count > 0 ? Profiler::GetFrame(count - 1).m_frameTimeMilliseconds : 0.0f;
-            if (frameTime > 0.0f)
-                ImGui::Text("FPS: %.1f   FrameTime: %.2f ms", 1000.0f / frameTime, frameTime);
-            else
-                ImGui::TextUnformatted("FPS: --   FrameTime: -- ms");
-
-            if (ImGui::BeginTable("##ProfilerSeries", 2))
-            {
-                for (std::size_t index = 0; index < std::size(series); ++index)
-                {
-                    ImGui::TableNextColumn();
-                    ImGui::PushStyleColor(ImGuiCol_Text, series[index].m_color);
-                    ImGui::Checkbox(series[index].m_name, &m_visibleSeries[index]);
-                    ImGui::PopStyleColor();
-                }
-                ImGui::EndTable();
-            }
-
-            // 履歴から同じフレーム番号を引き、各区間を同じゼロ基準の軸に描く
-            if (count > 0 && ImPlot::BeginPlot("##Profiler", ImVec2(-1.0f, -1.0f),
-                ImPlotFlags_NoLegend | ImPlotFlags_NoMouseText | ImPlotFlags_NoInputs))
-            {
-                float peak = 1.0f;
-                for (std::size_t frame = 0; frame < count; ++frame)
-                {
-                    const auto& sample = Profiler::GetFrame(frame);
-                    for (std::size_t index = 0; index < std::size(series); ++index)
-                    {
-                        if (m_visibleSeries[index])
-                            peak = std::max(peak, sample.m_milliseconds[index]);
-                    }
-                }
-                const auto first = Profiler::GetFrame(0).m_number;
-                const auto end = first + Profiler::HISTORY_SIZE - 1;
-                ImPlot::SetupAxes("Frame", "ms");
-                ImPlot::SetupAxisLimits(ImAxis_X1, static_cast<double>(first), static_cast<double>(end), ImPlotCond_Always);
-                ImPlot::SetupAxisLimits(ImAxis_Y1, 0, peak * 1.1f, ImPlotCond_Always);
-
-                for (std::size_t index = 0; index < std::size(series); ++index)
-                {
-                    if (!m_visibleSeries[index])
-                        continue;
-
-                    ImPlotSpec spec;
-                    spec.LineColor = ImGui::ColorConvertU32ToFloat4(series[index].m_color);
-                    spec.LineWeight = 2.0f;
-                    ImPlot::PlotLineG(series[index].m_name, [](int frame, void* context)
-                    {
-                        const auto seriesIndex = *static_cast<const std::size_t*>(context);
-                        const auto& sample = Profiler::GetFrame(static_cast<std::size_t>(frame));
-                        return ImPlotPoint(static_cast<double>(sample.m_number), sample.m_milliseconds[seriesIndex]);
-                    }, &index, static_cast<int>(count), spec);
-                }
-                ImPlot::EndPlot();
-            }
+            const auto entity = m_hierarchy.GetSelection();
+            if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_C, route))
+                CopyHierarchy(entity);
+            if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_V, route))
+                PasteHierarchy(entity);
+            if (ImGui::IsKeyPressed(ImGuiKey_Delete, false))
+                DeleteHierarchy(entity);
+            return;
         }
-        ImGui::End();
+        if (m_activeWindow != &m_assetBrowser || !m_fileMenuDatabase)
+            return;
+        if (ImGui::IsKeyPressed(ImGuiKey_F2, false))
+            m_assetBrowser.RenameSelection();
+        if (ImGui::IsKeyPressed(ImGuiKey_Delete, false))
+            m_assetBrowser.DeleteSelection(*m_fileMenuDatabase);
+    }
+
+    void Editor::UpdateWindowFocus()
+    {
+        // Asset タイルの押下からドロップ確定までは、Inspector の Entity 選択を維持する
+        const auto* payload = ImGui::GetDragDropPayload();
+        if (m_assetBrowser.IsHoldingAssetTile() || (payload && payload->IsDataType(ASSET_PAYLOAD)))
+            return;
+
+        // 同じパネルの子領域へ移った場合は、対象と準選択をそのまま使う
+        EditorWindow* windows[] = { &m_gameWindow, &m_sceneWindow, &m_hierarchy, &m_inspector, &m_assetBrowser, &m_performance,
+            &m_materialEditor, &m_settingsWindow };
+        const auto found = std::ranges::find_if(windows, &EditorWindow::HasFocus);
+        auto* next = found != std::end(windows) ? *found : nullptr;
+        if (next == m_activeWindow)
+            return;
+
+        // Inspector から準選択中のパネルに戻るときは、その対象を保ったまま Select に戻す
+        auto* previousSemi = std::exchange(m_semiSelectedWindow, nullptr);
+        if (previousSemi && previousSemi != next)
+            previousSemi->SetState(EditorWindowState::None);
+        if (m_activeWindow)
+        {
+            const auto rule = std::ranges::find_if(WINDOW_TRANSITIONS, [&](const auto& entry)
+            {
+                return (!entry.m_from || entry.m_from == m_activeWindow->m_kind) &&
+                    (!entry.m_to || (next && entry.m_to == next->m_kind));
+            });
+            m_activeWindow->SetState(rule->m_sourceState);
+            if (rule->m_sourceState == EditorWindowState::SemiSelect)
+                m_semiSelectedWindow = m_activeWindow;
+        }
+        if (next)
+            next->SetState(EditorWindowState::Select);
+        m_activeWindow = next;
     }
 
     void Editor::AllocateSrv(ImGui_ImplDX12_InitInfo* info, D3D12_CPU_DESCRIPTOR_HANDLE* cpu,

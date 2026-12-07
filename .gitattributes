@@ -3,3 +3,4 @@
 *.md -whitespace
 *.yml -whitespace
 *.yaml -whitespace
+BuiltinAssets/**/*.png filter=lfs diff=lfs merge=lfs -text

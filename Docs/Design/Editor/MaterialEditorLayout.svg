@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="425" viewBox="0 0 760 425" role="img" aria-labelledby="title desc">
+  <title id="title">Hestia MaterialEditor のレイアウト案</title>
+  <desc id="desc">対象 Material は上部の参照欄へのドロップで切り替える。区切り線の下に Material 名の表示、Shader のドロップ欄、Shader の宣言順に並ぶ Property を置く。Texture はその行へドロップする。</desc>
+  <defs>
+    <style>
+      text { font-family: "Segoe UI", "Yu Gothic UI", Meiryo, sans-serif; fill: #e6ebf4; dominant-baseline: middle; }
+      .heading { font-size: 17px; font-weight: 600; }
+      .label { font-size: 13px; fill: #c0cadb; }
+      .value { font-size: 13px; }
+      .note { font-size: 11px; fill: #b5c9e8; }
+      .field { fill: #253043; stroke: #37465f; }
+      .droppable { fill: #243249; stroke: #4a6283; }
+      .rule { stroke: #354156; }
+      .icon { fill: none; stroke: #a8bfdc; stroke-width: 1.45; stroke-linecap: round; stroke-linejoin: round; }
+    </style>
+    <symbol id="material" viewBox="0 0 18 18">
+      <circle class="icon" cx="9" cy="9" r="6"/>
+      <path class="icon" d="M4.5 12.5c4-.1 7.5-2.6 8.7-7.4"/>
+    </symbol>
+    <symbol id="shader" viewBox="0 0 18 18">
+      <path class="icon" d="m6 5-4 4 4 4m6-8 4 4-4 4m-2-9-2 10"/>
+    </symbol>
+    <symbol id="texture" viewBox="0 0 18 18">
+      <rect class="icon" x="2.75" y="3.5" width="12.5" height="11" rx="1.2"/>
+      <path class="icon" d="m3 12 3.2-3 2.3 2.3 2.1-1.6 4.5 3.2"/>
+      <circle cx="11.8" cy="6.7" r="1.15" fill="#a8bfdc"/>
+    </symbol>
+  </defs>
+
+  <rect width="760" height="425" rx="12" fill="#141922"/>
+  <rect x="16.5" y="16.5" width="727" height="392" rx="7" fill="#1d2634" stroke="#38465b"/>
+  <path d="M24 17h712a7 7 0 0 1 7 7v31H17V24a7 7 0 0 1 7-7Z" fill="#29364b"/>
+  <text x="37" y="36" class="heading">Material Editor</text>
+
+  <g aria-label="対象 Material のドロップ欄">
+    <text x="37" y="86" class="label">対象 Material</text>
+    <rect x="169.5" y="69.5" width="553" height="32" rx="4" fill="#293e59" stroke="#607da4"/>
+    <use href="#material" x="179" y="77" width="18" height="18"/>
+    <text x="205" y="86" class="value">Assets/Models/Character/Body.material</text>
+    <text x="707" y="86" class="note" text-anchor="end">Drag &amp; Drop</text>
+  </g>
+  <path class="rule" d="M37 118.5h686"/>
+
+  <g aria-label="Material 名の表示">
+    <text x="37" y="150" class="label">Material 名</text>
+    <text x="170" y="150" class="value" font-weight="600">Body</text>
+  </g>
+  <g aria-label="Shader のドロップ欄">
+    <text x="37" y="191" class="label">Shader</text>
+    <rect x="169.5" y="176.5" width="553" height="28" rx="4" class="droppable"/>
+    <use href="#shader" x="178" y="182" width="18" height="18"/>
+    <text x="205" y="191" class="value">Builtin/Shaders/MatShaders/DefaultPBR.matsh</text>
+    <text x="707" y="191" class="note" text-anchor="end">Drag &amp; Drop</text>
+  </g>
+
+  <path class="rule" d="M37 223.5h686"/>
+  <text x="37" y="247" class="heading">Properties</text>
+  <g aria-label="Base Color のカラー入力">
+    <text x="37" y="278" class="label">Base Color</text>
+    <rect x="169.5" y="265.5" width="553" height="24" rx="4" class="field"/>
+    <rect x="181" y="271" width="30" height="13" rx="2" fill="#ae6c56" stroke="#d79f8a"/>
+    <text x="223" y="278" class="value">0.68, 0.42, 0.34, 1.00</text>
+  </g>
+  <g aria-label="Base Map の Texture ドロップ欄">
+    <text x="37" y="312" class="label">Base Map</text>
+    <rect x="169.5" y="299.5" width="553" height="24" rx="4" class="droppable"/>
+    <use href="#texture" x="178" y="303" width="18" height="18"/>
+    <text x="205" y="312" class="value">Assets/Models/Character/Body_BaseColor.png</text>
+    <text x="707" y="312" class="note" text-anchor="end">Drag &amp; Drop</text>
+  </g>
+  <g aria-label="Metallic と Roughness のスライダー">
+    <text x="37" y="346" class="label">Metallic</text>
+    <rect x="169.5" y="333.5" width="553" height="24" rx="4" class="field"/>
+    <rect x="183" y="342" width="467" height="7" rx="3.5" fill="#1a2434"/>
+    <rect x="183" y="342" width="93" height="7" rx="3.5" fill="#476994"/>
+    <circle cx="276" cy="345.5" r="5" fill="#a6c2e6"/>
+    <text x="707" y="346" class="value" text-anchor="end">0.20</text>
+    <text x="37" y="380" class="label">Roughness</text>
+    <rect x="169.5" y="367.5" width="553" height="24" rx="4" class="field"/>
+    <rect x="183" y="376" width="467" height="7" rx="3.5" fill="#1a2434"/>
+    <rect x="183" y="376" width="210" height="7" rx="3.5" fill="#476994"/>
+    <circle cx="393" cy="379.5" r="5" fill="#a6c2e6"/>
+    <text x="707" y="380" class="value" text-anchor="end">0.45</text>
+  </g>
+</svg>

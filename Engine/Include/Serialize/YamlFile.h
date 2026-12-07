@@ -31,17 +31,7 @@ namespace Hestia
         std::optional<ryml::Tree> Read(const std::filesystem::path& path, std::string& error);
     }
 
-    namespace YamlWriter
-    {
-        /// @brief 完成したTreeを一時ファイルに書き出してから保存先へ反映する
-        /// @param tree 出力する文書
-        /// @param path 保存先
-        /// @param replaceExisting 既存ファイルの置き換えを許可するか
-        /// @return 出力成功: true / 失敗: false
-        bool Write(const ryml::Tree& tree, const std::filesystem::path& path, bool replaceExisting);
-    }
-
-    /// @brief YAMLのスカラー、配列またはAssetRefを保存値へ変換する
+    /// @brief YAMLのスカラー、配列またはAssetGuidを保存値へ変換する
     std::optional<SerializedValue> ReadYamlValue(ryml::ConstNodeRef node);
 
     /// @brief 保存値を指定のノードへ書き込む

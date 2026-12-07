@@ -25,7 +25,7 @@
 
 namespace Hestia
 {
-    AssetHandle<MaterialShader> AssetLoader<MaterialShader>::Load(const AssetRef& ref, std::string_view path,
+    AssetHandle<MaterialShader> AssetLoader<MaterialShader>::Load(const AssetGuid& ref, std::string_view path,
         const std::filesystem::path& builtinRoot)
     {
         // エラー報告用のラムダ。呼び出し元に AssetHandle<MaterialShader>{} を返す

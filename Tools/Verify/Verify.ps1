@@ -178,7 +178,14 @@ function Invoke-Build {
     param([string]$Target, [string]$BuildConfiguration, [string]$Label)
 
     $buildTarget = if ($Rebuild) { 'Rebuild' } else { 'Build' }
-    $arguments = @($Target, '/nologo', '/m', "/t:$buildTarget", "/p:Configuration=$BuildConfiguration", '/p:Platform=x64', '/p:BuildProjectReferences=true', "/p:SolutionDir=$root/", '/verbosity:minimal', "/bl:$(Join-Path $logDirectory ($Label + '.binlog'))", "/flp:LogFile=$(Join-Path $logDirectory ($Label + '.log'));Verbosity=normal;Encoding=UTF-8")
+    # Visual Studio と同じコンパイラホストを使い、増分ビルドの記録を共有する
+    $arguments = @(
+        $Target, '/nologo', '/m', "/t:$buildTarget",
+        "/p:Configuration=$BuildConfiguration", '/p:Platform=x64', '/p:PreferredToolArchitecture=x64',
+        '/p:BuildProjectReferences=true', "/p:SolutionDir=$root/", '/verbosity:minimal',
+        "/bl:$(Join-Path $logDirectory ($Label + '.binlog'))",
+        "/flp:LogFile=$(Join-Path $logDirectory ($Label + '.log'));Verbosity=normal;Encoding=UTF-8"
+    )
     Write-Host "Build: $Target ($BuildConfiguration|x64, $buildTarget)"
     $code = Invoke-LoggedCommand $script:msbuild $arguments ($Label + '-console.log')
     $results.Add([pscustomobject]@{ Name = $Label; ExitCode = $code; Status = $(if ($code -eq 0) { 'PASS' } else { 'FAIL' }) })

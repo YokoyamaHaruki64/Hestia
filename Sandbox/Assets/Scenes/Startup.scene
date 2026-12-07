@@ -1,11 +1,15 @@
-version: 1
+version: 2
+settings:
+  skyTexture:
+    guid: 0e4fb28e-543e-4381-b66f-c393b476f1d8
 entities:
   - id: 1
     active: true
     components:
       "Hestia::Tag":
         "value": ""
-      "Hestia::CameraComponent": {}
+      "Hestia::CameraComponent":
+        "clearMode": 1
       "Hestia::TransformCache": {}
       "Hestia::TransformHierarchy": {}
       "Hestia::Layer":
@@ -20,7 +24,6 @@ entities:
     active: true
     scripts:
       - guid: feb7a48d-7059-4edb-9dd3-646b29b6f37c
-        localId: 0
     components:
       "Hestia::Tag":
         "value": ""

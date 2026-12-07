@@ -5,7 +5,7 @@
 | 型 | データ・役割 | 定義 |
 | --- | --- | --- |
 | `AssetHandle<T>` | 型、index、generationによる非所有識別子。IsValidは無効indexとの比較で、Storage内の実在確認ではない | [AssetTypes.h](../../../Engine/Include/API/AssetTypes.h) |
-| `AssetGuid` / `AssetRef` | ファイルまたは組み込みMeshの永続GUIDと、GUID・localIdを組み合わせたAsset参照 | 同上 |
+| `AssetGuid` | ファイルまたは組み込みMeshの永続GUID | 同上 |
 | `AssetType` | 元ファイルの拡張子から Texture・MaterialShader・Material・Model・Prefab・Scene・Script を選ぶ | [AssetMetadata.h](../../../Engine/Include/Asset/AssetMetadata.h) ・ [AssetMetadata.cpp](../../../Engine/Source/Asset/AssetMetadata.cpp) |
 | `Prefab` | Handle、名前、子を値として持つルートの `SerializedEntity` | [AssetData.h](../../../Engine/Include/Asset/AssetData.h) |
 | `PositionVertex` | float3の位置 | 同上 |
@@ -18,10 +18,10 @@
 | `TextureFormat` | RGBA8Unorm / RGBA8Srgb | 同上 |
 | `TextureDesc` | width、height、mipLevels、format。既定寸法0のため既定値は無効 | 同上 |
 | `Texture` | HandleとTextureDesc。画素とDX12 Resourceは保持しない | 同上 |
-| `AssetInfo` | GUID・種別・相対パスと、モデル内のSubAsset ID割り当て | [AssetMetadata.h](../../../Engine/Include/Asset/AssetMetadata.h) |
+| `AssetInfo` | GUID・種別・相対パスと所属ルート | [AssetMetadata.h](../../../Engine/Include/Asset/AssetMetadata.h) |
 | `AssetDB` | 共通メタデータ処理で得た GUID と相対パスの索引を持ち、新規保存した Asset を登録する | [AssetDB.h](../../../Engine/Include/Asset/AssetDB.h) |
-| `AssetStorage<T>` | `AssetRef` と名前の索引を持ち、CPU実体を所有する。GetでIndexとGenerationを照合 | [AssetStorage.h](../../../Engine/Include/Asset/AssetStorage.h) |
-| `AssetStorage<T>::Slot` | `unique_ptr`、Generation、保存用の `AssetRef` を保持する内部要素 | 同上 |
+| `AssetStorage<T>` | `AssetGuid` と名前の索引を持ち、CPU実体を所有する。GetでIndexとGenerationを照合 | [AssetStorage.h](../../../Engine/Include/Asset/AssetStorage.h) |
+| `AssetStorage<T>::Slot` | `unique_ptr`、Generation、保存用の `AssetGuid` を保持する内部要素 | 同上 |
 | `AssetLoader<Prefab>` | モデルからPrefab・個別Mesh・Materialを生成する。 `.prefab` の場合はYAMLからPrefabを構築する | [MeshLoader.cpp](../../../Engine/Source/Asset/MeshLoader.cpp) ・ [PrefabLoader.cpp](../../../Engine/Source/Serialize/PrefabLoader.cpp) |
 | `AssetLoader<Texture>` | Graphicsを借用し、WICデコード・変換・CPU登録・GPU転送を担当 | [AssetLoader.cpp](../../../Engine/Source/Asset/AssetLoader.cpp) |
 | `AssetLoader<MaterialShader>` | .matshを読み込み、Parser・Compilerを経てTextureを解決し登録 | [MaterialShaderLoader.cpp](../../../Engine/Source/Asset/MaterialShaderLoader.cpp) |

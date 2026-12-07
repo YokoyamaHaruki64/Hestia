@@ -14,18 +14,21 @@
 #define _TRANSFORM_PROCESS_H_
 
 #include <cstddef>
+#include <span>
 
 #include "Transform/TransformData.h"
 
 namespace Hestia
 {
     class ECSWorld;
+    class ECSSystem;
     class TransformAPIImpl;
 
     /// @brief 単一ECSSystemのTransformを処理する非所有の操作群
     class TransformProcess
     {
         friend class TransformAPIImpl;
+        friend class ECSSystem;
 
     public:
         /// @brief PreRenderでdirtyな行を更新する。inactiveも対象
@@ -42,6 +45,21 @@ namespace Hestia
         /// @pre 参照は同じEntityに属し、構造変更をまたいで保持していない
         static bool SetLocalTRS(Transform& transform, const TransformHierarchy& hierarchy,
             const Vector3& position, const Quaternion& rotation, const Vector3& scale);
+
+        /// @brief 生存中のEntityの直属の親を返す。ルートや無効なEntityは空
+        static EntityHandle GetParent(EntityHandle entity);
+        /// @brief 直属の子リンクを借用する。破棄予約済みの子はリンク解除まで含む
+        /// @note 親子関係の変更やECSの構造変更をまたいで保持しない
+        static std::span<const EntityHandle> GetChildren(EntityHandle entity);
+        /// @brief ルート自身と生存中の子孫を幅優先で返す。無効なルートは空
+        static std::vector<EntityHandle> GetAllHierarchy(EntityHandle root);
+        /// @brief 生存中のルートを入力順に起点として、階層全体を幅優先で返す
+        /// @pre 入力のルートに重複や祖先と子孫の組を含めない
+        static std::vector<EntityHandle> GetAllHierarchy(std::span<const EntityHandle> roots);
+        /// @brief Chunk順で生存中のルートを集める。entities指定時は全生存Handleも集める
+        static void CollectRoots(std::vector<EntityHandle>& roots, std::vector<EntityHandle>* entities = nullptr);
+        /// @brief 親を更新し、指定されたモードでLocal TRSとWorld Cacheを更新する
+        static bool SetParent(EntityHandle entity, EntityHandle parent, ParentMode mode);
 
     private:
         static ECSWorld* Resolve(EntityHandle handle) noexcept;

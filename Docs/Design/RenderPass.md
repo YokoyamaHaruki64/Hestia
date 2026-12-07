@@ -2,15 +2,44 @@
 ---
 Engine内部の描画段階を `Build → Sort → Record` に分け、各段階で受け渡すデータを定義する。初版は既存のForward描画をこの構成へ移し、同じスレッドとCommandListで実行する。
 
-ECS の `PreRender` は Transform、Camera、MeshRenderer の順に実行する。Transform が World 行列を確定し、Camera が描画用の View と Projection を設定し、MeshRenderer が `RenderData` を提出する。Graphics はそのフレームの提出列と2つの行列を Backend に渡す。
+ECS の `PreRender` は Transform、Camera、MeshRenderer の順に実行する。Transform が World 行列を確定し、Camera がゲーム描画の視点を設定し、MeshRenderer が `RenderData` を提出する。Graphics はフレームの提出列と、描画するビューのカメラ定数を Backend に渡す。
 
 [Graphics の実装仕様](../Implementation/Graphics/README.md) ・ [MaterialShader](./MaterialShader.md)
 
+Game ビューに追加するスクリーンスペース UI の描画順と座標変換は [UI システム](UI/README.md#描画) に定める。
+
 ## Camera
 
-初版は有効な Camera Entity 1台を使う。`CameraComponent` は描画用の `view` と `proj` を保持する。`CameraProcess` は Transform の World 位置と回転から、カメラの拡縮を含まない View を計算し、既存の `GraphicsSystem::SetView()` と `SetProj()` に渡す。Projection は固定の透視投影設定で初期化する。
+ゲーム描画は有効な Camera Entity 1 台を使う。`CameraComponent` は描画用の `view` と `proj` を保持する。`CameraProcess` は Transform の World 位置と回転から、カメラの拡縮を除いた View を計算する。ゲームのカメラ定数には View、Projection、World 位置を使う。Projection は固定の透視投影設定で初期化し、ゲームの描画サイズでアスペクト比を調整する。
 
-Scene は CameraComponent の有無と Transform を保存する。起動 Scene の Camera は従来の固定視点と同じ位置・向きで置く。Camera のない Scene では Graphics が保持している最後の View と Projection を使う。
+Scene は CameraComponent の有無と Transform を保存する。起動 Scene の Camera は従来の固定視点と同じ位置・向きで置く。Camera のない Scene のゲーム描画には Graphics が保持している最後のカメラ定数を使う。Editor の Scene ビューは `SceneWindow` の位置・回転と描画サイズから作ったカメラ定数を使う。 [SceneWindow](Editor/SceneWindow.md#カメラと入力)
+
+Camera による空の設定、System Texture の割り当て、不透明と透明の間に空を記録する順序は [SkyDome](SkyDome.md) に定める。
+
+## カメラ定数と Shader の接続
+
+フレームで共有する時刻と、ビューごとに切り替えるカメラ定数を別の CBV にする。CPU 側の定数型、共通 HLSL、DX12 の Root Signature を次のレジスタに揃える。 [共通 HLSL](../../BuiltinAssets/Shaders/Common.hlsl) ・ [Root Signature](../../Engine/Source/Graphics/DX12Pipelines.cpp)
+
+| レジスタ | バッファ | 内容と単位 |
+| --- | --- | --- |
+| `b0` | `PerFrameBuffer` | フレームで共有する `time` |
+| `b1` | `PerObjectBuffer` | Object ごとの `world` |
+| `b2` | Material の定数バッファ | Material ごとの Property |
+| `b3` | `CameraBuffer` | ビューごとの `view`、`proj`、`cameraPos` |
+
+Backend はフレームの `time` を一度書く。描画するビューごとに、同じフレーム内でも別の GPU アドレスを持つ 256 バイト境界の領域へカメラ定数を書き、`Record` の直前に `b3` をバインドする。記録済みの描画が参照する定数は、メインと切り離し先の描画を含むフレーム Fence の完了まで保持する。 [フレーム資源の管理](../../Engine/Source/Graphics/DX12Frames.cpp)
+
+## 描画提出とビューごとの記録
+
+そのフレームの World から描画提出を一度集める。Game と Scene のうち表示先を持つビューが一つでもあれば、その提出を Backend で保持する。両方が非表示なら提出を破棄し、表示可能な Editor パネルの記録へ進む。Editor なしの構成ではゲームのビューを対象とする。 [Editor の描画サイクル](Editor.md#描画サイクル)
+
+現行の Forward の `Build`／`Sort` はビューに依存しないため、フレームに一度だけ実行する。`Record` は表示中のビューごとに呼び、対応する Color、Depth、Viewport、Scissor とカメラ定数を先に設定する。提出・コマンド列・バッチ列はすべてのビューの記録が済むまで保持する。同じフレームの Upload 領域や Descriptor の書き込み位置は、先に記録したビューの参照を保持したまま使い進める。
+
+### ビューの描画先
+
+`DX12Presentation` の `DX12ViewTarget` に、Color と Depth の資源、RTV／DSV のインデックス、Viewport、Scissor、Color の現在のリソース状態をまとめる。`DX12Presentation` はこの構造体を Game 用に一つ持ち、Editor 構成では Scene 用も一つ持つ。SwapChain と BackBuffer は `DX12Presentation` がウィンドウの出力先として管理する。
+
+既存の `CreateTargets` と `BeginDraw` に対象の `DX12ViewTarget` を渡し、描画先の生成、クリア、バインドを共用する。ビューごとのカメラ定数はフレーム資源に確保し、描画済み Color を ImGui に渡す SRV は Editor のヒープに作る。 [Scene の描画先とリサイズ](Editor/SceneWindow.md#描画先とリサイズ)
 
 ## IRenderPass
 ---

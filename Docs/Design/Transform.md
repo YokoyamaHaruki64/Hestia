@@ -5,6 +5,8 @@ Engine内部の更新は `TransformProcess`、Game向け操作は `HestiaGame::T
 
 [現行の実装仕様](../Implementation/ECSProcess/Transform.md)
 
+UI 導入時に共用する親子リンクと 3D／UI の座標更新の分担は [UI システム](UI/README.md#階層と更新) に定める。
+
 ## TransformProcess
 ---
 **役割**
@@ -114,9 +116,13 @@ ChunkはComponentを所有し、親子は互いのEntityをHandleで非所有参
 
 `Transform::GetChildren()` は、生存中の直属の子を階層順に Handle の配列で返す。破棄予約済みの子は除外する。親が無効、未接続、または子がない場合は空の配列を返す。Prefab の展開後は、この操作で子の MeshRenderer などを取得できる。
 
+Engine 内部で親子関係を読むときは `TransformProcess` を通す。`GetParent` は直属の親を返す。`GetChildren` は直下の子リンクを借用する。借用は親子関係や ECS の構造が変わるまで有効で、破棄予約からリンク解除までは予約済みの子も列に残る。`CollectRoots` は Chunk を走査して生存中のルートを集める。
+
+`GetAllHierarchy(root)` は、有効なルート自身と生存中の子孫の Handle を子の登録順で幅優先に返す。非 Active の Entity も含め、生成待ちと破棄予約済みの Entity は除外する。無効なルートでは空になる。Prefab の Redo はこの順で対応する旧 Handle と新 Handle を結び付ける。
+
 **寿命**
 
-初版のEntityには `Transform`、`TransformCache`、`TransformHierarchy` を必須として付与する。親の破棄要求で子孫も予約し、EndFrameで行を解放する前に親の子一覧から参照を外す。
+Entity には `Transform`、`TransformCache`、`TransformHierarchy` を必須として付与する。親の破棄要求では `GetAllHierarchy` で得た対象を `ECSWorld` に渡す。EndFrame では行を解放する前に Transform が親の子一覧から参照を外す。 [ECS の破棄順序](ECS.md#破棄と-game-との受け渡し)
 
 ### HestiaGame::Transform
 ---

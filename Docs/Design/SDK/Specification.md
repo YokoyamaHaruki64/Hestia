@@ -64,7 +64,7 @@ Hestia の内部プロジェクトは `Hestia_Internal.props`、ゲームは `He
 | --- | --- |
 | ヘッダー | `H_Script.h`、Facade、コード生成が使う `GameSetup.h` と `World.h`、共有型と推移的な依存。`ECSProcessAPI.generated.h` を含む。既存の include パスを解決できるようにする |
 | ゲームの静的リンク | Hestia の `Build/lib/x64/<構成>/GameCore.lib`、`Build/lib/x64/Release/Utility.lib`、`ThirdParty` の Release 版 DirectXTex |
-| 実行時の同期 | Hestia の `Build/bin/x64/<構成>/` から `App.exe`、`Engine.dll`、`dxcompiler.dll`、`dxil.dll`、`assimp-vc145-mt.dll`。デバッグに使う App・Engine の PDB も同期する |
+| 実行時の同期 | Hestia の `Build/bin/x64/<構成>/` から `App.exe`、`Engine.dll`、`dxcompiler.dll`、`dxil.dll`。Editor構成では `assimp-vc145-mt.dll` も同期する。デバッグに使う App・Engine の PDB も同期する |
 | コード生成ツール | Hestia の `Tools/MetaTool/MetaTool.exe` と `Tools/GameCodeGenerator/GameCodeGenerator.exe`。現行の `Release`・x64 ビルドを使用する |
 
 - LEIR は Game プロジェクトを持ち、Hestia の `.vcxproj` は `ProjectReference` に含めない。`Game.dll` は `Engine.lib` をリンクせず、`GetGameRuntimeAPI` を export する。Sandbox も実行用 DLL 名は `Game.dll` とし、LEIR には LEIR が生成した DLL を配置する。

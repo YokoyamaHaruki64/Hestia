@@ -20,22 +20,38 @@ namespace Hestia
 {
     class DX12Descriptors;
 
-    /// @brief ゲーム描画先と SwapChain の BackBuffer を管理する。
+    /// @brief 一つのビューの描画資源と描画範囲
+    struct DX12ViewTarget
+    {
+        ComPtr<ID3D12Resource> m_color;
+        ComPtr<ID3D12Resource> m_depth;
+        int m_rtv = -1;
+        int m_dsv = -1;
+        D3D12_VIEWPORT m_viewport{};
+        D3D12_RECT m_scissor{};
+        D3D12_RESOURCE_STATES m_colorState = D3D12_RESOURCE_STATE_RENDER_TARGET;
+    };
+
+    /// @brief 各ビューの描画先と SwapChain の BackBuffer を管理する
     class DX12Presentation
     {
     public:
         bool CreateSwapChain(IDXGIFactory7* dxgiFactory, ID3D12CommandQueue* queue, HWND hWnd, int width, int height);
-        bool CreateTargets(ID3D12Device* device, DX12Descriptors& descriptors, int width, int height);
+        /// @brief 指定したビューの描画資源と範囲を指定寸法に揃える
+        /// @pre Direct Queue がそのビューの旧資源を使い終わっていること
+        bool CreateTargets(ID3D12Device* device, DX12Descriptors& descriptors, DX12ViewTarget& target,
+            int width, int height);
+        /// @brief フレームの記録で使う描画先を借用する
+        DX12ViewTarget& GetTarget(DX12View view);
         /// @brief BackBuffer をクライアント領域に合わせて再作成する
         /// @pre Direct Queue が既存の描画資源を使い終わっていること
         bool ResizeBackBuffers(ID3D12Device* device, DX12Descriptors& descriptors, int width, int height);
-        void BeginDraw(ID3D12GraphicsCommandList* cmd, const DX12Descriptors& descriptors);
+        void BeginDraw(ID3D12GraphicsCommandList* cmd, const DX12Descriptors& descriptors, DX12ViewTarget& target);
         void RecordBackBufferCopy(ID3D12GraphicsCommandList* commandList);
 #if HESTIA_EDITOR
         bool CreateBackBufferViews(ID3D12Device* device, DX12Descriptors& descriptors);
-        ID3D12Resource* GetSceneColor() const { return m_sceneColor.Get(); }
         void BeginEditorDraw(ID3D12GraphicsCommandList* cmd, const DX12Descriptors& descriptors,
-            bool drewScene, bool presentMain);
+            bool drewGame, bool drewScene, bool presentMain);
         void EndEditorDraw(ID3D12GraphicsCommandList* cmd);
 #endif
         void Present();
@@ -43,6 +59,7 @@ namespace Hestia
 
     private:
         bool GetBackBuffers();
+        static void TransitionColor(ID3D12GraphicsCommandList* cmd, DX12ViewTarget& target, D3D12_RESOURCE_STATES state);
 
         static constexpr int MAX_BACKBUFFER_COUNT = 2;
         static constexpr float CLEAR_COLOR[4] = { 0.1f, 0.4f, 0.5f, 1.0f };
@@ -50,15 +67,10 @@ namespace Hestia
         ComPtr<ID3D12Resource> m_BackBuffers[MAX_BACKBUFFER_COUNT];
 #if HESTIA_EDITOR
         int m_backBufferRtvIndices[MAX_BACKBUFFER_COUNT] = { -1, -1 };
-        bool m_sceneColorReadable = false;
+        DX12ViewTarget m_sceneTarget;
 #endif
         bool m_AllowTearing = false;
-        ComPtr<ID3D12Resource> m_sceneColor;
-        ComPtr<ID3D12Resource> m_depth;
-        int m_sceneColorRtv = -1;
-        int m_depthDsv = -1;
-        D3D12_VIEWPORT m_Viewport{};
-        D3D12_RECT m_ScissorRect{};
+        DX12ViewTarget m_gameTarget;
     };
 }
 

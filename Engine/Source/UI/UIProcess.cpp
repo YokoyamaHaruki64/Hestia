@@ -1,0 +1,254 @@
+﻿/*=============================================================================
+
+ File   : UIProcess.cpp
+ Desc   : スクリーンスペースUIの更新と描画提出を行う
+
+------------------------------------------------------------------------------
+
+ Date   : 2026/12/07
+ Author : Yokoyama Haruki
+
+===============================================================================*/
+
+#include "pch.h"
+#include "UI/UIProcess.h"
+
+#include <algorithm>
+#include <cmath>
+
+#include "Asset/AssetSystem.h"
+#include "ECS/ECSSystem.h"
+#include "Graphics/GraphicsSystem.h"
+#include "Transform/EntityHierarchy.h"
+#include "Transform/TransformData.h"
+#include "UI/UIData.h"
+
+namespace Hestia
+{
+    namespace
+    {
+        template<class T>
+        T* GetLiveComponent(EntityHandle entity)
+        {
+            const auto* row = ECSSystem::GetEntity(entity);
+            return row != nullptr && !row->IsDestroy() ? ECSSystem::GetComponent<T>(entity) : nullptr;
+        }
+
+        Vector2 ToVector2(UIAlignment alignment)
+        {
+            const auto index = static_cast<int>(alignment);
+            return { (index % 3) * 0.5f, (index / 3) * 0.5f };
+        }
+    }
+
+    Vector2 Canvas::GetReferenceSize(EntityHandle entity)
+    {
+        const auto* canvas = GetLiveComponent<const Canvas>(entity);
+        return canvas != nullptr ? canvas->m_referenceSize : Vector2{};
+    }
+
+    bool Canvas::SetReferenceSize(EntityHandle entity, const Vector2& size)
+    {
+        auto* canvas = GetLiveComponent<Canvas>(entity);
+        if (canvas == nullptr || !std::isfinite(size.x) || !std::isfinite(size.y) || size.x <= 0.0f || size.y <= 0.0f)
+            return false;
+
+        // 次のPreRenderで現在の描画先に合わせて倍率と投影を再計算する
+        canvas->m_referenceSize = size;
+        return true;
+    }
+
+    UITransform* UITransform::Resolve(EntityHandle entity)
+    {
+        return GetLiveComponent<UITransform>(entity);
+    }
+
+    void UITransform::Invalidate(EntityHandle entity)
+    {
+        UITransformProcess::MarkDirty(entity);
+    }
+
+    AssetGuid UIImage::GetMainImage(EntityHandle entity)
+    {
+        const auto* image = GetLiveComponent<const UIImage>(entity);
+        return image != nullptr ? AssetSystem::GetReference(image->m_mainImage) : AssetGuid{};
+    }
+
+    bool UIImage::SetMainImage(EntityHandle entity, const AssetGuid& ref)
+    {
+        auto* image = GetLiveComponent<UIImage>(entity);
+        if (image == nullptr)
+            return false;
+
+        // 保存済み参照は既存Assetの解決経路に渡す
+        image->m_mainImage = ref ? AssetSystem::Load<Texture>(ref) : AssetHandle<Texture>{};
+        if (ref && !image->m_mainImage.IsValid())
+            Logger::Warning("Could not load UIImage MainImage");
+        return true;
+    }
+
+    AssetGuid UIImage::GetMaterial(EntityHandle entity)
+    {
+        const auto* image = GetLiveComponent<const UIImage>(entity);
+        return image != nullptr ? AssetSystem::GetReference(image->m_material) : AssetGuid{};
+    }
+
+    bool UIImage::SetMaterial(EntityHandle entity, const AssetGuid& ref)
+    {
+        auto* image = GetLiveComponent<UIImage>(entity);
+        if (image == nullptr)
+            return false;
+
+        // 未設定のMaterialは描画パスの標準Materialを使う
+        image->m_material = ref ? AssetSystem::Load<Material>(ref) : AssetHandle<Material>{};
+        if (ref && !image->m_material.IsValid())
+            Logger::Warning("Could not load UIImage Material");
+        return true;
+    }
+
+    void CanvasProcess::Run(std::size_t count, const Entity* entities, Canvas* canvases)
+    {
+        // 非表示または未初期化の描画先では投影の更新を見送る
+        const auto screen = GraphicsSystem::GetScreenSize();
+        if (screen.x <= 0.0f || screen.y <= 0.0f)
+            return;
+
+        for (std::size_t index = 0; index < count; ++index)
+        {
+            if (entities[index].IsDestroy())
+                continue;
+
+            auto& canvas = canvases[index];
+            const float scale = (std::min)(screen.x / canvas.m_referenceSize.x, screen.y / canvas.m_referenceSize.y);
+            const Vector2 logical = screen / scale;
+            if (!std::isfinite(logical.x) || !std::isfinite(logical.y) || logical.x <= 0.0f || logical.y <= 0.0f)
+                continue;
+            canvas.m_canvasScale = scale;
+
+            // 解像度倍率だけが変わる場合は、論理座標上の配置を再利用する
+            if (logical.x == canvas.m_canvasSize.x && logical.y == canvas.m_canvasSize.y)
+                continue;
+            canvas.m_canvasSize = logical;
+            canvas.m_projection = Matrix4x4_SIMD{
+                2.0f / logical.x, 0.0f, 0.0f, 0.0f,
+                0.0f, -2.0f / logical.y, 0.0f, 0.0f,
+                0.0f, 0.0f, 1.0f, 0.0f,
+                -1.0f, 1.0f, 0.0f, 1.0f };
+            UITransformProcess::MarkDirty(entities[index].GetHandle());
+        }
+    }
+
+    bool UITransformProcess::SetParent(EntityHandle entity, EntityHandle parent)
+    {
+        auto* system = ECSSystem::s_instance;
+        if (system == nullptr || !system->m_isInitialized || GetLiveComponent<UITransform>(entity) == nullptr)
+            return false;
+
+        // CanvasはUIのルート。通常のUIはUI親に接続するかルートへ移す
+        if (parent != EntityHandle{} && (GetLiveComponent<const Canvas>(entity) != nullptr ||
+            GetLiveComponent<const UITransform>(parent) == nullptr))
+            return false;
+
+        auto& world = system->m_world;
+        if (!EntityHierarchy::SetParent(world, entity, parent))
+            return false;
+
+        // 設定値を保持し、移動先の矩形を使って次のPreRenderで再配置する
+        MarkDirty(entity);
+        return true;
+    }
+
+    void UITransformProcess::MarkDirty(EntityHandle entity)
+    {
+        auto* transform = GetLiveComponent<UITransform>(entity);
+        if (transform == nullptr || transform->m_dirty)
+            return;
+
+        // 既にDirtyな枝は伝播済み。座標系の異なる子ではUIの伝播を止める
+        transform->m_dirty = true;
+        for (const auto child : EntityHierarchy::GetChildren(entity))
+            MarkDirty(child);
+    }
+
+    void UITransformProcess::UpdateWorld(EntityHandle entity, UITransform& transform, TransformCache& cache)
+    {
+        if (!transform.m_dirty)
+            return;
+
+        // Canvasは配置設定から独立した、論理座標系の原点
+        transform.m_dirty = false;
+        transform.m_canvas = {};
+        const auto parent = EntityHierarchy::GetParent(entity);
+        if (GetLiveComponent<const Canvas>(entity) != nullptr)
+        {
+            cache.m_worldMatrix = Matrix4x4_SIMD::Identity();
+            if (!parent.IsValid())
+                transform.m_canvas = entity;
+            return;
+        }
+
+        // Chunkの走査順にかかわらず親の行列とCanvas参照を先に確定する
+        auto* parentTransform = GetLiveComponent<UITransform>(parent);
+        auto* parentCache = GetLiveComponent<TransformCache>(parent);
+        if (parentTransform == nullptr || parentCache == nullptr)
+            return;
+
+        UpdateWorld(parent, *parentTransform, *parentCache);
+        if (!parentTransform->m_canvas.IsValid())
+            return;
+
+        const auto* parentCanvas = GetLiveComponent<const Canvas>(parent);
+        const Vector2 parentSize = parentCanvas != nullptr ? parentCanvas->m_canvasSize : parentTransform->m_size;
+        const Vector2 pivot = transform.m_size * ToVector2(transform.m_pivot);
+        const Vector2 anchor = parentSize * ToVector2(transform.m_anchor) + transform.m_position;
+
+        // Pivotを原点へ移してから拡縮と回転を適用し、親のCanvas内行列へ合成する
+        auto worldMatrix = Matrix4x4_SIMD::Translation(-pivot.x, -pivot.y, 0.0f);
+        worldMatrix *= Matrix4x4_SIMD::Scaling(transform.m_scale.x, transform.m_scale.y, 1.0f);
+        worldMatrix *= Matrix4x4_SIMD::RotationZ(transform.m_rotation);
+        worldMatrix *= Matrix4x4_SIMD::Translation(anchor.x, anchor.y, 0.0f);
+        worldMatrix *= parentCache->m_worldMatrix;
+        cache.m_worldMatrix = worldMatrix;
+        transform.m_canvas = parentTransform->m_canvas;
+    }
+
+    void UITransformProcess::Run(std::size_t count, const Entity* entities, UITransform* transforms,
+        TransformCache* caches)
+    {
+        for (std::size_t index = 0; index < count; ++index)
+        {
+            if (!entities[index].IsDestroy() && transforms[index].m_dirty)
+                UpdateWorld(entities[index].GetHandle(), transforms[index], caches[index]);
+        }
+    }
+
+    void UIImageProcess::Run(std::size_t count, const Entity* entities,
+        const UITransform* transforms, const TransformCache* caches, const UIImage* images)
+    {
+        for (std::size_t index = 0; index < count; ++index)
+        {
+            const auto& transform = transforms[index];
+            const auto& image = images[index];
+            if (!entities[index].IsActive() || !transform.m_canvas.IsValid())
+                continue;
+
+            const auto* canvasEntity = ECSSystem::GetEntity(transform.m_canvas);
+            const auto* canvas = ECSSystem::GetComponent<const Canvas>(transform.m_canvas);
+            if (canvasEntity == nullptr || !canvasEntity->IsActive() || canvas == nullptr || canvas->m_canvasScale <= 0.0f)
+                continue;
+
+            // 単位矩形をSizeの矩形へ広げ、描画側にECSの借用ポインタを渡さない
+            const Vector2 size = entities[index].GetHandle() == transform.m_canvas ? canvas->m_canvasSize : transform.m_size;
+            auto drawWorld = Matrix4x4_SIMD::Scaling(size.x, size.y, 1.0f);
+            drawWorld *= caches[index].m_worldMatrix;
+            GraphicsSystem::SubmitUI({
+                .worldMatrix = drawWorld,
+                .projection = canvas->m_projection,
+                .mainImage = image.m_mainImage,
+                .material = image.m_material,
+                .color = image.m_color,
+                .priority = image.m_priority,
+            });
+        }
+    }
+}

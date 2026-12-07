@@ -13,6 +13,7 @@
 #include "pch.h"
 #include "Graphics/ForwardRenderPass.h"
 
+#include "Asset/AssetSystem.h"
 #include "Graphics/DX12Frames.h"
 #include "Graphics/DX12Resources.h"
 #include "Graphics/DX12Pipelines.h"
@@ -21,6 +22,7 @@
 #include "Asset/MaterialShader.h"
 #include <algorithm>
 #include <array>
+#include <optional>
 #include <tuple>
 
 using namespace Hestia;
@@ -34,19 +36,20 @@ void ForwardRenderPass::ClearFrame()
     }
 }
 
-void ForwardRenderPass::Build(std::span<const RenderData> submissions, const DX12Resources& resources)
+void ForwardRenderPass::Build(std::span<const RenderData> submissions, std::span<const UIRenderItem>, const DX12Resources& resources)
 {
     // Phase の値をそのまま配列添字に使い、提出順を保ったまま描画順へ振り分ける
     static_assert(static_cast<std::size_t>(RenderPhase::Opaque) == 0 &&
         static_cast<std::size_t>(RenderPhase::Masked) == 1 &&
         static_cast<std::size_t>(RenderPhase::Transparent) == 2);
     ClearFrame();
+    std::optional<const Material*> fallback;
 
     for (std::size_t submissionIndex = 0; submissionIndex < submissions.size(); ++submissionIndex)
     {
         // 提出ごとに一度だけ GPU Mesh を解決し、全 SubMesh と Pass で共有
         const auto& data = submissions[submissionIndex];
-        if (!data.mesh || data.materials.empty())
+        if (!data.mesh)
             continue;
         const auto* mesh = resources.GetMesh(data.mesh->m_handle);
         if (!mesh)
@@ -54,11 +57,18 @@ void ForwardRenderPass::Build(std::span<const RenderData> submissions, const DX1
 
         for (std::size_t subMeshIndex = 0; subMeshIndex < mesh->m_subMeshes.size(); ++subMeshIndex)
         {
-            // Slot の Material から使える Forward Pass を展開
+            // 空のSlotでは、このフレームで最初に必要になったときだけ代替Materialを取得する
             const auto& subMesh = mesh->m_subMeshes[subMeshIndex];
-            if (subMesh.m_materialSlot >= data.materials.size())
-                continue;
-            const auto* material = data.materials[subMesh.m_materialSlot];
+            const auto* material = subMesh.m_materialSlot < data.materials.size()
+                ? data.materials[subMesh.m_materialSlot] : nullptr;
+            if (!material)
+            {
+                if (!fallback)
+                    fallback = AssetSystem::Get(AssetSystem::Load<Material>("Materials/MissingMaterial.material"));
+                material = *fallback;
+            }
+
+            // 選んだMaterialから使えるForward Passを展開する
             const auto* shader = material ? material->GetShader() : nullptr;
             if (!shader)
                 continue;
@@ -123,14 +133,35 @@ void ForwardRenderPass::Sort()
     }
 }
 
-void ForwardRenderPass::Record(std::span<const RenderData> submissions, const RenderPassRecordContext& context)
+void ForwardRenderPass::Record(std::span<const RenderData> submissions, std::span<const UIRenderItem>, const RenderPassRecordContext& context)
+{
+    RecordOpaqueAndMasked(submissions, context);
+}
+
+void ForwardRenderPass::RecordOpaqueAndMasked(std::span<const RenderData> submissions,
+    const RenderPassRecordContext& context)
+{
+    RecordPhaseRange(submissions, context, static_cast<std::size_t>(RenderPhase::Opaque),
+        static_cast<std::size_t>(RenderPhase::Transparent));
+}
+
+void ForwardRenderPass::RecordTransparent(std::span<const RenderData> submissions,
+    const RenderPassRecordContext& context)
+{
+    RecordPhaseRange(submissions, context, static_cast<std::size_t>(RenderPhase::Transparent),
+        m_phaseDraws.size());
+}
+
+void ForwardRenderPass::RecordPhaseRange(std::span<const RenderData> submissions,
+    const RenderPassRecordContext& context, std::size_t firstPhase, std::size_t phaseEnd)
 {
     auto& frames = context.m_frames;
     const auto& resources = context.m_resources;
 
-    // 確定済みのバッチをPhase順に記録
-    for (const auto& phase : m_phaseDraws)
+    // 指定された Phase 範囲の確定済みバッチを順番に記録
+    for (std::size_t phaseIndex = firstPhase; phaseIndex < phaseEnd; ++phaseIndex)
     {
+        const auto& phase = m_phaseDraws[phaseIndex];
         for (const auto& batch : phase.m_batches)
         {
             // バッチ共通のPSOとMaterialを設定

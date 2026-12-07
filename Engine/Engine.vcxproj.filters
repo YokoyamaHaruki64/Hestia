@@ -7,6 +7,18 @@
     <Filter Include="_Source\Editor">
       <UniqueIdentifier>{14F16B85-CE23-4384-832F-462B80506D4B}</UniqueIdentifier>
     </Filter>
+    <Filter Include="_Include\Editor\Command">
+      <UniqueIdentifier>{C79E05D3-8E21-4B67-9FB5-9E70624A756E}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="_Include\Editor\Panel">
+      <UniqueIdentifier>{E5C094F3-1E0D-421C-A775-8B0AFFBC8E13}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="_Source\Editor\Command">
+      <UniqueIdentifier>{1FB6CF59-F8EB-437C-964A-9BE6C028D326}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="_Source\Editor\Panel">
+      <UniqueIdentifier>{49BB096F-840F-4145-AEBB-15BB713B6AC3}</UniqueIdentifier>
+    </Filter>
     <Filter Include="ThirdParty">
       <UniqueIdentifier>{2BC3C0D8-6BC4-4923-9652-0BE22F288A52}</UniqueIdentifier>
     </Filter>
@@ -44,6 +56,9 @@
     <Filter Include="_Include\Transform">
       <UniqueIdentifier>{75e0a098-e072-4826-91ab-9d48865b407c}</UniqueIdentifier>
     </Filter>
+    <Filter Include="_Include\UI">
+      <UniqueIdentifier>{6c32ed14-cbe2-4c5c-a359-a21f96210518}</UniqueIdentifier>
+    </Filter>
     <Filter Include="_Include\API">
       <UniqueIdentifier>{bb91ea4b-af02-48e7-908c-ee441979142a}</UniqueIdentifier>
     </Filter>
@@ -77,6 +92,9 @@
     </Filter>
     <Filter Include="_Source\Transform">
       <UniqueIdentifier>{1fba6bd2-452e-4d5e-9035-97965d0a1671}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="_Source\UI">
+      <UniqueIdentifier>{194fe67e-b479-4c2e-9d06-aac28b915c60}</UniqueIdentifier>
     </Filter>
     <Filter Include="_Source\API">
       <UniqueIdentifier>{8f105040-ee13-4ea6-a432-e805b514ea2c}</UniqueIdentifier>
@@ -137,6 +155,9 @@
     <ClCompile Include="Source\Asset\MeshLoader.cpp">
       <Filter>_Source\Asset</Filter>
     </ClCompile>
+    <ClCompile Include="Source\Asset\ModelImporter.cpp">
+      <Filter>_Source\Asset</Filter>
+    </ClCompile>
     <ClCompile Include="Source\Asset\AssetSystem.cpp">
       <Filter>_Source\Asset</Filter>
     </ClCompile>
@@ -162,6 +183,12 @@
       <Filter>_Source\Graphics</Filter>
     </ClCompile>
     <ClCompile Include="Source\Graphics\ForwardRenderPass.cpp">
+      <Filter>_Source\Graphics</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Graphics\UIRenderPass.cpp">
+      <Filter>_Source\Graphics</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Graphics\SkyRenderPass.cpp">
       <Filter>_Source\Graphics</Filter>
     </ClCompile>
     <ClCompile Include="Source\Graphics\DX12Backend.cpp">
@@ -274,6 +301,9 @@
     <ClInclude Include="Include\Scene\SceneSystem.h">
       <Filter>_Include</Filter>
     </ClInclude>
+    <ClInclude Include="Include\Scene\SceneSettings.h">
+      <Filter>_Include</Filter>
+    </ClInclude>
     <ClInclude Include="Include\ECS\Component.h">
       <Filter>_Include\ECS</Filter>
     </ClInclude>
@@ -334,6 +364,9 @@
     <ClInclude Include="Include\Input\InputSystem.h">
       <Filter>_Include\Input</Filter>
     </ClInclude>
+    <ClInclude Include="Include\API\MaterialPropertyValue.h">
+      <Filter>_Include\API</Filter>
+    </ClInclude>
     <ClInclude Include="Include\API\AssetTypes.h">
       <Filter>_Include\API</Filter>
     </ClInclude>
@@ -362,6 +395,9 @@
       <Filter>_Include\Asset</Filter>
     </ClInclude>
     <ClInclude Include="Include\Asset\AssetLoader.h">
+      <Filter>_Include\Asset</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\Asset\ModelImporter.h">
       <Filter>_Include\Asset</Filter>
     </ClInclude>
     <ClInclude Include="Include\Asset\AssetSystem.h">
@@ -395,6 +431,12 @@
       <Filter>_Include\Graphics</Filter>
     </ClInclude>
     <ClInclude Include="Include\Graphics\ForwardRenderPass.h">
+      <Filter>_Include\Graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\Graphics\UIRenderPass.h">
+      <Filter>_Include\Graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\Graphics\SkyRenderPass.h">
       <Filter>_Include\Graphics</Filter>
     </ClInclude>
     <ClInclude Include="Include\Graphics\DX12Backend.h">
@@ -432,6 +474,15 @@
     <ClInclude Include="Include\Transform\TransformProcess.h">
       <Filter>_Include\Transform</Filter>
     </ClInclude>
+    <ClInclude Include="Include\Transform\EntityHierarchy.h">
+      <Filter>_Include\Transform</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\UI\UIData.h">
+      <Filter>_Include\UI</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\UI\UIProcess.h">
+      <Filter>_Include\UI</Filter>
+    </ClInclude>
     <ClInclude Include="Include\API\GameEngineAPI.h">
       <Filter>_Include\API</Filter>
     </ClInclude>
@@ -450,6 +501,12 @@
     <ClCompile Include="Source\Transform\TransformProcess.cpp">
       <Filter>_Source\Transform</Filter>
     </ClCompile>
+    <ClCompile Include="Source\Transform\EntityHierarchy.cpp">
+      <Filter>_Source\Transform</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\UI\UIProcess.cpp">
+      <Filter>_Source\UI</Filter>
+    </ClCompile>
     <ClCompile Include="Source\API\ECSProcess\TransformAPI.cpp">
       <Filter>_Source\API</Filter>
     </ClCompile>
@@ -467,15 +524,120 @@
     <None Include="..\BuiltinAssets\Shaders\MatShaders\Sprite.matsh">
       <Filter>Shader</Filter>
     </None>
+    <None Include="..\BuiltinAssets\Shaders\MatShaders\UI.matsh">
+      <Filter>Shader</Filter>
+    </None>
+    <None Include="..\BuiltinAssets\Shaders\MatShaders\Sky.matsh">
+      <Filter>Shader</Filter>
+    </None>
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="Include\Editor\Command\EntityEditCommands.h">
+      <Filter>_Include\Editor\Command</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\Editor\Command\EntityHierarchyCommands.h">
+      <Filter>_Include\Editor\Command</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\Editor\Command\AssetBrowserCommands.h">
+      <Filter>_Include\Editor\Command</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\Editor\Command\EditorCommandHistory.h">
+      <Filter>_Include\Editor\Command</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\Editor\Command\IEditorCommand.h">
+      <Filter>_Include\Editor\Command</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\Editor\Command\LambdaEditorCommand.h">
+      <Filter>_Include\Editor\Command</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\Editor\Command\MaterialCommands.h">
+      <Filter>_Include\Editor\Command</Filter>
+    </ClInclude>
+    <ClCompile Include="Source\Editor\Command\EntityEditCommands.cpp">
+      <Filter>_Source\Editor\Command</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Editor\Command\EntityHierarchyCommands.cpp">
+      <Filter>_Source\Editor\Command</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Editor\Command\AssetBrowserCommands.cpp">
+      <Filter>_Source\Editor\Command</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Editor\Command\EditorCommandHistory.cpp">
+      <Filter>_Source\Editor\Command</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Editor\Command\LambdaEditorCommand.cpp">
+      <Filter>_Source\Editor\Command</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Editor\Command\MaterialCommands.cpp">
+      <Filter>_Source\Editor\Command</Filter>
+    </ClCompile>
+    <ClInclude Include="Include\Editor\ImGuiUtil.h">
+      <Filter>_Include\Editor</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\Editor\Panel\AssetBrowser.h">
+      <Filter>_Include\Editor\Panel</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\Editor\Panel\AssetReferenceField.h">
+      <Filter>_Include\Editor\Panel</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\Editor\Panel\EditorWindow.h">
+      <Filter>_Include\Editor\Panel</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\Editor\Panel\GameWindow.h">
+      <Filter>_Include\Editor\Panel</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\Editor\Panel\HierarchyWindow.h">
+      <Filter>_Include\Editor\Panel</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\Editor\Panel\InspectorWindow.h">
+      <Filter>_Include\Editor\Panel</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\Editor\Panel\MaterialEditor.h">
+      <Filter>_Include\Editor\Panel</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\Editor\Panel\PerformanceWindow.h">
+      <Filter>_Include\Editor\Panel</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\Editor\Panel\SceneWindow.h">
+      <Filter>_Include\Editor\Panel</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\Editor\Panel\SettingsWindow.h">
+      <Filter>_Include\Editor\Panel</Filter>
+    </ClInclude>
+    <ClCompile Include="Source\Editor\ImGuiUtil.cpp">
+      <Filter>_Source\Editor</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Editor\Panel\AssetBrowser.cpp">
+      <Filter>_Source\Editor\Panel</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Editor\Panel\AssetReferenceField.cpp">
+      <Filter>_Source\Editor\Panel</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Editor\Panel\EditorWindow.cpp">
+      <Filter>_Source\Editor\Panel</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Editor\Panel\GameWindow.cpp">
+      <Filter>_Source\Editor\Panel</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Editor\Panel\HierarchyWindow.cpp">
+      <Filter>_Source\Editor\Panel</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Editor\Panel\InspectorWindow.cpp">
+      <Filter>_Source\Editor\Panel</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Editor\Panel\MaterialEditor.cpp">
+      <Filter>_Source\Editor\Panel</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Editor\Panel\PerformanceWindow.cpp">
+      <Filter>_Source\Editor\Panel</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Editor\Panel\SceneWindow.cpp">
+      <Filter>_Source\Editor\Panel</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Editor\Panel\SettingsWindow.cpp">
+      <Filter>_Source\Editor\Panel</Filter>
+    </ClCompile>
     <ClInclude Include="Include\Editor\Editor.h">
-      <Filter>_Include\Editor</Filter>
-    </ClInclude>
-    <ClInclude Include="Include\Editor\EditorCommands.h">
-      <Filter>_Include\Editor</Filter>
-    </ClInclude>
-    <ClInclude Include="Include\Editor\EditorWindows.h">
       <Filter>_Include\Editor</Filter>
     </ClInclude>
     <ClInclude Include="Include\Editor\EditorState.h">
@@ -485,12 +647,6 @@
       <Filter>_Include\Editor</Filter>
     </ClInclude>
     <ClCompile Include="Source\Editor\Editor.cpp">
-      <Filter>_Source\Editor</Filter>
-    </ClCompile>
-    <ClCompile Include="Source\Editor\EditorCommands.cpp">
-      <Filter>_Source\Editor</Filter>
-    </ClCompile>
-    <ClCompile Include="Source\Editor\EditorWindows.cpp">
       <Filter>_Source\Editor</Filter>
     </ClCompile>
     <ClCompile Include="Source\Editor\Profiler.cpp">

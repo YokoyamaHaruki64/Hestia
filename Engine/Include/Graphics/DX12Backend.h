@@ -20,7 +20,9 @@
 #include "Graphics/DX12Resources.h"
 #include "Graphics/DX12Pipelines.h"
 #include "Graphics/DX12Frames.h"
-#include "Graphics/ForwardRenderPass.h"
+#include "Graphics/IRenderPass.h"
+#include "Graphics/Camera.h"
+#include "Graphics/SkyRenderPass.h"
 
 #pragma comment(lib, "d3d12.lib")
 #pragma comment(lib, "dxgi.lib")
@@ -36,7 +38,7 @@ namespace Hestia
         bool m_IsInitialized = false;
         HWND m_window = nullptr;
         SIZE m_clientSize{};
-        bool m_drawScene = false;
+        bool m_drawGame = false;
         bool m_presentMain = false;
         DX12Device m_device;
         DX12Descriptors m_descriptors;
@@ -47,9 +49,14 @@ namespace Hestia
 #if HESTIA_EDITOR
         Editor* m_editor = nullptr; // Engine が所有する Editor を初期化成功から終了まで借用する
         D3D12_GPU_DESCRIPTOR_HANDLE m_gameSrv{};
+        D3D12_GPU_DESCRIPTOR_HANDLE m_sceneSrv{};
+        bool m_drawScene = false;
 #endif
-        ForwardRenderPass m_forwardPass;
+        std::vector<std::unique_ptr<IRenderPass>> m_passes;
+        CameraClearMode m_cameraClearMode = CameraClearMode::ClearColor;
+        AssetHandle<Texture> m_skyTexture;
         std::vector<RenderData> m_submissions;
+        std::vector<UIRenderItem> m_uiSubmissions;
 
     public:
         static constexpr size_t MAX_DRAW_COUNT = 1000000;
@@ -65,9 +72,23 @@ namespace Hestia
         void Update();
         bool ResizeScreen(int width, int height);
 
-        /// @brief SIMD版のViewとProjectionを使ってフレームの描画記録を開始する
+        /// @brief 描画先の表示状態とカメラ定数を確定してフレームの記録を開始する
+        bool BeginDraw(std::vector<RenderData>& renderData, std::vector<UIRenderItem>& uiRenderData, const Matrix4x4_SIMD& view,
+            const Matrix4x4_SIMD& projection, const Vector3& position = {});
+
+        /// @brief Sky Texture と背景モードを指定してフレームの記録を開始する
+        bool BeginDraw(std::vector<RenderData>& renderData, std::vector<UIRenderItem>& uiRenderData, const Matrix4x4_SIMD& view,
+            const Matrix4x4_SIMD& projection, const Vector3& position, AssetHandle<Texture> skyTexture,
+            CameraClearMode clearMode);
+
+        /// @brief UI提出を持たない描画呼び出しを開始する
         bool BeginDraw(std::vector<RenderData>& renderData, const Matrix4x4_SIMD& view,
-            const Matrix4x4_SIMD& projection);
+            const Matrix4x4_SIMD& projection, const Vector3& position = {});
+
+        /// @brief UI提出を持たない Sky 描画呼び出しを開始する
+        bool BeginDraw(std::vector<RenderData>& renderData, const Matrix4x4_SIMD& view,
+            const Matrix4x4_SIMD& projection, const Vector3& position, AssetHandle<Texture> skyTexture,
+            CameraClearMode clearMode);
 
         void Draw();
         void EndDraw();
@@ -103,6 +124,10 @@ namespace Hestia
         {
             return m_device.GetDevice();
         }
+
+    private:
+        void RecordView(DX12View view);
+
     };
 }
 

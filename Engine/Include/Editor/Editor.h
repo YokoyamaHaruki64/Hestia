@@ -17,13 +17,23 @@
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <string_view>
+#include <unordered_set>
 
 #include "Utility/Include/WindowsHeaders.h"
 #include <d3d12.h>
 #include <wrl/client.h>
 
-#include "Editor/EditorWindows.h"
+#include "Editor/Command/EditorCommandHistory.h"
 #include "Editor/EditorState.h"
+#include "Editor/Panel/AssetBrowser.h"
+#include "Editor/Panel/GameWindow.h"
+#include "Editor/Panel/HierarchyWindow.h"
+#include "Editor/Panel/InspectorWindow.h"
+#include "Editor/Panel/MaterialEditor.h"
+#include "Editor/Panel/PerformanceWindow.h"
+#include "Editor/Panel/SceneWindow.h"
+#include "Editor/Panel/SettingsWindow.h"
 #include "Editor/Profiler.h"
 
 struct ImGuiContext;
@@ -32,6 +42,12 @@ struct ImGui_ImplDX12_InitInfo;
 
 namespace Hestia
 {
+    enum class EditorEntityKind;
+
+    struct ApplicationAPI;
+    struct WindowMessageResult;
+    class AssetDB;
+
     /// @brief Win32／DX12 バックエンドと Editor パネルの寿命をまとめる
     class Editor
     {
@@ -42,19 +58,41 @@ namespace Hestia
 
         bool Initialize(HWND window, ID3D12Device* device, ID3D12CommandQueue* queue,
             DXGI_FORMAT format, int framesInFlight);
+        /// @brief SDK のアイコンアトラスを読み込み、ImGui に登録する。
+        /// @pre Initialize の成功後、初回 Render の前に一度呼ぶ。
+        bool LoadAssetBrowserIcons(const std::filesystem::path& path);
         /// @brief ImGui が読み書きするレイアウトの保存先を設定する
         /// @pre Initialize の成功後、初回 Render の前に呼ぶ
         void SetLayoutPath(const std::filesystem::path& path);
+        /// @brief Fileメニューを登録する。AssetDBとStopの復元先はメニューの寿命中に借用する。
+        void RegisterFileMenu(const ApplicationAPI& application, AssetDB& database, const AssetGuid& playSourceSceneGuid);
+        /// @brief 現在の Scene と未保存 Asset の書き出しを予約する
+        void Save();
+        /// @brief 別名の Scene と未保存 Asset の書き出しを予約する
+        void SaveSceneAs();
+        /// @brief 確定済み World を保存する。Compile は Scene だけを使う
+        bool SaveScene();
+        /// @brief Play の開始前に共通の保存要求を処理する
+        bool ProcessSaveRequest();
+        /// @brief 保存・Scene 切り替え・終了を World の確定後に処理する
+        bool ProcessFileActions(const ApplicationAPI& application);
+        /// @brief Scene を開く操作を予約する
+        void OpenScene(std::string_view path);
+        /// @brief 専用 Window に Material を開く要求を渡す
+        void OpenMaterial(AssetGuid guid);
         void Finalize();
-        LRESULT ProcessMessage(HWND window, UINT message, WPARAM wParam, LPARAM lParam);
-        /// @brief SceneColor の SRV を UI 用ヒープの同じスロットに設定する
+        WindowMessageResult ProcessMessage(HWND window, UINT message, WPARAM wParam, LPARAM lParam);
+        /// @brief ビューの Color を UI 用ヒープに予約したスロットへ設定する
         /// @pre 書き換え時は Direct Queue が既存の SRV を使い終わっていること
-        D3D12_GPU_DESCRIPTOR_HANDLE SetGameTexture(ID3D12Device* device, ID3D12Resource* sceneColor);
+        D3D12_GPU_DESCRIPTOR_HANDLE SetViewTexture(ID3D12Device* device, DX12View view, ID3D12Resource* color);
         /// @brief パネルを構築し、コマンドリストがあればメインの DrawData を記録する
-        void Render(ID3D12GraphicsCommandList* commandList, D3D12_GPU_DESCRIPTOR_HANDLE gameSrv);
+        void Render(ID3D12GraphicsCommandList* commandList, D3D12_GPU_DESCRIPTOR_HANDLE gameSrv,
+            D3D12_GPU_DESCRIPTOR_HANDLE sceneSrv);
         void RenderPlatformWindows();
         bool HasVisiblePlatformWindow() const;
         bool IsGameDisplayed(bool presentMain) const;
+        /// @brief Scene の表示先が有効なとき、前フレームの描画要求を借用する
+        const SceneViewRequest* GetSceneView(bool presentMain) const;
         Vector2 GetGameScreenSize() const { return m_gameWindow.GetScreenSize(); }
 
         /// @brief パネルの読み取り終了後に操作を World へ反映する
@@ -77,12 +115,29 @@ namespace Hestia
         void SetActionMessage(std::string message);
 
     private:
+        friend class HierarchyWindow;
+
+        void CreateHierarchyEntity(EntityHandle parent, EditorEntityKind kind);
+        void DuplicateHierarchy(EntityHandle entity);
+        void CopyHierarchy(EntityHandle entity);
+        void PasteHierarchy(EntityHandle parent);
+        void DeleteHierarchy(EntityHandle entity);
+
         static void AllocateSrv(ImGui_ImplDX12_InitInfo* info, D3D12_CPU_DESCRIPTOR_HANDLE* cpu,
             D3D12_GPU_DESCRIPTOR_HANDLE* gpu);
         static void FreeSrv(ImGui_ImplDX12_InitInfo* info, D3D12_CPU_DESCRIPTOR_HANDLE cpu,
             D3D12_GPU_DESCRIPTOR_HANDLE gpu);
-        void ShowPerformanceWindow();
+        void UpdateWindowFocus();
+        bool IsViewportDisplayed(unsigned int viewportId, bool presentMain) const;
+        void CheckShortcutKey();
         void DrawToolbar();
+        bool CanEditScene() const noexcept;
+        bool SaveScene(bool saveAs);
+        bool SaveAsset();
+        void MarkSceneDirty() noexcept { m_sceneDirty = true; }
+        void MarkAssetDirty(AssetGuid guid) { m_unsavedAssets.insert(guid); }
+
+        enum class SaveMode { Current, As };
 
         static constexpr unsigned int SRV_CAPACITY = 64;
 
@@ -92,12 +147,28 @@ namespace Hestia
         ImGuiContext* m_imgui = nullptr;
         ImPlotContext* m_implot = nullptr;
         std::string m_layoutPath;
-        std::array<bool, Profiler::SECTION_COUNT> m_visibleSeries{};
-        EntityHandle m_selectedEntity;
+        HWND m_window = nullptr;
+        bool m_defaultDockPlaced = false;
+        AssetDB* m_fileMenuDatabase = nullptr;
+        const AssetGuid* m_playSourceSceneGuid = nullptr;
+        EditorWindow* m_activeWindow = nullptr;
+        EditorWindow* m_semiSelectedWindow = nullptr;
         HierarchyWindow m_hierarchy;
         InspectorWindow m_inspector;
         GameWindow m_gameWindow;
+        SceneWindow m_sceneWindow;
+        PerformanceWindow m_performance;
+        ImTextureData m_assetBrowserIcons;
+        AssetBrowser m_assetBrowser;
+        MaterialEditor m_materialEditor;
+        SettingsWindow m_settingsWindow;
         EditorCommandHistory m_commands;
+        std::vector<SerializedEntity> m_hierarchyClipboard;
+        std::unordered_set<AssetGuid, AssetGuid::Hash> m_unsavedAssets;
+        std::optional<SaveMode> m_saveRequest;
+        std::string m_sceneToOpen;
+        bool m_sceneDirty = false;
+        bool m_closeRequested = false;
         const GameRuntimeAPI* m_scriptAPI = nullptr;
         void* m_scriptRuntime = nullptr;
         EditorState m_state = EditorState::Edit;

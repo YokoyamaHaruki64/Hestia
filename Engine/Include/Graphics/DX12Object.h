@@ -48,10 +48,16 @@ namespace Hestia
 
     struct PerFrameConstants
     {
-        Matrix4x4_SIMD viewMatrix;
-        Matrix4x4_SIMD projectionMatrix;
-        Vector3 cameraPosition;
-        float time; // 経過時間
+        float m_time;
+    };
+
+    enum class DX12View { Game, Scene };
+
+    struct CameraConstants
+    {
+        Matrix4x4_SIMD m_view = Matrix4x4_SIMD::Identity();
+        Matrix4x4_SIMD m_projection = Matrix4x4_SIMD::Identity();
+        Vector3 m_position{};
     };
 
     struct PerObjectConstants
@@ -85,6 +91,17 @@ namespace Hestia
         /// @note 範囲外または空の Slot に対応する SubMesh は描画しない
         std::vector<const Material*> materials;
         Vector4 instanceColor{ 1.0f, 1.0f, 1.0f, 1.0f };
+    };
+
+    /// @brief 1件のスクリーンスペースUI描画要求
+    struct UIRenderItem
+    {
+        Matrix4x4_SIMD worldMatrix = Matrix4x4_SIMD::Identity();
+        Matrix4x4_SIMD projection = Matrix4x4_SIMD::Identity();
+        AssetHandle<Texture> mainImage;
+        AssetHandle<Material> material;
+        Vector4 color{ 1.0f, 1.0f, 1.0f, 1.0f };
+        int priority = 0;
     };
 }
 

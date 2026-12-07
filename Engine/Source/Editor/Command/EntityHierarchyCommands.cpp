@@ -1,0 +1,399 @@
+﻿/*=============================================================================
+
+ File   : EntityHierarchyCommands.cpp
+ Desc   : Entity 階層の作成、接続、複製、削除を扱う
+
+------------------------------------------------------------------------------
+
+ Date   : 2026/12/06
+ Author : Yokoyama Haruki
+
+=============================================================================*/
+
+#include "pch.h"
+#include "Editor/Command/EntityHierarchyCommands.h"
+
+#include <algorithm>
+#include <unordered_set>
+#include <utility>
+
+#include "Asset/AssetData.h"
+#include "Asset/AssetSystem.h"
+#include "ECS/Component.h"
+#include "ECS/ECSSystem.h"
+#include "Editor/Command/EditorCommandHistory.h"
+#include "Scene/SceneSystem.h"
+#include "Transform/EntityHierarchy.h"
+#include "Transform/TransformProcess.h"
+#include "UI/UIData.h"
+#include "UI/UIProcess.h"
+
+namespace Hestia
+{
+    std::optional<EntityHierarchyEdit> EntityHierarchyEdit::Capture(std::span<const EntityHandle> roots)
+    {
+        auto data = SceneSystem::CaptureEntityHierarchies(roots);
+        if (!data)
+            return std::nullopt;
+
+        // 重複除去後のルート順で配置先を保持し、子孫は構築と同じ順で記録する
+        EntityHierarchyEdit edit;
+        edit.m_data = std::move(*data);
+        const auto collect = [&](this const auto& self, const SerializedEntity& node) -> void
+        {
+            edit.m_instances.m_entities.push_back(node.m_source);
+            for (const auto& child : node.m_children)
+                self(child);
+        };
+        for (const auto& root : edit.m_data)
+        {
+            edit.m_instances.m_roots.push_back(root.m_source);
+            edit.m_parents.push_back(EntityHierarchy::GetParent(root.m_source));
+            collect(root);
+        }
+        return edit;
+    }
+
+    EditorCommandResult EntityHierarchyEdit::Restore(EditorCommandHistory& history, const GameRuntimeAPI& api, void* runtime)
+    {
+        for (auto& parent : m_parents)
+        {
+            if (parent.IsValid() && !history.ResolveEntity(parent))
+                return EditorCommandResult::Expired;
+        }
+
+        auto restored = SceneSystem::InstantiateEntityHierarchies(m_data, m_parents, api, runtime);
+        if (!restored)
+            return EditorCommandResult::Rejected;
+
+        // 初回の複製・貼り付けには、差し替える旧実体がない
+        if (!m_instances.m_entities.empty())
+            history.RecordRecreatedEntities(m_instances.m_entities, restored->m_entities);
+        m_instances = std::move(*restored);
+        return EditorCommandResult::Applied;
+    }
+
+    EditorCommandResult EntityHierarchyEdit::Destroy(EditorCommandHistory& history)
+    {
+        // 全 Handle を先に解決し、後から加わった Entity を巻き込まずに削除できるか確認する
+        if (m_instances.m_roots.empty())
+            return EditorCommandResult::Expired;
+        std::unordered_set<EntityHandle, EntityHandleHash> expected;
+        for (auto& entity : m_instances.m_entities)
+        {
+            if (!history.ResolveEntity(entity))
+                return EditorCommandResult::Expired;
+            expected.insert(entity);
+        }
+        for (auto& root : m_instances.m_roots)
+        {
+            if (!history.ResolveEntity(root))
+                return EditorCommandResult::Expired;
+            for (const auto entity : EntityHierarchy::GetAllHierarchy(root))
+            {
+                if (!expected.erase(entity))
+                    return EditorCommandResult::Expired;
+            }
+        }
+        if (!expected.empty())
+            return EditorCommandResult::Expired;
+
+        history.RememberEntities(m_instances.m_entities);
+        for (const auto root : m_instances.m_roots)
+            ECSSystem::DestroyEntity(root);
+        return EditorCommandResult::Applied;
+    }
+
+    CreateEntityCmd::CreateEntityCmd(EntityHandle parent, EditorCommandHistory& history, EntityCreated onCreated,
+        EditorEntityKind kind)
+        : m_parent(parent), m_history(history), m_onCreated(std::move(onCreated)), m_kind(kind)
+    {
+    }
+
+    EditorCommandResult CreateEntityCmd::Execute()
+    {
+        const auto result = Create();
+        if (result == EditorCommandResult::Applied && m_onCreated)
+            m_onCreated(m_created);
+        return result;
+    }
+
+    EditorCommandResult CreateEntityCmd::Undo()
+    {
+        if (!m_history.ResolveEntity(m_created) || EntityHierarchy::GetAllHierarchy(m_created).size() != 1)
+            return EditorCommandResult::Expired;
+        m_history.RememberEntities(std::span{ &m_created, 1 });
+        ECSSystem::DestroyEntity(m_created);
+        return EditorCommandResult::Applied;
+    }
+
+    EditorCommandResult CreateEntityCmd::Redo()
+    {
+        const auto previous = m_created;
+        const auto result = Create();
+        if (result == EditorCommandResult::Applied)
+            m_history.RecordRecreatedEntities(std::span{ &previous, 1 }, std::span{ &m_created, 1 });
+        return result;
+    }
+
+    EditorCommandResult CreateEntityCmd::Create()
+    {
+        if (m_parent.IsValid() && !m_history.ResolveEntity(m_parent))
+            return EditorCommandResult::Expired;
+
+        EntityHandle created;
+        switch (m_kind)
+        {
+        case EditorEntityKind::Empty: created = ECSSystem::CreateEntity(); break;
+        case EditorEntityKind::Canvas: created = ECSSystem::CreateCanvas(); break;
+        case EditorEntityKind::UI: created = ECSSystem::CreateUI(m_parent); break;
+        case EditorEntityKind::UIImage: created = ECSSystem::CreateUIImage(m_parent); break;
+        }
+        if (!created.IsValid())
+            return EditorCommandResult::Rejected;
+        if (m_kind == EditorEntityKind::Empty && m_parent.IsValid() &&
+            !TransformProcess::SetParent(created, m_parent, ParentMode::KeepLocal))
+        {
+            ECSSystem::DestroyEntity(created);
+            return EditorCommandResult::Rejected;
+        }
+
+        // 既定の名前は Slot によって変わるため、初回の名前を Redo でも使う
+        auto& name = ECSSystem::GetComponent<Name>(created)->m_value;
+        if (m_name)
+            name = *m_name;
+        else
+            m_name = name;
+        m_created = created;
+        return EditorCommandResult::Applied;
+    }
+
+    ReparentEntityCmd::ReparentEntityCmd(EntityHandle entity, EntityHandle parent)
+        : m_entity(entity), m_parent(parent)
+    {
+    }
+
+    EditorCommandResult ReparentEntityCmd::Execute()
+    {
+        // 現在の親を記録し、3D は World TRS、UI は設定値を維持する
+        const auto previousParent = ReadParent();
+        if (!previousParent)
+            return EditorCommandResult::Expired;
+        if (*previousParent == m_parent)
+            return EditorCommandResult::NoChange;
+        const auto* uiTransform = ECSSystem::GetComponent<UITransform>(m_entity);
+        const bool reparented = uiTransform ? UITransformProcess::SetParent(m_entity, m_parent) :
+            TransformProcess::SetParent(m_entity, m_parent, ParentMode::KeepWorld);
+        if (!reparented)
+            return EditorCommandResult::Rejected;
+
+        m_previousParent = previousParent;
+        return EditorCommandResult::Applied;
+    }
+
+    EditorCommandResult ReparentEntityCmd::Undo()
+    {
+        if (!m_previousParent)
+            return EditorCommandResult::Rejected;
+        return RestoreParent(m_parent, *m_previousParent);
+    }
+
+    EditorCommandResult ReparentEntityCmd::Redo()
+    {
+        if (!m_previousParent)
+            return EditorCommandResult::Rejected;
+        return RestoreParent(*m_previousParent, m_parent);
+    }
+
+    bool ReparentEntityCmd::ResolveEntities(const EditorCommandHistory& history)
+    {
+        return m_previousParent && history.ResolveEntity(m_entity) &&
+            (!m_parent.IsValid() || history.ResolveEntity(m_parent)) &&
+            (!m_previousParent->IsValid() || history.ResolveEntity(*m_previousParent));
+    }
+
+    std::optional<EntityHandle> ReparentEntityCmd::ReadParent() const
+    {
+        if (ECSSystem::GetLiveEntitySlot(m_entity) == nullptr)
+            return std::nullopt;
+
+        return EntityHierarchy::GetParent(m_entity);
+    }
+
+    EditorCommandResult ReparentEntityCmd::RestoreParent(EntityHandle expected, EntityHandle parent)
+    {
+        // ゲーム側で親が変わった場合や、復元先の親が消えた場合は履歴を失効させる
+        if (ReadParent() != expected)
+            return EditorCommandResult::Expired;
+        if (parent.IsValid() && ECSSystem::GetLiveEntitySlot(parent) == nullptr)
+            return EditorCommandResult::Expired;
+
+        // 3D は World TRS、UI は Position と Rotation などの設定値を維持する
+        const auto* uiTransform = ECSSystem::GetComponent<UITransform>(m_entity);
+        const bool reparented = uiTransform ? UITransformProcess::SetParent(m_entity, parent) :
+            TransformProcess::SetParent(m_entity, parent, ParentMode::KeepWorld);
+        return reparented ?
+            EditorCommandResult::Applied : EditorCommandResult::Rejected;
+    }
+
+    InstantiatePrefabCmd::InstantiatePrefabCmd(AssetGuid prefab, EntityHandle parent, EditorCommandHistory& history)
+        : m_prefab(prefab), m_parent(parent), m_history(history)
+    {
+    }
+
+    EditorCommandResult InstantiatePrefabCmd::Execute()
+    {
+        return CreateInstance(m_instance);
+    }
+
+    EditorCommandResult InstantiatePrefabCmd::Undo()
+    {
+        if (m_instance.empty() || !ECSSystem::GetLiveEntitySlot(m_instance.front()))
+            return EditorCommandResult::Expired;
+
+        // 配置時の順序を保持しつつ、別の Entity を巻き込まず階層全体を削除できるか確認する
+        const auto current = EntityHierarchy::GetAllHierarchy(m_instance.front());
+        if (!std::ranges::is_permutation(current, m_instance))
+            return EditorCommandResult::Expired;
+
+        m_history.RememberEntities(m_instance);
+        ECSSystem::DestroyEntity(m_instance.front());
+        return EditorCommandResult::Applied;
+    }
+
+    EditorCommandResult InstantiatePrefabCmd::Redo()
+    {
+        std::vector<EntityHandle> instance;
+        const auto result = CreateInstance(instance);
+        if (result != EditorCommandResult::Applied)
+            return result;
+
+        // 元の展開順で対応づけることで、後から変わった兄弟の並びに影響されない
+        if (instance.size() != m_instance.size())
+        {
+            ECSSystem::DestroyEntity(instance.front());
+            return EditorCommandResult::Expired;
+        }
+        m_history.RecordRecreatedEntities(m_instance, instance);
+        m_instance = std::move(instance);
+        return EditorCommandResult::Applied;
+    }
+
+    bool InstantiatePrefabCmd::ResolveEntities(const EditorCommandHistory& history)
+    {
+        return !m_parent.IsValid() || history.ResolveEntity(m_parent);
+    }
+
+    bool InstantiatePrefabCmd::ResolveUndoEntities(const EditorCommandHistory& history)
+    {
+        return std::ranges::all_of(m_instance, [&](EntityHandle& entity) { return history.ResolveEntity(entity); });
+    }
+
+    EditorCommandResult InstantiatePrefabCmd::CreateInstance(std::vector<EntityHandle>& instance)
+    {
+        if (m_parent.IsValid() && !ECSSystem::GetLiveEntitySlot(m_parent))
+            return EditorCommandResult::Expired;
+
+        // Prefab の保存値で展開し、親がある場合もルートの Local TRS を維持する
+        const auto root = ECSSystem::Instantiate(AssetSystem::Load<Prefab>(m_prefab));
+        if (!root.IsValid())
+            return EditorCommandResult::Rejected;
+        if (m_parent.IsValid() && !TransformProcess::SetParent(root, m_parent, ParentMode::KeepLocal))
+        {
+            ECSSystem::DestroyEntity(root);
+            return EditorCommandResult::Rejected;
+        }
+
+        instance = EntityHierarchy::GetAllHierarchy(root);
+        return EditorCommandResult::Applied;
+    }
+
+    DuplicateEntitiesCmd::DuplicateEntitiesCmd(std::vector<EntityHandle> roots, EditorCommandHistory& history,
+        const GameRuntimeAPI& api, void* runtime, EntityCreated onCreated)
+        : m_roots(std::move(roots)), m_history(history), m_api(api), m_runtime(runtime), m_onCreated(std::move(onCreated))
+    {
+    }
+
+    EditorCommandResult DuplicateEntitiesCmd::Execute()
+    {
+        if (m_roots.empty())
+            return EditorCommandResult::NoChange;
+        auto edit = EntityHierarchyEdit::Capture(m_roots);
+        if (!edit)
+            return EditorCommandResult::Expired;
+
+        // 初回は元の Handle を残したまま、複製側の実体を新しく作る
+        m_edit = std::move(*edit);
+        m_edit.m_instances = {};
+        const auto result = m_edit.Restore(m_history, m_api, m_runtime);
+        if (result == EditorCommandResult::Applied && m_onCreated)
+            m_onCreated(m_edit.m_instances.m_roots.front());
+        return result;
+    }
+
+    EditorCommandResult DuplicateEntitiesCmd::Undo()
+    {
+        return m_edit.Destroy(m_history);
+    }
+
+    EditorCommandResult DuplicateEntitiesCmd::Redo()
+    {
+        return m_edit.Restore(m_history, m_api, m_runtime);
+    }
+
+    PasteEntitiesCmd::PasteEntitiesCmd(std::vector<SerializedEntity> data, EntityHandle parent, EditorCommandHistory& history,
+        const GameRuntimeAPI& api, void* runtime, EntityCreated onCreated)
+        : m_history(history), m_api(api), m_runtime(runtime), m_onCreated(std::move(onCreated))
+    {
+        m_edit.m_parents.assign(data.size(), parent);
+        m_edit.m_data = std::move(data);
+    }
+
+    EditorCommandResult PasteEntitiesCmd::Execute()
+    {
+        if (m_edit.m_data.empty())
+            return EditorCommandResult::NoChange;
+        const auto result = m_edit.Restore(m_history, m_api, m_runtime);
+        if (result == EditorCommandResult::Applied && m_onCreated)
+            m_onCreated(m_edit.m_instances.m_roots.front());
+        return result;
+    }
+
+    EditorCommandResult PasteEntitiesCmd::Undo()
+    {
+        return m_edit.Destroy(m_history);
+    }
+
+    EditorCommandResult PasteEntitiesCmd::Redo()
+    {
+        return m_edit.Restore(m_history, m_api, m_runtime);
+    }
+
+    DeleteEntitiesCmd::DeleteEntitiesCmd(std::vector<EntityHandle> roots, EditorCommandHistory& history,
+        const GameRuntimeAPI& api, void* runtime)
+        : m_roots(std::move(roots)), m_history(history), m_api(api), m_runtime(runtime)
+    {
+    }
+
+    EditorCommandResult DeleteEntitiesCmd::Execute()
+    {
+        if (m_roots.empty())
+            return EditorCommandResult::NoChange;
+        auto edit = EntityHierarchyEdit::Capture(m_roots);
+        if (!edit)
+            return EditorCommandResult::Expired;
+
+        m_edit = std::move(*edit);
+        return m_edit.Destroy(m_history);
+    }
+
+    EditorCommandResult DeleteEntitiesCmd::Undo()
+    {
+        return m_edit.Restore(m_history, m_api, m_runtime);
+    }
+
+    EditorCommandResult DeleteEntitiesCmd::Redo()
+    {
+        return m_edit.Destroy(m_history);
+    }
+}

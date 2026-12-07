@@ -14,6 +14,7 @@
 #define _I_RENDER_PASS_H_
 
 #include "Graphics/DX12Object.h"
+#include "Graphics/Camera.h"
 
 #include <span>
 #include <tuple>
@@ -56,6 +57,9 @@ namespace Hestia
         const DX12Resources& m_resources;
         const DX12Descriptors& m_descriptors;
         DX12Pipelines& m_pipelines;
+        DX12View m_view;
+        CameraClearMode m_cameraClearMode;
+        AssetHandle<Texture> m_skyTexture;
     };
 
     /// @brief BackendがBuild、Sort、Recordの順で実行する論理的な描画段階
@@ -65,13 +69,18 @@ namespace Hestia
         virtual ~IRenderPass() = default;
 
         /// @brief 対象を選別し、解決済みコマンドとSort Keyを生成する
-        virtual void Build(std::span<const RenderData> submissions, const DX12Resources& resources) = 0;
+        virtual void Build(std::span<const RenderData> submissions, std::span<const UIRenderItem> uiSubmissions,
+            const DX12Resources& resources) = 0;
 
         /// @brief Build結果の順序とバッチ範囲を確定する
         virtual void Sort() = 0;
 
         /// @brief Buildに渡した提出と確定済みバッチからCommandListへ記録する
-        virtual void Record(std::span<const RenderData> submissions, const RenderPassRecordContext& context) = 0;
+        virtual void Record(std::span<const RenderData> submissions, std::span<const UIRenderItem> uiSubmissions,
+            const RenderPassRecordContext& context) = 0;
+
+        /// @brief フレームの記録が済んだ提出と借用参照を解放する
+        virtual void ClearFrame() = 0;
     };
 }
 

@@ -21,6 +21,7 @@
 
 #include "Engine/Include/API/EntityHandle.h"
 #include "Engine/Include/API/AssetTypes.h"
+#include "Engine/Include/Scene/SceneSettings.h"
 
 namespace Hestia
 {
@@ -28,7 +29,7 @@ namespace Hestia
     {
         using Array = std::vector<SerializedValue>;
 
-        std::variant<bool, int64_t, uint64_t, double, std::string, Array, AssetRef> m_value;
+        std::variant<bool, int64_t, uint64_t, double, std::string, Array, AssetGuid> m_value;
         bool operator==(const SerializedValue&) const = default;
     };
 
@@ -55,6 +56,20 @@ namespace Hestia
         std::vector<SerializedEntity> m_children;
         bool m_active = true;
         std::vector<SerializedScript> m_scripts;
+    };
+
+    /// @brief Scene設定とEntity階層をまとめた保存データ。
+    struct SceneSnapshot
+    {
+        SceneSettings m_settings;
+        std::vector<SerializedEntity> m_roots;
+    };
+
+    /// @brief 階層の構築結果。全 Entity は保存データを親から子へ辿った順に並ぶ
+    struct InstantiatedEntityHierarchies
+    {
+        std::vector<EntityHandle> m_roots;
+        std::vector<EntityHandle> m_entities;
     };
 }
 

@@ -10,15 +10,15 @@
 
 AssetSystemはAssetDBと型別のLoader・Storageを所有し、GraphicsSystemを借用する。単一インスタンスでMesh、Texture、MaterialShader、Material、Prefabを保持する。Graphicsが未初期化の場合もCPU側は利用できる。
 
-AssetDB は初期化時にゲームの `Assets/` と SDK の `BuiltinAssets/` を再帰走査し、相対パスと GUID を共通の索引に登録する。各索引項目は所属ルートを保持する。ゲーム側で `.meta` が不足すると型と新規 GUID を書き出す。SDK 側での `.meta` の不足、型の不一致、相対パスや GUID の重複は初期化エラーとする。本体のない `.meta` は警告して索引から外す。拡張子の対応と `.meta` の読み書きは、Engine・MetaTool・GameCodeGenerator が共有する `AssetMetadata.cpp` にある。エンジンが保存した新規ファイルはその場で登録し、ディスク上の追加や改名は起動時に取り込む。 [拡張子とメタデータの契約](../../Design/Asset/MetaTool.md)
+AssetDB は初期化時にゲームの `Assets/` と SDK の `BuiltinAssets/` を再帰走査し、相対パスと GUID を共通の索引に登録する。各索引項目は所属ルートを保持する。ゲーム側では型に応じて不足する .meta を作り、Mesh・Material・Prefab には既存の .meta を求める。SDK 側での `.meta` の不足、型の不一致、相対パスや GUID の重複は初期化エラーとする。本体のない `.meta` は警告して索引から外す。拡張子の対応と `.meta` の読み書きは、Engine・MetaTool・GameCodeGenerator が共有する `AssetMetadata.cpp` にある。エンジンが保存した新規ファイルはその場で登録し、ディスク上の追加や改名は起動時に取り込む。 [拡張子とメタデータの契約](../../Design/Asset/MetaTool.md)
 
-ファイルのパスはAssetルートからの相対パスで指定する。たとえば `Load<Texture>("Textures/Icon.png")`。パス指定はDBで主Assetの `AssetRef{guid, 0}` に解決する。 `Load<T>(AssetRef)` も同じ型別キャッシュを使い、ロード済みなら同じHandleを返す。ロード後は型付きHandleのIndexとGenerationでCPU・GPU資源を引く。手動登録には名前の索引を使う。
+ファイルのパスはAssetルートからの相対パスで指定する。たとえば `Load<Texture>("Textures/Icon.png")`。パス指定はDBでGUID に解決する。 `Load<T>(AssetGuid)` も同じ型別キャッシュを使い、ロード済みなら同じHandleを返す。ロード後は型付きHandleのIndexとGenerationでCPU・GPU資源を引く。手動登録には名前の索引を使う。
 
-組み込みMeshは`Cube`、`Plane`、`Quad`、`Sphere`。名前を固定GUIDの `AssetRef{guid, 0}` に解決してロードする。形状ごとの生成関数は初回Load時に呼び、通常のMesh登録・GPU Upload経路を通す。Scene・Prefabはこの参照で復元できる。寸法・分割数は[Asset設計](../../Design/AssetSystem.md#組み込みmesh)を参照。
+組み込みMeshは`Cube`、`Plane`、`Quad`、`Sphere`。名前を固定GUIDの AssetGuid に解決してロードする。形状ごとの生成関数は初回Load時に呼び、通常のMesh登録・GPU Upload経路を通す。Scene・Prefabはこの参照で復元できる。寸法・分割数は[Asset設計](../../Design/AssetSystem.md#組み込みmesh)を参照。
 
 ## YAML Asset の保存
 
-`AssetSystem::Save` は Material の Handle、Scene の複数ルート、Prefab のルートと名前をそれぞれ受け取る。共通処理がパスを確定し、型別の `Serializer<T>` が `ryml::Tree` を組み立て、`YamlWriter` が同じディレクトリの一時ファイルから書き出しを確定する。ファイル反映後に `AssetDB::RegisterFile()` を呼び、成功時は Asset ルートからの相対パスを返す。 [保存の入口](../../../Engine/Source/Asset/AssetSystem.cpp) ・ [型別 Serializer](../../../Engine/Include/Serialize/Serializer.h) ・ [YAML の読み書き](../../../Engine/Source/Serialize/YamlFile.cpp)
+`AssetSystem::Save` は Material の Handle、Scene の複数ルート、Prefab のルートと名前をそれぞれ受け取る。共通処理がパスを確定し、型別の `Serializer<T>` が `ryml::Tree` を組み立て、`YamlWriter` が同じディレクトリの一時ファイルから書き出しを確定する。新規保存ではGUIDを先に発行し、本体と .meta が揃った後に `AssetDB::RegisterFile()` を呼び、成功時は Asset ルートからの相対パスを返す。 [保存の入口](../../../Engine/Source/Asset/AssetSystem.cpp) ・ [型別 Serializer](../../../Engine/Include/Serialize/Serializer.h) ・ [YAML の読み書き](../../../Engine/Source/Serialize/YamlFile.cpp)
 
 明示パスはゲームの `Assets/` 内かつ対象型の拡張子を条件とする。既存ファイルへの上書きでは GUID を維持する。元ファイルも指定先もない場合はゲーム側のルート直下に作り、使用済みの候補には連番を付ける。Scene・Prefab は `EntitySerializer.cpp` で階層の変換を共有する。 [保存先の契約](../../Design/AssetSystem.md#yaml-asset-の保存)
 
@@ -26,27 +26,13 @@ AssetDB は初期化時にゲームの `Assets/` と SDK の `BuiltinAssets/` �
 
 ## 単独 Material の保存と読み込み
 
-`.material` は `version: 1`、Shader の `AssetRef`、Property 名をキーにした値を持つ。Loader は Shader から型と既定値を得て、Texture 参照を解決してから、検証済みの Material を登録する。パスと `{guid, localId: 0}` で同じ Storage の実体を引く。保存は Shader の既定値との差分を出し、単独ファイルの Handle でパスを省略した場合は元のファイルを上書きする。モデルの Material は引き続きモデル GUID と SubAsset ID で取得できる。 [MaterialSerialization.cpp](../../../Engine/Source/Asset/MaterialSerialization.cpp) ・ [Material の保存形式](../../Design/Asset/MaterialSerialization.md)
+`.material` は `version: 2`、Shader の `AssetGuid`、Property 名をキーにした値を持つ。Loader は Shader から型と既定値を得て、Texture 参照を解決してから、検証済みの Material を登録する。パスと `{guid}` で同じ Storage の実体を引く。保存は Shader の既定値との差分を出し、単独ファイルの Handle でパスを省略した場合は元のファイルを上書きする。 [MaterialSerialization.cpp](../../../Engine/Source/Asset/MaterialSerialization.cpp) ・ [Material の保存形式](../../Design/Asset/MaterialSerialization.md)
 
-## モデルの読み込み
+## モデルの分割インポート
 
-モデルは `type: Model` として登録する。 `Load<Prefab>(path)` はAssimp 6.0.5で読み込み、ノード階層とLocal TRSをPrefabに変換する。Meshを持つノードでは、そのノードが参照する複数の `aiMesh` を1つのMeshにまとめ、SubMeshにMaterialSlotを記録する。同じ `aiMaterial` から生成したDefaultPBRのMaterialを共有し、PrefabのMeshRendererにはMeshと各SlotのMaterialを `AssetRef` として保存する。個別のMeshとMaterialは型付きの `Load<T>(AssetRef)` で取得できる。 [MeshLoader.cpp](../../../Engine/Source/Asset/MeshLoader.cpp)
+EditorのFileメニューからModelImporterを呼ぶ。Assimpでノード階層を読み、Local TRSを持つPrefab、描画ノード単位のMesh、使用するMaterialを展開する。各AssetのGUIDを確定してから、PrefabのMeshRendererへSlot順に参照を保存する。Importerが本体と .meta を書き、AssetDBへ登録する。 [ModelImporter.cpp](../../../Engine/Source/Asset/ModelImporter.cpp) ・ [分割インポートの設計](../../Design/Asset/ModelImportProposal.md)
 
-Importerは `.meta` のノードパスとMaterialキーから既存の `localId` を引き継ぎ、新規SubAssetには共通の `nextLocalId` から発行する。割り当てが変わったときだけ `.meta` を更新する。読み込み・変換に失敗した場合はパスと理由をログに出す。変換後のCPU Meshは通常のGPU Upload経路へ渡す。Assimp DLLとライセンスはEngineのビルド時に実行先へコピーされる。
-
-### モデル由来MaterialとDefaultPBR
-
-Importerは、使用された `mMaterialIndex` ごとに [DefaultPBR.matsh](../../../BuiltinAssets/Shaders/MatShaders/DefaultPBR.matsh) からMaterialを一つ作る。複数ノードが同じ番号を参照する場合は同じMaterialを借用する。各ノードでは使用する元Materialの番号順でSlotを詰め、Prefabの `MeshRenderer.materials` にSlot順で `AssetRef` を格納する。保存済みPrefabの展開時も、同じ参照は同じロード済みMaterialに解決される。 [MeshLoader.cpp](../../../Engine/Source/Asset/MeshLoader.cpp) ・ [MeshRendererAPI.cpp](../../../Engine/Source/API/ECSProcess/MeshRendererAPI.cpp)
-
-| Property | 値の決め方 |
-| --- | --- |
-| `_BaseColor` | AssimpのBase Colorを優先し、省略時はDiffuse Colorを使う。両方とも取得できない場合はシェーダーの既定値 |
-| `_Metallic`・`_Roughness` | 元データに値があれば使用し、省略時はシェーダーの既定値 |
-| `_BaseMap` | シェーダーの既定値を使い、描画時に白Textureに解決する |
-
-DefaultPBRは不透明Forward用で、固定平行光と簡易環境光を使う。既定シェーダーをロードできない場合は警告を出し、PrefabとMeshを登録する。この場合はMaterialSlotの設定が描画前に必要になる。
-
-MaterialのIDは `.meta` の `materials` に記録する。一意な名前は `name:<名前>`、無名・重複名は `index:<Assimpの番号>` で照合する。番号を使うMaterialは、元データの並び順が変わると照合先が変わることがある。
+ランタイムでは型別Loaderが各ファイルを読む。Meshはバイナリを検証してCPUデータを復元し、AssetSystemの登録後処理がGPUへアップロードする。Prefab・Scene展開時の未解決参照は空として扱う。描画パスは空のSlotにMissingMaterialを使い、Meshが空のEntityは描画を省く。再保存では空の参照を `null` にする。Assimpのリンクと配布はEditorとTestに限定する。 [MeshLoader.cpp](../../../Engine/Source/Asset/MeshLoader.cpp) ・ [MeshRendererAPI.cpp](../../../Engine/Source/API/ECSProcess/MeshRendererAPI.cpp) ・ [ForwardRenderPass.cpp](../../../Engine/Source/Graphics/ForwardRenderPass.cpp)
 
 ## 登録と転送
 

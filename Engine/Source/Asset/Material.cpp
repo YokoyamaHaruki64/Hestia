@@ -209,6 +209,18 @@ namespace Hestia
         return true;
     }
 
+    bool Material::PropertyValuesEqual(const MaterialPropertyValue& left, const MaterialPropertyValue& right)
+    {
+        if (left.index() != right.index())
+            return false;
+        if (const auto* texture = std::get_if<AssetHandle<Texture>>(&left))
+        {
+            const auto other = std::get<AssetHandle<Texture>>(right);
+            return texture->m_index == other.m_index && texture->m_generation == other.m_generation;
+        }
+        return PackConstant(left, false).m_bytes == PackConstant(right, false).m_bytes;
+    }
+
     const MaterialPropertyValue* Material::FindPropertyValue(MaterialPropertyID id) const
     {
         const MaterialPropertyDesc* property = m_shader != nullptr ? m_shader->FindProperty(id) : nullptr;
