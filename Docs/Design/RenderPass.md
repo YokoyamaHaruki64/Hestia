@@ -6,6 +6,8 @@ ECS の `PreRender` は Transform、Camera、MeshRenderer の順に実行する�
 
 [Graphics の実装仕様](../Implementation/Graphics/README.md) ・ [MaterialShader](./MaterialShader.md)
 
+Game ビューに追加するスクリーンスペース UI の描画順と座標変換は [UI システム](UI/README.md#描画) に定める。
+
 ## Camera
 
 ゲーム描画は有効な Camera Entity 1 台を使う。`CameraComponent` は描画用の `view` と `proj` を保持する。`CameraProcess` は Transform の World 位置と回転から、カメラの拡縮を除いた View を計算する。ゲームのカメラ定数には View、Projection、World 位置を使う。Projection は固定の透視投影設定で初期化し、ゲームの描画サイズでアスペクト比を調整する。

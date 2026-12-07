@@ -37,6 +37,8 @@
     <ClCompile Include="Source\Scene\SceneSystem.cpp" />
     <ClCompile Include="Source\ECS\ECSSystem.cpp" />
     <ClCompile Include="Source\Transform\TransformProcess.cpp" />
+    <ClCompile Include="Source\Transform\EntityHierarchy.cpp" />
+    <ClCompile Include="Source\UI\UIProcess.cpp" />
     <ClCompile Include="Source\API\ECSProcess\TransformAPI.cpp" />
     <ClCompile Include="Source\API\ECSProcess\MeshRendererAPI.cpp" />
     <ClCompile Include="Source\API\Generated\ECSProcessAPI.generated.cpp" />
@@ -91,6 +93,7 @@
     <ClCompile Include="Source\Graphics\DX12Resources.cpp" />
     <ClCompile Include="Source\Graphics\DX12Frames.cpp" />
     <ClCompile Include="Source\Graphics\ForwardRenderPass.cpp" />
+    <ClCompile Include="Source\Graphics\UIRenderPass.cpp" />
     <ClCompile Include="Source\Graphics\DX12Backend.cpp" />
     <ClCompile Include="Source\Graphics\DX12MaterialPipeline.cpp" />
     <ClCompile Include="Source\Graphics\DXMaterialShaderCompiler.cpp" />
@@ -137,6 +140,9 @@
     <ClInclude Include="Include\ECS\ECSSystem.h" />
     <ClInclude Include="Include\Transform\TransformData.h" />
     <ClInclude Include="Include\Transform\TransformProcess.h" />
+    <ClInclude Include="Include\Transform\EntityHierarchy.h" />
+    <ClInclude Include="Include\UI\UIData.h" />
+    <ClInclude Include="Include\UI\UIProcess.h" />
     <ClInclude Include="Include\API\GameEngineAPI.h" />
     <ClInclude Include="Include\API\ECSProcessAPI.h" />
     <ClInclude Include="Include\API\ECSProcess\TransformAPI.h" />
@@ -165,6 +171,7 @@
     <ClInclude Include="Include\Graphics\DX12Frames.h" />
     <ClInclude Include="Include\Graphics\IRenderPass.h" />
     <ClInclude Include="Include\Graphics\ForwardRenderPass.h" />
+    <ClInclude Include="Include\Graphics\UIRenderPass.h" />
     <ClInclude Include="Include\Graphics\DX12Backend.h" />
     <ClInclude Include="Include\Graphics\DX12Object.h" />
     <ClInclude Include="Include\Graphics\DXMaterialShaderCompiler.h" />
@@ -189,6 +196,7 @@
   <ItemGroup>
     <None Include="..\BuiltinAssets\Shaders\Common.hlsl" />
     <None Include="..\BuiltinAssets\Shaders\MatShaders\Sprite.matsh" />
+    <None Include="..\BuiltinAssets\Shaders\MatShaders\UI.matsh" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Utility\Utility.vcxproj">

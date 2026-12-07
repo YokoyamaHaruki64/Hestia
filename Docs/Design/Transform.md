@@ -5,6 +5,8 @@ Engine内部の更新は `TransformProcess`、Game向け操作は `HestiaGame::T
 
 [現行の実装仕様](../Implementation/ECSProcess/Transform.md)
 
+UI 導入時に共用する親子リンクと 3D／UI の座標更新の分担は [UI システム](UI/README.md#階層と更新) に定める。
+
 ## TransformProcess
 ---
 **役割**

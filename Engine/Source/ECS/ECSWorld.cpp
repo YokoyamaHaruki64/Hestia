@@ -141,6 +141,7 @@ namespace Hestia
         m_freeIndices.clear();
         m_nameType.reset();
         m_requiredTypes.clear();
+        m_spatialTypes.reset();
         m_isInitialized = false;
         m_acceptsProcessRegistration = false;
     }
@@ -318,6 +319,20 @@ namespace Hestia
             if (m_registry->GetInfo(type) == nullptr)
             {
                 Logger::Error("CreateEntity references an unregistered Component type");
+                return {};
+            }
+        }
+
+        // Sceneと生成関数の双方で、座標系とCacheの組を生成時に確定する
+        if (m_spatialTypes)
+        {
+            const auto& spatial = *m_spatialTypes;
+            const auto contains = [&](ComponentTypeId type) {
+                return std::ranges::find(componentTypes, type) != componentTypes.end();
+            };
+            if (contains(spatial.m_transform) == contains(spatial.m_uiTransform) || !contains(spatial.m_cache))
+            {
+                Logger::Warning("CreateEntity requires one coordinate Transform and its Cache");
                 return {};
             }
         }
@@ -812,14 +827,29 @@ namespace Hestia
     void ECSWorld::ApplyComponentChange(EntitySlot& slot,
         ECSProcess& process, bool add)
     {
-        // 現在のSignatureへProcess要求を加減して移行先構成を作る
+        // 保留された要求も、適用時点のArchetypeで反対側の座標系がないことを確認する
         const ArchetypeSignature& current = slot.m_archetype->GetSignature();
+        const auto requirements = process.GetComponents();
+        if (add && m_spatialTypes)
+        {
+            const auto& spatial = *m_spatialTypes;
+            const auto requests = [&](ComponentTypeId type) {
+                return std::ranges::any_of(requirements, [type](const auto& component) { return component.m_type == type; });
+            };
+            if ((requests(spatial.m_transform) && std::ranges::binary_search(current.m_types, spatial.m_uiTransform)) ||
+                (requests(spatial.m_uiTransform) && std::ranges::binary_search(current.m_types, spatial.m_transform)))
+            {
+                Logger::Warning("AddProcess would change the Entity coordinate system");
+                return;
+            }
+        }
+
+        // 現在のSignatureへProcess要求を加減して移行先構成を作る
         ArchetypeSignature destination;
         destination.m_types = current.m_types;
-        const auto requirements = process.GetComponents();
 
         if (add)
-        {// 要求を一度すべて追加してから重複を除去する
+        {
             for (const ECSProcessComponent& component : requirements)
                 destination.m_types.push_back(component.m_type);
         }
@@ -835,7 +865,7 @@ namespace Hestia
                 for( const ECSProcessComponent& component : other->GetComponents())
                 {
                     const ComponentTypeId type = component.m_type;
-                    if (std::binary_search(m_requiredTypes.begin(), m_requiredTypes.end(), type))
+                    if (IsPermanentComponent(type))
                         continue;
 
                     protectedTypes.insert(type);
@@ -843,11 +873,10 @@ namespace Hestia
             }
 
             // 保護されないComponentは移行先から削除する
-            auto requirements = process.GetComponents();
-            for(auto& component : requirements)
+            for (const auto& component : requirements)
             {
                 const ComponentTypeId type = component.m_type;
-                if (std::binary_search(m_requiredTypes.begin(), m_requiredTypes.end(), type))
+                if (IsPermanentComponent(type))
                     continue;
 
                 if (protectedTypes.contains(type))
@@ -872,6 +901,14 @@ namespace Hestia
             Logger::Error("ECS structure change preparation failed");
     }
 
+    bool ECSWorld::IsPermanentComponent(ComponentTypeId type) const
+    {
+        // 座標系のComponentと共用Cacheは生成から破棄まで保持する
+        return std::ranges::binary_search(m_requiredTypes, type) ||
+            (m_spatialTypes && (type == m_spatialTypes->m_transform ||
+                type == m_spatialTypes->m_uiTransform || type == m_spatialTypes->m_cache));
+    }
+
 #if HESTIA_EDITOR || HESTIA_TEST
     bool ECSWorld::RemoveEditorComponents(EntityHandle entity, std::span<const ComponentTypeId> types)
     {
@@ -886,7 +923,7 @@ namespace Hestia
         for (const auto type : types)
         {
             const auto found = std::ranges::lower_bound(signature.m_types, type);
-            if (found == signature.m_types.end() || *found != type || std::ranges::binary_search(m_requiredTypes, type))
+            if (found == signature.m_types.end() || *found != type || IsPermanentComponent(type))
                 return false;
             signature.m_types.erase(found);
         }

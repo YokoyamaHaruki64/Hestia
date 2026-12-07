@@ -23,7 +23,7 @@ bool DX12Pipelines::Initialize(ID3D12Device* device)
 {
     HRESULT hr;
     // すべての MaterialShader Pass で使う CBV と SRV のスロットを定義する。
-    const int rootParamCount = 7;
+    const int rootParamCount = 8;
     std::array<D3D12_ROOT_PARAMETER, rootParamCount> rootParams{};
     std::array<D3D12_ROOT_PARAMETER_TYPE, rootParamCount> rootParamTypes
     {
@@ -33,10 +33,11 @@ bool DX12Pipelines::Initialize(ID3D12Device* device)
         D3D12_ROOT_PARAMETER_TYPE_CBV,   // Camera Constant Buffer
         D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE,	// System Texture SRV
         D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE,	// Material Texture SRV
-        D3D12_ROOT_PARAMETER_TYPE_SRV                 // インスタンスデータ
+        D3D12_ROOT_PARAMETER_TYPE_SRV,                // インスタンスデータ
+        D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE    // UI MainImage
     };
 
-    std::array<D3D12_DESCRIPTOR_RANGE, 2> descriptorRanges
+    std::array<D3D12_DESCRIPTOR_RANGE, 3> descriptorRanges
     {
         // System Texture SRV
         D3D12_DESCRIPTOR_RANGE
@@ -54,6 +55,15 @@ bool DX12Pipelines::Initialize(ID3D12Device* device)
             MAX_MATERIAL_TEXTURE,
             0,
             MATERIAL_TEXTURE_REGISTER_SPACE,
+            D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND
+        },
+        // UI の MainImage は画像ごとに指定する
+        D3D12_DESCRIPTOR_RANGE
+        {
+            D3D12_DESCRIPTOR_RANGE_TYPE_SRV,
+            1,
+            0,
+            3,
             D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND
         }
     };

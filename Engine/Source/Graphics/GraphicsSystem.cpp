@@ -67,6 +67,7 @@ namespace Hestia
         }
 
         m_renderQueue.clear();
+        m_uiRenderQueue.clear();
         if (s_instance == this)
             s_instance = nullptr;
     }
@@ -79,6 +80,16 @@ namespace Hestia
             return false;
 
         s_instance->m_renderQueue.push_back(std::move(renderData));
+        return true;
+    }
+
+    bool GraphicsSystem::SubmitUI(UIRenderItem item)
+    {
+        if (!s_instance || !s_instance->m_DX12Backend ||
+            s_instance->m_uiRenderQueue.size() >= DX12Backend::MAX_DRAW_COUNT)
+            return false;
+
+        s_instance->m_uiRenderQueue.push_back(std::move(item));
         return true;
     }
 
@@ -168,10 +179,11 @@ namespace Hestia
 
         m_DX12Backend->Update();
 
-        if (!m_DX12Backend->BeginDraw(m_renderQueue, m_gameCamera.m_view, GetProjection(), m_gameCamera.m_position))
+        if (!m_DX12Backend->BeginDraw(m_renderQueue, m_uiRenderQueue, m_gameCamera.m_view, GetProjection(), m_gameCamera.m_position))
         {
             // 最小化などで描画を見送ったフレームの提出を持ち越さない
             m_renderQueue.clear();
+            m_uiRenderQueue.clear();
             return;
         }
 

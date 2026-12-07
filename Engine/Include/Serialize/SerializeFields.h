@@ -270,15 +270,15 @@ namespace Hestia
         template<class Value>
         constexpr auto operator()(std::string_view name, Value (*get)(EntityHandle),
             bool (*set)(EntityHandle, const Value&), InspectorFieldMode mode = InspectorFieldMode::ReadOnly,
-            InspectorAccess<Value> inspector = {}) const
+            InspectorAccess<Value> inspector = {}, AssetType assetType = AssetType::None) const
         {
-            return Append([name, get, set, mode, inspector]
+            return Append([name, get, set, mode, inspector, assetType]
             {
                 // 保存と Inspector で同じ値変換を行い、アクセス先だけを切り替える
                 auto field = SerializeFieldDescriptor{
                     name, typeid(Value), MakeReader(get),
                     [](const SerializedValue& value) { return SerializeDetail::FromSerializedValue<Value>(value).has_value(); },
-                    MakeWriter(set), mode
+                    MakeWriter(set), mode, {}, {}, assetType
                 };
                 if (inspector.get != nullptr && inspector.set != nullptr)
                 {
@@ -287,6 +287,14 @@ namespace Hestia
                 }
                 return field;
             });
+        }
+
+        /// @brief 型付きAsset HandleをGUIDで保存し、InspectorへAsset種別を渡す
+        template<class Component, class Asset, class Value>
+        constexpr auto operator()(std::string_view name, AssetHandle<Asset> Component::*, Value (*get)(EntityHandle),
+            bool (*set)(EntityHandle, const Value&)) const
+        {
+            return (*this)(name, get, set, InspectorFieldMode::Editable, {}, AssetTypeOf<Asset>());
         }
 
         /// @brief 型付き参照のメンバーから期待型を得て、保存・編集には GUID アクセスを使う。

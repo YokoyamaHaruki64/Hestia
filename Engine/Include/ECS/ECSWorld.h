@@ -58,6 +58,13 @@ namespace Hestia
             std::vector<ComponentTypeId> m_componentTypes;
         };
 
+        struct SpatialComponentTypes
+        {
+            ComponentTypeId m_transform;
+            ComponentTypeId m_uiTransform;
+            ComponentTypeId m_cache;
+        };
+
     public:
         explicit ECSWorld(const ComponentRegistry& registry,size_t chunkByteSize = 16 * 1024);
         ~ECSWorld();
@@ -220,6 +227,8 @@ namespace Hestia
             ECSProcess& process,
             bool add);
 
+        bool IsPermanentComponent(ComponentTypeId type) const;
+
 #if HESTIA_EDITOR || HESTIA_TEST
         bool RemoveEditorComponents(EntityHandle entity, std::span<const ComponentTypeId> types);
 #endif
@@ -232,7 +241,9 @@ namespace Hestia
         const ComponentRegistry* m_registry = nullptr;
         size_t m_chunkByteSize = 16 * 1024;
         std::optional<ComponentTypeId> m_nameType;
+
         std::vector<ComponentTypeId> m_requiredTypes;
+        std::optional<SpatialComponentTypes> m_spatialTypes;
 
         std::vector<EntitySlot> m_entitySlots;  // EntitySlot
         std::vector<uint32_t> m_freeIndices;    // 空きSlotのindex

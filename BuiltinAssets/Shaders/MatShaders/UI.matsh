@@ -1,0 +1,49 @@
+// UI の色付き矩形に MainImage を合成する
+MaterialShader "Hestia/UI"
+{
+    RenderType = Forward;
+
+    Pass "UI"
+    {
+        Cull = None;
+        Blend = Alpha;
+        ZTest = Off;
+        ZWrite = Off;
+
+        HLSL_BEGIN
+        #pragma vertex VSMain
+        #pragma pixel PSMain
+        #include "../Common.hlsl"
+
+        struct UIInput
+        {
+            float3 position : POSITION;
+            float2 uv       : TEXCOORD0;
+            float4 color    : COLOR;
+        };
+
+        struct UIOutput
+        {
+            float4 position : SV_Position;
+            float2 uv       : TEXCOORD0;
+            float4 color    : COLOR0;
+        };
+
+        Texture2D MainImage : register(t0, space3);
+
+        UIOutput VSMain(UIInput input)
+        {
+            UIOutput output;
+            output.position = mul(mul(mul(float4(input.position, 1.0f), world), view), proj);
+            output.uv = input.uv;
+            output.color = input.color;
+            return output;
+        }
+
+        float4 PSMain(UIOutput input) : SV_Target0
+        {
+            return input.color * MainImage.Sample(ClampLinearSampler, input.uv);
+        }
+        HLSL_END
+    }
+}

@@ -14,6 +14,8 @@
 #include "Graphics/DX12Backend.h"
 
 #include "Editor/Profiler.h"
+#include "Graphics/ForwardRenderPass.h"
+#include "Graphics/UIRenderPass.h"
 
 #if HESTIA_EDITOR
 #include "Editor/Editor.h"
@@ -57,6 +59,13 @@ bool DX12Backend::Initialize(HWND hWnd, int width, int height, [[maybe_unused]] 
         !m_frames.CreateConstants(m_device.GetDevice()))
         return false;
 
+    // 記録順にPassを登録し、UIが参照する共用矩形を用意する
+    auto uiPass = std::make_unique<UIRenderPass>();
+    if (!uiPass->Initialize(m_device.GetDevice()))
+        return false;
+    m_passes.push_back(std::make_unique<ForwardRenderPass>());
+    m_passes.push_back(std::move(uiPass));
+
 #if HESTIA_EDITOR
     // UI 用の BackBuffer RTV と SceneColor SRV を用意する
     if (editor)
@@ -93,8 +102,9 @@ void DX12Backend::Finalize()
     }
 #endif
 
-    m_forwardPass.ClearFrame();
+    m_passes.clear();
     m_submissions.clear();
+    m_uiSubmissions.clear();
     m_resources.Finalize();
     m_frames.Finalize();
     m_presentation.Finalize();
@@ -141,7 +151,14 @@ bool DX12Backend::ResizeScreen(int width, int height)
 bool DX12Backend::BeginDraw(std::vector<RenderData>& renderData, const Matrix4x4_SIMD& view,
     const Matrix4x4_SIMD& projection, const Vector3& position)
 {
-    if (!m_IsInitialized || renderData.size() > MAX_DRAW_COUNT)
+    std::vector<UIRenderItem> uiRenderData;
+    return BeginDraw(renderData, uiRenderData, view, projection, position);
+}
+
+bool DX12Backend::BeginDraw(std::vector<RenderData>& renderData, std::vector<UIRenderItem>& uiRenderData, const Matrix4x4_SIMD& view,
+    const Matrix4x4_SIMD& projection, const Vector3& position)
+{
+    if (!m_IsInitialized || renderData.size() > MAX_DRAW_COUNT || uiRenderData.size() > MAX_DRAW_COUNT)
         return false;
 
     // メインの Present と各ビューの描画は、それぞれの表示先の状態で決める
@@ -204,6 +221,10 @@ bool DX12Backend::BeginDraw(std::vector<RenderData>& renderData, const Matrix4x4
         m_submissions.swap(renderData);
     else
         renderData.clear();
+    if (m_drawGame)
+        m_uiSubmissions.swap(uiRenderData);
+    else
+        uiRenderData.clear();
     return true;
 }
 
@@ -218,9 +239,11 @@ void DX12Backend::Draw()
 
     HESTIA_PROFILE_SCOPE(Profiler::Section::DrawCPU);
     // ビュー共通の記録順とバッチを確定する
-    IRenderPass& pass = m_forwardPass;
-    pass.Build(m_submissions, m_resources);
-    pass.Sort();
+    for (const auto& pass : m_passes)
+    {
+        pass->Build(m_submissions, m_uiSubmissions, m_resources);
+        pass->Sort();
+    }
     if (m_drawGame)
         RecordView(DX12View::Game);
 #if HESTIA_EDITOR
@@ -231,17 +254,21 @@ void DX12Backend::Draw()
 
 void DX12Backend::RecordView(DX12View view)
 {
-    // 描画先とカメラを切り替え、確定済みの Forward Pass を同じコマンドリストに記録する
+    // ビューを一度クリアし、登録順のPassを同じ描画先へ記録する
     m_presentation.BeginDraw(m_frames.GetCommandList(), m_descriptors, m_presentation.GetTarget(view));
     m_frames.BindCamera(view);
-    m_forwardPass.Record(m_submissions, { m_device.GetDevice(), m_frames, m_resources, m_descriptors, m_pipelines });
+    const RenderPassRecordContext context{ m_device.GetDevice(), m_frames, m_resources, m_descriptors, m_pipelines, view };
+    for (const auto& pass : m_passes)
+        pass->Record(m_submissions, m_uiSubmissions, context);
 }
 
 void DX12Backend::EndDraw()
 {
     // CPU側の記録が終わったので、フレームの送信結果にかかわらず借用参照を解除する
-    m_forwardPass.ClearFrame();
+    for (const auto& pass : m_passes)
+        pass->ClearFrame();
     m_submissions.clear();
+    m_uiSubmissions.clear();
 #if HESTIA_EDITOR
     const bool submitted = m_frames.EndDraw(m_device, m_presentation, m_descriptors,
         m_presentMain, m_editor, m_drawGame ? m_gameSrv : D3D12_GPU_DESCRIPTOR_HANDLE{},

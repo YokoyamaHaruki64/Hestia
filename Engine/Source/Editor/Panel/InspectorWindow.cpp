@@ -14,6 +14,7 @@
 #include "Editor/Panel/InspectorWindow.h"
 
 #include <algorithm>
+#include <iterator>
 #include <memory>
 #include <numbers>
 #include <type_traits>
@@ -28,8 +29,10 @@
 #include "ECS/ECSSystem.h"
 #include "Scene/SceneSystem.h"
 #include "Asset/AssetMetadata.h"
+#include "UI/UIData.h"
 #include "Utility/Include/StringUtils.h"
 #include "Utility/Include/Math/Quaternion.h"
+#include "Utility/Include/Color.h"
 #include "imgui_internal.h"
 
 namespace Hestia
@@ -310,17 +313,40 @@ namespace Hestia
                     std::visit(DrawReadOnlyValueVisitor{}, current.m_value);
                 else if (auto* text = std::get_if<std::string>(&current.m_value))
                     DrawText(entity, componentType, fieldIndex, std::move(*text), commands);
-                else if (field.valueType == typeid(uint32_t))
+                else if (field.valueType == typeid(uint32_t) || field.valueType == typeid(int32_t))
                 {
-                    // 負数や uint32_t の範囲外は、登録済みフィールドの型変換で拒否する
-                    ImS64 value = static_cast<ImS64>(std::get<uint64_t>(current.m_value));
-                    if (ImGui::InputScalar("##Value", ImGuiDataType_S64, &value))
+                    if (field.valueType == typeid(int32_t) &&
+                        (field.name == "anchor" || field.name == "pivot"))
                     {
-                        commands.EnqueueSceneEdit(std::make_unique<SetComponentFieldCmd>(
-                            entity, componentType, fieldIndex, SerializedValue{ static_cast<int64_t>(value) }));
+                        static constexpr const char* alignments[]{
+                            "Top Left", "Top Center", "Top Right", "Middle Left", "Center",
+                            "Middle Right", "Bottom Left", "Bottom Center", "Bottom Right"
+                        };
+                        int alignment = static_cast<int>(std::get<int64_t>(current.m_value));
+                        if (ImGui::BeginCombo("##Value", alignments[std::clamp(alignment, 0, 8)]))
+                        {
+                            for (int option = 0; option < static_cast<int>(std::size(alignments)); ++option)
+                            {
+                                if (ImGui::Selectable(alignments[option], option == alignment))
+                                    commands.EnqueueSceneEdit(std::make_unique<SetComponentFieldCmd>(entity,
+                                        componentType, fieldIndex, SerializedValue{ static_cast<int64_t>(option) }));
+                            }
+                            ImGui::EndCombo();
+                        }
+                    }
+                    else
+                    {
+                        const bool unsignedValue = field.valueType == typeid(uint32_t);
+                        ImS64 value = unsignedValue ? static_cast<ImS64>(std::get<uint64_t>(current.m_value)) :
+                            static_cast<ImS64>(std::get<int64_t>(current.m_value));
+                        if (ImGui::InputScalar("##Value", ImGuiDataType_S64, &value))
+                            commands.EnqueueSceneEdit(std::make_unique<SetComponentFieldCmd>(entity,
+                                componentType, fieldIndex, SerializedValue{ static_cast<int64_t>(value) }));
                     }
                 }
-                else if (field.valueType == typeid(Vector3) || field.valueType == typeid(Quaternion))
+                else if (field.valueType == typeid(float) || field.valueType == typeid(Vector2) ||
+                    field.valueType == typeid(Vector3) || field.valueType == typeid(Vector4) ||
+                    field.valueType == typeid(Color) || field.valueType == typeid(Quaternion))
                     DrawNumeric(entity, componentType, fieldIndex, field, current, commands);
                 else
                     std::visit(DrawReadOnlyValueVisitor{}, current.m_value);
@@ -487,28 +513,75 @@ namespace Hestia
         const bool rotation = field.valueType == typeid(Quaternion);
         const bool continuing = m_numericEdit && m_numericEdit->m_componentType == componentType &&
             m_numericEdit->m_fieldIndex == fieldIndex;
-        std::array<float, 3> axes;
+        const bool scalar = field.valueType == typeid(float);
+        const bool vector2 = field.valueType == typeid(Vector2);
+        const bool vector3 = field.valueType == typeid(Vector3);
+        const bool color = field.valueType == typeid(Color);
+        std::array<float, 4> axes{};
         if (continuing)
             axes = m_numericEdit->m_axes;
         else
         {
-            const auto xyz = rotation ?
-                SerializeDetail::FromSerializedValue<Quaternion>(current)->QuatToEuler() * degreesPerRadian :
-                *SerializeDetail::FromSerializedValue<Vector3>(current);
-            axes = { xyz.x, xyz.y, xyz.z };
+            if (rotation)
+            {
+                const auto xyz = SerializeDetail::FromSerializedValue<Quaternion>(current)->QuatToEuler() * degreesPerRadian;
+                axes = { xyz.x, xyz.y, xyz.z, 0.0f };
+            }
+            else if (scalar)
+                axes[0] = *SerializeDetail::FromSerializedValue<float>(current);
+            else if (vector2)
+            {
+                const auto value = *SerializeDetail::FromSerializedValue<Vector2>(current);
+                axes = { value.x, value.y, 0.0f, 0.0f };
+            }
+            else if (vector3)
+            {
+                const auto value = *SerializeDetail::FromSerializedValue<Vector3>(current);
+                axes = { value.x, value.y, value.z, 0.0f };
+            }
+            else if (color)
+            {
+                const auto value = *SerializeDetail::FromSerializedValue<Color>(current);
+                axes = { value.r, value.g, value.b, value.a };
+            }
+            else
+            {
+                const auto value = *SerializeDetail::FromSerializedValue<Vector4>(current);
+                axes = { value.x, value.y, value.z, value.w };
+            }
         }
 
         // 同じドラッグの更新を、履歴側で一つの操作としてまとめる
-        const bool changed = ImGui::DragFloat3("##Value", axes.data(), 0.1f, 0.0f, 0.0f,
-            rotation ? "%.2f deg" : "%.3f");
+        bool changed = false;
+        if (scalar)
+            changed = ImGui::DragFloat("##Value", axes.data(), 0.01f, 0.0f, 0.0f, "%.3f");
+        else if (vector2)
+            changed = ImGui::DragFloat2("##Value", axes.data(), 0.1f);
+        else if (vector3 || rotation)
+            changed = ImGui::DragFloat3("##Value", axes.data(), 0.1f, 0.0f, 0.0f,
+                rotation ? "%.2f deg" : "%.3f");
+        else if (color)
+            changed = ImGui::ColorEdit4("##Value", axes.data());
+        else
+            changed = ImGui::DragFloat4("##Value", axes.data(), 0.1f);
         const bool editing = ImGui::IsItemActive();
         const auto dragId = continuing ? m_numericEdit->m_dragId : (editing ? ++m_nextDragId : 0);
         if (changed)
         {
-            const Vector3 value{ axes[0], axes[1], axes[2] };
-            auto serialized = rotation ?
-                SerializeDetail::ToSerializedValue(Quaternion::EulerToQuat(value / degreesPerRadian)) :
-                SerializeDetail::ToSerializedValue(value);
+            SerializedValue serialized;
+            if (rotation)
+                serialized = SerializeDetail::ToSerializedValue(Quaternion::EulerToQuat(
+                    Vector3{ axes[0], axes[1], axes[2] } / degreesPerRadian));
+            else if (scalar)
+                serialized = SerializeDetail::ToSerializedValue(axes[0]);
+            else if (vector2)
+                serialized = SerializeDetail::ToSerializedValue(Vector2{ axes[0], axes[1] });
+            else if (vector3)
+                serialized = SerializeDetail::ToSerializedValue(Vector3{ axes[0], axes[1], axes[2] });
+            else if (color)
+                serialized = SerializeDetail::ToSerializedValue(Color{ axes[0], axes[1], axes[2], axes[3] });
+            else
+                serialized = SerializeDetail::ToSerializedValue(Vector4{ axes[0], axes[1], axes[2], axes[3] });
             commands.EnqueueFieldEdit(std::make_unique<SetComponentFieldCmd>(
                 entity, componentType, fieldIndex, std::move(serialized)), dragId);
         }

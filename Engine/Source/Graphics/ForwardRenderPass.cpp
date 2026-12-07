@@ -36,7 +36,7 @@ void ForwardRenderPass::ClearFrame()
     }
 }
 
-void ForwardRenderPass::Build(std::span<const RenderData> submissions, const DX12Resources& resources)
+void ForwardRenderPass::Build(std::span<const RenderData> submissions, std::span<const UIRenderItem>, const DX12Resources& resources)
 {
     // Phase の値をそのまま配列添字に使い、提出順を保ったまま描画順へ振り分ける
     static_assert(static_cast<std::size_t>(RenderPhase::Opaque) == 0 &&
@@ -133,7 +133,7 @@ void ForwardRenderPass::Sort()
     }
 }
 
-void ForwardRenderPass::Record(std::span<const RenderData> submissions, const RenderPassRecordContext& context)
+void ForwardRenderPass::Record(std::span<const RenderData> submissions, std::span<const UIRenderItem>, const RenderPassRecordContext& context)
 {
     auto& frames = context.m_frames;
     const auto& resources = context.m_resources;

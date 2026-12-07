@@ -27,7 +27,8 @@
 #include "ECS/Component.h"
 #include "ECS/ECSSystem.h"
 #include "Scene/SceneSystem.h"
-#include "Transform/TransformProcess.h"
+#include "Transform/EntityHierarchy.h"
+#include "UI/UIData.h"
 #include "imgui_internal.h"
 
 namespace Hestia
@@ -61,7 +62,7 @@ namespace Hestia
     {
         m_selected = entity;
         m_rename.reset();
-        for (auto parent = TransformProcess::GetParent(entity); parent.IsValid(); parent = TransformProcess::GetParent(parent))
+        for (auto parent = EntityHierarchy::GetParent(entity); parent.IsValid(); parent = EntityHierarchy::GetParent(parent))
             m_expanded.insert(parent);
     }
 
@@ -147,7 +148,7 @@ namespace Hestia
         m_rows.clear();
 
         // ルートは Handle 順、子は Transform の登録順を使う
-        TransformProcess::CollectRoots(m_roots);
+        EntityHierarchy::CollectRoots(m_roots);
         std::ranges::sort(m_roots, {}, &EntityHandle::m_index);
         for (const auto root : m_roots)
             AppendRows(root, 0);
@@ -162,7 +163,7 @@ namespace Hestia
         m_rows.push_back({ handle, depth });
         if (m_expanded.contains(handle))
         {
-            for (const auto child : TransformProcess::GetChildren(handle))
+            for (const auto child : EntityHierarchy::GetChildren(handle))
                 AppendRows(child, depth + 1);
         }
     }
@@ -180,7 +181,7 @@ namespace Hestia
 
         auto flags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth |
             ImGuiTreeNodeFlags_NoTreePushOnOpen;
-        if (TransformProcess::GetChildren(handle).empty())
+        if (EntityHierarchy::GetChildren(handle).empty())
             flags |= ImGuiTreeNodeFlags_Leaf;
         const bool selected = handle == m_selected && GetState() != EditorWindowState::None;
         const bool semiSelected = selected && GetState() == EditorWindowState::SemiSelect;
@@ -240,7 +241,20 @@ namespace Hestia
                 m_rename.reset();
             m_selected = handle;
             if (ImGui::MenuItem("Create Empty Child"))
-                editor.CreateHierarchyEntity(handle);
+                editor.CreateHierarchyEntity(handle, EditorEntityKind::Empty);
+            const bool canParentUI = ECSSystem::GetComponent<const Canvas>(handle) != nullptr ||
+                ECSSystem::GetComponent<const UITransform>(handle) != nullptr;
+            if (canParentUI)
+            {
+                if (ImGui::BeginMenu("Create UI Child"))
+                {
+                    if (ImGui::MenuItem("UI Element"))
+                        editor.CreateHierarchyEntity(handle, EditorEntityKind::UI);
+                    if (ImGui::MenuItem("Image"))
+                        editor.CreateHierarchyEntity(handle, EditorEntityKind::UIImage);
+                    ImGui::EndMenu();
+                }
+            }
             ImGui::Separator();
             if (ImGui::MenuItem("Rename"))
                 m_rename = RenameEdit{ handle, std::string(fullName) };
@@ -250,7 +264,8 @@ namespace Hestia
                 editor.CopyHierarchy(handle);
             if (ImGui::MenuItem("Paste", nullptr, false, !editor.m_hierarchyClipboard.empty()))
                 editor.PasteHierarchy(handle);
-            if (TransformProcess::GetParent(handle).IsValid() && ImGui::MenuItem("Move to Root"))
+            if (!ECSSystem::GetComponent<const Canvas>(handle) &&
+                EntityHierarchy::GetParent(handle).IsValid() && ImGui::MenuItem("Move to Root"))
                 commands.EnqueueSceneEdit(std::make_unique<ReparentEntityCmd>(handle, EntityHandle{}), "Move to Root");
             ImGui::Separator();
             if (ImGui::MenuItem("Delete"))
@@ -270,7 +285,9 @@ namespace Hestia
             return;
 
         if (ImGui::MenuItem("Create Empty"))
-            editor.CreateHierarchyEntity({});
+            editor.CreateHierarchyEntity({}, EditorEntityKind::Empty);
+        if (ImGui::MenuItem("Create Canvas"))
+            editor.CreateHierarchyEntity({}, EditorEntityKind::Canvas);
         if (ImGui::MenuItem("Paste", nullptr, false, !editor.m_hierarchyClipboard.empty()))
             editor.PasteHierarchy({});
         ImGui::EndPopup();

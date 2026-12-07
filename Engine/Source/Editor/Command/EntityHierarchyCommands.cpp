@@ -23,7 +23,10 @@
 #include "ECS/ECSSystem.h"
 #include "Editor/Command/EditorCommandHistory.h"
 #include "Scene/SceneSystem.h"
+#include "Transform/EntityHierarchy.h"
 #include "Transform/TransformProcess.h"
+#include "UI/UIData.h"
+#include "UI/UIProcess.h"
 
 namespace Hestia
 {
@@ -45,7 +48,7 @@ namespace Hestia
         for (const auto& root : edit.m_data)
         {
             edit.m_instances.m_roots.push_back(root.m_source);
-            edit.m_parents.push_back(TransformProcess::GetParent(root.m_source));
+            edit.m_parents.push_back(EntityHierarchy::GetParent(root.m_source));
             collect(root);
         }
         return edit;
@@ -86,7 +89,7 @@ namespace Hestia
         {
             if (!history.ResolveEntity(root))
                 return EditorCommandResult::Expired;
-            for (const auto entity : TransformProcess::GetAllHierarchy(root))
+            for (const auto entity : EntityHierarchy::GetAllHierarchy(root))
             {
                 if (!expected.erase(entity))
                     return EditorCommandResult::Expired;
@@ -101,8 +104,9 @@ namespace Hestia
         return EditorCommandResult::Applied;
     }
 
-    CreateEntityCmd::CreateEntityCmd(EntityHandle parent, EditorCommandHistory& history, EntityCreated onCreated)
-        : m_parent(parent), m_history(history), m_onCreated(std::move(onCreated))
+    CreateEntityCmd::CreateEntityCmd(EntityHandle parent, EditorCommandHistory& history, EntityCreated onCreated,
+        EditorEntityKind kind)
+        : m_parent(parent), m_history(history), m_onCreated(std::move(onCreated)), m_kind(kind)
     {
     }
 
@@ -116,7 +120,7 @@ namespace Hestia
 
     EditorCommandResult CreateEntityCmd::Undo()
     {
-        if (!m_history.ResolveEntity(m_created) || TransformProcess::GetAllHierarchy(m_created).size() != 1)
+        if (!m_history.ResolveEntity(m_created) || EntityHierarchy::GetAllHierarchy(m_created).size() != 1)
             return EditorCommandResult::Expired;
         m_history.RememberEntities(std::span{ &m_created, 1 });
         ECSSystem::DestroyEntity(m_created);
@@ -137,10 +141,18 @@ namespace Hestia
         if (m_parent.IsValid() && !m_history.ResolveEntity(m_parent))
             return EditorCommandResult::Expired;
 
-        const auto created = ECSSystem::CreateEntity();
+        EntityHandle created;
+        switch (m_kind)
+        {
+        case EditorEntityKind::Empty: created = ECSSystem::CreateEntity(); break;
+        case EditorEntityKind::Canvas: created = ECSSystem::CreateCanvas(); break;
+        case EditorEntityKind::UI: created = ECSSystem::CreateUI(m_parent); break;
+        case EditorEntityKind::UIImage: created = ECSSystem::CreateUIImage(m_parent); break;
+        }
         if (!created.IsValid())
             return EditorCommandResult::Rejected;
-        if (m_parent.IsValid() && !TransformProcess::SetParent(created, m_parent, ParentMode::KeepLocal))
+        if (m_kind == EditorEntityKind::Empty && m_parent.IsValid() &&
+            !TransformProcess::SetParent(created, m_parent, ParentMode::KeepLocal))
         {
             ECSSystem::DestroyEntity(created);
             return EditorCommandResult::Rejected;
@@ -163,13 +175,16 @@ namespace Hestia
 
     EditorCommandResult ReparentEntityCmd::Execute()
     {
-        // 現在の親を記録し、付け替える時点での World TRS を維持する
+        // 現在の親を記録し、3D は World TRS、UI は設定値を維持する
         const auto previousParent = ReadParent();
         if (!previousParent)
             return EditorCommandResult::Expired;
         if (*previousParent == m_parent)
             return EditorCommandResult::NoChange;
-        if (!TransformProcess::SetParent(m_entity, m_parent, ParentMode::KeepWorld))
+        const auto* uiTransform = ECSSystem::GetComponent<UITransform>(m_entity);
+        const bool reparented = uiTransform ? UITransformProcess::SetParent(m_entity, m_parent) :
+            TransformProcess::SetParent(m_entity, m_parent, ParentMode::KeepWorld);
+        if (!reparented)
             return EditorCommandResult::Rejected;
 
         m_previousParent = previousParent;
@@ -202,7 +217,7 @@ namespace Hestia
         if (ECSSystem::GetLiveEntitySlot(m_entity) == nullptr)
             return std::nullopt;
 
-        return TransformProcess::GetParent(m_entity);
+        return EntityHierarchy::GetParent(m_entity);
     }
 
     EditorCommandResult ReparentEntityCmd::RestoreParent(EntityHandle expected, EntityHandle parent)
@@ -213,8 +228,11 @@ namespace Hestia
         if (parent.IsValid() && ECSSystem::GetLiveEntitySlot(parent) == nullptr)
             return EditorCommandResult::Expired;
 
-        // 付け替え以降の移動や回転を含め、その瞬間の World TRS を維持する
-        return TransformProcess::SetParent(m_entity, parent, ParentMode::KeepWorld) ?
+        // 3D は World TRS、UI は Position と Rotation などの設定値を維持する
+        const auto* uiTransform = ECSSystem::GetComponent<UITransform>(m_entity);
+        const bool reparented = uiTransform ? UITransformProcess::SetParent(m_entity, parent) :
+            TransformProcess::SetParent(m_entity, parent, ParentMode::KeepWorld);
+        return reparented ?
             EditorCommandResult::Applied : EditorCommandResult::Rejected;
     }
 
@@ -234,7 +252,7 @@ namespace Hestia
             return EditorCommandResult::Expired;
 
         // 配置時の順序を保持しつつ、別の Entity を巻き込まず階層全体を削除できるか確認する
-        const auto current = TransformProcess::GetAllHierarchy(m_instance.front());
+        const auto current = EntityHierarchy::GetAllHierarchy(m_instance.front());
         if (!std::ranges::is_permutation(current, m_instance))
             return EditorCommandResult::Expired;
 
@@ -286,7 +304,7 @@ namespace Hestia
             return EditorCommandResult::Rejected;
         }
 
-        instance = TransformProcess::GetAllHierarchy(root);
+        instance = EntityHierarchy::GetAllHierarchy(root);
         return EditorCommandResult::Applied;
     }
 

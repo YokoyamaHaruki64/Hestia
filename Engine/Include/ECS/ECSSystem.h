@@ -13,6 +13,8 @@
 #ifndef _ECS_SYSTEM_H_
 #define _ECS_SYSTEM_H_
 
+#include <algorithm>
+#include <array>
 #include <cstddef>
 #include <optional>
 #include <span>
@@ -21,7 +23,9 @@
 
 #include "API/ECSProcessAPI.h"
 #include "ECS/ComponentRegistry.h"
+#include "ECS/Component.h"
 #include "ECS/ECSWorld.h"
+#include "Transform/TransformData.h"
 
 #include "Engine/Include/API/GameRuntimeAPI.h"
 
@@ -51,6 +55,8 @@ namespace Hestia
     class ECSSystem
     {
         friend class TransformProcess;
+        friend class EntityHierarchy;
+        friend class UITransformProcess;
 
     public:
         ECSSystem();
@@ -99,6 +105,38 @@ namespace Hestia
         /// @param componentTypes 必須型を含むすべての登録済みComponent型ID
         /// @return 成功時はEntityHandle、失敗時は無効Handle
         static EntityHandle CreateEntity(std::span<const ComponentTypeId> componentTypes);
+
+        /// @brief 共通Componentと指定型を持つEntityを対象Archetypeへ直接生成
+        /// @return 成功時はEntityHandle、未登録型や無効な構成では無効Handle
+        template<class... Components>
+        static EntityHandle CreateEntity()
+        {
+            const auto* registry = GetRegistry();
+            if (registry == nullptr)
+                return {};
+
+            // 型を生成入口で解決し、既存の型ID指定による生成と検証へ渡す
+            const std::array ids{ registry->GetId<Name>(), registry->GetId<Tag>(), registry->GetId<Layer>(),
+                registry->GetId<TransformHierarchy>(), registry->GetId<Components>()... };
+            if (!std::ranges::all_of(ids, [](const auto& id) { return id.has_value(); }))
+            {
+                Logger::Error("CreateEntity references an unregistered Component type");
+                return {};
+            }
+
+            std::array<ComponentTypeId, sizeof...(Components) + 4> types;
+            std::ranges::transform(ids, types.begin(), [](const auto& id) { return *id; });
+            return CreateEntity(types);
+        }
+
+        /// @brief スクリーンスペースUIのルートCanvasを生成
+        static EntityHandle CreateCanvas();
+
+        /// @brief UI親の下に表示要素を持たないUI Entityを即時生成
+        static EntityHandle CreateUI(EntityHandle parent);
+
+        /// @brief UI親の下にUIImage付きのUI Entityを即時生成
+        static EntityHandle CreateUIImage(EntityHandle parent);
 
         /// @brief Entityを生成取消または破棄予約する。
         /// @param handle 対象EntityのHandle
@@ -221,6 +259,7 @@ namespace Hestia
         void EndFrameImpl();
 
     private:
+        static EntityHandle CreateUI(EntityHandle parent, bool withImage);
         EntityHandle InstantiateImpl(const Prefab& prefab,
             const Vector3* position, const Quaternion* rotation, const Vector3* scale);
         EntityHandle InstantiateNode(const SerializedEntity& source, EntityHandle parent,

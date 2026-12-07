@@ -18,6 +18,7 @@
 
 #include "ECS/ECSWorld.h"
 #include "Log/Logger.h"
+#include "Transform/EntityHierarchy.h"
 #include "Transform/TransformProcess.h"
 
 namespace Hestia
@@ -357,14 +358,13 @@ namespace Hestia
 
     EntityHandle TransformAPIImpl::GetParent(EntityHandle entity)
     {
-        ECSWorld* world = ResolveForGet(entity);
-        return world != nullptr ? TransformProcess::GetParent(*world, entity) : EntityHandle{};
+        return ResolveForGet(entity) != nullptr ? EntityHierarchy::GetParent(entity) : EntityHandle{};
     }
 
     std::vector<EntityHandle> TransformAPIImpl::GetChildren(EntityHandle entity)
     {
         // 破棄予約からリンク解除までは子一覧に残るため、生存中の子だけを返す
-        const auto children = TransformProcess::GetChildren(entity);
+        const auto children = EntityHierarchy::GetChildren(entity);
         std::vector<EntityHandle> result;
         result.reserve(children.size());
         for (const auto child : children)

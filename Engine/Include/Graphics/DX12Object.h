@@ -92,6 +92,17 @@ namespace Hestia
         std::vector<const Material*> materials;
         Vector4 instanceColor{ 1.0f, 1.0f, 1.0f, 1.0f };
     };
+
+    /// @brief 1件のスクリーンスペースUI描画要求
+    struct UIRenderItem
+    {
+        Matrix4x4_SIMD worldMatrix = Matrix4x4_SIMD::Identity();
+        Matrix4x4_SIMD projection = Matrix4x4_SIMD::Identity();
+        AssetHandle<Texture> mainImage;
+        AssetHandle<Material> material;
+        Vector4 color{ 1.0f, 1.0f, 1.0f, 1.0f };
+        int priority = 0;
+    };
 }
 
 #endif // _DX12_OBJECT_H_

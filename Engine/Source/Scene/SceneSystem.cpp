@@ -20,7 +20,7 @@
 #include "ECS/ECSSystem.h"
 #include "Log/Logger.h"
 #include "Serialize/EntityYamlReader.h"
-#include "Transform/TransformProcess.h"
+#include "Transform/EntityHierarchy.h"
 
 #include <algorithm>
 #include <unordered_set>
@@ -129,7 +129,7 @@ namespace Hestia
         // ルートとScript照会用のHandleを同じChunk走査で集める
         std::vector<EntityHandle> roots;
         std::vector<EntityHandle> entities;
-        TransformProcess::CollectRoots(roots, &entities);
+        EntityHierarchy::CollectRoots(roots, &entities);
 
         // すでに破棄された Entity の未適用データを、Scene 保存時に整理する
         std::erase_if(s_unappliedScripts, [](const auto& entry) { return !ECSSystem::GetEntity(entry.first); });
@@ -282,15 +282,15 @@ namespace Hestia
                 continue;
             if (!ECSSystem::GetLiveEntitySlot(root))
                 return std::nullopt;
-            auto parent = TransformProcess::GetParent(root);
+            auto parent = EntityHierarchy::GetParent(root);
             while (parent.IsValid() && !selected.contains(parent))
-                parent = TransformProcess::GetParent(parent);
+                parent = EntityHierarchy::GetParent(parent);
             if (!parent.IsValid())
                 normalized.push_back(root);
         }
 
         // Scene 保存と同じ Script 照会を、指定された階層だけに行う
-        return CaptureHierarchies(normalized, TransformProcess::GetAllHierarchy(normalized));
+        return CaptureHierarchies(normalized, EntityHierarchy::GetAllHierarchy(normalized));
     }
 
     std::optional<InstantiatedEntityHierarchies> SceneSystem::InstantiateEntityHierarchies(

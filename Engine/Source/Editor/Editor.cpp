@@ -740,10 +740,13 @@ namespace Hestia
         m_commands.EnqueueSceneEdit(std::move(command), std::move(name));
     }
 
-    void Editor::CreateHierarchyEntity(EntityHandle parent)
+    void Editor::CreateHierarchyEntity(EntityHandle parent, EditorEntityKind kind)
     {
         auto select = [this](EntityHandle created) { m_hierarchy.SelectCreated(created); };
-        EnqueueCommand(std::make_unique<CreateEntityCmd>(parent, m_commands, select), "Create Entity");
+        const auto commandName = kind == EditorEntityKind::Canvas ? "Create Canvas" :
+            kind == EditorEntityKind::UIImage ? "Create UI Image" :
+            kind == EditorEntityKind::UI ? "Create UI" : "Create Entity";
+        EnqueueCommand(std::make_unique<CreateEntityCmd>(parent, m_commands, select, kind), commandName);
     }
 
     void Editor::DuplicateHierarchy(EntityHandle entity)

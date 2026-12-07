@@ -29,6 +29,14 @@ namespace Hestia
 
     using EntityCreated = std::function<void(EntityHandle)>;
 
+    enum class EditorEntityKind
+    {
+        Empty,
+        Canvas,
+        UI,
+        UIImage
+    };
+
     /// @brief 階層コマンドが保持する保存値、配置先、現在の実体の対応
     struct EntityHierarchyEdit
     {
@@ -45,7 +53,8 @@ namespace Hestia
     class CreateEntityCmd final : public IEditorCommand
     {
     public:
-        CreateEntityCmd(EntityHandle parent, EditorCommandHistory& history, EntityCreated onCreated = {});
+        CreateEntityCmd(EntityHandle parent, EditorCommandHistory& history, EntityCreated onCreated = {},
+            EditorEntityKind kind = EditorEntityKind::Empty);
         EditorCommandResult Execute() override;
         EditorCommandResult Undo() override;
         EditorCommandResult Redo() override;
@@ -56,6 +65,7 @@ namespace Hestia
         EntityHandle m_parent;
         EditorCommandHistory& m_history;
         EntityCreated m_onCreated;
+        EditorEntityKind m_kind;
         EntityHandle m_created;
         std::optional<std::string> m_name;
     };

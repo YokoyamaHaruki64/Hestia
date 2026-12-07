@@ -63,9 +63,6 @@ namespace Hestia
 
     private:
         static ECSWorld* Resolve(EntityHandle handle) noexcept;
-        static EntityHandle GetParent(ECSWorld& world, EntityHandle entity);
-        static void UnlinkFromParent(ECSWorld& world, EntityHandle entity, EntityHandle parent);
-        static void UnlinkDestroyed(ECSWorld& world, std::span<const EntityHandle> entities);
         static void MarkWorldDirty(ECSWorld& world, Transform& transform,
             const TransformHierarchy& hierarchy);
         static void UpdateWorld(ECSWorld& world, Transform& transform,

@@ -24,11 +24,13 @@ namespace Hestia
     {
     public:
         /// @brief コマンドが持つ借用参照を破棄し、次のフレームに容量を再利用する
-        void ClearFrame();
+        void ClearFrame() override;
 
-        void Build(std::span<const RenderData> submissions, const DX12Resources& resources) override;
+        void Build(std::span<const RenderData> submissions, std::span<const UIRenderItem> uiSubmissions,
+            const DX12Resources& resources) override;
         void Sort() override;
-        void Record(std::span<const RenderData> submissions, const RenderPassRecordContext& context) override;
+        void Record(std::span<const RenderData> submissions, std::span<const UIRenderItem> uiSubmissions,
+            const RenderPassRecordContext& context) override;
 
     private:
         struct PhaseDraws

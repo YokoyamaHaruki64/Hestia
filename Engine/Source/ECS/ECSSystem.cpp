@@ -24,6 +24,9 @@
 #include "Log/Logger.h"
 #include "Transform/TransformData.h"
 #include "Transform/TransformProcess.h"
+#include "UI/UIData.h"
+#include "UI/UIProcess.h"
+#include "Transform/EntityHierarchy.h"
 
 namespace Hestia
 {
@@ -80,8 +83,10 @@ namespace Hestia
         // 登録済みの必須型を渡し、Worldには型IDで構成を管理させる
         const std::array requiredTypes{
             *m_registry.GetId<Name>(), *m_registry.GetId<Tag>(), *m_registry.GetId<Layer>(),
-            *m_registry.GetId<Transform>(), *m_registry.GetId<TransformCache>(), *m_registry.GetId<TransformHierarchy>()
+            *m_registry.GetId<TransformHierarchy>()
         };
+        m_world.m_spatialTypes = ECSWorld::SpatialComponentTypes{
+            *m_registry.GetId<Transform>(), *m_registry.GetId<UITransform>(), *m_registry.GetId<TransformCache>() };
         if (!m_world.Initialize(requiredTypes))
         {
             Logger::Error("ECSSystem::Initialize failed to initialize ECSWorld");
@@ -127,11 +132,20 @@ namespace Hestia
         REGISTER_COMPONENT(TransformHierarchy, "Hestia::TransformHierarchy");
         REGISTER_COMPONENT(CameraComponent, "Hestia::CameraComponent");
         REGISTER_COMPONENT(MeshRenderer, "Hestia::MeshRenderer");
+        REGISTER_COMPONENT(Canvas, "Hestia::Canvas");
+        REGISTER_COMPONENT(UITransform, "Hestia::UITransform");
+        REGISTER_COMPONENT(UIImage, "Hestia::UIImage");
 
         // World 行列を確定し、視点を更新してから描画を収集する
         REGISTER_GAME_PROCESS(TransformAPI, &TransformProcess::Run, PreRender, "Transform");
         REGISTER_PROCESS(&CameraProcess::Run, PreRender, "Camera");
         REGISTER_GAME_PROCESS(MeshRendererAPI, &MeshRendererProcess::Run, PreRender, "Mesh Renderer");
+
+        // CanvasとUI行列を画像の提出前に確定する。座標系のProcessは生成入口で構成する
+        if (!m_world.RegisterProcess<&CanvasProcess::Run>(PreRender) ||
+            !m_world.RegisterProcess<&UITransformProcess::Run>(PreRender))
+            return false;
+        REGISTER_PROCESS(&UIImageProcess::Run, PreRender, "UI Image");
 
         // マクロ解除
 #undef REGISTER_COMPONENT
@@ -182,7 +196,7 @@ namespace Hestia
             return {};
         }
 
-        return s_instance->m_world.CreateEntity();
+        return CreateEntity<Transform, TransformCache>();
     }
 
     EntityHandle ECSSystem::CreateEntity(std::span<const ComponentTypeId> componentTypes)
@@ -194,6 +208,38 @@ namespace Hestia
         }
 
         return s_instance->m_world.CreateEntity(componentTypes);
+    }
+
+    EntityHandle ECSSystem::CreateCanvas()
+    {
+        return CreateEntity<Canvas, UITransform, TransformCache>();
+    }
+
+    EntityHandle ECSSystem::CreateUI(EntityHandle parent)
+    {
+        return CreateUI(parent, false);
+    }
+
+    EntityHandle ECSSystem::CreateUIImage(EntityHandle parent)
+    {
+        return CreateUI(parent, true);
+    }
+
+    EntityHandle ECSSystem::CreateUI(EntityHandle parent, bool withImage)
+    {
+        // 親子リンクまで同じ操作内で確定するため、生存中のUI親と即時生成を要求する
+        const auto* parentEntity = GetEntity(parent);
+        if (parentEntity == nullptr || parentEntity->IsDestroy() || GetComponent<UITransform>(parent) == nullptr ||
+            s_instance->m_world.m_isRunningProcess)
+            return {};
+
+        const auto entity = withImage ? CreateEntity<UITransform, TransformCache, UIImage>() :
+            CreateEntity<UITransform, TransformCache>();
+        if (!entity.IsValid() || UITransformProcess::SetParent(entity, parent))
+            return entity;
+
+        DestroyEntity(entity);
+        return {};
     }
 
     void ECSSystem::DestroyEntity(EntityHandle handle)
@@ -491,9 +537,14 @@ namespace Hestia
         if (!handle.IsValid())
             return {};
 
-        // 親が有効ならTransformHierarchyを通じて接続する
-        if (parent.IsValid() && !TransformProcess::SetParent(handle, parent, ParentMode::KeepLocal))
-            return FailPrefabNode(handle, "could not attach child");
+        // 保存済みリンクとLocal設定を復元する。3DのWorldは新しい親で再計算する
+        if (parent.IsValid())
+        {
+            if (!EntityHierarchy::SetParent(m_world, handle, parent))
+                return FailPrefabNode(handle, "could not attach child");
+            if (auto* transform = m_world.GetComponent<Transform>(handle))
+                transform->m_worldDirty = true;
+        }
 
         // コンポーネントのフィールドを保存値で上書きする
         auto* slot = m_world.FindAliveSlot(handle);
@@ -522,10 +573,13 @@ namespace Hestia
         }
 
         // PrefabのルートにLocal TRSが保存されていれば、Transformを上書きする
-        if (position &&
-            !TransformProcess::SetLocalTRS(*m_world.GetComponent<Transform>(handle),
+        if (position)
+        {
+            auto* transform = m_world.GetComponent<Transform>(handle);
+            if (transform == nullptr || !TransformProcess::SetLocalTRS(*transform,
                 *m_world.GetComponent<TransformHierarchy>(handle), *position, *rotation, *scale))
-            return FailPrefabNode(handle, "invalid root Local TRS");
+                return FailPrefabNode(handle, "invalid root Local TRS");
+        }
 
         // SceneのActiveを適用してから、後で追加するScriptの対応を記録する
         if (sceneScripts)
@@ -572,6 +626,6 @@ namespace Hestia
     void ECSSystem::EndFrameImpl()
     {
         // Transformのリンクを外してから予約済みの行を解放する
-        m_world.EndFrame(&TransformProcess::UnlinkDestroyed);
+        m_world.EndFrame(&EntityHierarchy::UnlinkDestroyed);
     }
 }

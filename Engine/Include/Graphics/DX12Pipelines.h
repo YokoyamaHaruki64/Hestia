@@ -26,7 +26,8 @@ namespace Hestia
     public:
         bool Initialize(ID3D12Device* device);
         void Finalize();
-        ID3D12PipelineState* GetMaterialPipeline(ID3D12Device* device, const MaterialShader& shader, std::size_t passIndex);
+        ID3D12PipelineState* GetMaterialPipeline(ID3D12Device* device, const MaterialShader& shader,
+            std::size_t passIndex, bool ui = false);
         ID3D12RootSignature* GetRootSignature() const { return m_RootSignature.Get(); }
 
     private:

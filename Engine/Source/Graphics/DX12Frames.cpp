@@ -178,6 +178,7 @@ bool DX12Frames::BeginDraw(DX12Device& device, const DX12Pipelines& pipelines,
 
     // Fence完了済みのHeapとUpload領域を再利用し、今フレームのMaterialを再取得する
     frame.m_materialBindings.clear();
+    frame.m_uiTextureBindings.clear();
     frame.visibleSRVCount = 0;
     frame.drawDataOffset = 0;
     return true;
@@ -297,6 +298,7 @@ void DX12Frames::Finalize()
         frame.fenceValue = 0;
         frame.visibleSRVCount = 0;
         frame.m_materialBindings.clear();
+        frame.m_uiTextureBindings.clear();
         for (auto& page : frame.drawDataPages)
             page.resource->Unmap(0, nullptr);
         frame.drawDataPages.clear();
@@ -349,6 +351,37 @@ bool DX12Frames::BindMaterial(ID3D12Device* device, const DX12Resources& resourc
         static_cast<UINT>(DX12RootParameterIndex::PerMaterialSRV), data.m_textures);
     frame.commandList->SetGraphicsRootDescriptorTable(
         static_cast<UINT>(DX12RootParameterIndex::PerSystemSRV), data.m_textures);
+    return true;
+}
+
+bool DX12Frames::BindMainImage(ID3D12Device* device, const DX12Resources& resources,
+    const DX12Descriptors& descriptors, AssetHandle<Texture> handle)
+{
+    auto& frame = Current();
+    const auto* texture = resources.GetTexture(handle);
+    const uint32_t srvIndex = texture ? texture->m_masterSRVIndex : resources.WhiteTexture().m_masterSRVIndex;
+    auto binding = frame.m_uiTextureBindings.find(srvIndex);
+    if (binding == frame.m_uiTextureBindings.end())
+    {
+        // Material 用固定領域の後ろへ、SRV ごとに一度だけ UI descriptor を複製
+        if (frame.m_uiTextureBindings.size() >= DX12_MAX_UI_TEXTURE_COUNT)
+            return false;
+
+        const UINT increment = descriptors.GetSRVIncrementSize();
+        const UINT slot = DX12_SYSTEM_TEXTURE_COUNT + DX12_MAX_MATERIAL_COUNT * MAX_MATERIAL_TEXTURE +
+            static_cast<UINT>(frame.m_uiTextureBindings.size());
+        auto destination = frame.srvVisibleHeap->GetCPUDescriptorHandleForHeapStart();
+        destination.ptr += static_cast<SIZE_T>(increment) * slot;
+        device->CopyDescriptorsSimple(1, destination, descriptors.GetSRVHandle(srvIndex),
+            D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+
+        auto gpuHandle = frame.srvVisibleHeap->GetGPUDescriptorHandleForHeapStart();
+        gpuHandle.ptr += static_cast<UINT64>(increment) * slot;
+        binding = frame.m_uiTextureBindings.emplace(srvIndex, gpuHandle).first;
+    }
+
+    frame.commandList->SetGraphicsRootDescriptorTable(
+        static_cast<UINT>(DX12RootParameterIndex::UITextureSRV), binding->second);
     return true;
 }
 

@@ -2,6 +2,8 @@
 
 Engine は `ECSSystem` を所有し、`ECSSystem` は Component の登録情報と単一の `ECSWorld` を所有する。World は Entity、Archetype、Process を管理する。Game の Script は GameRuntime が所有し、同じ Entity を Handle で参照する。
 
+UI 導入時の Entity の初期構成と座標系の扱いは [UI システム](UI/README.md#entity-の生成と-component) に定める。
+
 ## Entity と配置
 
 - `EntityHandle` は Index と Generation を持つ。World は Index から Slot を引き、Generation を照合して現在の Archetype、Chunk、行を解決する。行が移動したら Slot を更新し、Slot を再利用したときは世代照合で古い Handle を拒否する。

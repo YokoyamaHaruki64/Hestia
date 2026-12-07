@@ -19,7 +19,8 @@
 
 namespace Hestia
 {
-    ID3D12PipelineState* DX12Pipelines::GetMaterialPipeline(ID3D12Device* device, const MaterialShader& shader, std::size_t passIndex)
+    ID3D12PipelineState* DX12Pipelines::GetMaterialPipeline(
+        ID3D12Device* device, const MaterialShader& shader, std::size_t passIndex, bool ui)
     {
         // 登録済み Shader の Forward Pass に対応するキャッシュを検索
         const auto handle = shader.GetHandle();
@@ -33,8 +34,9 @@ namespace Hestia
 
         const uint64_t cacheKey = (static_cast<uint64_t>(handle.m_generation) << 32) | handle.m_index;
         const auto cached = m_materialPipelines.find(cacheKey);
-        if (cached != m_materialPipelines.end() && cached->second[passIndex])
-            return cached->second[passIndex].Get();
+        const std::size_t cacheIndex = passIndex + (ui ? passes.size() : 0);
+        if (cached != m_materialPipelines.end() && cached->second.size() > cacheIndex && cached->second[cacheIndex])
+            return cached->second[cacheIndex].Get();
 
         const auto& pipeline = pass.m_pipeline;
         if (pipeline.m_vertexShader.empty() || pipeline.m_pixelShader.empty())
@@ -114,9 +116,15 @@ namespace Hestia
             case CompareFunc::Always:       desc.DepthStencilState.DepthFunc = D3D12_COMPARISON_FUNC_ALWAYS; break;
             }
         }
+        if (ui)
+        {
+            // UI は Priority の描画順で重ねるため深度比較と書き込みを行わない
+            desc.DepthStencilState.DepthEnable = FALSE;
+            desc.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ZERO;
+        }
 
         // IA の描画命令が使用する PrimitiveTopology の種別を設定
-        switch (pipeline.m_topology)
+        switch (ui ? PrimitiveTopologyType::Triangle : pipeline.m_topology)
         {
         case PrimitiveTopologyType::Triangle: desc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE; break;
         case PrimitiveTopologyType::Line:     desc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_LINE; break;
@@ -132,8 +140,8 @@ namespace Hestia
                 " pass " + std::to_string(passIndex));
             return nullptr;
         }
-        auto& states = m_materialPipelines.try_emplace(cacheKey, passes.size()).first->second;
-        states[passIndex] = std::move(state);
-        return states[passIndex].Get();
+        auto& states = m_materialPipelines.try_emplace(cacheKey, passes.size() * 2).first->second;
+        states[cacheIndex] = std::move(state);
+        return states[cacheIndex].Get();
     }
 }

@@ -41,6 +41,8 @@ struct ImGui_ImplDX12_InitInfo;
 
 namespace Hestia
 {
+    enum class EditorEntityKind;
+
     struct ApplicationAPI;
     struct WindowMessageResult;
     class AssetDB;
@@ -114,7 +116,7 @@ namespace Hestia
     private:
         friend class HierarchyWindow;
 
-        void CreateHierarchyEntity(EntityHandle parent);
+        void CreateHierarchyEntity(EntityHandle parent, EditorEntityKind kind);
         void DuplicateHierarchy(EntityHandle entity);
         void CopyHierarchy(EntityHandle entity);
         void PasteHierarchy(EntityHandle parent);

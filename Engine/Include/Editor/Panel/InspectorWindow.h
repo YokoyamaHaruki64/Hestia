@@ -51,7 +51,7 @@ namespace Hestia
             ComponentTypeId m_componentType;
             std::size_t m_fieldIndex;
             std::size_t m_dragId;
-            std::array<float, 3> m_axes;
+            std::array<float, 4> m_axes;
         };
 
         void DrawEntity(Editor& editor, EntityHandle entity, EditorCommandHistory& commands,

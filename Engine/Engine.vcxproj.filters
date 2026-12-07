@@ -56,6 +56,9 @@
     <Filter Include="_Include\Transform">
       <UniqueIdentifier>{75e0a098-e072-4826-91ab-9d48865b407c}</UniqueIdentifier>
     </Filter>
+    <Filter Include="_Include\UI">
+      <UniqueIdentifier>{6c32ed14-cbe2-4c5c-a359-a21f96210518}</UniqueIdentifier>
+    </Filter>
     <Filter Include="_Include\API">
       <UniqueIdentifier>{bb91ea4b-af02-48e7-908c-ee441979142a}</UniqueIdentifier>
     </Filter>
@@ -89,6 +92,9 @@
     </Filter>
     <Filter Include="_Source\Transform">
       <UniqueIdentifier>{1fba6bd2-452e-4d5e-9035-97965d0a1671}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="_Source\UI">
+      <UniqueIdentifier>{194fe67e-b479-4c2e-9d06-aac28b915c60}</UniqueIdentifier>
     </Filter>
     <Filter Include="_Source\API">
       <UniqueIdentifier>{8f105040-ee13-4ea6-a432-e805b514ea2c}</UniqueIdentifier>
@@ -177,6 +183,9 @@
       <Filter>_Source\Graphics</Filter>
     </ClCompile>
     <ClCompile Include="Source\Graphics\ForwardRenderPass.cpp">
+      <Filter>_Source\Graphics</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Graphics\UIRenderPass.cpp">
       <Filter>_Source\Graphics</Filter>
     </ClCompile>
     <ClCompile Include="Source\Graphics\DX12Backend.cpp">
@@ -418,6 +427,9 @@
     <ClInclude Include="Include\Graphics\ForwardRenderPass.h">
       <Filter>_Include\Graphics</Filter>
     </ClInclude>
+    <ClInclude Include="Include\Graphics\UIRenderPass.h">
+      <Filter>_Include\Graphics</Filter>
+    </ClInclude>
     <ClInclude Include="Include\Graphics\DX12Backend.h">
       <Filter>_Include\Graphics</Filter>
     </ClInclude>
@@ -453,6 +465,15 @@
     <ClInclude Include="Include\Transform\TransformProcess.h">
       <Filter>_Include\Transform</Filter>
     </ClInclude>
+    <ClInclude Include="Include\Transform\EntityHierarchy.h">
+      <Filter>_Include\Transform</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\UI\UIData.h">
+      <Filter>_Include\UI</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\UI\UIProcess.h">
+      <Filter>_Include\UI</Filter>
+    </ClInclude>
     <ClInclude Include="Include\API\GameEngineAPI.h">
       <Filter>_Include\API</Filter>
     </ClInclude>
@@ -471,6 +492,12 @@
     <ClCompile Include="Source\Transform\TransformProcess.cpp">
       <Filter>_Source\Transform</Filter>
     </ClCompile>
+    <ClCompile Include="Source\Transform\EntityHierarchy.cpp">
+      <Filter>_Source\Transform</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\UI\UIProcess.cpp">
+      <Filter>_Source\UI</Filter>
+    </ClCompile>
     <ClCompile Include="Source\API\ECSProcess\TransformAPI.cpp">
       <Filter>_Source\API</Filter>
     </ClCompile>
@@ -486,6 +513,9 @@
       <Filter>Shader</Filter>
     </None>
     <None Include="..\BuiltinAssets\Shaders\MatShaders\Sprite.matsh">
+      <Filter>Shader</Filter>
+    </None>
+    <None Include="..\BuiltinAssets\Shaders\MatShaders\UI.matsh">
       <Filter>Shader</Filter>
     </None>
   </ItemGroup>
