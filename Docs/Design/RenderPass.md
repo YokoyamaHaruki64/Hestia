@@ -14,6 +14,8 @@ Game ビューに追加するスクリーンスペース UI の描画順と座�
 
 Scene は CameraComponent の有無と Transform を保存する。起動 Scene の Camera は従来の固定視点と同じ位置・向きで置く。Camera のない Scene のゲーム描画には Graphics が保持している最後のカメラ定数を使う。Editor の Scene ビューは `SceneWindow` の位置・回転と描画サイズから作ったカメラ定数を使う。 [SceneWindow](Editor/SceneWindow.md#カメラと入力)
 
+Camera による空の設定、System Texture の割り当て、不透明と透明の間に空を記録する順序は [SkyDome](SkyDome.md) に定める。
+
 ## カメラ定数と Shader の接続
 
 フレームで共有する時刻と、ビューごとに切り替えるカメラ定数を別の CBV にする。CPU 側の定数型、共通 HLSL、DX12 の Root Signature を次のレジスタに揃える。 [共通 HLSL](../../BuiltinAssets/Shaders/Common.hlsl) ・ [Root Signature](../../Engine/Source/Graphics/DX12Pipelines.cpp)

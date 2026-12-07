@@ -315,7 +315,25 @@ namespace Hestia
                     DrawText(entity, componentType, fieldIndex, std::move(*text), commands);
                 else if (field.valueType == typeid(uint32_t) || field.valueType == typeid(int32_t))
                 {
-                    if (field.valueType == typeid(int32_t) &&
+                    if (field.valueType == typeid(int32_t) && component.name == "Hestia::CameraComponent" &&
+                        field.name == "clearMode")
+                    {
+                        // ClearMode は選択肢だけを出し、実値の検査は Component の Setter に任せる
+                        static constexpr const char* clearModes[] = { "Clear Color", "Sky Texture" };
+                        const int mode = static_cast<int>(std::get<int64_t>(current.m_value));
+                        const int preview = mode >= 0 && mode < static_cast<int>(std::size(clearModes)) ? mode : 0;
+                        if (ImGui::BeginCombo("##Value", clearModes[preview]))
+                        {
+                            for (int option = 0; option < static_cast<int>(std::size(clearModes)); ++option)
+                            {
+                                if (ImGui::Selectable(clearModes[option], option == mode))
+                                    commands.EnqueueSceneEdit(std::make_unique<SetComponentFieldCmd>(entity,
+                                        componentType, fieldIndex, SerializedValue{ static_cast<int64_t>(option) }));
+                            }
+                            ImGui::EndCombo();
+                        }
+                    }
+                    else if (field.valueType == typeid(int32_t) &&
                         (field.name == "anchor" || field.name == "pivot"))
                     {
                         static constexpr const char* alignments[]{

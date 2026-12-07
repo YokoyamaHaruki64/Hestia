@@ -25,6 +25,12 @@ Pause 中は `File/SaveSceneAs...` で実行中の World を書き出せる。�
 
 `File/OpenScene...` は読み込みダイアログで選んだ `.scene` の Asset ルート相対パスを保持し、未保存の確認が済んだら `LoadScene` に渡す。現在の Scene はフレーム末尾の復元が成功した時点で更新する。 [Scene を開く前の確認](Editor.md#未保存の変更と保存)
 
+## SceneSettings
+
+`SceneSystem` が現在の `SceneSettings` を保持し、保存要求では Entity のスナップショットと一緒に `.scene` に書き出す。Scene の復元が成功した時点で、現在の設定を読み込んだ設定に切り替える。 [Scene の保存スキーマ](Serialize/SceneSerialization.md#scene-settings)
+
+Scene の復元と Editor の編集・Undo／Redo が確定したときに、Sky Texture の GUID を既存の AssetSystem から `AssetHandle<Texture>` に解決し、`GraphicsSystem::SetSkyTexture(handle)` で描画設定を更新する。空の指定を外した場合や解決できない場合も無効 Handle を明示的に渡す。解決できない GUID はログに記録し、保存時には設定の GUID を使う。 [SkyDome](SkyDome.md)
+
 ## Game への公開
 
 Game Script は `HestiaGame::Scene` の3つの操作を使う。`SceneAPI` は対応する `SceneSystem` の静的関数を GameRuntime に渡す。Scene の保存要求は Engine 側で扱う。

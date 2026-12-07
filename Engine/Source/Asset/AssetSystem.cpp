@@ -542,7 +542,8 @@ namespace Hestia
         return system->SaveFile<Material>(*target, overwriteSource, *material);
     }
 
-    std::optional<std::string> AssetSystem::Save(std::span<const SerializedEntity> roots, std::string_view path)
+    std::optional<std::string> AssetSystem::Save(std::span<const SerializedEntity> roots, std::string_view path,
+        const SceneSettings& settings)
     {
         auto* system = s_instance;
         if (!system)
@@ -552,7 +553,8 @@ namespace Hestia
         }
 
         const auto target = system->ResolveSavePath(path, ".scene", {}, "NewScene");
-        return target ? system->SaveFile<std::span<const SerializedEntity>>(*target, !path.empty(), roots) : std::nullopt;
+        return target ?
+            system->SaveFile<std::span<const SerializedEntity>>(*target, !path.empty(), roots, settings) : std::nullopt;
     }
 
     std::optional<std::string> AssetSystem::Save(const SerializedEntity& root, std::string_view prefabName,

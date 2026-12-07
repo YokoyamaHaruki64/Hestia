@@ -21,6 +21,8 @@
 #include "Graphics/DX12Pipelines.h"
 #include "Graphics/DX12Frames.h"
 #include "Graphics/IRenderPass.h"
+#include "Graphics/Camera.h"
+#include "Graphics/SkyRenderPass.h"
 
 #pragma comment(lib, "d3d12.lib")
 #pragma comment(lib, "dxgi.lib")
@@ -51,6 +53,8 @@ namespace Hestia
         bool m_drawScene = false;
 #endif
         std::vector<std::unique_ptr<IRenderPass>> m_passes;
+        CameraClearMode m_cameraClearMode = CameraClearMode::ClearColor;
+        AssetHandle<Texture> m_skyTexture;
         std::vector<RenderData> m_submissions;
         std::vector<UIRenderItem> m_uiSubmissions;
 
@@ -72,9 +76,19 @@ namespace Hestia
         bool BeginDraw(std::vector<RenderData>& renderData, std::vector<UIRenderItem>& uiRenderData, const Matrix4x4_SIMD& view,
             const Matrix4x4_SIMD& projection, const Vector3& position = {});
 
+        /// @brief Sky Texture と背景モードを指定してフレームの記録を開始する
+        bool BeginDraw(std::vector<RenderData>& renderData, std::vector<UIRenderItem>& uiRenderData, const Matrix4x4_SIMD& view,
+            const Matrix4x4_SIMD& projection, const Vector3& position, AssetHandle<Texture> skyTexture,
+            CameraClearMode clearMode);
+
         /// @brief UI提出を持たない描画呼び出しを開始する
         bool BeginDraw(std::vector<RenderData>& renderData, const Matrix4x4_SIMD& view,
             const Matrix4x4_SIMD& projection, const Vector3& position = {});
+
+        /// @brief UI提出を持たない Sky 描画呼び出しを開始する
+        bool BeginDraw(std::vector<RenderData>& renderData, const Matrix4x4_SIMD& view,
+            const Matrix4x4_SIMD& projection, const Vector3& position, AssetHandle<Texture> skyTexture,
+            CameraClearMode clearMode);
 
         void Draw();
         void EndDraw();
@@ -113,6 +127,7 @@ namespace Hestia
 
     private:
         void RecordView(DX12View view);
+
     };
 }
 

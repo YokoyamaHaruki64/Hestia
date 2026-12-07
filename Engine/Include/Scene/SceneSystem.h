@@ -19,6 +19,7 @@
 #include <string_view>
 
 #include "Engine/Include/Serialize/SerializedEntity.h"
+#include "Scene/SceneSettings.h"
 
 namespace Hestia
 {
@@ -40,6 +41,13 @@ namespace Hestia
         static bool LoadScene(std::string_view path);
         /// @brief フレーム末尾の反映後に、保留された保存を実行する。
         static bool SerializeScene();
+        /// @brief 現在のScene設定を借用する。
+        /// @return SceneSystemが所有する設定への参照。
+        static const SceneSettings& GetSettings() noexcept;
+        /// @brief Sceneの空テクスチャGUIDを設定し、Graphicsへ解決結果を反映する。
+        /// @param guid 空テクスチャの永続GUID。無効値は空設定として扱う。
+        /// @return 設定を受理: true。Asset未解決でもGUIDを保持する。
+        static bool SetSkyTexture(AssetGuid guid);
         /// @brief 保留されたSceneを読み、旧Sceneと入れ替える。
         /// @param reloaded 指定時は、Scene の再構築が完了した場合に true を返す。
         /// @param startScripts 追加確定後に Script の開始コールバックを呼ぶか。
@@ -80,6 +88,7 @@ namespace Hestia
         static std::string s_nextScenePath;
         static std::string s_saveScenePath;
         static AssetGuid s_lastSavedSceneGuid;
+        static SceneSettings s_settings;
         static bool s_saveRequested;
 
         struct UnappliedScript

@@ -14,6 +14,7 @@
 #define _I_RENDER_PASS_H_
 
 #include "Graphics/DX12Object.h"
+#include "Graphics/Camera.h"
 
 #include <span>
 #include <tuple>
@@ -57,6 +58,8 @@ namespace Hestia
         const DX12Descriptors& m_descriptors;
         DX12Pipelines& m_pipelines;
         DX12View m_view;
+        CameraClearMode m_cameraClearMode;
+        AssetHandle<Texture> m_skyTexture;
     };
 
     /// @brief BackendがBuild、Sort、Recordの順で実行する論理的な描画段階

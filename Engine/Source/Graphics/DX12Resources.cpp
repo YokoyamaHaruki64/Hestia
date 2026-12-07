@@ -50,6 +50,7 @@ void DX12Resources::Finalize()
     m_defaultStreamBuffers = {};
     m_defaultStreamCapacities.fill(0);
     m_whiteTexture = {};
+    m_blackTexture = {};
     m_SystemTextures.clear();
     while (!m_WaitingResources.empty())
         m_WaitingResources.pop();
@@ -427,6 +428,17 @@ bool DX12Resources::CreateWhiteTexture(DX12Device& device, DX12Descriptors& desc
     desc.m_format = TextureFormat::RGBA8Unorm;
     const std::array<uint8_t, 4> pixels{ 255, 255, 255, 255 };
     return UploadTextureResource(device, descriptors, m_whiteTexture, desc, pixels.data(), pixels.size(), pixels.size());
+}
+
+bool DX12Resources::CreateBlackTexture(DX12Device& device, DX12Descriptors& descriptors)
+{
+    TextureDesc desc;
+    desc.m_width = 1;
+    desc.m_height = 1;
+    desc.m_mipLevels = 1;
+    desc.m_format = TextureFormat::RGBA8Unorm;
+    const std::array<uint8_t, 4> pixels{ 0, 0, 0, 255 };
+    return UploadTextureResource(device, descriptors, m_blackTexture, desc, pixels.data(), pixels.size(), pixels.size());
 }
 
 bool DX12Resources::UploadMesh(DX12Device& device, AssetHandle<Mesh> handle, const Mesh& mesh)

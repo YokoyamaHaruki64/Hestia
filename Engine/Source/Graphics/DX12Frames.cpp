@@ -191,6 +191,37 @@ void DX12Frames::BindCamera(DX12View view)
         frame.perFrameCB->GetGPUVirtualAddress() + CameraOffset(view));
 }
 
+bool DX12Frames::BindSystemTexture(ID3D12Device* device, const DX12Resources& resources,
+    const DX12Descriptors& descriptors, AssetHandle<Texture> handle)
+{
+    auto& frame = Current();
+    const auto& fallback = resources.BlackTexture();
+    if (!device || !frame.srvVisibleHeap || !fallback.m_resource ||
+        fallback.m_masterSRVIndex == UINT32_MAX)
+        return false;
+
+    // 解決に失敗した Texture は黒へ置き換え、同じ固定長の System table を使う
+    const auto* texture = resources.GetTexture(handle);
+    const UINT textureIndex = texture ? texture->m_masterSRVIndex : fallback.m_masterSRVIndex;
+    if (textureIndex == UINT32_MAX)
+        return false;
+
+    const UINT increment = descriptors.GetSRVIncrementSize();
+    auto destination = frame.srvVisibleHeap->GetCPUDescriptorHandleForHeapStart();
+    for (UINT slot = 0; slot < DX12_SYSTEM_TEXTURE_COUNT; ++slot)
+    {
+        const UINT sourceIndex = slot == 0 ? textureIndex : fallback.m_masterSRVIndex;
+        device->CopyDescriptorsSimple(1, destination, descriptors.GetSRVHandle(sourceIndex),
+            D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+        destination.ptr += increment;
+    }
+
+    auto gpuHandle = frame.srvVisibleHeap->GetGPUDescriptorHandleForHeapStart();
+    frame.commandList->SetGraphicsRootDescriptorTable(
+        static_cast<UINT>(DX12RootParameterIndex::PerSystemSRV), gpuHandle);
+    return true;
+}
+
 bool DX12Frames::EndDraw(DX12Device& device, DX12Presentation& presentation,
     [[maybe_unused]] const DX12Descriptors& descriptors, bool presentMain,
     [[maybe_unused]] Editor* editor, [[maybe_unused]] D3D12_GPU_DESCRIPTOR_HANDLE gameSrv,
@@ -349,8 +380,6 @@ bool DX12Frames::BindMaterial(ID3D12Device* device, const DX12Resources& resourc
         static_cast<UINT>(DX12RootParameterIndex::PerMaterialCBV), data.m_constants);
     frame.commandList->SetGraphicsRootDescriptorTable(
         static_cast<UINT>(DX12RootParameterIndex::PerMaterialSRV), data.m_textures);
-    frame.commandList->SetGraphicsRootDescriptorTable(
-        static_cast<UINT>(DX12RootParameterIndex::PerSystemSRV), data.m_textures);
     return true;
 }
 
@@ -391,7 +420,8 @@ D3D12_GPU_DESCRIPTOR_HANDLE DX12Frames::CopyMaterialTextures(ID3D12Device* devic
     // 前の Draw が読むテーブルを残し、現在の Frame の空き範囲へコピーする。
     auto& frame = Current();
     const UINT increment = descriptors.GetSRVIncrementSize();
-    const UINT offset = increment * frame.visibleSRVCount * MAX_MATERIAL_TEXTURE;
+    const UINT offset = increment * (DX12_SYSTEM_TEXTURE_COUNT +
+        frame.visibleSRVCount * MAX_MATERIAL_TEXTURE);
     auto destination = frame.srvVisibleHeap->GetCPUDescriptorHandleForHeapStart();
     destination.ptr += offset;
 

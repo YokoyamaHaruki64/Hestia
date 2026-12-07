@@ -524,6 +524,7 @@ namespace Hestia
         m_performance.Draw();
         if (m_fileMenuDatabase)
             m_materialEditor.Draw(*m_fileMenuDatabase, m_commands, CanEditScene());
+        m_settingsWindow.Draw(*this, m_commands, CanEditScene());
         UpdateWindowFocus();
         CheckShortcutKey();
         ImGui::Render();
@@ -573,13 +574,16 @@ namespace Hestia
             ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse |
             ImGuiWindowFlags_NoBringToFrontOnFocus))
         {
-            // Compile は左、再生ボタンは同じ幅で中央に並べる
+            // CompileとSettingsは左、再生ボタンは同じ幅で中央に並べる
             const bool editing = m_state == EditorState::Edit;
             const bool paused = m_state == EditorState::Pause;
             ImGui::BeginDisabled(!editing || m_building);
             if (ImGui::Button("Compile"))
                 RequestAction(EditorAction::Compile);
             ImGui::EndDisabled();
+            ImGui::SameLine();
+            if (ImGui::Button("Settings"))
+                m_settingsWindow.Toggle();
             ImGui::SameLine();
             const float groupWidth = buttonSize * 3.0f + style.ItemSpacing.x * 2.0f;
             ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), (ImGui::GetWindowWidth() - groupWidth) * 0.5f));
@@ -831,7 +835,7 @@ namespace Hestia
 
         // 同じパネルの子領域へ移った場合は、対象と準選択をそのまま使う
         EditorWindow* windows[] = { &m_gameWindow, &m_sceneWindow, &m_hierarchy, &m_inspector, &m_assetBrowser, &m_performance,
-            &m_materialEditor };
+            &m_materialEditor, &m_settingsWindow };
         const auto found = std::ranges::find_if(windows, &EditorWindow::HasFocus);
         auto* next = found != std::end(windows) ? *found : nullptr;
         if (next == m_activeWindow)

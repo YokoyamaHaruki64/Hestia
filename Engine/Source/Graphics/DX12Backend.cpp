@@ -23,6 +23,28 @@
 
 using namespace Hestia;
 
+namespace
+{
+    class ForwardTransparentRenderPass final : public IRenderPass
+    {
+    public:
+        explicit ForwardTransparentRenderPass(ForwardRenderPass& forward) : m_forward(forward) {}
+
+        void Build(std::span<const RenderData>, std::span<const UIRenderItem>,
+            const DX12Resources&) override {}
+        void Sort() override {}
+        void Record(std::span<const RenderData> submissions, std::span<const UIRenderItem>,
+            const RenderPassRecordContext& context) override
+        {
+            m_forward.RecordTransparent(submissions, context);
+        }
+        void ClearFrame() override {}
+
+    private:
+        ForwardRenderPass& m_forward;
+    };
+}
+
 bool DX12Backend::Initialize(HWND hWnd, int width, int height, [[maybe_unused]] Editor* editor)
 {
     if (m_device.GetDevice() || !hWnd || width <= 0 || height <= 0)
@@ -48,10 +70,11 @@ bool DX12Backend::Initialize(HWND hWnd, int width, int height, [[maybe_unused]] 
         !m_presentation.CreateTargets(m_device.GetDevice(), m_descriptors, gameTarget, screenSize.cx, screenSize.cy))
         return false;
 
-    // 転送と描画でフェンスを共用する。白 Texture は公開 Upload API を有効化する前に用意する。
+    // 転送と描画でフェンスを共用し、Material と System の既定 Texture を先に用意する
     if (!m_frames.CreateCommandLists(m_device.GetDevice()) ||
         !m_resources.Initialize(m_device.GetDevice()) || !m_device.CreateFence() ||
-        !m_resources.CreateWhiteTexture(m_device, m_descriptors))
+        !m_resources.CreateWhiteTexture(m_device, m_descriptors) ||
+        !m_resources.CreateBlackTexture(m_device, m_descriptors))
         return false;
 
     // フレームを受け付ける前に、固定の描画設定と定数の書き込み先を確保する。
@@ -63,7 +86,11 @@ bool DX12Backend::Initialize(HWND hWnd, int width, int height, [[maybe_unused]] 
     auto uiPass = std::make_unique<UIRenderPass>();
     if (!uiPass->Initialize(m_device.GetDevice()))
         return false;
-    m_passes.push_back(std::make_unique<ForwardRenderPass>());
+    auto forwardPass = std::make_unique<ForwardRenderPass>();
+    auto* forward = forwardPass.get();
+    m_passes.push_back(std::move(forwardPass));
+    m_passes.push_back(std::make_unique<SkyRenderPass>());
+    m_passes.push_back(std::make_unique<ForwardTransparentRenderPass>(*forward));
     m_passes.push_back(std::move(uiPass));
 
 #if HESTIA_EDITOR
@@ -152,14 +179,34 @@ bool DX12Backend::BeginDraw(std::vector<RenderData>& renderData, const Matrix4x4
     const Matrix4x4_SIMD& projection, const Vector3& position)
 {
     std::vector<UIRenderItem> uiRenderData;
-    return BeginDraw(renderData, uiRenderData, view, projection, position);
+    return BeginDraw(renderData, uiRenderData, view, projection, position, {}, CameraClearMode::ClearColor);
 }
 
-bool DX12Backend::BeginDraw(std::vector<RenderData>& renderData, std::vector<UIRenderItem>& uiRenderData, const Matrix4x4_SIMD& view,
-    const Matrix4x4_SIMD& projection, const Vector3& position)
+bool DX12Backend::BeginDraw(std::vector<RenderData>& renderData, const Matrix4x4_SIMD& view,
+    const Matrix4x4_SIMD& projection, const Vector3& position, AssetHandle<Texture> skyTexture,
+    CameraClearMode clearMode)
+{
+    std::vector<UIRenderItem> uiRenderData;
+    return BeginDraw(renderData, uiRenderData, view, projection, position, skyTexture, clearMode);
+}
+
+bool DX12Backend::BeginDraw(std::vector<RenderData>& renderData, std::vector<UIRenderItem>& uiRenderData,
+    const Matrix4x4_SIMD& view, const Matrix4x4_SIMD& projection, const Vector3& position)
+{
+    return BeginDraw(renderData, uiRenderData, view, projection, position, {}, CameraClearMode::ClearColor);
+}
+
+bool DX12Backend::BeginDraw(std::vector<RenderData>& renderData, std::vector<UIRenderItem>& uiRenderData,
+    const Matrix4x4_SIMD& view, const Matrix4x4_SIMD& projection, const Vector3& position,
+    AssetHandle<Texture> skyTexture, CameraClearMode clearMode)
 {
     if (!m_IsInitialized || renderData.size() > MAX_DRAW_COUNT || uiRenderData.size() > MAX_DRAW_COUNT)
         return false;
+
+    // 不正な enum 値は背景をクリア色へ戻す
+    m_cameraClearMode = clearMode == CameraClearMode::SkyTexture
+        ? CameraClearMode::SkyTexture : CameraClearMode::ClearColor;
+    m_skyTexture = skyTexture;
 
     // メインの Present と各ビューの描画は、それぞれの表示先の状態で決める
     RECT client{};
@@ -216,6 +263,14 @@ bool DX12Backend::BeginDraw(std::vector<RenderData>& renderData, std::vector<UIR
     if (!m_frames.BeginDraw(m_device, m_pipelines, m_drawGame ? &gameCamera : nullptr, sceneCamera))
         return false;
 
+    // System Texture は Material の記録より前に一度だけ共有テーブルへ設定する
+    if ((m_drawGame || sceneCamera) && !m_frames.BindSystemTexture(
+        m_device.GetDevice(), m_resources, m_descriptors, m_skyTexture))
+    {
+        m_frames.GetCommandList()->Close();
+        return false;
+    }
+
     // 表示先があるビューで描画提出を共有する
     if (m_drawGame || sceneCamera)
         m_submissions.swap(renderData);
@@ -254,10 +309,11 @@ void DX12Backend::Draw()
 
 void DX12Backend::RecordView(DX12View view)
 {
-    // ビューを一度クリアし、登録順のPassを同じ描画先へ記録する
+    // ビューのカメラを設定し、登録された Pass 順に同じ描画先へ記録する
     m_presentation.BeginDraw(m_frames.GetCommandList(), m_descriptors, m_presentation.GetTarget(view));
     m_frames.BindCamera(view);
-    const RenderPassRecordContext context{ m_device.GetDevice(), m_frames, m_resources, m_descriptors, m_pipelines, view };
+    const RenderPassRecordContext context{
+        m_device.GetDevice(), m_frames, m_resources, m_descriptors, m_pipelines, view, m_cameraClearMode, m_skyTexture };
     for (const auto& pass : m_passes)
         pass->Record(m_submissions, m_uiSubmissions, context);
 }

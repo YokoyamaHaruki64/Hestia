@@ -769,6 +769,8 @@ namespace Hestia
 
             // Edit と Pause でも最新の World を描画する
             HESTIA_PROFILE_SCOPE(Profiler::Section::ECS);
+            // 有効なCameraがなければ、次のPreRenderで背景はクリア色のままになる
+            GraphicsSystem::SetCameraClearMode(CameraClearMode::ClearColor);
             ECSSystem::Run(ECSProcessPhase::PreRender);
         }
 #if HESTIA_EDITOR

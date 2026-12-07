@@ -40,6 +40,11 @@ namespace Hestia
             const CameraConstants* gameCamera, const CameraConstants* sceneCamera);
         /// @brief 指定ビューの記録前に、そのフレームへ書き込んだカメラ定数をバインドする
         void BindCamera(DX12View view);
+
+        /// @brief フレーム内で共有する System Texture テーブルを一度だけバインドする
+        /// @return 成功: true / System Texture の Descriptor を取得できない場合: false
+        bool BindSystemTexture(ID3D12Device* device, const DX12Resources& resources,
+            const DX12Descriptors& descriptors, AssetHandle<Texture> handle);
         bool EndDraw(DX12Device& device, DX12Presentation& presentation, const DX12Descriptors& descriptors,
             bool presentMain, Editor* editor = nullptr, D3D12_GPU_DESCRIPTOR_HANDLE gameSrv = {},
             D3D12_GPU_DESCRIPTOR_HANDLE sceneSrv = {});

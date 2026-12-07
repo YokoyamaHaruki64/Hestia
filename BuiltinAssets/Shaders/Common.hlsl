@@ -37,3 +37,15 @@ SamplerState WrapLinearSampler : register(s0);
 SamplerState ClampLinearSampler : register(s1);
 SamplerState WrapPointSampler : register(s2);
 SamplerState ClampPointSampler : register(s3);
+SamplerState WrapUClampVLinearSampler : register(s4);
+
+Texture2D SkyTexture : register(t0, space0);
+
+float4 SampleSky(float3 worldDirection)
+{
+    const float3 direction = normalize(worldDirection);
+    const float2 uv = float2(
+        0.5f + atan2(direction.x, direction.z) / 6.28318530718f,
+        acos(clamp(direction.y, -1.0f, 1.0f)) / 3.14159265359f);
+    return SkyTexture.Sample(WrapUClampVLinearSampler, uv);
+}

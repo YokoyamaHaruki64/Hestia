@@ -14,6 +14,7 @@
 #define _GRAPHICS_SYSTEM_H_
 
 #include "Graphics/DX12Object.h"
+#include "Graphics/Camera.h"
 #include <cstddef>
 #include <memory>
 #include "Utility/Include/WindowsHeaders.h"
@@ -43,6 +44,12 @@ namespace Hestia
 
         /// @brief 次の Render が使用する行ベクトル用 Projection を設定する
         static void SetProj(const Matrix4x4_SIMD& projection);
+
+        /// @brief 次の Render が使用するカメラ背景モードを設定する
+        static void SetCameraClearMode(CameraClearMode mode);
+
+        /// @brief 次の Render が使用する Scene 共通の System Texture を設定する
+        static void SetSkyTexture(AssetHandle<Texture> texture);
 
         /// @brief 次の Render が使用する行ベクトル用 View を値で取得する
         /// @note Camera導入までの暫定取得口（スタブ）
@@ -105,6 +112,8 @@ namespace Hestia
         std::vector<RenderData> m_renderQueue;
         std::vector<UIRenderItem> m_uiRenderQueue;
         CameraConstants m_gameCamera;
+        CameraClearMode m_cameraClearMode = CameraClearMode::ClearColor;
+        AssetHandle<Texture> m_skyTexture;
         Vector2 m_screenSize;
 
         std::unique_ptr<DX12Backend> m_DX12Backend;

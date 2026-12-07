@@ -15,6 +15,7 @@
 
 #include "Asset/AssetMetadata.h"
 #include "Asset/AssetSystem.h"
+#include "Graphics/GraphicsSystem.h"
 #include "Engine/Include/API/GameRuntimeAPI.h"
 #include "Utility/Include/StringUtils.h"
 #include "ECS/ECSSystem.h"
@@ -32,12 +33,20 @@ namespace Hestia
     std::string SceneSystem::s_nextScenePath;
     std::string SceneSystem::s_saveScenePath;
     AssetGuid SceneSystem::s_lastSavedSceneGuid;
+    SceneSettings SceneSystem::s_settings;
     bool SceneSystem::s_saveRequested = false;
     std::unordered_map<EntityHandle, std::vector<SceneSystem::UnappliedScript>, EntityHandleHash>
         SceneSystem::s_unappliedScripts;
 
     namespace
     {
+        void ApplySkyTexture(const AssetGuid& guid)
+        {
+            // 解決に失敗した参照もGUIDは保持し、描画側には無効Handleを渡して既定値へ戻す
+            const auto texture = guid ? AssetSystem::Load<Texture>(guid) : AssetHandle<Texture>{};
+            GraphicsSystem::SetSkyTexture(texture);
+        }
+
         std::string_view FindScenePath(const AssetGuid& guid) noexcept
         {
             const auto* database = AssetSystem::GetActiveDatabase();
@@ -63,6 +72,8 @@ namespace Hestia
         s_nextScenePath.clear();
         s_saveScenePath.clear();
         s_lastSavedSceneGuid = {};
+        s_settings = {};
+        GraphicsSystem::SetSkyTexture({});
         s_saveRequested = false;
         s_unappliedScripts.clear();
     }
@@ -138,10 +149,22 @@ namespace Hestia
             return fail("Could not capture Entity hierarchies");
 
         // 永続化は AssetSystem に任せ、自動命名したパスも次の保存で選べるようにする
-        auto saved = AssetSystem::Save(*snapshots, path);
+        auto saved = AssetSystem::Save(*snapshots, path, s_settings);
         if (!saved)
             return false;
         s_lastSavedSceneGuid = AssetSystem::GetActiveDatabase()->FindByPath(*saved)->m_guid;
+        return true;
+    }
+
+    const SceneSettings& SceneSystem::GetSettings() noexcept
+    {
+        return s_settings;
+    }
+
+    bool SceneSystem::SetSkyTexture(AssetGuid guid)
+    {
+        s_settings.m_skyTexture = guid;
+        ApplySkyTexture(guid);
         return true;
     }
 
@@ -206,7 +229,7 @@ namespace Hestia
         const auto* info = database.FindByPath(path);
         if (!info || info->m_type != AssetType::Scene || info->m_builtin)
             return fail("Scene path is not registered in the game Assets");
-        const auto scene = EntityYamlReader::LoadScene(PathFromUtf8(database.SourcePath(*info)));
+        const auto scene = EntityYamlReader::LoadSceneSnapshot(PathFromUtf8(database.SourcePath(*info)));
         if (!scene)
             return fail("Invalid Scene data");
 
@@ -215,12 +238,14 @@ namespace Hestia
             return fail("Could not clear the previous Scene");
         s_unappliedScripts.clear();
         std::vector<SceneScriptAttachment> scripts;
-        if (!ECSSystem::InstantiateScene(*scene, scripts))
+        if (!ECSSystem::InstantiateScene(scene->m_roots, scripts))
             return fail("Could not instantiate Entities");
         if (!RestoreHierarchyScripts(scripts, runtimeAPI, runtime, "Scene '" + path + "'", startScripts))
             return false;
 
         s_currentSceneGuid = info->m_guid;
+        s_settings = scene->m_settings;
+        ApplySkyTexture(s_settings.m_skyTexture);
         if (reloaded != nullptr)
             *reloaded = true;
         return true;

@@ -19,7 +19,7 @@
 
 namespace Hestia
 {
-    /// @brief Opaque、Masked、TransparentのForward描画を実行する
+    /// @brief Forward描画を展開・ソートし、OpaqueとMaskedを記録する
     class ForwardRenderPass final : public IRenderPass
     {
     public:
@@ -31,6 +31,14 @@ namespace Hestia
         void Sort() override;
         void Record(std::span<const RenderData> submissions, std::span<const UIRenderItem> uiSubmissions,
             const RenderPassRecordContext& context) override;
+
+        /// @brief Sky より前に Opaque と Masked を記録する
+        void RecordOpaqueAndMasked(std::span<const RenderData> submissions,
+            const RenderPassRecordContext& context);
+
+        /// @brief Sky より後に Transparent を記録する
+        void RecordTransparent(std::span<const RenderData> submissions,
+            const RenderPassRecordContext& context);
 
     private:
         struct PhaseDraws
@@ -48,6 +56,8 @@ namespace Hestia
 
         void DrawMesh(DX12Frames& frames, const DX12Resources& resources, const DXMesh& mesh, const SubMesh& range,
             D3D_PRIMITIVE_TOPOLOGY topology, std::span<const VertexStream> streams, UINT instanceCount);
+        void RecordPhaseRange(std::span<const RenderData> submissions, const RenderPassRecordContext& context,
+            std::size_t firstPhase, std::size_t phaseEnd);
 
         std::array<PhaseDraws, 3> m_phaseDraws; // Opaque、Masked、Transparent の順
         std::vector<InstanceData> m_instances; // バッチごとのUpload用作業領域

@@ -1,0 +1,48 @@
+// ビュー方向の全天球 Texture を背景として描画する
+MaterialShader "Hestia/Sky"
+{
+    RenderType = Forward;
+    RenderPhase = Opaque;
+
+    Pass "Sky"
+    {
+        Cull = None;
+        ZTest = LessEqual;
+        ZWrite = Off;
+
+        HLSL_BEGIN
+        #pragma vertex VSMain
+        #pragma pixel PSMain
+        #include "../Common.hlsl"
+
+        struct SkyVertexOutput
+        {
+            float4 position : SV_POSITION;
+            float2 uv : TEXCOORD0;
+        };
+
+        SkyVertexOutput VSMain(uint vertexID : SV_VertexID)
+        {
+            const float2 uv = float2((vertexID << 1) & 2, vertexID & 2);
+            const float2 position = uv * float2(2.0f, -2.0f) + float2(-1.0f, 1.0f);
+
+            SkyVertexOutput output;
+            output.position = float4(position, 1.0f, 1.0f);
+            output.uv = uv;
+            return output;
+        }
+
+        [earlydepthstencil]
+        float4 PSMain(SkyVertexOutput input) : SV_Target0
+        {
+            const float2 ndc = input.uv * float2(2.0f, -2.0f) + float2(-1.0f, 1.0f);
+            float3 viewDirection = float3(0.0f, 0.0f, 1.0f);
+            if (abs(proj[2][3]) > 0.5f)
+                viewDirection = normalize(float3(ndc.x / proj[0][0], ndc.y / proj[1][1], 1.0f));
+
+            const float3 worldDirection = normalize(mul(viewDirection, transpose((float3x3)view)));
+            return SampleSky(worldDirection);
+        }
+        HLSL_END
+    }
+}

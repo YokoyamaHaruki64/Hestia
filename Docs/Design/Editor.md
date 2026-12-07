@@ -202,6 +202,12 @@ if (ImGui::InputText("Name", buffer.data(), buffer.size(), ImGuiInputTextFlags_E
 
 Transform は World 位置・回転・スケールを編集する。`SERIALIZE_FIELDS` で各フィールドの `InspectorAccess` に既存の World Getter と Setter を指定する。回転は入力欄では度数の Euler 角で表示し、コマンドには Quaternion の値を渡す。 [Transform の操作](Transform.md#hestiagametransform)
 
+## SettingsWindow
+
+`SettingsWindow` は `Editor` が所有する ImGui の設定パネル。ツールバーの `Settings` から開き、設定の単位をタブで切り替える。初版は `Scene Settings` タブを表示し、ProjectSettings を導入する段階で `Project Settings` タブを加える。
+
+`Scene Settings` では、現在開いている Scene の Sky Texture を、既存の Texture Asset 参照欄で選択・解除する。設定の反映は既存の Scene 編集コマンド経路を使い、変更は Undo／Redo と Scene の未保存判定の対象にする。ファイルへの書き出しは既存の Scene 保存操作で行う。 [SceneSettings](SceneSystem.md#scenesettings) ・ [Scene の保存スキーマ](Serialize/SceneSerialization.md#scene-settings)
+
 ## 編集コマンド
 
 World や Asset を変更する各コマンドは `IEditorCommand` を継承する。公開する操作は初回の `Execute`、変更前に戻す `Undo`、記録した変更を再適用する `Redo` とする。各操作は実行時に対象と値を確認し、適用、変更なし、適用拒否、失効のいずれかを返す。Editor のキューと履歴はコマンドを `std::unique_ptr<IEditorCommand>` で所有する。`Enqueue` は実行を予約し、描画後に `Execute` が適用を返したコマンドのうち、`CanUndo()` が `true` のものを Undo スタックに積む。

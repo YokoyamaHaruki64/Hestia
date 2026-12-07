@@ -56,8 +56,10 @@ namespace Hestia
     {
         /// @brief Scene全体のYAML Treeを作る
         /// @param roots 保存するルートの列
+        /// @param settings 同じファイルに保存するScene固有の値
         /// @return 変換成功時はTree、不正な保存データではstd::nullopt
-        static std::optional<ryml::Tree> Serialize(std::span<const SerializedEntity> roots);
+        static std::optional<ryml::Tree> Serialize(std::span<const SerializedEntity> roots,
+            const SceneSettings& settings = {});
     };
 
     /// @brief MaterialをShader参照とPropertyの差分を持つ形式へ変換する

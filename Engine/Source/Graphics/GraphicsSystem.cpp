@@ -42,6 +42,8 @@ namespace Hestia
 
         // Backend が作成した描画先の寸法を初期値にする
         m_screenSize = { static_cast<float>(width), static_cast<float>(height) };
+        m_cameraClearMode = CameraClearMode::ClearColor;
+        m_skyTexture = {};
 #if HESTIA_EDITOR
         if (editor)
             m_screenSize = editor->GetGameScreenSize();
@@ -106,6 +108,19 @@ namespace Hestia
     {
         if (s_instance)
             s_instance->m_gameCamera.m_projection = projection;
+    }
+
+    void GraphicsSystem::SetCameraClearMode(CameraClearMode mode)
+    {
+        if (s_instance)
+            s_instance->m_cameraClearMode = mode == CameraClearMode::SkyTexture
+                ? CameraClearMode::SkyTexture : CameraClearMode::ClearColor;
+    }
+
+    void GraphicsSystem::SetSkyTexture(AssetHandle<Texture> texture)
+    {
+        if (s_instance)
+            s_instance->m_skyTexture = texture;
     }
 
     Matrix4x4_SIMD GraphicsSystem::GetView()
@@ -179,7 +194,8 @@ namespace Hestia
 
         m_DX12Backend->Update();
 
-        if (!m_DX12Backend->BeginDraw(m_renderQueue, m_uiRenderQueue, m_gameCamera.m_view, GetProjection(), m_gameCamera.m_position))
+        if (!m_DX12Backend->BeginDraw(m_renderQueue, m_uiRenderQueue, m_gameCamera.m_view,
+            GetProjection(), m_gameCamera.m_position, m_skyTexture, m_cameraClearMode))
         {
             // 最小化などで描画を見送ったフレームの提出を持ち越さない
             m_renderQueue.clear();

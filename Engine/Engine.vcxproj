@@ -94,6 +94,7 @@
     <ClCompile Include="Source\Graphics\DX12Frames.cpp" />
     <ClCompile Include="Source\Graphics\ForwardRenderPass.cpp" />
     <ClCompile Include="Source\Graphics\UIRenderPass.cpp" />
+    <ClCompile Include="Source\Graphics\SkyRenderPass.cpp" />
     <ClCompile Include="Source\Graphics\DX12Backend.cpp" />
     <ClCompile Include="Source\Graphics\DX12MaterialPipeline.cpp" />
     <ClCompile Include="Source\Graphics\DXMaterialShaderCompiler.cpp" />
@@ -130,6 +131,7 @@
     <ClInclude Include="Include\Serialize\YamlFile.h" />
     <ClInclude Include="Include\Serialize\EntityYamlReader.h" />
     <ClInclude Include="Include\Scene\SceneSystem.h" />
+    <ClInclude Include="Include\Scene\SceneSettings.h" />
     <ClInclude Include="Include\ECS\Component.h" />
     <ClInclude Include="Include\ECS\Entity.h" />
     <ClInclude Include="Include\ECS\Archetype.h" />
@@ -172,6 +174,7 @@
     <ClInclude Include="Include\Graphics\IRenderPass.h" />
     <ClInclude Include="Include\Graphics\ForwardRenderPass.h" />
     <ClInclude Include="Include\Graphics\UIRenderPass.h" />
+    <ClInclude Include="Include\Graphics\SkyRenderPass.h" />
     <ClInclude Include="Include\Graphics\DX12Backend.h" />
     <ClInclude Include="Include\Graphics\DX12Object.h" />
     <ClInclude Include="Include\Graphics\DXMaterialShaderCompiler.h" />
@@ -197,6 +200,7 @@
     <None Include="..\BuiltinAssets\Shaders\Common.hlsl" />
     <None Include="..\BuiltinAssets\Shaders\MatShaders\Sprite.matsh" />
     <None Include="..\BuiltinAssets\Shaders\MatShaders\UI.matsh" />
+    <None Include="..\BuiltinAssets\Shaders\MatShaders\Sky.matsh" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Utility\Utility.vcxproj">
@@ -241,6 +245,7 @@
     <ClInclude Include="Include\Editor\Panel\MaterialEditor.h" />
     <ClInclude Include="Include\Editor\Panel\PerformanceWindow.h" />
     <ClInclude Include="Include\Editor\Panel\SceneWindow.h" />
+    <ClInclude Include="Include\Editor\Panel\SettingsWindow.h" />
     <ClCompile Include="Source\Editor\ImGuiUtil.cpp" />
     <ClCompile Include="Source\Editor\Panel\AssetBrowser.cpp" />
     <ClCompile Include="Source\Editor\Panel\AssetReferenceField.cpp" />
@@ -251,6 +256,7 @@
     <ClCompile Include="Source\Editor\Panel\MaterialEditor.cpp" />
     <ClCompile Include="Source\Editor\Panel\PerformanceWindow.cpp" />
     <ClCompile Include="Source\Editor\Panel\SceneWindow.cpp" />
+    <ClCompile Include="Source\Editor\Panel\SettingsWindow.cpp" />
     <ClInclude Include="Include\Editor\Editor.h" />
     <ClInclude Include="Include\Editor\Profiler.h" />
     <ClCompile Include="Source\Editor\Editor.cpp" />

@@ -33,6 +33,7 @@
 #include "Editor/Panel/MaterialEditor.h"
 #include "Editor/Panel/PerformanceWindow.h"
 #include "Editor/Panel/SceneWindow.h"
+#include "Editor/Panel/SettingsWindow.h"
 #include "Editor/Profiler.h"
 
 struct ImGuiContext;
@@ -160,6 +161,7 @@ namespace Hestia
         ImTextureData m_assetBrowserIcons;
         AssetBrowser m_assetBrowser;
         MaterialEditor m_materialEditor;
+        SettingsWindow m_settingsWindow;
         EditorCommandHistory m_commands;
         std::vector<SerializedEntity> m_hierarchyClipboard;
         std::unordered_set<AssetGuid, AssetGuid::Hash> m_unsavedAssets;

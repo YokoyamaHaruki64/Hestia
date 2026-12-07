@@ -17,9 +17,9 @@
 
 namespace Hestia
 {
-    bool EditorWindow::Begin(ImGuiWindowFlags flags)
+    bool EditorWindow::Begin(ImGuiWindowFlags flags, bool* open)
     {
-        const bool visible = ImGui::Begin(m_title, nullptr, flags);
+        const bool visible = ImGui::Begin(m_title, open, flags);
         m_window = ImGui::GetCurrentWindowRead();
         return visible;
     }

@@ -135,12 +135,33 @@ void ForwardRenderPass::Sort()
 
 void ForwardRenderPass::Record(std::span<const RenderData> submissions, std::span<const UIRenderItem>, const RenderPassRecordContext& context)
 {
+    RecordOpaqueAndMasked(submissions, context);
+}
+
+void ForwardRenderPass::RecordOpaqueAndMasked(std::span<const RenderData> submissions,
+    const RenderPassRecordContext& context)
+{
+    RecordPhaseRange(submissions, context, static_cast<std::size_t>(RenderPhase::Opaque),
+        static_cast<std::size_t>(RenderPhase::Transparent));
+}
+
+void ForwardRenderPass::RecordTransparent(std::span<const RenderData> submissions,
+    const RenderPassRecordContext& context)
+{
+    RecordPhaseRange(submissions, context, static_cast<std::size_t>(RenderPhase::Transparent),
+        m_phaseDraws.size());
+}
+
+void ForwardRenderPass::RecordPhaseRange(std::span<const RenderData> submissions,
+    const RenderPassRecordContext& context, std::size_t firstPhase, std::size_t phaseEnd)
+{
     auto& frames = context.m_frames;
     const auto& resources = context.m_resources;
 
-    // 確定済みのバッチをPhase順に記録
-    for (const auto& phase : m_phaseDraws)
+    // 指定された Phase 範囲の確定済みバッチを順番に記録
+    for (std::size_t phaseIndex = firstPhase; phaseIndex < phaseEnd; ++phaseIndex)
     {
+        const auto& phase = m_phaseDraws[phaseIndex];
         for (const auto& batch : phase.m_batches)
         {
             // バッチ共通のPSOとMaterialを設定
