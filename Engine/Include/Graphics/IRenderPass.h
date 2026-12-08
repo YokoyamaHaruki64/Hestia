@@ -58,6 +58,7 @@ namespace Hestia
         const DX12Descriptors& m_descriptors;
         DX12Pipelines& m_pipelines;
         DX12View m_view;
+        const CameraConstants& m_camera;
         CameraClearMode m_cameraClearMode;
         AssetHandle<Material> m_skyMaterial;
     };

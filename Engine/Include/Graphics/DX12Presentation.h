@@ -30,6 +30,9 @@ namespace Hestia
         D3D12_VIEWPORT m_viewport{};
         D3D12_RECT m_scissor{};
         D3D12_RESOURCE_STATES m_colorState = D3D12_RESOURCE_STATE_RENDER_TARGET;
+#if HESTIA_EDITOR
+        D3D12_GPU_DESCRIPTOR_HANDLE m_editorSrv{};
+#endif
     };
 
     /// @brief 各ビューの描画先と SwapChain の BackBuffer を管理する
@@ -51,7 +54,7 @@ namespace Hestia
 #if HESTIA_EDITOR
         bool CreateBackBufferViews(ID3D12Device* device, DX12Descriptors& descriptors);
         void BeginEditorDraw(ID3D12GraphicsCommandList* cmd, const DX12Descriptors& descriptors,
-            bool drewGame, bool drewScene, bool presentMain);
+            const DX12ViewTextures& viewTextures, bool presentMain);
         void EndEditorDraw(ID3D12GraphicsCommandList* cmd);
 #endif
         void Present();
@@ -67,10 +70,9 @@ namespace Hestia
         ComPtr<ID3D12Resource> m_BackBuffers[MAX_BACKBUFFER_COUNT];
 #if HESTIA_EDITOR
         int m_backBufferRtvIndices[MAX_BACKBUFFER_COUNT] = { -1, -1 };
-        DX12ViewTarget m_sceneTarget;
 #endif
         bool m_AllowTearing = false;
-        DX12ViewTarget m_gameTarget;
+        std::array<DX12ViewTarget, static_cast<std::size_t>(DX12View::Count)> m_viewTargets;
     };
 }
 

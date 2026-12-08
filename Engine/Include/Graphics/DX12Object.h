@@ -51,7 +51,9 @@ namespace Hestia
         float m_time;
     };
 
-    enum class DX12View { Game, Scene };
+    enum class DX12View { Game, Scene, Count };
+
+    using DX12ViewTextures = std::array<D3D12_GPU_DESCRIPTOR_HANDLE, static_cast<std::size_t>(DX12View::Count)>;
 
     struct CameraConstants
     {

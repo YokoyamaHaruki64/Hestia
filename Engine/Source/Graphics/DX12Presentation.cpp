@@ -121,13 +121,9 @@ bool DX12Presentation::CreateTargets(ID3D12Device* device, DX12Descriptors& desc
     return true;
 }
 
-DX12ViewTarget& DX12Presentation::GetTarget([[maybe_unused]] DX12View view)
+DX12ViewTarget& DX12Presentation::GetTarget(DX12View view)
 {
-#if HESTIA_EDITOR
-    if (view == DX12View::Scene)
-        return m_sceneTarget;
-#endif
-    return m_gameTarget;
+    return m_viewTargets[static_cast<std::size_t>(view)];
 }
 
 bool DX12Presentation::ResizeBackBuffers([[maybe_unused]] ID3D12Device* device,
@@ -203,13 +199,14 @@ bool DX12Presentation::CreateBackBufferViews(ID3D12Device* device, DX12Descripto
 }
 
 void DX12Presentation::BeginEditorDraw(ID3D12GraphicsCommandList* cmd, const DX12Descriptors& descriptors,
-    bool drewGame, bool drewScene, bool presentMain)
+    const DX12ViewTextures& viewTextures, bool presentMain)
 {
     // 描画済みの Color をメインと切り離し先から参照できるようにする
-    if (drewGame)
-        TransitionColor(cmd, m_gameTarget, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-    if (drewScene)
-        TransitionColor(cmd, m_sceneTarget, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+    for (std::size_t index = 0; index < viewTextures.size(); ++index)
+    {
+        if (viewTextures[index].ptr != 0)
+            TransitionColor(cmd, m_viewTargets[index], D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+    }
     if (!presentMain)
         return;
 
@@ -235,13 +232,14 @@ void DX12Presentation::EndEditorDraw(ID3D12GraphicsCommandList* cmd)
 
 void DX12Presentation::RecordBackBufferCopy(ID3D12GraphicsCommandList* commandList)
 {
-    // BackBufferへのコピー
+    // ランタイムの Game 出力を BackBuffer へコピーする
+    auto* color = GetTarget(DX12View::Game).m_color.Get();
     size_t backBufferIndex = m_SwapChain->GetCurrentBackBufferIndex();
 
     // 描画先から転送できる状態へ移し、コピー後は次の描画と Present に備えて戻す。
     std::array<D3D12_RESOURCE_BARRIER, 2> barriers{};
     barriers[0] = CD3DX12_RESOURCE_BARRIER::Transition(
-        m_gameTarget.m_color.Get(),
+        color,
         D3D12_RESOURCE_STATE_RENDER_TARGET,
         D3D12_RESOURCE_STATE_COPY_SOURCE);
     // BackBufferの状態をCOPY_DESTに変更
@@ -254,11 +252,11 @@ void DX12Presentation::RecordBackBufferCopy(ID3D12GraphicsCommandList* commandLi
 
     commandList->CopyResource(
         m_BackBuffers[backBufferIndex].Get(),
-        m_gameTarget.m_color.Get());
+        color);
 
     // RTVの状態をRENDER_TARGETに戻す
     barriers[0] = CD3DX12_RESOURCE_BARRIER::Transition(
-        m_gameTarget.m_color.Get(),
+        color,
         D3D12_RESOURCE_STATE_COPY_SOURCE,
         D3D12_RESOURCE_STATE_RENDER_TARGET);
 
@@ -285,14 +283,13 @@ void DX12Presentation::Present()
 void DX12Presentation::Finalize()
 {
     // GPU 完了後に描画先を解放する。
-    m_gameTarget = {};
+    m_viewTargets = {};
     for (auto& backBuffer : m_BackBuffers)
         backBuffer.Reset();
     m_SwapChain.Reset();
 #if HESTIA_EDITOR
     for (auto& index : m_backBufferRtvIndices)
         index = -1;
-    m_sceneTarget = {};
 #endif
     m_AllowTearing = false;
 }

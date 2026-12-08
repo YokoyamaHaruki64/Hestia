@@ -17,6 +17,7 @@
 #include "Utility/Include/Math/H_SIMDMath.h"
 
 #include <cmath>
+#include <utility>
 
 #if HESTIA_EDITOR
 #include "Editor/Editor.h"
@@ -96,26 +97,14 @@ namespace Hestia
         return true;
     }
 
-    void GraphicsSystem::SetView(const Matrix4x4_SIMD& view, const Vector3& position)
+    void GraphicsSystem::SetGameCamera(const CameraConstants& camera, CameraClearMode clearMode)
     {
         if (s_instance)
         {
-            s_instance->m_gameCamera.m_view = view;
-            s_instance->m_gameCamera.m_position = position;
-        }
-    }
-
-    void GraphicsSystem::SetProj(const Matrix4x4_SIMD& projection)
-    {
-        if (s_instance)
-            s_instance->m_gameCamera.m_projection = projection;
-    }
-
-    void GraphicsSystem::SetCameraClearMode(CameraClearMode mode)
-    {
-        if (s_instance)
-            s_instance->m_cameraClearMode = mode == CameraClearMode::Sky
+            s_instance->m_gameCamera = camera;
+            s_instance->m_cameraClearMode = clearMode == CameraClearMode::Sky
                 ? CameraClearMode::Sky : CameraClearMode::ClearColor;
+        }
     }
 
     void GraphicsSystem::SetSkyTexture(AssetHandle<Texture> texture)
@@ -128,30 +117,6 @@ namespace Hestia
     {
         if (s_instance)
             s_instance->m_skyMaterial = material;
-    }
-
-    Matrix4x4_SIMD GraphicsSystem::GetView()
-    {
-        return s_instance ? s_instance->m_gameCamera.m_view : Matrix4x4_SIMD::Identity();
-    }
-
-    Matrix4x4_SIMD GraphicsSystem::GetProjection()
-    {
-        if (!s_instance)
-            return Matrix4x4_SIMD::Identity();
-
-        // カメラの縦の倍率と奥行きを保ち、クリップ空間の X だけ描画サイズに合わせる
-        auto projection = s_instance->m_gameCamera.m_projection;
-        const float xScale = projection.At(0);
-        const float yScale = projection.At(5);
-        if (xScale != 0.0f && yScale != 0.0f)
-        {
-            const auto size = s_instance->m_screenSize;
-            const float scale = std::abs(yScale / xScale) / (size.x / size.y);
-            for (std::size_t row = 0; row < 4; ++row)
-                projection.At(row * 4) *= scale;
-        }
-        return projection;
     }
 
     Vector2 GraphicsSystem::GetScreenSize()
@@ -199,10 +164,22 @@ namespace Hestia
         if (!m_DX12Backend)
             return;
 
-        m_DX12Backend->Update();
+        // 登録時の投影を保ち、描画に渡すコピーだけを現在のアスペクト比に合わせる
+        auto camera = m_gameCamera;
+        auto& projection = camera.m_projection;
+        const float xScale = projection.At(0);
+        const float yScale = projection.At(5);
+        if (xScale != 0.0f && yScale != 0.0f)
+        {
+            const float scale = std::abs(yScale / xScale) / (m_screenSize.x / m_screenSize.y);
+            for (std::size_t row = 0; row < 4; ++row)
+                projection.At(row * 4) *= scale;
+        }
 
-        if (!m_DX12Backend->BeginDraw(m_renderQueue, m_uiRenderQueue, m_gameCamera.m_view,
-            GetProjection(), m_gameCamera.m_position, m_skyTexture, m_cameraClearMode, m_skyMaterial))
+        // Camera の提出がない次フレームでは、最後の視点からクリア色で描く
+        const auto clearMode = std::exchange(m_cameraClearMode, CameraClearMode::ClearColor);
+        m_DX12Backend->Update();
+        if (!m_DX12Backend->BeginDraw(m_renderQueue, m_uiRenderQueue, camera, clearMode, m_skyTexture, m_skyMaterial))
         {
             // 最小化などで描画を見送ったフレームの提出を持ち越さない
             m_renderQueue.clear();
@@ -210,6 +187,7 @@ namespace Hestia
             return;
         }
 
+        // 確定した描画を記録して送信する
         m_DX12Backend->Draw();
         m_DX12Backend->EndDraw();
     }

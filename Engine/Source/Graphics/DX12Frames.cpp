@@ -35,12 +35,6 @@ namespace
 {
     constexpr UINT Align256(UINT size) { return (size + 255) & ~255u; }
     constexpr UINT FRAME_CONSTANTS_SIZE = Align256(sizeof(PerFrameConstants));
-    constexpr UINT CAMERA_CONSTANTS_SIZE = Align256(sizeof(CameraConstants));
-
-    constexpr UINT CameraOffset(DX12View view)
-    {
-        return FRAME_CONSTANTS_SIZE + CAMERA_CONSTANTS_SIZE * static_cast<UINT>(view);
-    }
 }
 
 bool DX12Frames::CreateVisibleHeaps(ID3D12Device* device, const DX12Descriptors& descriptors)
@@ -100,12 +94,8 @@ bool DX12Frames::CreateConstants(ID3D12Device* device)
     cbDesc.SampleDesc.Quality = 0;
     cbDesc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
 
-    // 時刻と各ビューの定数は、同じフレーム資源の別の CBV 領域に置く
-#if HESTIA_EDITOR
-    cbDesc.Width = CameraOffset(DX12View::Scene) + CAMERA_CONSTANTS_SIZE;
-#else
-    cbDesc.Width = CameraOffset(DX12View::Game) + CAMERA_CONSTANTS_SIZE;
-#endif
+    // 全ビューで共有するフレーム定数を確保する
+    cbDesc.Width = FRAME_CONSTANTS_SIZE;
     for( int i = 0; i < DX12_FRAME_COUNT; ++i)
     {
         hr = device->CreateCommittedResource(
@@ -122,8 +112,7 @@ bool DX12Frames::CreateConstants(ID3D12Device* device)
     return true;
 }
 
-bool DX12Frames::BeginDraw(DX12Device& device, const DX12Pipelines& pipelines,
-    const CameraConstants* gameCamera, [[maybe_unused]] const CameraConstants* sceneCamera)
+bool DX12Frames::BeginDraw(DX12Device& device, const DX12Pipelines& pipelines, bool hasViews)
 {
     m_frameIndex = (m_frameIndex + 1) % DX12_FRAME_COUNT;
     FrameContext& frame = m_FrameContexts[m_frameIndex];
@@ -144,7 +133,7 @@ bool DX12Frames::BeginDraw(DX12Device& device, const DX12Pipelines& pipelines,
         return false;
 
     // 3D ビューがなければ UI だけを記録する
-    if (!gameCamera && !sceneCamera)
+    if (!hasViews)
         return true;
 
     // VisibleSRVHeapの設定
@@ -154,7 +143,7 @@ bool DX12Frames::BeginDraw(DX12Device& device, const DX12Pipelines& pipelines,
     // RootSignatureの設定
     cmd->SetGraphicsRootSignature(pipelines.GetRootSignature());
 
-    // Fence が完了した領域へ時刻と各ビューの定数を書き込む
+    // Fence が完了した領域へ全ビュー共通の時刻を書き込む
     void* pData;
     if (FAILED(frame.perFrameCB->Map(0, nullptr, &pData)))
     {
@@ -163,14 +152,7 @@ bool DX12Frames::BeginDraw(DX12Device& device, const DX12Pipelines& pipelines,
     }
 
     const PerFrameConstants perFrame{ TimeSystem::TotalTime() };
-    auto* bytes = static_cast<std::byte*>(pData);
-    std::memcpy(bytes, &perFrame, sizeof(perFrame));
-    if (gameCamera)
-        std::memcpy(bytes + CameraOffset(DX12View::Game), gameCamera, sizeof(*gameCamera));
-#if HESTIA_EDITOR
-    if (sceneCamera)
-        std::memcpy(bytes + CameraOffset(DX12View::Scene), sceneCamera, sizeof(*sceneCamera));
-#endif
+    std::memcpy(pData, &perFrame, sizeof(perFrame));
     frame.perFrameCB->Unmap(0, nullptr);
 
     cmd->SetGraphicsRootConstantBufferView(static_cast<UINT>(DX12RootParameterIndex::PerFrameCBV),
@@ -184,11 +166,9 @@ bool DX12Frames::BeginDraw(DX12Device& device, const DX12Pipelines& pipelines,
     return true;
 }
 
-void DX12Frames::BindCamera(DX12View view)
+void DX12Frames::BindCamera(D3D12_GPU_VIRTUAL_ADDRESS address)
 {
-    auto& frame = Current();
-    frame.commandList->SetGraphicsRootConstantBufferView(static_cast<UINT>(DX12RootParameterIndex::CameraCBV),
-        frame.perFrameCB->GetGPUVirtualAddress() + CameraOffset(view));
+    GetCommandList()->SetGraphicsRootConstantBufferView(static_cast<UINT>(DX12RootParameterIndex::CameraCBV), address);
 }
 
 bool DX12Frames::BindSystemTexture(ID3D12Device* device, const DX12Resources& resources,
@@ -224,8 +204,7 @@ bool DX12Frames::BindSystemTexture(ID3D12Device* device, const DX12Resources& re
 
 bool DX12Frames::EndDraw(DX12Device& device, DX12Presentation& presentation,
     [[maybe_unused]] const DX12Descriptors& descriptors, bool presentMain,
-    [[maybe_unused]] Editor* editor, [[maybe_unused]] D3D12_GPU_DESCRIPTOR_HANDLE gameSrv,
-    [[maybe_unused]] D3D12_GPU_DESCRIPTOR_HANDLE sceneSrv)
+    [[maybe_unused]] Editor* editor, [[maybe_unused]] const DX12ViewTextures& viewTextures)
 {
     ID3D12GraphicsCommandList* commandList = m_FrameContexts[m_frameIndex].commandList.Get();
 
@@ -234,8 +213,9 @@ bool DX12Frames::EndDraw(DX12Device& device, DX12Presentation& presentation,
     if (editor)
     {
         HESTIA_PROFILE_SCOPE(Profiler::Section::EditorUI);
-        presentation.BeginEditorDraw(commandList, descriptors, gameSrv.ptr != 0, sceneSrv.ptr != 0, presentMain);
-        editor->Render(presentMain ? commandList : nullptr, gameSrv, sceneSrv);
+        presentation.BeginEditorDraw(commandList, descriptors, viewTextures, presentMain);
+        editor->Render(presentMain ? commandList : nullptr, viewTextures[static_cast<std::size_t>(DX12View::Game)],
+            viewTextures[static_cast<std::size_t>(DX12View::Scene)]);
         if (presentMain)
             presentation.EndEditorDraw(commandList);
     }

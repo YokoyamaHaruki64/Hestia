@@ -267,9 +267,9 @@ namespace Hestia
 
         // Camera を含まない Scene でも描画できるよう初回の行列を用意する
         const Vector3 defaultCameraPosition{ 440.0f, 275.0f, -820.0f };
-        GraphicsSystem::SetView(Matrix4x4_SIMD::LookAtLH(
-            Vector3_SIMD::Load(defaultCameraPosition), Vector3_SIMD{}, Vector3_SIMD::Up()), defaultCameraPosition);
-        GraphicsSystem::SetProj(CameraComponent{}.m_proj);
+        GraphicsSystem::SetGameCamera({ Matrix4x4_SIMD::LookAtLH(
+            Vector3_SIMD::Load(defaultCameraPosition), Vector3_SIMD{}, Vector3_SIMD::Up()),
+            CameraComponent{}.m_proj, defaultCameraPosition });
 
         // 起動 Scene の Entity と Script を最初の更新までに復元する
         if (!SceneSystem::LoadScene("Scenes/Startup.scene") ||
@@ -769,8 +769,6 @@ namespace Hestia
 
             // Edit と Pause でも最新の World を描画する
             HESTIA_PROFILE_SCOPE(Profiler::Section::ECS);
-            // 有効なCameraがなければ、次のPreRenderで背景はクリア色のままになる
-            GraphicsSystem::SetCameraClearMode(CameraClearMode::ClearColor);
             ECSSystem::Run(ECSProcessPhase::PreRender);
         }
 #if HESTIA_EDITOR

@@ -39,29 +39,15 @@ namespace Hestia
         /// @return 受付成功: true / 未初期化または容量超過: false
         static bool SubmitUI(UIRenderItem item);
 
-        /// @brief 次のゲーム描画が使用する View とカメラの World 位置を設定する
-        static void SetView(const Matrix4x4_SIMD& view, const Vector3& position);
-
-        /// @brief 次の Render が使用する行ベクトル用 Projection を設定する
-        static void SetProj(const Matrix4x4_SIMD& projection);
-
-        /// @brief 次の Render が使用するカメラ背景モードを設定する
-        static void SetCameraClearMode(CameraClearMode mode);
+        /// @brief ゲーム描画のカメラ定数と次の Render の背景モードをまとめて設定する
+        /// @note カメラ定数は次の設定まで保持し、背景モードは Render ごとに ClearColor へ戻す
+        static void SetGameCamera(const CameraConstants& camera, CameraClearMode clearMode = CameraClearMode::ClearColor);
 
         /// @brief 次の Render が使用する Scene 共通の System Texture を設定する
         static void SetSkyTexture(AssetHandle<Texture> texture);
 
         /// @brief 次の Render で Game と Scene が使用する空のMaterialを設定する
         static void SetSkyMaterial(AssetHandle<Material> material);
-
-        /// @brief 次の Render が使用する行ベクトル用 View を値で取得する
-        /// @note Camera導入までの暫定取得口（スタブ）
-        /// @return 初期化済み: 保持中のView / 未初期化: 単位行列
-        static Matrix4x4_SIMD GetView();
-
-        /// @brief 次の Render が使用する行ベクトル用 Projection を値で取得する
-        /// @return 初期化済み: 描画サイズのアスペクト比を適用した Projection / 未初期化: 単位行列
-        static Matrix4x4_SIMD GetProjection();
 
         /// @brief 現在適用されているゲームの描画サイズをピクセルで返す
         /// @return 未初期化時は {0, 0}

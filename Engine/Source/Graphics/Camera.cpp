@@ -57,9 +57,8 @@ namespace Hestia
             // 視点とモードを同じCameraから採り、このフレームの描画へ渡す
             auto& camera = cameras[index];
             camera.m_view = Matrix4x4_SIMD::LookToLH(eye, forward, up);
-            GraphicsSystem::SetView(camera.m_view, Vector3(world[3][0], world[3][1], world[3][2]));
-            GraphicsSystem::SetProj(camera.m_proj);
-            GraphicsSystem::SetCameraClearMode(camera.m_clearMode);
+            GraphicsSystem::SetGameCamera({ camera.m_view, camera.m_proj, { world[3][0], world[3][1], world[3][2] } },
+                camera.m_clearMode);
         }
     }
 }
