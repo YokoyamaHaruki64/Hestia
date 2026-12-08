@@ -59,7 +59,7 @@ namespace Hestia
         DX12Pipelines& m_pipelines;
         DX12View m_view;
         CameraClearMode m_cameraClearMode;
-        AssetHandle<Texture> m_skyTexture;
+        AssetHandle<Material> m_skyMaterial;
     };
 
     /// @brief BackendがBuild、Sort、Recordの順で実行する論理的な描画段階

@@ -206,7 +206,7 @@ Transform は World 位置・回転・スケールを編集する。`SERIALIZE_F
 
 `SettingsWindow` は `Editor` が所有する ImGui の設定パネル。ツールバーの `Settings` から開き、設定の単位をタブで切り替える。初版は `Scene Settings` タブを表示し、ProjectSettings を導入する段階で `Project Settings` タブを加える。
 
-`Scene Settings` では、現在開いている Scene の Sky Texture を、既存の Texture Asset 参照欄で選択・解除する。設定の反映は既存の Scene 編集コマンド経路を使い、変更は Undo／Redo と Scene の未保存判定の対象にする。ファイルへの書き出しは既存の Scene 保存操作で行う。 [SceneSettings](SceneSystem.md#scenesettings) ・ [Scene の保存スキーマ](Serialize/SceneSerialization.md#scene-settings)
+`Scene Settings` では、現在開いている Scene の Sky Material と Sky Texture を既存の Asset 参照欄で選択・解除する。Material を解除すると組み込みの既定 Material に戻る。設定の反映は既存の Scene 編集コマンド経路を使い、変更は Undo／Redo と Scene の未保存判定の対象にする。ファイルへの書き出しは既存の Scene 保存操作で行う。 [SceneSettings](SceneSystem.md#scenesettings) ・ [Scene の保存スキーマ](Serialize/SceneSerialization.md#scene-settings)
 
 ## 編集コマンド
 

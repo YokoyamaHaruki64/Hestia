@@ -14,37 +14,33 @@
 #include "Graphics/SkyRenderPass.h"
 
 #include "Asset/AssetSystem.h"
+#include "Asset/Material.h"
 #include "Asset/MaterialShader.h"
 #include "Graphics/DX12Frames.h"
 #include "Graphics/DX12Pipelines.h"
-#include "Graphics/DX12Resources.h"
-#include "Graphics/DX12Support.h"
 
 namespace Hestia
 {
     void SkyRenderPass::Record(std::span<const RenderData>, std::span<const UIRenderItem>,
         const RenderPassRecordContext& context)
     {
-        // ClearColor や解決できない GPU Texture はクリア色をそのまま背景に残す
-        if (context.m_cameraClearMode != CameraClearMode::SkyTexture ||
-            !context.m_resources.GetTexture(context.m_skyTexture))
+        // SkyTextureを使わないShaderも描けるよう、描画の可否はMaterialから判断する
+        if (context.m_cameraClearMode != CameraClearMode::Sky)
             return;
 
-        // standalone Backend では AssetSystem を使わないため、実際に空を描く時だけロードする
-        if (!m_shaderLoadAttempted)
-        {
-            m_shader = AssetSystem::Load<MaterialShader>("Shaders/MatShaders/Sky.matsh");
-            m_shaderLoadAttempted = true;
-        }
-        if (!m_shader.IsValid())
+        const auto* material = AssetSystem::Get(context.m_skyMaterial);
+        const auto* shader = material ? material->GetShader() : nullptr;
+        if (!shader || shader->GetPasses().empty() || shader->IsInstancing())
             return;
 
-        const auto* shader = AssetSystem::Get(m_shader);
-        if (!shader)
+        // 全画面三角形を記録するPassでは、メッシュ入力を要求するPipelineを使えない
+        const auto& desc = shader->GetPasses().front().m_pipeline;
+        if (!desc.m_requiredVertexStreams.empty() || desc.m_topology != PrimitiveTopologyType::Triangle)
             return;
 
         auto* pipeline = context.m_pipelines.GetMaterialPipeline(context.m_device, *shader, 0);
-        if (!pipeline)
+        if (!pipeline || !context.m_frames.BindMaterial(
+                context.m_device, context.m_resources, context.m_descriptors, *material))
             return;
 
         // Full-screen triangle は SV_VertexID で生成し、最遠深度で不透明物の後ろへ置く

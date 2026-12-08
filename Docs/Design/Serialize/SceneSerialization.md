@@ -23,6 +23,7 @@ Scene のスナップショットは `SceneSettings` と、ルート Entity を�
 ```yaml
 version: 2
 settings:
+  skyMaterial: { guid: "a94f579c-1da4-44b4-bab0-37714fd743e3" }
   skyTexture: { guid: "ce92199a-4ddf-4cc0-9f8d-21002a515035" }
 entities:
   - id: 1
@@ -44,9 +45,9 @@ entities:
 
 ### Scene Settings
 
-`SceneSettings` は Entity 階層と一緒に保存する Scene 単位の構造体で、初版は Sky Texture の Asset GUID を保持する。YAML の保存キーは `settings.skyTexture`。型は既存の Texture Asset 参照と同じ `{ guid }` 形式とする。 `settings` または `skyTexture` を省略した場合はテクスチャ未設定とする。 [SkyDome](../SkyDome.md)
+`SceneSettings` は Entity 階層と一緒に保存する Scene 単位の構造体で、Sky Material と Sky Texture の Asset GUID を保持する。YAML の保存キーは `settings.skyMaterial` と `settings.skyTexture` で、どちらも既存の Asset 参照と同じ `{ guid }` 形式とする。Material のキーを省略すると Scene 復元時に組み込みの既定 Material が設定され、Texture のキーを省略すると未設定になる。`settings` 自体も省略できる。 [SkyDome](../SkyDome.md)
 
-Scene 用 Reader／Serializer が ryml でトップレベルの `settings` と直下の `skyTexture` を個別に読み書きする。既存の GUID 変換を使う。形式が不正なら Scene 読み込みエラーとし、形式が正しい GUID は対応する Asset が見つからない場合も保存値として保持する。
+Scene 用 Reader／Serializer が ryml で `settings` 直下の Asset 参照を読み書きする。既存の GUID 変換を使う。形式が不正なら Scene 読み込みエラーとし、形式が正しい GUID は対応する Asset が見つからない場合も保存値として保持する。
 
 ## Worldからの保存
 

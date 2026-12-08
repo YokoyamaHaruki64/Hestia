@@ -192,13 +192,21 @@ namespace Hestia
         auto document = tree.rootref();
         document |= ryml::MAP;
         document["version"].save(2);
-        if (sceneSettings.m_skyTexture)
+        if (sceneSettings.m_skyMaterial || sceneSettings.m_skyTexture)
         {
+            // 指定のあるAsset参照だけを書き出し、省略時の復元はSceneSystemに任せる
             auto settings = document["settings"];
             settings |= ryml::MAP;
-            auto skyTexture = settings["skyTexture"];
-            skyTexture |= ryml::MAP;
-            skyTexture["guid"].save(ryml::to_csubstr(AssetMetadata::FormatGuid(sceneSettings.m_skyTexture)));
+            const auto writeReference = [&settings](ryml::csubstr key, const AssetGuid& guid)
+            {
+                if (!guid)
+                    return;
+                auto reference = settings[key];
+                reference |= ryml::MAP;
+                reference["guid"].save(ryml::to_csubstr(AssetMetadata::FormatGuid(guid)));
+            };
+            writeReference("skyMaterial", sceneSettings.m_skyMaterial);
+            writeReference("skyTexture", sceneSettings.m_skyTexture);
         }
         auto entities = document["entities"];
         entities |= ryml::SEQ;

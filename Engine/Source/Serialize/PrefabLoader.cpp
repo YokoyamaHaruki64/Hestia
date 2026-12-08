@@ -150,16 +150,24 @@ namespace Hestia
             {
                 if (!settings.is_map())
                     return fail("invalid Scene settings");
-                const auto skyTexture = settings.find_child("skyTexture");
-                if (skyTexture.readable())
+                // 旧SceneではAsset参照を省略でき、明示された参照はGUID形式を検証する
+                const auto readReference = [&settings](ryml::csubstr key, AssetGuid& value)
                 {
-                    if (!skyTexture.is_map() || skyTexture.num_children() != 1)
-                        return fail("invalid Scene sky texture reference");
-                    const auto guid = skyTexture.find_child("guid");
-                    if (!guid.readable() || !guid.has_val() ||
-                        !(result.m_settings.m_skyTexture = AssetMetadata::ParseGuid(View(guid.val()))))
-                        return fail("invalid Scene sky texture reference");
-                }
+                    const auto reference = settings.find_child(key);
+                    if (!reference.readable())
+                        return true;
+                    if (!reference.is_map() || reference.num_children() != 1)
+                        return false;
+                    const auto guid = reference.find_child("guid");
+                    if (!guid.readable() || !guid.has_val())
+                        return false;
+                    value = AssetMetadata::ParseGuid(View(guid.val()));
+                    return static_cast<bool>(value);
+                };
+                if (!readReference("skyMaterial", result.m_settings.m_skyMaterial))
+                    return fail("invalid Scene sky material reference");
+                if (!readReference("skyTexture", result.m_settings.m_skyTexture))
+                    return fail("invalid Scene sky texture reference");
             }
         }
 

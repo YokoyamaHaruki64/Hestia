@@ -74,6 +74,7 @@ namespace Hestia
         s_lastSavedSceneGuid = {};
         s_settings = {};
         GraphicsSystem::SetSkyTexture({});
+        GraphicsSystem::SetSkyMaterial({});
         s_saveRequested = false;
         s_unappliedScripts.clear();
     }
@@ -168,6 +169,16 @@ namespace Hestia
         return true;
     }
 
+    bool SceneSystem::SetSkyMaterial(AssetGuid guid)
+    {
+        // 省略時は組み込みMaterialを選び、明示されたGUIDは未解決でも保存値に残す
+        const auto material = guid ? AssetSystem::Load<Material>(guid) :
+            AssetSystem::Load<Material>("Materials/Default_Sky.material");
+        s_settings.m_skyMaterial = guid ? guid : AssetSystem::GetReference(material);
+        GraphicsSystem::SetSkyMaterial(material);
+        return true;
+    }
+
     std::optional<std::vector<SerializedEntity>> SceneSystem::CaptureHierarchies(
         std::span<const EntityHandle> roots, std::span<const EntityHandle> entities)
     {
@@ -246,6 +257,7 @@ namespace Hestia
         s_currentSceneGuid = info->m_guid;
         s_settings = scene->m_settings;
         ApplySkyTexture(s_settings.m_skyTexture);
+        SetSkyMaterial(s_settings.m_skyMaterial);
         if (reloaded != nullptr)
             *reloaded = true;
         return true;

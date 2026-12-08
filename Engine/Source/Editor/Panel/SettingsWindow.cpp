@@ -36,24 +36,38 @@ namespace Hestia
             {
                 if (ImGui::BeginTabItem("Scene Settings"))
                 {
-                    // 現在の GUID を共通の Texture 欄で表示する
-                    const auto previous = SceneSystem::GetSettings().m_skyTexture;
-                    auto selected = previous;
-                    ImGui::TextUnformatted("Sky Texture");
-                    ImGui::BeginDisabled(!editing);
-                    if (DrawAssetReference(selected, AssetType::Texture, editing, true, &editor) && selected != previous)
+                    // Asset参照欄ごとにImGuiのIDを分け、GUIDの変更をScene編集履歴に記録する
+                    const auto drawSetting = [&](const char* label, AssetType type, AssetGuid SceneSettings::*field,
+                        bool (*setValue)(AssetGuid), const char* commandName)
                     {
-                        // AssetのGUIDで変更前後を記録し、SceneのUndoとRedoに参加させる
-                        const auto apply = [](AssetGuid value)
+                        const auto previous = SceneSystem::GetSettings().*field;
+                        auto selected = previous;
+                        ImGui::PushID(label);
+                        ImGui::TextUnformatted(label);
+                        const bool changed = DrawAssetReference(selected, type, editing, true, &editor);
+                        ImGui::PopID();
+                        if (!changed || selected == previous)
+                            return;
+
+                        // Materialを解除して既定値に戻った結果が同じなら変更履歴を増やさない
+                        const auto apply = [field, setValue](AssetGuid value)
                         {
-                            return SceneSystem::SetSkyTexture(value) ?
-                                EditorCommandResult::Applied : EditorCommandResult::Rejected;
+                            const auto before = SceneSystem::GetSettings().*field;
+                            if (!setValue(value))
+                                return EditorCommandResult::Rejected;
+                            return SceneSystem::GetSettings().*field != before ?
+                                EditorCommandResult::Applied : EditorCommandResult::NoChange;
                         };
                         commands.EnqueueSceneEdit(std::make_unique<LambdaEditorCommand>(
                             [apply, selected] { return apply(selected); },
                             [apply, previous] { return apply(previous); },
-                            [apply, selected] { return apply(selected); }), "Set Sky Texture");
-                    }
+                            [apply, selected] { return apply(selected); }), commandName);
+                    };
+                    ImGui::BeginDisabled(!editing);
+                    drawSetting("Sky Material", AssetType::Material, &SceneSettings::m_skyMaterial,
+                        SceneSystem::SetSkyMaterial, "Set Sky Material");
+                    drawSetting("Sky Texture", AssetType::Texture, &SceneSettings::m_skyTexture,
+                        SceneSystem::SetSkyTexture, "Set Sky Texture");
                     ImGui::EndDisabled();
                     ImGui::EndTabItem();
                 }

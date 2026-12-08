@@ -54,7 +54,7 @@ namespace Hestia
 #endif
         std::vector<std::unique_ptr<IRenderPass>> m_passes;
         CameraClearMode m_cameraClearMode = CameraClearMode::ClearColor;
-        AssetHandle<Texture> m_skyTexture;
+        AssetHandle<Material> m_skyMaterial;
         std::vector<RenderData> m_submissions;
         std::vector<UIRenderItem> m_uiSubmissions;
 
@@ -76,10 +76,10 @@ namespace Hestia
         bool BeginDraw(std::vector<RenderData>& renderData, std::vector<UIRenderItem>& uiRenderData, const Matrix4x4_SIMD& view,
             const Matrix4x4_SIMD& projection, const Vector3& position = {});
 
-        /// @brief Sky Texture と背景モードを指定してフレームの記録を開始する
+        /// @brief SkyのTexture、背景モード、Materialを指定してフレームの記録を開始する
         bool BeginDraw(std::vector<RenderData>& renderData, std::vector<UIRenderItem>& uiRenderData, const Matrix4x4_SIMD& view,
             const Matrix4x4_SIMD& projection, const Vector3& position, AssetHandle<Texture> skyTexture,
-            CameraClearMode clearMode);
+            CameraClearMode clearMode, AssetHandle<Material> skyMaterial = {});
 
         /// @brief UI提出を持たない描画呼び出しを開始する
         bool BeginDraw(std::vector<RenderData>& renderData, const Matrix4x4_SIMD& view,
@@ -88,7 +88,7 @@ namespace Hestia
         /// @brief UI提出を持たない Sky 描画呼び出しを開始する
         bool BeginDraw(std::vector<RenderData>& renderData, const Matrix4x4_SIMD& view,
             const Matrix4x4_SIMD& projection, const Vector3& position, AssetHandle<Texture> skyTexture,
-            CameraClearMode clearMode);
+            CameraClearMode clearMode, AssetHandle<Material> skyMaterial = {});
 
         void Draw();
         void EndDraw();

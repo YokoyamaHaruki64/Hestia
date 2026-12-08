@@ -30,7 +30,7 @@ namespace Hestia
         auto* camera = ECSSystem::GetComponent<CameraComponent>(entity);
         if (camera == nullptr ||
             (mode != static_cast<std::int32_t>(CameraClearMode::ClearColor) &&
-                mode != static_cast<std::int32_t>(CameraClearMode::SkyTexture)))
+                mode != static_cast<std::int32_t>(CameraClearMode::Sky)))
             return false;
 
         // 保存値とInspector入力は列挙値が有効な場合だけ反映する

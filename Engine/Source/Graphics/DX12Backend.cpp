@@ -184,10 +184,10 @@ bool DX12Backend::BeginDraw(std::vector<RenderData>& renderData, const Matrix4x4
 
 bool DX12Backend::BeginDraw(std::vector<RenderData>& renderData, const Matrix4x4_SIMD& view,
     const Matrix4x4_SIMD& projection, const Vector3& position, AssetHandle<Texture> skyTexture,
-    CameraClearMode clearMode)
+    CameraClearMode clearMode, AssetHandle<Material> skyMaterial)
 {
     std::vector<UIRenderItem> uiRenderData;
-    return BeginDraw(renderData, uiRenderData, view, projection, position, skyTexture, clearMode);
+    return BeginDraw(renderData, uiRenderData, view, projection, position, skyTexture, clearMode, skyMaterial);
 }
 
 bool DX12Backend::BeginDraw(std::vector<RenderData>& renderData, std::vector<UIRenderItem>& uiRenderData,
@@ -198,15 +198,15 @@ bool DX12Backend::BeginDraw(std::vector<RenderData>& renderData, std::vector<UIR
 
 bool DX12Backend::BeginDraw(std::vector<RenderData>& renderData, std::vector<UIRenderItem>& uiRenderData,
     const Matrix4x4_SIMD& view, const Matrix4x4_SIMD& projection, const Vector3& position,
-    AssetHandle<Texture> skyTexture, CameraClearMode clearMode)
+    AssetHandle<Texture> skyTexture, CameraClearMode clearMode, AssetHandle<Material> skyMaterial)
 {
     if (!m_IsInitialized || renderData.size() > MAX_DRAW_COUNT || uiRenderData.size() > MAX_DRAW_COUNT)
         return false;
 
     // 不正な enum 値は背景をクリア色へ戻す
-    m_cameraClearMode = clearMode == CameraClearMode::SkyTexture
-        ? CameraClearMode::SkyTexture : CameraClearMode::ClearColor;
-    m_skyTexture = skyTexture;
+    m_cameraClearMode = clearMode == CameraClearMode::Sky
+        ? CameraClearMode::Sky : CameraClearMode::ClearColor;
+    m_skyMaterial = skyMaterial;
 
     // メインの Present と各ビューの描画は、それぞれの表示先の状態で決める
     RECT client{};
@@ -265,7 +265,7 @@ bool DX12Backend::BeginDraw(std::vector<RenderData>& renderData, std::vector<UIR
 
     // System Texture は Material の記録より前に一度だけ共有テーブルへ設定する
     if ((m_drawGame || sceneCamera) && !m_frames.BindSystemTexture(
-        m_device.GetDevice(), m_resources, m_descriptors, m_skyTexture))
+        m_device.GetDevice(), m_resources, m_descriptors, skyTexture))
     {
         m_frames.GetCommandList()->Close();
         return false;
@@ -313,7 +313,7 @@ void DX12Backend::RecordView(DX12View view)
     m_presentation.BeginDraw(m_frames.GetCommandList(), m_descriptors, m_presentation.GetTarget(view));
     m_frames.BindCamera(view);
     const RenderPassRecordContext context{
-        m_device.GetDevice(), m_frames, m_resources, m_descriptors, m_pipelines, view, m_cameraClearMode, m_skyTexture };
+        m_device.GetDevice(), m_frames, m_resources, m_descriptors, m_pipelines, view, m_cameraClearMode, m_skyMaterial };
     for (const auto& pass : m_passes)
         pass->Record(m_submissions, m_uiSubmissions, context);
 }

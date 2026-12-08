@@ -51,6 +51,9 @@ namespace Hestia
         /// @brief 次の Render が使用する Scene 共通の System Texture を設定する
         static void SetSkyTexture(AssetHandle<Texture> texture);
 
+        /// @brief 次の Render で Game と Scene が使用する空のMaterialを設定する
+        static void SetSkyMaterial(AssetHandle<Material> material);
+
         /// @brief 次の Render が使用する行ベクトル用 View を値で取得する
         /// @note Camera導入までの暫定取得口（スタブ）
         /// @return 初期化済み: 保持中のView / 未初期化: 単位行列
@@ -114,6 +117,7 @@ namespace Hestia
         CameraConstants m_gameCamera;
         CameraClearMode m_cameraClearMode = CameraClearMode::ClearColor;
         AssetHandle<Texture> m_skyTexture;
+        AssetHandle<Material> m_skyMaterial;
         Vector2 m_screenSize;
 
         std::unique_ptr<DX12Backend> m_DX12Backend;

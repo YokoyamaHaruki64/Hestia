@@ -319,7 +319,7 @@ namespace Hestia
                         field.name == "clearMode")
                     {
                         // ClearMode は選択肢だけを出し、実値の検査は Component の Setter に任せる
-                        static constexpr const char* clearModes[] = { "Clear Color", "Sky Texture" };
+                        static constexpr const char* clearModes[] = { "Clear Color", "Sky" };
                         const int mode = static_cast<int>(std::get<int64_t>(current.m_value));
                         const int preview = mode >= 0 && mode < static_cast<int>(std::size(clearModes)) ? mode : 0;
                         if (ImGui::BeginCombo("##Value", clearModes[preview]))

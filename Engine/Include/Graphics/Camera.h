@@ -28,7 +28,7 @@ namespace Hestia
     enum class CameraClearMode : std::uint8_t
     {
         ClearColor = 0,
-        SkyTexture = 1,
+        Sky = 1,
     };
 
     /// @brief 描画に使う View、Projection、背景の描画モードを保持する

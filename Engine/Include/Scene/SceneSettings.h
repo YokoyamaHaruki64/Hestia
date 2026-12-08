@@ -21,6 +21,7 @@ namespace Hestia
     struct SceneSettings
     {
         AssetGuid m_skyTexture;
+        AssetGuid m_skyMaterial;
     };
 }
 

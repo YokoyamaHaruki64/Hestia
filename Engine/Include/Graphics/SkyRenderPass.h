@@ -13,12 +13,11 @@
 #ifndef _SKY_RENDER_PASS_H_
 #define _SKY_RENDER_PASS_H_
 
-#include "Graphics/Camera.h"
 #include "Graphics/IRenderPass.h"
 
 namespace Hestia
 {
-    /// @brief SkyTexture モードのビューへ全画面 Sky を記録する。
+    /// @brief SkyモードのビューへSceneのMaterialで全画面Skyを記録する。
     class SkyRenderPass final : public IRenderPass
     {
     public:
@@ -29,9 +28,6 @@ namespace Hestia
             const RenderPassRecordContext& context) override;
         void ClearFrame() override {}
 
-    private:
-        AssetHandle<MaterialShader> m_shader;
-        bool m_shaderLoadAttempted = false;
     };
 }
 

@@ -29,7 +29,7 @@ Pause 中は `File/SaveSceneAs...` で実行中の World を書き出せる。�
 
 `SceneSystem` が現在の `SceneSettings` を保持し、保存要求では Entity のスナップショットと一緒に `.scene` に書き出す。Scene の復元が成功した時点で、現在の設定を読み込んだ設定に切り替える。 [Scene の保存スキーマ](Serialize/SceneSerialization.md#scene-settings)
 
-Scene の復元と Editor の編集・Undo／Redo が確定したときに、Sky Texture の GUID を既存の AssetSystem から `AssetHandle<Texture>` に解決し、`GraphicsSystem::SetSkyTexture(handle)` で描画設定を更新する。空の指定を外した場合や解決できない場合も無効 Handle を明示的に渡す。解決できない GUID はログに記録し、保存時には設定の GUID を使う。 [SkyDome](SkyDome.md)
+Scene の復元と Editor の編集・Undo／Redo が確定したときに、Sky Material と Sky Texture の GUID を既存の AssetSystem で解決し、それぞれ `GraphicsSystem::SetSkyMaterial(handle)` と `SetSkyTexture(handle)` に渡す。Material の指定が空なら組み込みの `Default_Sky.material` を設定する。Texture の指定が空の場合や、指定された Asset が解決できない場合は無効 Handle を Graphics に渡す。解決できない GUID はログと保存値に残す。 [SkyDome](SkyDome.md)
 
 ## Game への公開
 

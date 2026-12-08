@@ -48,6 +48,12 @@ namespace Hestia
         /// @param guid 空テクスチャの永続GUID。無効値は空設定として扱う。
         /// @return 設定を受理: true。Asset未解決でもGUIDを保持する。
         static bool SetSkyTexture(AssetGuid guid);
+
+        /// @brief Sceneの空Materialを設定し、Graphicsへ解決結果を反映する。
+        /// @param guid 空Materialの永続GUID。無効値は組み込みの既定Materialを選ぶ。
+        /// @return 設定を受理: true。指定されたAssetが未解決でもGUIDを保持する。
+        static bool SetSkyMaterial(AssetGuid guid);
+
         /// @brief 保留されたSceneを読み、旧Sceneと入れ替える。
         /// @param reloaded 指定時は、Scene の再構築が完了した場合に true を返す。
         /// @param startScripts 追加確定後に Script の開始コールバックを呼ぶか。
