@@ -290,6 +290,22 @@ public:
             0.0f, 0.0f, -q * nearZ, 0.0f);
     }
 
+    /// @brief 指定範囲を XY [-1, 1] と深度 [0, 1] へ写す左手系の正射影行列を作る
+    /// @pre left < right、bottom < top、nearZ < farZ。nearZ は負でもよい
+    static Matrix4x4_SIMD OrthographicOffCenterLH(float left, float right, float bottom, float top,
+        float nearZ, float farZ);
+
+    /// @brief このアフィン行列で点を変換し、平行移動も加えた XYZ を出力する
+    /// @note result は point と同じベクトルでもよい
+    void TransformPoint(const Vector3_SIMD& point, Vector3_SIMD& result) const
+    {
+        const __m128 x = _mm_mul_ps(_mm_set1_ps(point.x()), m_rows[0].value);
+        const __m128 y = _mm_mul_ps(_mm_set1_ps(point.y()), m_rows[1].value);
+        const __m128 z = _mm_mul_ps(_mm_set1_ps(point.z()), m_rows[2].value);
+        const __m128 transformed = _mm_add_ps(_mm_add_ps(_mm_add_ps(x, y), z), m_rows[3].value);
+        result.m_storage.value = _mm_and_ps(transformed, _mm_castsi128_ps(_mm_set_epi32(0, -1, -1, -1)));
+    }
+
     /// @brief この行列に平行移動を適用する。
     Matrix4x4_SIMD& Translate(const float x, const float y, const float z)
     {

@@ -308,12 +308,26 @@ struct Matrix4x4
     {
         assert(width > 0.0f && height > 0.0f && nearZ >= 0.0f && farZ > nearZ);
 
+        const float halfWidth = width * 0.5f;
+        const float halfHeight = height * 0.5f;
+        return OrthographicOffCenterLH(-halfWidth, halfWidth, -halfHeight, halfHeight, nearZ, farZ);
+    }
+
+    /// @brief 指定範囲を XY [-1, 1] と深度 [0, 1] へ写す左手系の正射影行列を作る
+    /// @pre left < right、bottom < top、nearZ < farZ。nearZ は負でもよい
+    static constexpr Matrix4x4 OrthographicOffCenterLH(float left, float right, float bottom, float top,
+        float nearZ, float farZ)
+    {
+        assert(left < right && bottom < top && nearZ < farZ);
+
+        const float xScale = 1.0f / (right - left);
+        const float yScale = 1.0f / (top - bottom);
         const float depthScale = 1.0f / (farZ - nearZ);
         return Matrix4x4(
-            2.0f / width, 0.0f, 0.0f, 0.0f,
-            0.0f, 2.0f / height, 0.0f, 0.0f,
+            2.0f * xScale, 0.0f, 0.0f, 0.0f,
+            0.0f, 2.0f * yScale, 0.0f, 0.0f,
             0.0f, 0.0f, depthScale, 0.0f,
-            0.0f, 0.0f, -nearZ * depthScale, 1.0f);
+            -(left + right) * xScale, -(bottom + top) * yScale, -nearZ * depthScale, 1.0f);
     }
 
     // ===============================
