@@ -4,7 +4,7 @@ Game と Editor の Scene ビューで同じ空の Material を使う。全天�
 
 ## Scene と Camera の設定
 
-Scene ごとの Sky Material と Sky Texture は `SceneSettings` が保持する。Editor では `SettingsWindow` の `Scene Settings` タブで両方を指定できる。Material を省略した Scene には既存の `Sky.matsh` を使う組み込みの `Default_Sky.material` を設定する。Sky Texture の指定は任意。Scene の復元と設定変更が確定したときに、`SceneSystem` が両方の Asset Handle を解決して Graphics に渡す。 [Scene の保存スキーマ](Serialize/SceneSerialization.md#scene-settings) ・ [SettingsWindow](Editor.md#settingswindow)
+Scene ごとの Sky Material と Sky Texture の GUID は `SceneSettings` が保持する。Editor では `SettingsWindow` の `Scene Settings` タブで両方を指定できる。Material を省略した Scene には既存の `Sky.matsh` を使う組み込みの `Default_Sky.material` を設定する。Sky Texture は任意の共通入力とする。Scene の復元や設定変更時に `SceneSystem` が Asset をロードし、Sky Pass と Backend は `SceneSystem::GetSettings()` の GUID でロード済みの Asset を取得する。 [Scene の保存スキーマ](Serialize/SceneSerialization.md#scene-settings) ・ [SettingsWindow](Editor.md#settingswindow)
 
 | 設定 | 初期値 | 動作 |
 | --- | --- | --- |
@@ -36,13 +36,13 @@ Sky Pass は全画面三角形を1枚記録する。ピクセルごとの画面�
 | Sampler | `s4` の線形サンプラー。U は Wrap、V は Clamp。 |
 | 更新単位 | フレームごと。Game と Scene で同じテクスチャを使い、有効な参照がない場合は黒を返す既定の SRV を使う。 |
 
-`DX12Backend::RecordView()` が Pass の記録前に、Camera の定数と System Texture のテーブルをバインドする。Sky Pass は選択した Material の定数と SRV を `BindMaterial()` で設定してから描画する。 [DX12Backend.cpp](../../Engine/Source/Graphics/DX12Backend.cpp) ・ [DX12Frames.cpp](../../Engine/Source/Graphics/DX12Frames.cpp)
+`DX12Backend::BeginDraw()` が、描画するビューがあるフレームの開始時に `SceneSettings` の Sky Texture を取得し、System Texture のテーブルをバインドする。`RecordView()` はビューごとの Camera 定数をバインドする。Sky Pass は選択した Material の定数と SRV を `BindMaterial()` で設定してから描画する。 [DX12Backend.cpp](../../Engine/Source/Graphics/DX12Backend.cpp) ・ [DX12Frames.cpp](../../Engine/Source/Graphics/DX12Frames.cpp)
 
 同一フレームの Game と Scene は、フレーム資源に確保した同じ System Texture テーブルを参照する。記録済み Draw が参照する Descriptor は Fence の完了まで保持する。System、Material、UI の各テーブルは同じ shader-visible SRV heap の別領域を使う。
 
 ## 描画順と深度
 
-Game と Scene の記録順は **クリア → Opaque / Masked → Sky → Transparent** とし、Game はその後に UI を記録する。ビューの Color と Depth は開始時にクリアする。Backend の Pass 一覧は、Forward の不透明系、Sky、Forward の透明、UI の順に登録する。Forward の `Build` と `Sort` はフレームごとに一度行い、透明の Pass は同じ結果を使って `Record` する。 [RenderPass](RenderPass.md) ・ [UI の描画](UI/README.md#描画)
+Game と Scene の記録順は **クリア → Opaque / Masked → Sky → Transparent** とし、Game はその後に UI を記録する。ビューの Color と Depth は開始時にクリアする。Backend は Forward と UI を順に登録する。Forward は `Build` と `Sort` をフレームごとに一度行い、各ビューの `Record` 内で Opaque と Masked の後に `SkyRenderPass::Record` を呼び、その後に Transparent を記録する。 [RenderPass](RenderPass.md) ・ [UI の描画](UI/README.md#描画)
 
 Sky Pass は MaterialShader の先頭 Pass を使う。頂点入力とインスタンシングを必要としない三角形の Pipeline を使い、`SV_VertexID` で全画面三角形を組み立てる。差し替える Shader も次の深度設定に従う。
 

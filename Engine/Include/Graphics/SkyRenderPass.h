@@ -13,21 +13,15 @@
 #ifndef _SKY_RENDER_PASS_H_
 #define _SKY_RENDER_PASS_H_
 
-#include "Graphics/IRenderPass.h"
-
 namespace Hestia
 {
-    /// @brief SkyモードのビューへSceneのMaterialで全画面Skyを記録する。
-    class SkyRenderPass final : public IRenderPass
+    struct RenderPassRecordContext;
+
+    /// @brief Forward の背景描画として、Sky モードのビューへ全画面 Sky を記録する
+    class SkyRenderPass
     {
     public:
-        void Build(std::span<const RenderData>, std::span<const UIRenderItem>,
-            const DX12Resources&) override {}
-        void Sort() override {}
-        void Record(std::span<const RenderData>, std::span<const UIRenderItem>,
-            const RenderPassRecordContext& context) override;
-        void ClearFrame() override {}
-
+        static void Record(const RenderPassRecordContext& context);
     };
 }
 

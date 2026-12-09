@@ -18,17 +18,19 @@
 #include "Asset/MaterialShader.h"
 #include "Graphics/DX12Frames.h"
 #include "Graphics/DX12Pipelines.h"
+#include "Graphics/IRenderPass.h"
+#include "Scene/SceneSystem.h"
 
 namespace Hestia
 {
-    void SkyRenderPass::Record(std::span<const RenderData>, std::span<const UIRenderItem>,
-        const RenderPassRecordContext& context)
+    void SkyRenderPass::Record(const RenderPassRecordContext& context)
     {
         // SkyTextureを使わないShaderも描けるよう、描画の可否はMaterialから判断する
         if (context.m_cameraClearMode != CameraClearMode::Sky)
             return;
 
-        const auto* material = AssetSystem::Get(context.m_skyMaterial);
+        // Scene がロードした Material を現在の設定から取得する
+        const auto* material = AssetSystem::GetLoaded<Material>(SceneSystem::GetSettings().m_skyMaterial);
         const auto* shader = material ? material->GetShader() : nullptr;
         if (!shader || shader->GetPasses().empty() || shader->IsInstancing())
             return;

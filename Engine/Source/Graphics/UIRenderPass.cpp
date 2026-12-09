@@ -81,8 +81,7 @@ namespace Hestia
         return true;
     }
 
-    void UIRenderPass::Build(std::span<const RenderData>, std::span<const UIRenderItem> uiSubmissions,
-        const DX12Resources&)
+    void UIRenderPass::Build(std::span<const RenderItem>, std::span<const UIRenderItem> uiSubmissions)
     {
         // 画像ごとのMaterialを解決し、未指定の画像は共通の標準Materialへつなぐ
         for (std::size_t index = 0; index < uiSubmissions.size(); ++index)
@@ -96,13 +95,13 @@ namespace Hestia
         }
     }
 
-    void UIRenderPass::Sort()
+    void UIRenderPass::Sort(std::span<const RenderItem>)
     {
         // 同じPriorityでは提出順を保持し、半透明の重なりを維持する
         std::ranges::stable_sort(m_draws, {}, &ImageDraw::m_priority);
     }
 
-    void UIRenderPass::Record(std::span<const RenderData>, std::span<const UIRenderItem> uiSubmissions,
+    void UIRenderPass::Record(std::span<const UIRenderItem> uiSubmissions,
         const RenderPassRecordContext& context)
     {
         if (context.m_view != DX12View::Game || m_draws.empty())

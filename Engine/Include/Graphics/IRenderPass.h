@@ -25,21 +25,15 @@ namespace Hestia
     class DX12Resources;
     class DX12Descriptors;
     class DX12Pipelines;
-    class MaterialShader;
 
     using SortKey = std::tuple<std::uintptr_t, std::size_t, std::uintptr_t, std::uintptr_t, std::size_t>;
 
-    /// @brief Buildで解決済みのSubMeshとShader Passの組
-    /// @note 参照先と元の提出列はRecord完了まで有効
+    /// @brief 描画パスへ振り分けた RenderItem と Shader Pass の組
     struct DrawCommand
     {
-        SortKey m_sortKey;
-        const DXMesh* m_mesh;
-        const Material* m_material;
-        const MaterialShader* m_shader;
-        std::size_t m_subMeshIndex;
+        std::size_t m_renderItemIndex;
         std::size_t m_shaderPassIndex;
-        std::size_t m_submissionIndex;
+        SortKey m_sortKey{};
     };
 
     /// @brief 1 Drawで記録するソート済みコマンド列の範囲
@@ -60,7 +54,8 @@ namespace Hestia
         DX12View m_view;
         const CameraConstants& m_camera;
         CameraClearMode m_cameraClearMode;
-        AssetHandle<Material> m_skyMaterial;
+        std::span<const RenderObjectData> m_renderObjects;
+        std::span<const RenderItem> m_renderItems;
     };
 
     /// @brief BackendがBuild、Sort、Recordの順で実行する論理的な描画段階
@@ -69,15 +64,14 @@ namespace Hestia
     public:
         virtual ~IRenderPass() = default;
 
-        /// @brief 対象を選別し、解決済みコマンドとSort Keyを生成する
-        virtual void Build(std::span<const RenderData> submissions, std::span<const UIRenderItem> uiSubmissions,
-            const DX12Resources& resources) = 0;
+        /// @brief パスに渡された描画対象を処理し、比較に使うキーを生成する
+        virtual void Build(std::span<const RenderItem> items, std::span<const UIRenderItem> uiSubmissions) = 0;
 
         /// @brief Build結果の順序とバッチ範囲を確定する
-        virtual void Sort() = 0;
+        virtual void Sort(std::span<const RenderItem> items) = 0;
 
-        /// @brief Buildに渡した提出と確定済みバッチからCommandListへ記録する
-        virtual void Record(std::span<const RenderData> submissions, std::span<const UIRenderItem> uiSubmissions,
+        /// @brief Context の共有描画データと確定済みバッチから CommandList へ記録する
+        virtual void Record(std::span<const UIRenderItem> uiSubmissions,
             const RenderPassRecordContext& context) = 0;
 
         /// @brief フレームの記録が済んだ提出と借用参照を解放する

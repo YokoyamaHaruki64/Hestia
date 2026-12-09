@@ -44,8 +44,6 @@ namespace Hestia
         // Backend が作成した描画先の寸法を初期値にする
         m_screenSize = { static_cast<float>(width), static_cast<float>(height) };
         m_cameraClearMode = CameraClearMode::ClearColor;
-        m_skyTexture = {};
-        m_skyMaterial = {};
 #if HESTIA_EDITOR
         if (editor)
             m_screenSize = editor->GetGameScreenSize();
@@ -105,18 +103,6 @@ namespace Hestia
             s_instance->m_cameraClearMode = clearMode == CameraClearMode::Sky
                 ? CameraClearMode::Sky : CameraClearMode::ClearColor;
         }
-    }
-
-    void GraphicsSystem::SetSkyTexture(AssetHandle<Texture> texture)
-    {
-        if (s_instance)
-            s_instance->m_skyTexture = texture;
-    }
-
-    void GraphicsSystem::SetSkyMaterial(AssetHandle<Material> material)
-    {
-        if (s_instance)
-            s_instance->m_skyMaterial = material;
     }
 
     Vector2 GraphicsSystem::GetScreenSize()
@@ -179,7 +165,7 @@ namespace Hestia
         // Camera の提出がない次フレームでは、最後の視点からクリア色で描く
         const auto clearMode = std::exchange(m_cameraClearMode, CameraClearMode::ClearColor);
         m_DX12Backend->Update();
-        if (!m_DX12Backend->BeginDraw(m_renderQueue, m_uiRenderQueue, camera, clearMode, m_skyTexture, m_skyMaterial))
+        if (!m_DX12Backend->BeginDraw(m_renderQueue, m_uiRenderQueue, camera, clearMode))
         {
             // 最小化などで描画を見送ったフレームの提出を持ち越さない
             m_renderQueue.clear();

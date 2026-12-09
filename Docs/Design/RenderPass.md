@@ -1,8 +1,20 @@
 # RenderPass
 ---
-Engine内部の描画段階を `Build → Sort → Record` に分け、各段階で受け渡すデータを定義する。初版は既存のForward描画をこの構成へ移し、同じスレッドとCommandListで実行する。
+描画データは `Submit → ResolveSubmissions → Build → Sort → Record` の順で処理する。提出と記録は同じスレッドで進め、描画はフレームの CommandList に記録する。
 
 ECS の `PreRender` は Transform、Camera、MeshRenderer の順に実行する。Transform が World 行列を確定し、Camera がゲーム描画の視点を設定し、MeshRenderer が `RenderData` を提出する。Graphics はフレームの提出列と、描画するビューのカメラ定数を Backend に渡す。
+
+`Submit` は World 行列、インスタンス色、Mesh 参照、Material Slot 配列を提出として保持する。Material Slot の参照先は提出時にコピーして確定する。Material や Mesh の実体は AssetSystem から借用し、記録が終わるまで有効とする。
+
+`PreRender` の後、`DX12Backend` が提出を一度だけ解決する。GPU Mesh を引き、SubMesh の Slot に対応する Material と MaterialShader を取得する。空または範囲外の Slot は代替 Material へつなぐ。Shader が持つ Pass の `RenderType` と `RenderPhase` に従って、対応する描画パスの Command 列に振り分ける。現行の Mesh 描画先は Forward。
+
+| 型 | 1 件の単位 | 保持するデータ |
+| --- | --- | --- |
+| `RenderData` | Renderer からの提出 | World 行列、インスタンス色、Mesh 参照、Material Slot 配列 |
+| `RenderObjectData` | 描画対象の Renderer | World 行列、インスタンス色 |
+| `RenderItem` | 解決済み SubMesh | GPU Mesh、SubMesh 番号、Material、MaterialShader、`RenderObjectData` の添字 |
+| `DrawCommand` | `RenderItem` と Shader Pass の組 | `RenderItem` の添字、Shader Pass 番号、Sort Key |
+| `DrawBatch` | ソート済みの 1 Draw 分 | Command 列上の開始位置と件数 |
 
 [Graphics の実装仕様](../Implementation/Graphics/README.md) ・ [MaterialShader](./MaterialShader.md)
 
@@ -52,11 +64,11 @@ class IRenderPass
 {
 public:
     virtual ~IRenderPass() = default;
-    virtual void Build(std::span<const RenderData> submissions,
-        const DX12Resources& resources) = 0;
-    virtual void Sort() = 0;
-    virtual void Record(std::span<const RenderData> submissions,
+    virtual void Build(std::span<const RenderItem> items, std::span<const UIRenderItem> uiSubmissions) = 0;
+    virtual void Sort(std::span<const RenderItem> items) = 0;
+    virtual void Record(std::span<const UIRenderItem> uiSubmissions,
         const RenderPassRecordContext& context) = 0;
+    virtual void ClearFrame() = 0;
 };
 ```
 
@@ -64,13 +76,13 @@ public:
 
 | 段階 | 入力と成果物 |
 | --- | --- |
-| Build | 固定された提出列を読み、対象を選別して解決済みの `DrawCommand` 列を作る。Sort Keyもこの時点で一度生成する |
+| Build | パスに振り分け済みの `DrawCommand` 列を処理し、描画順に使う Sort Key を生成する。UI Pass はこの段階で UI の提出を解決する |
 | Sort | Passの規則でコマンド列を並べ替え、同じDrawで記録できる範囲を `DrawBatch` として確定する |
 | Record | 確定した範囲を読み、PSO、定数、Descriptor、必要なインスタンスデータを設定し、CommandListへ記録する |
 
 **所有・参照**
 
-`DX12Backend` がフレームの提出列とPassの実体を所有する。各Passは作業用のコマンド列・バッチ列を持ち、フレームの記録が済んだら借用参照を捨てて配列の容量を再利用する。CPU AssetはAssetSystem、GPU資源はBackend内の所有者が保持する。Recordが転送したGPUデータはフレームのFence完了まで保持する。
+`DX12Backend` がフレーム内で共有する `RenderObjectData` と `RenderItem` の配列、および Pass の実体を所有する。各 Pass は自身の Command 列と Batch 列を持つ。`Record` は Context から共有配列を借用する。全ビューの記録が終わったら配列をクリアし、確保済みの容量を再利用する。CPU Asset は AssetSystem、GPU 資源は Backend 内の所有者が保持する。Record が転送した GPU データはフレームの Fence 完了まで保持する。
 
 初版のContextは同一スレッド内の借用参照で構成する。Job分割を導入する段階では、Buildの部分出力、Record範囲、記録先の貸出、Materialなどの描画入力を固定する契約を追加する。
 
@@ -78,19 +90,19 @@ public:
 ---
 **役割**
 
-`DrawCommand` は各Pass共通のBuild出力で、SubMeshとShader Passの組を一件表す。Sort Key、解決済みDXMesh、Material、MaterialShader、SubMesh番号、Shader Pass番号、元の提出番号を保持する。World行列や色は提出番号で参照する。Mesh提出を使わないPassも自身のRecordを実行できる。
+`DrawCommand` は Backend の解決段階で追加する。1 つの `RenderItem` を複数の Shader Pass が使う場合は、各 Command が同じ添字を持つ。World 行列や色は `RenderItem` から `RenderObjectData` を参照して取得する。Mesh の提出を使わない Pass も自身の `Record` を実行できる。
 
-`DrawBatch` はソート済みのコマンド列に対する開始位置と件数を持つ。通常描画も件数1の範囲とし、バッチ化は実際の描画状態が一致することを確認して行う。Sort Keyは並び順の決定に使い、キーの表現はRecordの契約に含めない。
+`DrawBatch` はソート済みのコマンド列に対する開始位置と件数を持つ。通常描画も件数1の範囲とし、Forward では描画状態の識別値をすべて含む Sort Key の一致でバッチ化する。Record はバッチ先頭の `RenderItem` から描画状態を取得する。
 
 ## ForwardRenderPass
 ---
 **役割**
 
-提出1件につきGPU Meshを一度解決し、SubMeshとForward Shader Passの組に展開する。描画はOpaque、Masked、Transparentの順で記録する。
+Backend から Forward 用 Command を受け取る。各ビューの `Record` が Opaque と Masked、Sky、Transparent の順に記録する。 [SkyDome](SkyDome.md#描画順と深度)
 
-- OpaqueとMaskedはShaderとPass番号、Material、DXMesh、SubMeshの順にソートする。同値の場合は提出番号を使う。初版のキーはタプルで保持する。
+- Opaque と Masked は Shader と Pass 番号、Material、DXMesh、SubMesh の順にソートする。同値の場合は提出順に付けた `RenderItem` の添字を使う。キーはタプルで保持する。
 - 同じShader Pass、Material、DXMesh、SubMeshを使う連続コマンドを、Shaderがインスタンシングに対応するときだけまとめる。連続Upload領域に収まる単位として、1 Drawは最大1024インスタンスとする。
 - Transparentは提出順を維持し、コマンドごとに記録する。
-- インスタンシング用Shaderには、範囲内の提出からWorld行列と色を詰めたBufferを渡す。通常のShaderは提出のWorld行列をObject定数に使う。
+- インスタンシング用 Shader には、範囲内の `RenderObjectData` から World 行列と色を詰めた Buffer を渡す。通常の Shader は `RenderObjectData` の World 行列を Object 定数に使う。
 
 フレーム開始・終了、Fence、CommandListの送信とPresentはDX12Backend側の責務とする。

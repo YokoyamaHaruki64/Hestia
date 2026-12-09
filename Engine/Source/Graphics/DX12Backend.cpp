@@ -13,38 +13,21 @@
 #include "pch.h"
 #include "Graphics/DX12Backend.h"
 
+#include "Asset/AssetSystem.h"
+#include "Asset/Material.h"
+#include "Asset/MaterialShader.h"
 #include "Editor/Profiler.h"
 #include "Graphics/ForwardRenderPass.h"
 #include "Graphics/UIRenderPass.h"
+#include "Scene/SceneSystem.h"
 #include <algorithm>
+#include <optional>
 
 #if HESTIA_EDITOR
 #include "Editor/Editor.h"
 #endif
 
 using namespace Hestia;
-
-namespace
-{
-    class ForwardTransparentRenderPass final : public IRenderPass
-    {
-    public:
-        explicit ForwardTransparentRenderPass(ForwardRenderPass& forward) : m_forward(forward) {}
-
-        void Build(std::span<const RenderData>, std::span<const UIRenderItem>,
-            const DX12Resources&) override {}
-        void Sort() override {}
-        void Record(std::span<const RenderData> submissions, std::span<const UIRenderItem>,
-            const RenderPassRecordContext& context) override
-        {
-            m_forward.RecordTransparent(submissions, context);
-        }
-        void ClearFrame() override {}
-
-    private:
-        ForwardRenderPass& m_forward;
-    };
-}
 
 bool DX12Backend::Initialize(HWND hWnd, int width, int height, [[maybe_unused]] Editor* editor)
 {
@@ -88,10 +71,8 @@ bool DX12Backend::Initialize(HWND hWnd, int width, int height, [[maybe_unused]] 
     if (!uiPass->Initialize(m_device.GetDevice()))
         return false;
     auto forwardPass = std::make_unique<ForwardRenderPass>();
-    auto* forward = forwardPass.get();
+    m_forwardPass = forwardPass.get();
     m_passes.push_back(std::move(forwardPass));
-    m_passes.push_back(std::make_unique<SkyRenderPass>());
-    m_passes.push_back(std::make_unique<ForwardTransparentRenderPass>(*forward));
     m_passes.push_back(std::move(uiPass));
 
 #if HESTIA_EDITOR
@@ -129,9 +110,11 @@ void DX12Backend::Finalize()
     }
 #endif
 
+    m_forwardPass = nullptr;
     m_passes.clear();
     m_views.clear();
-    m_submissions.clear();
+    m_renderItems.clear();
+    m_renderObjects.clear();
     m_uiSubmissions.clear();
     m_resources.Finalize();
     m_frames.Finalize();
@@ -177,8 +160,7 @@ bool DX12Backend::ResizeScreen(int width, int height)
 }
 
 bool DX12Backend::BeginDraw(std::vector<RenderData>& renderData, std::vector<UIRenderItem>& uiRenderData,
-    const CameraConstants& gameCamera, CameraClearMode clearMode, AssetHandle<Texture> skyTexture,
-    AssetHandle<Material> skyMaterial)
+    const CameraConstants& gameCamera, CameraClearMode clearMode)
 {
     if (!m_IsInitialized || renderData.size() > MAX_DRAW_COUNT || uiRenderData.size() > MAX_DRAW_COUNT)
         return false;
@@ -250,24 +232,81 @@ bool DX12Backend::BeginDraw(std::vector<RenderData>& renderData, std::vector<UIR
         }
     }
 
-    // System Texture は Material の記録より前に一度だけ共有テーブルへ設定する
-    if (!m_views.empty() && !m_frames.BindSystemTexture(device, m_resources, m_descriptors, skyTexture))
-    {
-        m_frames.GetCommandList()->Close();
-        return false;
-    }
-
-    // 表示先があるビューで描画提出を共有する
-    m_skyMaterial = skyMaterial;
     if (!m_views.empty())
-        m_submissions.swap(renderData);
-    else
-        renderData.clear();
+    {
+        // Scene の Texture を全ビュー共通のテーブルに設定し、未解決なら既定の黒を使う
+        const auto* skyTexture = AssetSystem::GetLoaded<Texture>(SceneSystem::GetSettings().m_skyTexture);
+        const auto textureHandle = skyTexture ? skyTexture->m_handle : AssetHandle<Texture>{};
+        if (!m_frames.BindSystemTexture(device, m_resources, m_descriptors, textureHandle))
+        {
+            m_frames.GetCommandList()->Close();
+            return false;
+        }
+
+        // 提出の解決結果を全ビューで共有する
+        ResolveSubmissions(renderData);
+    }
+    renderData.clear();
     if (std::ranges::any_of(m_views, [](const FrameView& view) { return view.m_view == DX12View::Game; }))
         m_uiSubmissions.swap(uiRenderData);
     else
         uiRenderData.clear();
     return true;
+}
+
+void DX12Backend::ResolveSubmissions(std::span<const RenderData> submissions)
+{
+    HESTIA_PROFILE_SCOPE(Profiler::Section::DrawCPU);
+    std::optional<const Material*> fallback;
+    for (const auto& data : submissions)
+    {
+        // GPU Mesh を一度だけ解決し、この Renderer の添字を各 SubMesh で共有する
+        if (!data.mesh)
+            continue;
+        const auto* mesh = m_resources.GetMesh(data.mesh->m_handle);
+        if (!mesh)
+            continue;
+        const auto objectIndex = m_renderObjects.size();
+        const auto firstItem = m_renderItems.size();
+
+        for (std::size_t subMeshIndex = 0; subMeshIndex < mesh->m_subMeshes.size(); ++subMeshIndex)
+        {
+            // 提出時の Slot 配列を使い、空の Slot にはフレーム共通の代替 Material を使う
+            const auto slot = mesh->m_subMeshes[subMeshIndex].m_materialSlot;
+            const auto* material = slot < data.materials.size() ? data.materials[slot] : nullptr;
+            if (!material)
+            {
+                if (!fallback)
+                    fallback = AssetSystem::Get(AssetSystem::Load<Material>("Materials/MissingMaterial.material"));
+                material = *fallback;
+            }
+            const auto* shader = material ? material->GetShader() : nullptr;
+            if (!shader)
+                continue;
+
+            // 最初に対象となる Pass が見つかった時点で SubMesh を一度だけ登録する
+            std::optional<std::size_t> itemIndex;
+            const auto passes = shader->GetPasses();
+            for (std::size_t passIndex = 0; passIndex < passes.size(); ++passIndex)
+            {
+                const auto& info = passes[passIndex].m_info;
+                if (info.m_renderType != RenderType::Forward ||
+                    static_cast<std::size_t>(info.m_renderPhase) > static_cast<std::size_t>(RenderPhase::Transparent))
+                    continue;
+
+                if (!itemIndex)
+                {
+                    itemIndex = m_renderItems.size();
+                    m_renderItems.push_back({ mesh, material, shader, subMeshIndex, objectIndex });
+                }
+                m_forwardPass->Submit(info.m_renderPhase, *itemIndex, passIndex);
+            }
+        }
+
+        // 描画する SubMesh がある Renderer の定数だけをフレームに残す
+        if (m_renderItems.size() != firstItem)
+            m_renderObjects.push_back({ data.worldMatrix, data.instanceColor });
+    }
 }
 
 void DX12Backend::Draw()
@@ -279,8 +318,8 @@ void DX12Backend::Draw()
     // ビュー共通の記録順とバッチを確定する
     for (const auto& pass : m_passes)
     {
-        pass->Build(m_submissions, m_uiSubmissions, m_resources);
-        pass->Sort();
+        pass->Build(m_renderItems, m_uiSubmissions);
+        pass->Sort(m_renderItems);
     }
 
     // 確定したビューごとに描画先とカメラを切り替える
@@ -295,9 +334,9 @@ void DX12Backend::RecordView(const FrameView& view)
     m_frames.BindCamera(view.m_cameraAddress);
     const RenderPassRecordContext context{
         m_device.GetDevice(), m_frames, m_resources, m_descriptors, m_pipelines,
-        view.m_view, view.m_camera, view.m_clearMode, m_skyMaterial };
+        view.m_view, view.m_camera, view.m_clearMode, m_renderObjects, m_renderItems };
     for (const auto& pass : m_passes)
-        pass->Record(m_submissions, m_uiSubmissions, context);
+        pass->Record(m_uiSubmissions, context);
 }
 
 void DX12Backend::EndDraw()
@@ -305,7 +344,8 @@ void DX12Backend::EndDraw()
     // CPU側の記録が終わったので、フレームの送信結果にかかわらず借用参照を解除する
     for (const auto& pass : m_passes)
         pass->ClearFrame();
-    m_submissions.clear();
+    m_renderItems.clear();
+    m_renderObjects.clear();
     m_uiSubmissions.clear();
 
 #if HESTIA_EDITOR

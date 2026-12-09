@@ -43,12 +43,6 @@ namespace Hestia
         /// @note カメラ定数は次の設定まで保持し、背景モードは Render ごとに ClearColor へ戻す
         static void SetGameCamera(const CameraConstants& camera, CameraClearMode clearMode = CameraClearMode::ClearColor);
 
-        /// @brief 次の Render が使用する Scene 共通の System Texture を設定する
-        static void SetSkyTexture(AssetHandle<Texture> texture);
-
-        /// @brief 次の Render で Game と Scene が使用する空のMaterialを設定する
-        static void SetSkyMaterial(AssetHandle<Material> material);
-
         /// @brief 現在適用されているゲームの描画サイズをピクセルで返す
         /// @return 未初期化時は {0, 0}
         static Vector2 GetScreenSize();
@@ -102,8 +96,6 @@ namespace Hestia
         std::vector<UIRenderItem> m_uiRenderQueue;
         CameraConstants m_gameCamera;
         CameraClearMode m_cameraClearMode = CameraClearMode::ClearColor;
-        AssetHandle<Texture> m_skyTexture;
-        AssetHandle<Material> m_skyMaterial;
         Vector2 m_screenSize;
 
         std::unique_ptr<DX12Backend> m_DX12Backend;

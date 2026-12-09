@@ -15,7 +15,6 @@
 
 #include "Asset/AssetMetadata.h"
 #include "Asset/AssetSystem.h"
-#include "Graphics/GraphicsSystem.h"
 #include "Engine/Include/API/GameRuntimeAPI.h"
 #include "Utility/Include/StringUtils.h"
 #include "ECS/ECSSystem.h"
@@ -40,13 +39,6 @@ namespace Hestia
 
     namespace
     {
-        void ApplySkyTexture(const AssetGuid& guid)
-        {
-            // 解決に失敗した参照もGUIDは保持し、描画側には無効Handleを渡して既定値へ戻す
-            const auto texture = guid ? AssetSystem::Load<Texture>(guid) : AssetHandle<Texture>{};
-            GraphicsSystem::SetSkyTexture(texture);
-        }
-
         std::string_view FindScenePath(const AssetGuid& guid) noexcept
         {
             const auto* database = AssetSystem::GetActiveDatabase();
@@ -73,8 +65,6 @@ namespace Hestia
         s_saveScenePath.clear();
         s_lastSavedSceneGuid = {};
         s_settings = {};
-        GraphicsSystem::SetSkyTexture({});
-        GraphicsSystem::SetSkyMaterial({});
         s_saveRequested = false;
         s_unappliedScripts.clear();
     }
@@ -164,8 +154,10 @@ namespace Hestia
 
     bool SceneSystem::SetSkyTexture(AssetGuid guid)
     {
+        // ロードに失敗しても Scene の設定には指定された GUID を記録する
         s_settings.m_skyTexture = guid;
-        ApplySkyTexture(guid);
+        if (guid)
+            AssetSystem::Load<Texture>(guid);
         return true;
     }
 
@@ -175,7 +167,6 @@ namespace Hestia
         const auto material = guid ? AssetSystem::Load<Material>(guid) :
             AssetSystem::Load<Material>("Materials/Default_Sky.material");
         s_settings.m_skyMaterial = guid ? guid : AssetSystem::GetReference(material);
-        GraphicsSystem::SetSkyMaterial(material);
         return true;
     }
 
@@ -256,7 +247,7 @@ namespace Hestia
 
         s_currentSceneGuid = info->m_guid;
         s_settings = scene->m_settings;
-        ApplySkyTexture(s_settings.m_skyTexture);
+        SetSkyTexture(s_settings.m_skyTexture);
         SetSkyMaterial(s_settings.m_skyMaterial);
         if (reloaded != nullptr)
             *reloaded = true;

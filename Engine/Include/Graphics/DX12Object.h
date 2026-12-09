@@ -34,6 +34,7 @@ using Microsoft::WRL::ComPtr;
 namespace Hestia
 {
     class Material;
+    class MaterialShader;
 
     static constexpr uint32_t MATERIAL_CONSTANT_BUFFER_REGISTER = 2;
     static constexpr uint32_t MATERIAL_TEXTURE_REGISTER_SPACE = 1;
@@ -90,9 +91,27 @@ namespace Hestia
         const Mesh* mesh = nullptr;
 
         /// @brief SubMesh の MaterialSlot に対応する Material の配列
-        /// @note 範囲外または空の Slot に対応する SubMesh は描画しない
+        /// @note 範囲外または空の Slot は描画前に代替 Material へ解決する
         std::vector<const Material*> materials;
         Vector4 instanceColor{ 1.0f, 1.0f, 1.0f, 1.0f };
+    };
+
+    /// @brief 描画対象の Renderer ごとにフレーム内で共有する値
+    struct RenderObjectData
+    {
+        Matrix4x4_SIMD m_worldMatrix;
+        Vector4 m_instanceColor;
+    };
+
+    /// @brief 各 Pass が共有する解決済みの SubMesh
+    /// @note Asset と GPU Mesh は全ビューの Record が終わるまで借用する
+    struct RenderItem
+    {
+        const DXMesh* m_mesh;
+        const Material* m_material;
+        const MaterialShader* m_shader;
+        std::size_t m_subMeshIndex;
+        std::size_t m_objectIndex;
     };
 
     /// @brief 1件のスクリーンスペースUI描画要求

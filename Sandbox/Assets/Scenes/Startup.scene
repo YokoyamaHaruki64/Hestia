@@ -1,5 +1,7 @@
 version: 2
 settings:
+  skyMaterial:
+    guid: a94f579c-1da4-44b4-bab0-37714fd743e3
   skyTexture:
     guid: 0e4fb28e-543e-4381-b66f-c393b476f1d8
 entities:
