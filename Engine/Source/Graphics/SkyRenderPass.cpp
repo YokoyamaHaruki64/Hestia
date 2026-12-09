@@ -38,7 +38,8 @@ namespace Hestia
         // 全画面三角形を記録するPassでは、メッシュ入力を要求するPipelineを使えない
         const auto& pass = shader->GetPasses().front();
         const auto& desc = pass.m_pipeline;
-        if (!desc.m_requiredVertexStreams.empty() || desc.m_topology != PrimitiveTopologyType::Triangle)
+        if (pass.m_info.m_renderType != RenderType::Forward ||
+            !desc.m_requiredVertexStreams.empty() || desc.m_topology != PrimitiveTopologyType::Triangle)
             return;
 
         auto* pipeline = context.m_pipelines.GetMaterialPipeline(context.m_device, pass);

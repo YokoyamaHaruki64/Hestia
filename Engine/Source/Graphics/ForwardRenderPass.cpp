@@ -21,7 +21,6 @@
 #include "Asset/Material.h"
 #include "Asset/MaterialShader.h"
 #include <algorithm>
-#include <array>
 #include <functional>
 
 using namespace Hestia;
@@ -159,34 +158,9 @@ void ForwardRenderPass::RecordBatches(std::span<const DrawCommand> commands, std
         }
         frames.GetCommandList()->SetPipelineState(pipeline);
 
-        // Pass のトポロジと Stream で SubMesh の範囲を描画
-        auto topology = D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST;
-        if (pass.m_pipeline.m_topology == PrimitiveTopologyType::Line)
-            topology = D3D_PRIMITIVE_TOPOLOGY_LINELIST;
-        else if (pass.m_pipeline.m_topology == PrimitiveTopologyType::Point)
-            topology = D3D_PRIMITIVE_TOPOLOGY_POINTLIST;
-
+        // Pass のトポロジと Stream で SubMesh の範囲を描画する
         const auto& subMesh = item.m_mesh->m_subMeshes[item.m_subMeshIndex];
-        DrawMesh(frames, resources, *item.m_mesh, subMesh, topology, pass.m_pipeline.m_requiredVertexStreams,
-            static_cast<UINT>(batch.m_count));
+        frames.DrawMesh(resources, *item.m_mesh, subMesh, pass.m_pipeline.m_topology,
+            pass.m_pipeline.m_requiredVertexStreams, static_cast<UINT>(batch.m_count));
     }
-}
-
-void ForwardRenderPass::DrawMesh(DX12Frames& frames, const DX12Resources& resources, const DXMesh& mesh, const SubMesh& range, D3D_PRIMITIVE_TOPOLOGY topology,
-    std::span<const VertexStream> streams, UINT instanceCount)
-{
-    std::array<D3D12_VERTEX_BUFFER_VIEW, static_cast<size_t>(VertexStream::Count)> views{};
-
-    // 要求された Stream のスロットだけを埋め、Mesh にないものは共通バッファで補う
-    for (const VertexStream vertexStream : streams)
-    {
-        const auto i = static_cast<std::size_t>(vertexStream);
-        views[i] = resources.GetVertexBuffer(mesh, vertexStream).m_view;
-    }
-
-    auto* commandList = frames.GetCommandList();
-    commandList->IASetPrimitiveTopology(topology);
-    commandList->IASetVertexBuffers(0, static_cast<UINT>(views.size()), views.data());
-    commandList->IASetIndexBuffer(&mesh.m_indexView);
-    commandList->DrawIndexedInstanced(range.m_indexCount, instanceCount, range.m_firstIndex, 0, 0);
 }

@@ -26,7 +26,7 @@ namespace Hestia
     public:
         bool Initialize(ID3D12Device* device);
         void Finalize();
-        /// @brief Forward 用の PSO を Pass の定義から取得または作成する
+        /// @brief Forward または ShadowCaster の PSO を Pass の定義から取得または作成する
         /// @pre pass はキャッシュの解放まで有効な登録済み Shader に属する
         ID3D12PipelineState* GetMaterialPipeline(ID3D12Device* device, const MaterialShaderPass& pass);
         ID3D12RootSignature* GetRootSignature() const { return m_RootSignature.Get(); }

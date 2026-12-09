@@ -22,6 +22,7 @@
 #include "Graphics/DX12Frames.h"
 #include "Graphics/IRenderPass.h"
 #include "Graphics/Camera.h"
+#include <optional>
 
 #pragma comment(lib, "d3d12.lib")
 #pragma comment(lib, "dxgi.lib")
@@ -48,6 +49,8 @@ namespace Hestia
             CameraConstants m_camera;
             CameraClearMode m_clearMode;
             D3D12_GPU_VIRTUAL_ADDRESS m_cameraAddress = 0;
+            D3D12_GPU_VIRTUAL_ADDRESS m_lightAddress = 0;
+            const DX12ShadowMap* m_shadowMap = nullptr;
         };
 
         bool m_IsInitialized = false;
@@ -85,7 +88,8 @@ namespace Hestia
 
         /// @brief 描画先の表示状態とカメラ定数を確定してフレームの記録を開始する
         bool BeginDraw(std::vector<RenderData>& renderData, const CameraConstants& gameCamera,
-            CameraClearMode clearMode = CameraClearMode::ClearColor);
+            CameraClearMode clearMode = CameraClearMode::ClearColor,
+            const std::optional<DirectionalLightData>& directionalLight = {});
 
         void Draw();
         void EndDraw();

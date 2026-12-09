@@ -20,6 +20,7 @@
 #include "Asset/AssetSystem.h"
 #include "ECS/Component.h"
 #include "Graphics/Camera.h"
+#include "Graphics/DirectionalLight.h"
 #include "Graphics/MeshRenderer.h"
 #include "Log/Logger.h"
 #include "Transform/TransformData.h"
@@ -131,6 +132,7 @@ namespace Hestia
         REGISTER_COMPONENT(TransformCache, "Hestia::TransformCache");
         REGISTER_COMPONENT(TransformHierarchy, "Hestia::TransformHierarchy");
         REGISTER_COMPONENT(CameraComponent, "Hestia::CameraComponent");
+        REGISTER_COMPONENT(DirectionalLight, "Hestia::DirectionalLight");
         REGISTER_COMPONENT(MeshRenderer, "Hestia::MeshRenderer");
         REGISTER_COMPONENT(Canvas, "Hestia::Canvas");
         REGISTER_COMPONENT(UITransform, "Hestia::UITransform");
@@ -139,6 +141,7 @@ namespace Hestia
         // World 行列を確定し、視点を更新してから描画を収集する
         REGISTER_GAME_PROCESS(TransformAPI, &TransformProcess::Run, PreRender, "Transform");
         REGISTER_PROCESS(&CameraProcess::Run, PreRender, "Camera");
+        REGISTER_PROCESS(&DirectionalLightProcess::Run, PreRender, "Directional Light");
         REGISTER_GAME_PROCESS(MeshRendererAPI, &MeshRendererProcess::Run, PreRender, "Mesh Renderer");
 
         // CanvasとUI行列を画像の提出前に確定する。座標系のProcessは生成入口で構成する

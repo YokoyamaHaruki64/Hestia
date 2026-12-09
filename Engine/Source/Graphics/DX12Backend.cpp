@@ -18,6 +18,7 @@
 #include "Asset/MaterialShader.h"
 #include "Editor/Profiler.h"
 #include "Graphics/ForwardRenderPass.h"
+#include "Graphics/ShadowPass.h"
 #include "Graphics/UIRenderPass.h"
 #include "Scene/SceneSystem.h"
 #include <algorithm>
@@ -66,14 +67,12 @@ bool DX12Backend::Initialize(HWND hWnd, int width, int height, [[maybe_unused]] 
         !m_frames.CreateConstants(m_device.GetDevice()))
         return false;
 
-    // 記録順に描画Passを登録する
-    auto uiPass = std::make_unique<UIRenderPass>();
-
-    // ShadowCaster は描画パスの実装に先行して Command の振り分け先を用意する
+    // 記録順に Pass を登録し、同じ添字で Command 列を割り当てる
     m_passes.resize(PassIndex::Count);
     m_passCommands.resize(m_passes.size());
+    m_passes[PassIndex::ShadowCaster] = std::make_unique<ShadowPass>();
     m_passes[PassIndex::Forward] = std::make_unique<ForwardRenderPass>();
-    m_passes[PassIndex::UI] = std::move(uiPass);
+    m_passes[PassIndex::UI] = std::make_unique<UIRenderPass>();
 
 #if HESTIA_EDITOR
     // UI 用の BackBuffer RTV と SceneColor SRV を用意する
@@ -159,7 +158,8 @@ bool DX12Backend::ResizeScreen(int width, int height)
 }
 
 bool DX12Backend::BeginDraw(std::vector<RenderData>& renderData,
-    const CameraConstants& gameCamera, CameraClearMode clearMode)
+    const CameraConstants& gameCamera, CameraClearMode clearMode,
+    const std::optional<DirectionalLightData>& directionalLight)
 {
     if (!m_IsInitialized || renderData.size() > MAX_DRAW_COUNT)
         return false;
@@ -221,11 +221,34 @@ bool DX12Backend::BeginDraw(std::vector<RenderData>& renderData,
     if (!m_frames.BeginDraw(m_device, m_pipelines, !m_views.empty()))
         return false;
     auto* device = m_device.GetDevice();
+    // 未提出時はモデル確認用のライトを影なしで使う
+    const DirectionalLightData fallback{ Vector3{ 0.4f, -0.7f, 0.6f }.Normalized(),
+        { 1.0f, 1.0f, 1.0f }, 2.5f, 0.0f };
+    const auto& light = directionalLight ? *directionalLight : fallback;
     for (auto& view : m_views)
     {
+        // ビュー単位で投影と描画先を揃え、投影や確保に失敗したビューは影を無効にする
+        LightConstants constants{
+            .m_direction = light.m_direction,
+            .m_intensity = light.m_intensity,
+            .m_color = light.m_color
+        };
+        if (light.m_intensity > 0.0f && light.m_shadowDistance > 0.0f &&
+            ShadowPass::FitViewProjection(view.m_camera, light, constants.m_shadowViewProjection))
+        {
+            auto& map = m_presentation.GetTarget(view.m_view).m_shadowMap;
+            if (m_presentation.CreateShadowMap(device, m_descriptors, map))
+            {
+                view.m_shadowMap = &map;
+                constants.m_cascadeCount = 1;
+            }
+        }
+
+        // Camera と Light の定数を記録終了後も GPU が読める領域に配置する
         const CameraShaderConstants camera{ view.m_camera.m_view, view.m_camera.m_projection, view.m_camera.m_position };
         view.m_cameraAddress = m_frames.UploadDrawData(device, std::as_bytes(std::span(&camera, 1)));
-        if (view.m_cameraAddress == 0)
+        view.m_lightAddress = m_frames.UploadDrawData(device, std::as_bytes(std::span(&constants, 1)));
+        if (view.m_cameraAddress == 0 || view.m_lightAddress == 0)
         {
             m_frames.GetCommandList()->Close();
             return false;
@@ -341,13 +364,19 @@ void DX12Backend::Draw()
 
 void DX12Backend::RecordView(const FrameView& view)
 {
-    // ビューのカメラを設定し、登録された Pass 順に同じ描画先へ記録する
-    m_presentation.BeginDraw(m_frames.GetCommandList(), m_descriptors, m_presentation.GetTarget(view.m_view));
+    // 同じ Camera と Light を使い、メインの描画先より先に Shadow Map を記録する
     m_frames.BindCamera(view.m_cameraAddress);
+    m_frames.BindLight(view.m_lightAddress);
     const RenderPassRecordContext context{
         m_device.GetDevice(), m_frames, m_resources, m_descriptors, m_pipelines,
-        view.m_view, view.m_camera, view.m_clearMode, m_renderObjects, m_renderItems };
-    for (std::size_t index = 0; index < m_passes.size(); ++index)
+        view.m_view, view.m_camera, view.m_clearMode, m_renderObjects, m_renderItems, view.m_shadowMap };
+    m_passes[PassIndex::ShadowCaster]->Record(m_passCommands[PassIndex::ShadowCaster], context);
+
+    // Color と Depth の描画先を設定してから Forward と UI を記録する
+    m_presentation.BeginDraw(m_frames.GetCommandList(), m_descriptors, m_presentation.GetTarget(view.m_view));
+    m_frames.BindShadowMap(context.m_device, m_descriptors, view.m_view,
+        view.m_shadowMap ? view.m_shadowMap->m_texture.m_masterSRVIndex : UINT32_MAX);
+    for (std::size_t index = PassIndex::Forward; index < m_passes.size(); ++index)
         if (const auto& pass = m_passes[index])
             pass->Record(m_passCommands[index], context);
 }

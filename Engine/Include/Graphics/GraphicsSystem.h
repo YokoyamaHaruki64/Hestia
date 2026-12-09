@@ -17,6 +17,7 @@
 #include "Graphics/Camera.h"
 #include <cstddef>
 #include <deque>
+#include <optional>
 #include <memory>
 #include "Utility/Include/WindowsHeaders.h"
 #include "Utility/Include/Math/Vector2.h"
@@ -41,6 +42,9 @@ namespace Hestia
         /// @brief ゲーム描画のカメラ定数と次の Render の背景モードをまとめて設定する
         /// @note カメラ定数は次の設定まで保持し、背景モードは Render ごとに ClearColor へ戻す
         static void SetGameCamera(const CameraConstants& camera, CameraClearMode clearMode = CameraClearMode::ClearColor);
+
+        /// @brief 次の Render で使う平行光を提出する。最初の提出を採用する
+        static void SubmitDirectionalLight(const DirectionalLightData& light);
 
         /// @brief 現在適用されているゲームの描画サイズをピクセルで返す
         /// @return 未初期化時は {0, 0}
@@ -94,6 +98,7 @@ namespace Hestia
         std::vector<RenderData> m_renderQueue;
         std::deque<UIRenderContext> m_rendererContexts;
         CameraConstants m_gameCamera;
+        std::optional<DirectionalLightData> m_directionalLight;
         CameraClearMode m_cameraClearMode = CameraClearMode::ClearColor;
         Vector2 m_screenSize;
 

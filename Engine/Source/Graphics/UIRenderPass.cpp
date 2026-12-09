@@ -71,6 +71,8 @@ namespace Hestia
             const auto& object = context.m_renderObjects[item.m_objectIndex];
             const auto& ui = *static_cast<const UIRenderContext*>(object.m_context);
             const auto& pass = *command.m_shaderPass;
+            if (pass.m_info.m_renderType != RenderType::Forward)
+                continue;
 
             // Canvas の投影が変わったときだけ UI 用の Camera 定数を更新する
             if (cameraAddress == 0 || std::memcmp(&lastProjection, &ui.projection, sizeof(lastProjection)) != 0)

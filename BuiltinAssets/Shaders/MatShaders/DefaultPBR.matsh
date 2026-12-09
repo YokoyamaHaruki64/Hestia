@@ -13,6 +13,7 @@ MaterialShader "Hestia/DefaultPBR"
 
     SHARED_HLSL_BEGIN
     #include "../Common.hlsl"
+    #include "../Shadow.hlsl"
     SHARED_HLSL_END
 
     Pass "DefaultPBR"
@@ -57,8 +58,8 @@ MaterialShader "Hestia/DefaultPBR"
             const float metallic = saturate(_Metallic);
             const float roughness = clamp(_Roughness, 0.045f, 1.0f);
 
-            // モデル確認用の固定平行光と環境光
-            const float3 light = normalize(float3(-0.4f, 0.7f, -0.6f));
+            // 法線との内積には光の進行方向と逆向きのベクトルを使う
+            const float3 light = -normalize(lightDirection);
             const float3 normal = normalize(input.normal);
             const float3 eye = normalize(cameraPos - input.worldPosition);
             const float nDotL = saturate(dot(normal, light));
@@ -81,7 +82,22 @@ MaterialShader "Hestia/DefaultPBR"
             const float3 fresnel = f0 + (1.0f - f0) * pow(1.0f - vDotH, 5.0f);
             const float3 diffuse = (1.0f - fresnel) * (1.0f - metallic) * albedo / PI;
             const float3 specular = distribution * visibility * fresnel;
-            return float4(ambient + (diffuse + specular) * (2.5f * nDotL), 1.0f);
+            const float shadow = SampleDirectionalShadow(input.worldPosition);
+            return float4(ambient + (diffuse + specular) * lightColor * (lightIntensity * nDotL * shadow), 1.0f);
+        }
+        HLSL_END
+    }
+
+    Pass "ShadowCaster"
+    {
+        RenderType = ShadowCaster;
+
+        HLSL_BEGIN
+        #pragma vertex ShadowVS
+
+        float4 ShadowVS(float3 position : POSITION) : SV_POSITION
+        {
+            return TransformToShadowClip(mul(float4(position, 1.0f), world));
         }
         HLSL_END
     }

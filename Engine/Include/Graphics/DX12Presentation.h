@@ -20,6 +20,13 @@ namespace Hestia
 {
     class DX12Descriptors;
 
+    /// @brief ビューの影を描画し、Forward で読み取る深度配列と Descriptor
+    struct DX12ShadowMap
+    {
+        DXTexture m_texture;
+        int m_dsv = -1;
+    };
+
     /// @brief 一つのビューの描画資源と描画範囲
     struct DX12ViewTarget
     {
@@ -27,6 +34,7 @@ namespace Hestia
         ComPtr<ID3D12Resource> m_depth;
         int m_rtv = -1;
         int m_dsv = -1;
+        DX12ShadowMap m_shadowMap;
         D3D12_VIEWPORT m_viewport{};
         D3D12_RECT m_scissor{};
         D3D12_RESOURCE_STATES m_colorState = D3D12_RESOURCE_STATE_RENDER_TARGET;
@@ -44,6 +52,9 @@ namespace Hestia
         /// @pre Direct Queue がそのビューの旧資源を使い終わっていること
         bool CreateTargets(ID3D12Device* device, DX12Descriptors& descriptors, DX12ViewTarget& target,
             int width, int height);
+        /// @brief ビューに初回の影描画用の深度配列と DSV・SRV を用意する
+        /// @return 資源を利用可能: true / 生成に失敗: false
+        bool CreateShadowMap(ID3D12Device* device, DX12Descriptors& descriptors, DX12ShadowMap& shadowMap);
         /// @brief フレームの記録で使う描画先を借用する
         DX12ViewTarget& GetTarget(DX12View view);
         /// @brief BackBuffer をクライアント領域に合わせて再作成する

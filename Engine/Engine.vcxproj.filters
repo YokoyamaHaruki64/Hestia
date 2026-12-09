@@ -209,6 +209,12 @@
     <ClCompile Include="Source\Graphics\Camera.cpp">
       <Filter>_Source\Graphics</Filter>
     </ClCompile>
+    <ClCompile Include="Source\Graphics\DirectionalLight.cpp">
+      <Filter>_Source\Graphics</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Graphics\ShadowPass.cpp">
+      <Filter>_Source\Graphics</Filter>
+    </ClCompile>
     <ClCompile Include="Source\Engine.cpp">
       <Filter>_Source\Core</Filter>
     </ClCompile>
@@ -451,6 +457,12 @@
     <ClInclude Include="Include\Graphics\Camera.h">
       <Filter>_Include\Graphics</Filter>
     </ClInclude>
+    <ClInclude Include="Include\Graphics\DirectionalLight.h">
+      <Filter>_Include\Graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\Graphics\ShadowPass.h">
+      <Filter>_Include\Graphics</Filter>
+    </ClInclude>
     <ClInclude Include="Include\Graphics\DX12Object.h">
       <Filter>_Include\Graphics</Filter>
     </ClInclude>
@@ -519,6 +531,9 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="..\BuiltinAssets\Shaders\Common.hlsl">
+      <Filter>Shader</Filter>
+    </None>
+    <None Include="..\BuiltinAssets\Shaders\Shadow.hlsl">
       <Filter>Shader</Filter>
     </None>
     <None Include="..\BuiltinAssets\Shaders\MatShaders\Sprite.matsh">

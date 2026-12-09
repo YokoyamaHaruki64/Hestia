@@ -42,7 +42,7 @@ Sky Pass は全画面三角形を1枚記録する。ピクセルごとの画面�
 
 ## 描画順と深度
 
-Game と Scene の記録順は **クリア → Opaque / Masked → Sky → Transparent** とし、Game はその後に UI を記録する。ビューの Color と Depth は開始時にクリアする。Backend は Forward と UI を順に登録する。Forward は `Build` と `Sort` をフレームごとに一度行い、各ビューの `Record` 内で Opaque と Masked の後に `SkyRenderPass::Record` を呼び、その後に Transparent を記録する。 [RenderPass](RenderPass.md) ・ [UI の描画](UI/README.md#描画)
+Game と Scene は **Shadow Map → メイン描画先のクリア → Opaque / Masked → Sky → Transparent** の順に記録し、Game はその後に UI を記録する。Forward は `Build` と `Sort` をフレームごとに一度行い、各ビューの `Record` 内で Opaque と Masked の後に `SkyRenderPass::Record` を呼ぶ。 [RenderPass](RenderPass.md) ・ [UI の描画](UI/README.md#描画)
 
 Sky Pass は MaterialShader の先頭 Pass を使う。頂点入力とインスタンシングを必要としない三角形の Pipeline を使い、`SV_VertexID` で全画面三角形を組み立てる。差し替える Shader も次の深度設定に従う。
 

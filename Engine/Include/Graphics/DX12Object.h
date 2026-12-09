@@ -65,10 +65,38 @@ namespace Hestia
     };
     static_assert(sizeof(CameraShaderConstants) == 144 && offsetof(CameraShaderConstants, m_position) == 128);
 
+    /// @brief ECS からフレームへ提出する平行光
+    struct DirectionalLightData
+    {
+        Vector3 m_direction; // 光の進行方向
+        Vector3 m_color;
+        float m_intensity;
+        float m_shadowDistance;
+    };
+
+    /// @brief ShadowCaster と Forward が同じビューで参照する照明定数
+    struct LightConstants
+    {
+        Matrix4x4_SIMD m_shadowViewProjection = Matrix4x4_SIMD::Identity();
+        Vector3 m_direction;
+        float m_intensity;
+        Vector3 m_color;
+        std::uint32_t m_cascadeCount = 0;
+    };
+    static_assert(sizeof(LightConstants) == 96 && offsetof(LightConstants, m_direction) == 64 &&
+        offsetof(LightConstants, m_color) == 80 && offsetof(LightConstants, m_cascadeCount) == 92);
+
     struct PerObjectConstants
     {
         Matrix4x4_SIMD worldMatrix;
     };
+
+    struct InstanceConstants
+    {
+        Matrix4x4_SIMD m_worldMatrix;
+        Vector4 m_color;
+    };
+    static_assert(sizeof(InstanceConstants) == 80 && offsetof(InstanceConstants, m_color) == 64);
 
     struct DXVertexBuffer
     {

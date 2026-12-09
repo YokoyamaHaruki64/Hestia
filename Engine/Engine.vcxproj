@@ -101,6 +101,8 @@
     <ClCompile Include="Source\Graphics\GraphicsSystem.cpp" />
     <ClCompile Include="Source\Graphics\MeshRenderer.cpp" />
     <ClCompile Include="Source\Graphics\Camera.cpp" />
+    <ClCompile Include="Source\Graphics\DirectionalLight.cpp" />
+    <ClCompile Include="Source\Graphics\ShadowPass.cpp" />
     <ClCompile Include="Source\Time\TimeSystem.cpp" />
     <ClCompile Include="Source\API\TimeAPI.cpp" />
     <ClCompile Include="Source\API\SceneAPI.cpp" />
@@ -181,6 +183,8 @@
     <ClInclude Include="Include\Graphics\GraphicsSystem.h" />
     <ClInclude Include="Include\Graphics\MeshRenderer.h" />
     <ClInclude Include="Include\Graphics\Camera.h" />
+    <ClInclude Include="Include\Graphics\DirectionalLight.h" />
+    <ClInclude Include="Include\Graphics\ShadowPass.h" />
     <ClInclude Include="Include\Graphics\GPUResourceStorage.h" />
     <ClInclude Include="Include\Time\TimeData.h" />
     <ClInclude Include="Include\Time\TimeSystem.h" />
@@ -198,6 +202,7 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="..\BuiltinAssets\Shaders\Common.hlsl" />
+    <None Include="..\BuiltinAssets\Shaders\Shadow.hlsl" />
     <None Include="..\BuiltinAssets\Shaders\MatShaders\Sprite.matsh" />
     <None Include="..\BuiltinAssets\Shaders\MatShaders\UI.matsh" />
     <None Include="..\BuiltinAssets\Shaders\MatShaders\Sky.matsh" />

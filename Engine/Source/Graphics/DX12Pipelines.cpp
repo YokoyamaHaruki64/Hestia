@@ -23,7 +23,7 @@ bool DX12Pipelines::Initialize(ID3D12Device* device)
 {
     HRESULT hr;
     // すべての MaterialShader Pass で使う CBV と SRV のスロットを定義する。
-    const int rootParamCount = 8;
+    constexpr auto rootParamCount = static_cast<int>(DX12RootParameterIndex::Count);
     std::array<D3D12_ROOT_PARAMETER, rootParamCount> rootParams{};
     std::array<D3D12_ROOT_PARAMETER_TYPE, rootParamCount> rootParamTypes
     {
@@ -34,10 +34,12 @@ bool DX12Pipelines::Initialize(ID3D12Device* device)
         D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE,	// System Texture SRV
         D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE,	// Material Texture SRV
         D3D12_ROOT_PARAMETER_TYPE_SRV,                // インスタンスデータ
-        D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE    // UI MainImage
+        D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE,   // UI MainImage
+        D3D12_ROOT_PARAMETER_TYPE_CBV,                // Light Constants
+        D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE    // Shadow Map
     };
 
-    std::array<D3D12_DESCRIPTOR_RANGE, 3> descriptorRanges
+    std::array<D3D12_DESCRIPTOR_RANGE, 4> descriptorRanges
     {
         // System Texture SRV
         D3D12_DESCRIPTOR_RANGE
@@ -65,6 +67,11 @@ bool DX12Pipelines::Initialize(ID3D12Device* device)
             0,
             3,
             D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND
+        },
+        // 現在のビューの Shadow Map を配列 SRV 一つで読む
+        D3D12_DESCRIPTOR_RANGE
+        {
+            D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 0, 4, D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND
         }
     };
 
@@ -77,7 +84,8 @@ bool DX12Pipelines::Initialize(ID3D12Device* device)
         switch (rootParamTypes[i])
         {
         case D3D12_ROOT_PARAMETER_TYPE_CBV:
-            rootParams[i].Descriptor.ShaderRegister = i;
+            rootParams[i].Descriptor.ShaderRegister =
+                i == static_cast<int>(DX12RootParameterIndex::LightCBV) ? 4 : i;
             rootParams[i].Descriptor.RegisterSpace = 0;
             break;
         case D3D12_ROOT_PARAMETER_TYPE_SRV:

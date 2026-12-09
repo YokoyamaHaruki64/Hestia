@@ -25,6 +25,7 @@ namespace Hestia
     class DX12Resources;
     class DX12Descriptors;
     class DX12Pipelines;
+    struct DX12ShadowMap;
     struct MaterialShaderPass;
 
     using SortKey = std::uint64_t;
@@ -57,6 +58,7 @@ namespace Hestia
         CameraClearMode m_cameraClearMode;
         std::span<const RenderObjectData> m_renderObjects;
         std::span<const RenderItem> m_renderItems;
+        const DX12ShadowMap* m_shadowMap; // 影を描くビューの資源を Record の間だけ借用
     };
 
     /// @brief BackendがBuild、Sort、Recordの順で実行する論理的な描画段階

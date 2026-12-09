@@ -27,7 +27,7 @@ DX12 の Forward 描画は MaterialShader の Pass を使う。
 
 Parser は DSL の空白とコメントを読み飛ばす。HLSL 本文は境界と行頭の `#` を探して一括コピーする。コメント・引用符内の境界は無視し、独自の `#pragma vertex`・`pixel`・`surface` を取り出した範囲だけを空白に置き換える。 `#include` などは HLSL 本文に残る。
 
-Property は Bool、Int、Float、Vector2/3/4、Color、Matrix3x3/4x4、Texture2D を扱う。 `Range` は端点の順序を検証し、値型は Float として保持する。固定描画設定は `RenderType`、`RenderQueue`、`ShadingModel`、`Fill`、`Cull`、`Blend`、`Topology`、`ZWrite`、`ZTest` を受け付ける。Forward では vertex と pixel の指定が必要で、ShadingModel は `None`。GBuffer では Parser が vertex と surface の指定を確認し、Compiler が未実装エラーを返す。
+Property は Bool、Int、Float、Vector2/3/4、Color、Matrix3x3/4x4、Texture2D を扱う。 `Range` は端点の順序を検証し、値型は Float として保持する。固定描画設定は `RenderType`、`RenderQueue`、`ShadingModel`、`Fill`、`Cull`、`Blend`、`Topology`、`ZWrite`、`ZTest` を受け付ける。Forward では vertex と pixel が必須、[ShadowCaster](../../Design/ShadowMap.md) では vertex が必須で pixel は任意。ShadingModel は `None`。GBuffer では Parser が vertex と surface の指定を確認し、Compiler が未実装エラーを返す。
 
 生成する数値宣言は `PerMaterial` CBuffer にまとめる。Texture は宣言順に `t0` から割り当て、16 枠を超える宣言を拒否する。Reflection は使われた定数の Offset・サイズ・行列方向、使われた Texture の Slot を確定し、Stage／Pass 間の不一致を拒否する。
 

@@ -34,7 +34,8 @@ namespace Hestia
         Empty,
         Canvas,
         UI,
-        UIImage
+        UIImage,
+        DirectionalLight
     };
 
     /// @brief 階層コマンドが保持する保存値、配置先、現在の実体の対応

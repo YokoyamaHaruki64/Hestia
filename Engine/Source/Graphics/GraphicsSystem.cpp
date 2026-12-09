@@ -68,6 +68,7 @@ namespace Hestia
 
         m_renderQueue.clear();
         m_rendererContexts.clear();
+        m_directionalLight.reset();
         if (s_instance == this)
             s_instance = nullptr;
     }
@@ -99,6 +100,12 @@ namespace Hestia
             s_instance->m_cameraClearMode = clearMode == CameraClearMode::Sky
                 ? CameraClearMode::Sky : CameraClearMode::ClearColor;
         }
+    }
+
+    void GraphicsSystem::SubmitDirectionalLight(const DirectionalLightData& light)
+    {
+        if (s_instance && !s_instance->m_directionalLight)
+            s_instance->m_directionalLight = light;
     }
 
     Vector2 GraphicsSystem::GetScreenSize()
@@ -151,10 +158,11 @@ namespace Hestia
         camera.m_frustum.m_aspect = m_screenSize.x / m_screenSize.y;
         camera.m_projection = camera.m_frustum.ToMatrix();
 
-        // Camera の提出がない次フレームでは、最後の視点からクリア色で描く
+        // 視点は保持し、背景モードと平行光は今回の Render で消費する
         const auto clearMode = std::exchange(m_cameraClearMode, CameraClearMode::ClearColor);
+        const auto light = std::exchange(m_directionalLight, std::nullopt);
         m_DX12Backend->Update();
-        if (!m_DX12Backend->BeginDraw(m_renderQueue, camera, clearMode))
+        if (!m_DX12Backend->BeginDraw(m_renderQueue, camera, clearMode, light))
         {
             // 最小化などで描画を見送ったフレームの提出を持ち越さない
             m_renderQueue.clear();

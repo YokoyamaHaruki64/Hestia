@@ -171,6 +171,65 @@ void DX12Frames::BindCamera(D3D12_GPU_VIRTUAL_ADDRESS address)
     GetCommandList()->SetGraphicsRootConstantBufferView(static_cast<UINT>(DX12RootParameterIndex::CameraCBV), address);
 }
 
+void DX12Frames::BindLight(D3D12_GPU_VIRTUAL_ADDRESS address)
+{
+    GetCommandList()->SetGraphicsRootConstantBufferView(static_cast<UINT>(DX12RootParameterIndex::LightCBV), address);
+}
+
+void DX12Frames::BindShadowMap(ID3D12Device* device, const DX12Descriptors& descriptors, DX12View view, UINT srvIndex)
+{
+    // 同じフレーム内で他のビューが記録済みの Descriptor を上書きしない
+    auto& frame = Current();
+    const UINT slot = DX12_SYSTEM_TEXTURE_COUNT + DX12_MAX_MATERIAL_COUNT * MAX_MATERIAL_TEXTURE +
+        DX12_MAX_UI_TEXTURE_COUNT + static_cast<UINT>(view);
+    const auto offset = static_cast<SIZE_T>(descriptors.GetSRVIncrementSize()) * slot;
+    auto destination = frame.srvVisibleHeap->GetCPUDescriptorHandleForHeapStart();
+    destination.ptr += offset;
+
+    // 影が無効なビューも Shader と同じ型の null SRV をバインドする
+    if (srvIndex != UINT32_MAX)
+    {
+        device->CopyDescriptorsSimple(1, destination, descriptors.GetSRVHandle(srvIndex),
+            D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+    }
+    else
+    {
+        D3D12_SHADER_RESOURCE_VIEW_DESC srv{};
+        srv.Format = DX12_SHADOW_SRV_FORMAT;
+        srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2DARRAY;
+        srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+        srv.Texture2DArray.MipLevels = 1;
+        srv.Texture2DArray.ArraySize = 1;
+        device->CreateShaderResourceView(nullptr, &srv, destination);
+    }
+
+    auto gpuHandle = frame.srvVisibleHeap->GetGPUDescriptorHandleForHeapStart();
+    gpuHandle.ptr += offset;
+    GetCommandList()->SetGraphicsRootDescriptorTable(static_cast<UINT>(DX12RootParameterIndex::ShadowMapSRV), gpuHandle);
+}
+
+void DX12Frames::DrawMesh(const DX12Resources& resources, const DXMesh& mesh, const SubMesh& range,
+    PrimitiveTopologyType topology, std::span<const VertexStream> streams, UINT instanceCount)
+{
+    // Mesh に必要な Stream がない場合は共通バッファで補う
+    std::array<D3D12_VERTEX_BUFFER_VIEW, static_cast<std::size_t>(VertexStream::Count)> views{};
+    for (const auto stream : streams)
+        views[static_cast<std::size_t>(stream)] = resources.GetVertexBuffer(mesh, stream).m_view;
+
+    // Shader Pass のトポロジで SubMesh の範囲を描画する
+    auto primitive = D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST;
+    if (topology == PrimitiveTopologyType::Line)
+        primitive = D3D_PRIMITIVE_TOPOLOGY_LINELIST;
+    else if (topology == PrimitiveTopologyType::Point)
+        primitive = D3D_PRIMITIVE_TOPOLOGY_POINTLIST;
+
+    auto* commandList = GetCommandList();
+    commandList->IASetPrimitiveTopology(primitive);
+    commandList->IASetVertexBuffers(0, static_cast<UINT>(views.size()), views.data());
+    commandList->IASetIndexBuffer(&mesh.m_indexView);
+    commandList->DrawIndexedInstanced(range.m_indexCount, instanceCount, range.m_firstIndex, 0, 0);
+}
+
 bool DX12Frames::BindSystemTexture(ID3D12Device* device, const DX12Resources& resources,
     const DX12Descriptors& descriptors, AssetHandle<Texture> handle)
 {

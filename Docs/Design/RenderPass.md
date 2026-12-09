@@ -38,6 +38,7 @@ Camera による空の設定、System Texture の割り当て、不透明と透�
 | `b1` | `PerObjectBuffer` | Object ごとの `world` |
 | `b2` | Material の定数バッファ | Material ごとの Property |
 | `b3` | `CameraBuffer` | ビューごとの `view`、`proj`、`cameraPos` |
+| `b4` | `LightBuffer` | ビューごとの平行光と [Shadow Map の投影](ShadowMap.md#ライトの提出とビューの定数) |
 
 Backend はフレームの `time` を一度書く。描画ビューの一覧に沿って、View、Projection、World 位置を `CameraShaderConstants` としてフレームの Upload 領域へ書き込む。各定数は 256 バイト境界に置き、`Record` の直前に対応する GPU アドレスを `b3` へ設定する。各 Pass は同じビューの CPU 側の `CameraConstants` も参照できる。記録済みの描画が参照する定数は、メインと切り離し先の描画を含むフレーム Fence の完了まで保持する。 [フレーム資源の管理](../../Engine/Source/Graphics/DX12Frames.cpp)
 
@@ -45,7 +46,7 @@ Backend はフレームの `time` を一度書く。描画ビューの一覧に�
 
 そのフレームの World から描画提出を一度集める。Backend は表示状態と描画先の準備結果から描画ビューの一覧を作る。各要素はビューの識別子、カメラ定数、クリアモードを持つ。一覧が空なら提出を破棄し、表示可能な Editor パネルの記録へ進む。Editor なしの構成では Game ビューを対象とする。 [Editor の描画サイクル](Editor.md#描画サイクル)
 
-現行の Forward の `Build`／`Sort` はビューに依存しないため、フレームに一度だけ実行する。`Record` は表示中のビューごとに呼び、対応する Color、Depth、Viewport、Scissor とカメラ定数を先に設定する。提出・コマンド列・バッチ列はすべてのビューの記録が済むまで保持する。同じフレームの Upload 領域や Descriptor の書き込み位置は、先に記録したビューの参照を保持したまま使い進める。
+現行の Forward の `Build`／`Sort` はビューに依存しないため、フレームに一度だけ実行する。表示中のビューごとにカメラ定数とライト定数を設定し、[Shadow Map](ShadowMap.md) を記録する。その後にビューの Color、Depth、Viewport、Scissor を設定し、Forward と UI の `Record` を呼ぶ。提出・コマンド列・バッチ列はすべてのビューの記録が済むまで保持する。同じフレームの Upload 領域や Descriptor の書き込み位置は、先に記録したビューの参照を保持したまま使い進める。
 
 ### ビューの描画先
 
@@ -82,7 +83,7 @@ public:
 
 **所有・参照**
 
-`DX12Backend` がフレーム内で共有する `RenderObjectData` と `RenderItem` の配列、Pass の実体、および Pass ごとの Command 列を所有する。Pass と Command 列を同じ添字で対応させ、`ResolveSubmissions` で振り分ける。`Build` と `Sort` は対象の Command 列を更新し、`Record` はソート済みの列を読み取る。バッチなど各 Pass が生成する作業データは Pass が所有する。UI Renderer の型消去 context は GraphicsSystem が提出時にコピーし、全ビューの Record が終わるまで保持する。ShadowCaster は Command の振り分け先を持ち、Pass の実体を登録した段階で実行する。
+`DX12Backend` がフレーム内で共有する `RenderObjectData` と `RenderItem` の配列、Pass の実体、および Pass ごとの Command 列を所有する。Pass と Command 列を同じ添字で対応させ、`ResolveSubmissions` で振り分ける。`Build` と `Sort` は対象の Command 列を更新し、`Record` はソート済みの列を読み取る。バッチなど各 Pass が生成する作業データは Pass が所有する。UI Renderer の型消去 context は GraphicsSystem が提出時にコピーし、全ビューの Record が終わるまで保持する。各ビューは [Shadow Pass](ShadowMap.md) の深度を記録した後に、ビューの描画先を設定して Forward と UI を記録する。
 
 全ビューの記録が終わったら配列をクリアし、確保済みの容量を再利用する。CPU Asset は AssetSystem、GPU 資源は Backend 内の所有者が保持する。Record が転送した GPU データはフレームの Fence 完了まで保持する。
 

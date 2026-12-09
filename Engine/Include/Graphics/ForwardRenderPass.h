@@ -28,21 +28,12 @@ namespace Hestia
         void Record(std::span<const DrawCommand> commands, const RenderPassRecordContext& context) override;
 
     private:
-        struct InstanceData
-        {
-            Matrix4x4_SIMD m_worldMatrix;
-            Vector4 m_color;
-        };
-        static_assert(sizeof(InstanceData) == 80 && offsetof(InstanceData, m_color) == 64);
-
-        void DrawMesh(DX12Frames& frames, const DX12Resources& resources, const DXMesh& mesh, const SubMesh& range,
-            D3D_PRIMITIVE_TOPOLOGY topology, std::span<const VertexStream> streams, UINT instanceCount);
         void RecordBatches(std::span<const DrawCommand> commands, std::span<const DrawBatch> batches,
             const RenderPassRecordContext& context);
 
         std::vector<DrawBatch> m_batches;
         std::size_t m_firstTransparentBatch = 0;
-        std::vector<InstanceData> m_instances; // バッチごとのUpload用作業領域
+        std::vector<InstanceConstants> m_instances; // バッチごとのUpload用作業領域
     };
 }
 

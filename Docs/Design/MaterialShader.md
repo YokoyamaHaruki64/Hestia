@@ -30,7 +30,7 @@ CPU Asset のアドレスは所有側から解放されるまで安定する。M
 2. DXMaterialShaderCompiler が Property 宣言を生成し、共通 HLSL と Pass 本文から各 Stage をコンパイルする。HLSL 本文の解釈は DXC に委ね、DSL の Parser はブロック境界と独自 pragma を扱う。
 3. Compiler が Reflection を統合し、Pass の Bytecode、描画設定、要求 Stream と、Shader 全体の Property 配置を返す。Loader は Texture 参照を解決して Asset を登録する。
 
-現在の描画対象は Forward Pass。GBuffer の宣言は Parser で扱い、Compiler で未対応として通知する。
+描画対象は Forward と [ShadowCaster](ShadowMap.md)。Forward は VS と PS が必須。ShadowCaster は VS が必須で PS は任意とし、カラー出力なしの PSO で深度を書き込む。GBuffer の宣言は Parser で扱い、Compiler で未対応として通知する。
 
 ## Pass の Input Layout と SubMesh 描画
 

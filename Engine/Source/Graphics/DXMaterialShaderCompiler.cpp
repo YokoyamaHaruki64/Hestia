@@ -470,7 +470,8 @@ namespace Hestia
             CompiledShaderStage vertex;
             CompiledShaderStage pixel;
             if (!compiler.Compile(sourcePath, passSource, pass.m_vertexEntry, L"vs_6_0", vertex, builtinRoot) ||
-                !compiler.Compile(sourcePath, passSource, pass.m_pixelEntry, L"ps_6_0", pixel, builtinRoot))
+                (!pass.m_pixelEntry.empty() &&
+                    !compiler.Compile(sourcePath, passSource, pass.m_pixelEntry, L"ps_6_0", pixel, builtinRoot)))
                 return fail("could not compile or reflect Pass '" + pass.m_passDesc.m_info.m_name + "'");
 
             MaterialShaderPass passDesc = pass.m_passDesc;
@@ -489,11 +490,13 @@ namespace Hestia
             }
 
             if (!MergeMaterialReflection(*vertex.m_reflection.Get(), compiled.m_properties, compiled.m_constantBufferSize, isInstancing) ||
-                !MergeMaterialReflection(*pixel.m_reflection.Get(), compiled.m_properties, compiled.m_constantBufferSize, isInstancing))
+                (pixel.m_reflection &&
+                    !MergeMaterialReflection(*pixel.m_reflection.Get(), compiled.m_properties, compiled.m_constantBufferSize, isInstancing)))
                 return fail("incompatible material bindings or constant buffer layout");
 
             CopyBytecode(*vertex.m_bytecode.Get(), pipeline.m_vertexShader);
-            CopyBytecode(*pixel.m_bytecode.Get(), pipeline.m_pixelShader);
+            if (pixel.m_bytecode)
+                CopyBytecode(*pixel.m_bytecode.Get(), pipeline.m_pixelShader);
             compiled.m_passes.push_back(std::move(passDesc));
         }
 

@@ -12,6 +12,7 @@
 
 #include "pch.h"
 #include "Graphics/DX12Pipelines.h"
+#include "Graphics/DX12Support.h"
 
 #include "Asset/MaterialShader.h"
 #include "D3DX12/d3dx12.h"
@@ -22,15 +23,17 @@ namespace Hestia
     ID3D12PipelineState* DX12Pipelines::GetMaterialPipeline(
         ID3D12Device* device, const MaterialShaderPass& pass)
     {
-        // 現行の描画ターゲットに対応する Forward Pass の PSO を検索
-        if (!device || !m_RootSignature || pass.m_info.m_renderType != RenderType::Forward)
+        // Pass の RenderType から出力先が一意に決まるので PSO を Pass 単位で保持する
+        const auto type = pass.m_info.m_renderType;
+        const bool shadow = type == RenderType::ShadowCaster;
+        if (!device || !m_RootSignature || (!shadow && type != RenderType::Forward))
             return nullptr;
 
         if (const auto cached = m_materialPipelines.find(&pass); cached != m_materialPipelines.end())
             return cached->second.Get();
 
         const auto& pipeline = pass.m_pipeline;
-        if (pipeline.m_vertexShader.empty() || pipeline.m_pixelShader.empty())
+        if (pipeline.m_vertexShader.empty() || (!shadow && pipeline.m_pixelShader.empty()))
             return nullptr;
 
         // 要求 Stream の既存レイアウトを抽出。NormalTangent の場合は同一 Slot の両要素を追加
@@ -44,15 +47,19 @@ namespace Hestia
                 inputElements.push_back(element);
         }
 
-        // 現行の Root Signature と Forward 描画ターゲットに Shader を接続
+        // ShadowCaster は色を出力せず、ビュー共通の Shadow Map フォーマットへ書く
         D3D12_GRAPHICS_PIPELINE_STATE_DESC desc{};
         desc.pRootSignature = m_RootSignature.Get();
         desc.VS = { pipeline.m_vertexShader.data(), pipeline.m_vertexShader.size() };
-        desc.PS = { pipeline.m_pixelShader.data(), pipeline.m_pixelShader.size() };
+        if (!pipeline.m_pixelShader.empty())
+            desc.PS = { pipeline.m_pixelShader.data(), pipeline.m_pixelShader.size() };
         desc.InputLayout = { inputElements.data(), static_cast<UINT>(inputElements.size()) };
-        desc.NumRenderTargets = 1;
-        desc.RTVFormats[0] = DXGI_FORMAT_R8G8B8A8_UNORM;
-        desc.DSVFormat = DXGI_FORMAT_D24_UNORM_S8_UINT;
+        if (!shadow)
+        {
+            desc.NumRenderTargets = 1;
+            desc.RTVFormats[0] = DXGI_FORMAT_R8G8B8A8_UNORM;
+        }
+        desc.DSVFormat = shadow ? DX12_SHADOW_DEPTH_FORMAT : DXGI_FORMAT_D24_UNORM_S8_UINT;
         desc.SampleMask = UINT_MAX;
         desc.SampleDesc.Count = 1;
 

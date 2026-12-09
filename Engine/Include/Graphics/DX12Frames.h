@@ -28,6 +28,7 @@ namespace Hestia
     class DX12Pipelines;
     class DX12Resources;
     class Editor;
+    enum class PrimitiveTopologyType;
 
     /// @brief フレームのフェンスと同じ寿命を持つコマンド記録・定数・Descriptor を保持する。
     class DX12Frames
@@ -39,6 +40,10 @@ namespace Hestia
         bool BeginDraw(DX12Device& device, const DX12Pipelines& pipelines, bool hasViews);
         /// @brief 指定ビューの記録前に、そのフレームへ書き込んだカメラ定数をバインドする
         void BindCamera(D3D12_GPU_VIRTUAL_ADDRESS address);
+        /// @brief 現在のビューの LightConstants を ShadowCaster と Forward へ接続する
+        void BindLight(D3D12_GPU_VIRTUAL_ADDRESS address);
+        /// @brief ビュー専用の SRV 枠に Shadow Map を設定する。UINT32_MAX で影無効
+        void BindShadowMap(ID3D12Device* device, const DX12Descriptors& descriptors, DX12View view, UINT srvIndex);
 
         /// @brief フレーム内で共有する System Texture テーブルを一度だけバインドする
         /// @return 成功: true / System Texture の Descriptor を取得できない場合: false
@@ -59,6 +64,10 @@ namespace Hestia
         /// @return descriptor を取得できた: true / UI descriptor 容量超過: false
         bool BindMainImage(ID3D12Device* device, const DX12Resources& resources, const DX12Descriptors& descriptors,
             AssetHandle<Texture> handle);
+
+        /// @brief Shader の要求 Stream を接続して解決済み SubMesh を描画する
+        void DrawMesh(const DX12Resources& resources, const DXMesh& mesh, const SubMesh& range,
+            PrimitiveTopologyType topology, std::span<const VertexStream> streams, UINT instanceCount);
 
         ID3D12GraphicsCommandList* GetCommandList() { return Current().commandList.Get(); }
 

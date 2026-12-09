@@ -865,14 +865,15 @@ namespace Hestia
             if (result.m_vertexEntry.empty())
                 return Fail(pass.m_start, "Pass requires '#pragma vertex'");
 
-            // GBufferはSurfaceShaderが必須で、PixelShaderは不可
-            // その他の RenderType は現行の PixelShader 指定を使う
+            // GBuffer は Surface、Forward は Pixel を要求する。深度のみの ShadowCaster は Pixel を省略できる
             if (result.m_passDesc.m_info.m_renderType == RenderType::GBuffer)
             {
                 if (result.m_surfaceEntry.empty() || !result.m_pixelEntry.empty())
                     return Fail(pass.m_start, "GBuffer Pass requires '#pragma surface' as its pixel entry");
             }
-            else if (result.m_pixelEntry.empty() || !result.m_surfaceEntry.empty())
+            else if (!result.m_surfaceEntry.empty())
+                return Fail(pass.m_start, "Only GBuffer Pass accepts '#pragma surface'");
+            else if (result.m_passDesc.m_info.m_renderType == RenderType::Forward && result.m_pixelEntry.empty())
                 return Fail(pass.m_start, "Pass requires '#pragma pixel' as its pixel entry");
             return true;
         }

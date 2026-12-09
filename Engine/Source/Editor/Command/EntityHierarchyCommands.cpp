@@ -22,9 +22,11 @@
 #include "ECS/Component.h"
 #include "ECS/ECSSystem.h"
 #include "Editor/Command/EditorCommandHistory.h"
+#include "Graphics/DirectionalLight.h"
 #include "Scene/SceneSystem.h"
 #include "Transform/EntityHierarchy.h"
 #include "Transform/TransformProcess.h"
+#include "Transform/TransformData.h"
 #include "UI/UIData.h"
 #include "UI/UIProcess.h"
 
@@ -148,6 +150,9 @@ namespace Hestia
         case EditorEntityKind::Canvas: created = ECSSystem::CreateCanvas(); break;
         case EditorEntityKind::UI: created = ECSSystem::CreateUI(m_parent); break;
         case EditorEntityKind::UIImage: created = ECSSystem::CreateUIImage(m_parent); break;
+        case EditorEntityKind::DirectionalLight:
+            created = ECSSystem::CreateEntity<Transform, TransformCache, DirectionalLight>();
+            break;
         }
         if (!created.IsValid())
             return EditorCommandResult::Rejected;
@@ -163,7 +168,11 @@ namespace Hestia
         if (m_name)
             name = *m_name;
         else
+        {
+            if (m_kind == EditorEntityKind::DirectionalLight)
+                name = "Directional Light";
             m_name = name;
+        }
         m_created = created;
         return EditorCommandResult::Applied;
     }

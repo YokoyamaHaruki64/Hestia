@@ -137,9 +137,9 @@ Material の共通パラメータと追加テクスチャには既存の Materia
 
 ### 描画 Pass の実行順
 
-`DX12Backend` は Pass を `std::vector<std::unique_ptr<IRenderPass>>` で保持し、同じ添字の Command 列を渡す。初版の登録順は `ForwardRenderPass` → `UIRenderPass`。フレームに一度、登録順に `Build` と `Sort` を行う。UI Renderer の Shader は RenderType にかかわらず全 Pass を UI の Command 列へ積み、`UIRenderPass` が context の Priority で安定ソートする。 [RenderPass](../RenderPass.md)
+`DX12Backend` は Pass を `std::vector<std::unique_ptr<IRenderPass>>` で保持し、同じ添字の Command 列を渡す。フレームに一度、登録順に `Build` と `Sort` を行う。UI Renderer の Shader は RenderType にかかわらず全 Pass を UI の Command 列へ積み、`UIRenderPass` が context の Priority で安定ソートする。 [RenderPass](../RenderPass.md)
 
-描画先をビューごとに一度設定してから、同じ登録順で `Record` を呼ぶ。Forward は Game と Scene の両方、UI は Game の Color に重ねて記録する。フレーム終了時は同じ Pass 列を巡って作業データを片付ける。通常のポストエフェクトを導入した場合の登録順は Forward → PostEffect → UI とする。
+ビューの Shadow Map を記録した後、そのビューの Color と Depth を設定する。Forward は Game と Scene の両方、UI は Game の Color に重ねて記録する。UI は Color を出力できる Forward の PSO を使う。フレーム終了時は Backend が Command 列と共有描画データを破棄する。通常のポストエフェクトを導入した場合は Forward と UI の間に置く。
 
 同じ Canvas 内では画像を `Priority` の昇順で描き、値の大きい画像を手前に重ねる。既定値は `0` とし、同値は安定ソートでそのフレームの収集順を維持する。画像は三角形で構成した矩形を使うため、Shader Pass の Topology は `Triangle` とする。描画順で画像を重ねる場合は Shader Pass の `ZTest` と `ZWrite` を `Off` にする。組み込み UI Shader はこの設定を使う。
 
