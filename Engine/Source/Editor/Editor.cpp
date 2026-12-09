@@ -35,6 +35,7 @@
 #include "Asset/ModelImporter.h"
 #include "DirectXTex/DirectXTex.h"
 #include "ECS/ECSSystem.h"
+#include "Graphics/DX12Object.h"
 #include "Input/InputSystem.h"
 #include "Log/Logger.h"
 #include "Scene/SceneSystem.h"

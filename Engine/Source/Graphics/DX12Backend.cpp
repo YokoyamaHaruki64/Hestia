@@ -223,7 +223,8 @@ bool DX12Backend::BeginDraw(std::vector<RenderData>& renderData,
     auto* device = m_device.GetDevice();
     for (auto& view : m_views)
     {
-        view.m_cameraAddress = m_frames.UploadDrawData(device, std::as_bytes(std::span(&view.m_camera, 1)));
+        const CameraShaderConstants camera{ view.m_camera.m_view, view.m_camera.m_projection, view.m_camera.m_position };
+        view.m_cameraAddress = m_frames.UploadDrawData(device, std::as_bytes(std::span(&camera, 1)));
         if (view.m_cameraAddress == 0)
         {
             m_frames.GetCommandList()->Close();

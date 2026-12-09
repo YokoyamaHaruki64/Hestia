@@ -22,9 +22,9 @@ Game ビューに追加するスクリーンスペース UI の描画順と座�
 
 ## Camera
 
-ゲーム描画は有効な Camera Entity 1 台を使う。`CameraComponent` は描画用の `view` と `proj` を保持する。`CameraProcess` は Transform の World 位置と回転から、カメラの拡縮を除いた View を計算する。View、Projection、World 位置を `CameraConstants` にまとめ、クリアモードと一緒に `GraphicsSystem::SetGameCamera` へ渡す。Graphics はゲームの描画サイズに合わせた Projection を持つ `CameraConstants` を Backend に渡す。
+ゲーム描画は有効な Camera Entity 1 台を使う。`CameraComponent` は透視投影の縦 FOV、Near、Far とクリアモードを保持する。`CameraProcess` は Transform の World 位置と回転から、カメラの拡縮を除いた View を計算する。`CameraConstants` は View、Projection、World 位置に加え、CPU の影計算に使う World 回転と投影パラメータを持つ。Game ビューでは Graphics が現在の描画サイズから Aspect を設定し、同じ投影パラメータから Projection を作り直す。
 
-Scene は CameraComponent の有無と Transform を保存する。起動 Scene の Camera は従来の固定視点と同じ位置・向きで置く。Camera のない Scene のゲーム描画には Graphics が保持している最後のカメラ定数を使う。Editor の Scene ビューは `SceneWindow` の位置・回転と描画サイズから作ったカメラ定数を使う。 [SceneWindow](Editor/SceneWindow.md#カメラと入力)
+Scene は CameraComponent の設定と Transform を保存する。起動 Scene の Camera は従来の固定視点と同じ位置・向きで置く。Camera のない Scene のゲーム描画には Graphics が保持している最後のカメラ定数を使う。Editor の Scene ビューは `SceneWindow` の位置・回転と描画サイズから作ったカメラ定数を使う。 [SceneWindow](Editor/SceneWindow.md#カメラと入力)
 
 Camera による空の設定、System Texture の割り当て、不透明と透明の間に空を記録する順序は [SkyDome](SkyDome.md) に定める。
 
@@ -39,7 +39,7 @@ Camera による空の設定、System Texture の割り当て、不透明と透�
 | `b2` | Material の定数バッファ | Material ごとの Property |
 | `b3` | `CameraBuffer` | ビューごとの `view`、`proj`、`cameraPos` |
 
-Backend はフレームの `time` を一度書く。描画ビューの一覧に沿って、フレームの Upload 領域へカメラ定数を書き込む。各定数は 256 バイト境界に置き、`Record` の直前に対応する GPU アドレスを `b3` へ設定する。各 Pass は同じビューの CPU 側の `CameraConstants` も参照できる。記録済みの描画が参照する定数は、メインと切り離し先の描画を含むフレーム Fence の完了まで保持する。 [フレーム資源の管理](../../Engine/Source/Graphics/DX12Frames.cpp)
+Backend はフレームの `time` を一度書く。描画ビューの一覧に沿って、View、Projection、World 位置を `CameraShaderConstants` としてフレームの Upload 領域へ書き込む。各定数は 256 バイト境界に置き、`Record` の直前に対応する GPU アドレスを `b3` へ設定する。各 Pass は同じビューの CPU 側の `CameraConstants` も参照できる。記録済みの描画が参照する定数は、メインと切り離し先の描画を含むフレーム Fence の完了まで保持する。 [フレーム資源の管理](../../Engine/Source/Graphics/DX12Frames.cpp)
 
 ## 描画提出とビューごとの記録
 

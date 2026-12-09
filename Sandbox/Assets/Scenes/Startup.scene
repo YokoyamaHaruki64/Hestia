@@ -12,6 +12,9 @@ entities:
         "value": ""
       "Hestia::CameraComponent":
         "clearMode": 1
+        "fov": 4.583662414550781e+01
+        "nearZ": 2.0000000298023224e-01
+        "farZ": 1e+03
       "Hestia::TransformCache": {}
       "Hestia::TransformHierarchy": {}
       "Hestia::Layer":

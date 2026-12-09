@@ -56,12 +56,14 @@ namespace Hestia
 
     using DX12ViewTextures = std::array<D3D12_GPU_DESCRIPTOR_HANDLE, static_cast<std::size_t>(DX12View::Count)>;
 
-    struct CameraConstants
+    /// @brief b3 で GPU に渡す行列とワールド位置
+    struct CameraShaderConstants
     {
         Matrix4x4_SIMD m_view = Matrix4x4_SIMD::Identity();
         Matrix4x4_SIMD m_projection = Matrix4x4_SIMD::Identity();
         Vector3 m_position{};
     };
+    static_assert(sizeof(CameraShaderConstants) == 144 && offsetof(CameraShaderConstants, m_position) == 128);
 
     struct PerObjectConstants
     {

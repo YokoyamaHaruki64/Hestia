@@ -14,9 +14,6 @@
 #include "Graphics/GraphicsSystem.h"
 
 #include "Graphics/DX12Backend.h"
-#include "Utility/Include/Math/H_SIMDMath.h"
-
-#include <cmath>
 #include <utility>
 
 #if HESTIA_EDITOR
@@ -49,10 +46,11 @@ namespace Hestia
             m_screenSize = editor->GetGameScreenSize();
 #endif
 
-        // 既存の正射影生成を使い、初期値を作るときだけSIMD版へ変換する
-        m_gameCamera = {};
-        m_gameCamera.m_projection = Matrix4x4_SIMD::Load(Matrix4x4::OrthographicLH(
-            m_screenSize.x, m_screenSize.y, 0.1f, 100.0f));
+        // ゲームカメラが提出される前の正射影を用意する
+        const CameraProjection projection{ .m_type = CameraProjection::Type::Orthographic,
+            .m_aspect = m_screenSize.x / m_screenSize.y, .m_nearZ = 0.1f, .m_farZ = 100.0f,
+            .m_orthographicHeight = m_screenSize.y };
+        m_gameCamera = CameraConstants::FromPose({}, Quaternion::Identity(), projection);
 
         m_renderQueue.reserve(DX12Backend::MAX_DRAW_COUNT);
         m_DX12Backend = std::move(backend);
@@ -148,17 +146,10 @@ namespace Hestia
         if (!m_DX12Backend)
             return;
 
-        // 登録時の投影を保ち、描画に渡すコピーだけを現在のアスペクト比に合わせる
+        // 現在の描画サイズから、影に使う Aspect と描画用 Projection を揃える
         auto camera = m_gameCamera;
-        auto& projection = camera.m_projection;
-        const float xScale = projection.At(0);
-        const float yScale = projection.At(5);
-        if (xScale != 0.0f && yScale != 0.0f)
-        {
-            const float scale = std::abs(yScale / xScale) / (m_screenSize.x / m_screenSize.y);
-            for (std::size_t row = 0; row < 4; ++row)
-                projection.At(row * 4) *= scale;
-        }
+        camera.m_frustum.m_aspect = m_screenSize.x / m_screenSize.y;
+        camera.m_projection = camera.m_frustum.ToMatrix();
 
         // Camera の提出がない次フレームでは、最後の視点からクリア色で描く
         const auto clearMode = std::exchange(m_cameraClearMode, CameraClearMode::ClearColor);

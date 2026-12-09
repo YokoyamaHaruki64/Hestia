@@ -13,6 +13,7 @@
 #include "pch.h"
 #include "Editor/Panel/SceneWindow.h"
 
+#include <d3d12.h>
 #include <algorithm>
 #include <cmath>
 #include <numbers>
@@ -36,10 +37,10 @@ namespace Hestia
                 UpdateCamera(ImGui::IsWindowHovered() &&
                     ImGui::IsMouseHoveringRect(origin, { origin.x + size.x, origin.y + size.y }));
 
-                const auto view = Matrix4x4_SIMD::LookToLH(Vector3_SIMD::Load(m_position),
-                    Vector3_SIMD::Load(m_rotation.Forward()), Vector3_SIMD::Load(m_rotation.Up()));
-                const auto projection = Matrix4x4_SIMD::PerspectiveFovLH(0.8f, size.x / size.y, 0.2f, 1600.0f);
-                m_request = SceneViewRequest{ size, ImGui::GetWindowViewport()->ID, { view, projection, m_position } };
+                // 描画サイズに合う投影設定を、行列と一緒に次の描画へ渡す
+                const CameraProjection projection{ .m_aspect = size.x / size.y };
+                m_request = SceneViewRequest{ size, ImGui::GetWindowViewport()->ID,
+                    CameraConstants::FromPose(m_position, m_rotation, projection) };
                 if (textureId)
                     ImGui::Image(static_cast<ImTextureID>(textureId), { size.x, size.y });
             }

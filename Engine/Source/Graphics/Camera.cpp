@@ -16,9 +16,44 @@
 #include "ECS/ECSSystem.h"
 #include "Graphics/GraphicsSystem.h"
 #include "Transform/TransformData.h"
+#include "Utility/Include/Math/H_SIMDMath.h"
+#include <cmath>
 
 namespace Hestia
 {
+    bool CameraProjection::IsValid() const
+    {
+        if (!std::isfinite(m_aspect) || m_aspect <= 0.0f ||
+            !std::isfinite(m_nearZ) || !std::isfinite(m_farZ) || m_nearZ >= m_farZ)
+            return false;
+
+        // 正射影の Near はカメラ原点より手前でもよい
+        if (m_type == Type::Orthographic)
+            return std::isfinite(m_orthographicHeight * m_aspect) && m_orthographicHeight > 0.0f;
+        return m_nearZ > 0.0f && m_fovY > 0.0f && m_fovY < Math::PI;
+    }
+
+    Matrix4x4_SIMD CameraProjection::ToMatrix() const
+    {
+        if (m_type == Type::Perspective)
+            return Matrix4x4_SIMD::PerspectiveFovLH(m_fovY, m_aspect, m_nearZ, m_farZ);
+
+        // 縦幅を維持し、横幅を描画先のアスペクト比に合わせる
+        const float halfHeight = m_orthographicHeight * 0.5f;
+        const float halfWidth = halfHeight * m_aspect;
+        return Matrix4x4_SIMD::OrthographicOffCenterLH(-halfWidth, halfWidth, -halfHeight, halfHeight,
+            m_nearZ, m_farZ);
+    }
+
+    CameraConstants CameraConstants::FromPose(const Vector3& position, const Quaternion& rotation,
+        const CameraProjection& projection)
+    {
+        // 回転からカメラの軸を作り、ワールドの拡縮を View へ持ち込まない
+        const auto view = Matrix4x4_SIMD::LookToLH(Vector3_SIMD::Load(position),
+            Vector3_SIMD::Load(rotation.Forward()), Vector3_SIMD::Load(rotation.Up()));
+        return { view, projection.ToMatrix(), position, rotation, projection };
+    }
+
     std::int32_t CameraComponent::GetClearMode(EntityHandle entity)
     {
         const auto* camera = ECSSystem::GetComponent<const CameraComponent>(entity);
@@ -47,17 +82,22 @@ namespace Hestia
             if (!entity.IsActive())
                 continue;
 
-            // World の位置と Quaternion の回転から拡縮を含まないカメラ姿勢を得る
-            const auto& world = transforms[index].m_worldMatrix;
-            const Vector3_SIMD eye(world[3][0], world[3][1], world[3][2]);
-            const auto rotation = TransformAPIImpl::GetWorldRotation(entity.GetHandle());
-            const auto up = Vector3_SIMD::Load(rotation.Up());
-            const auto forward = Vector3_SIMD::Load(rotation.Forward());
+            // 保存した度数を描画と影で共有するラジアンへ変換し、無効な提出を飛ばす
+            const auto& camera = cameras[index];
+            const CameraProjection projection
+            {
+                .m_fovY = camera.m_fov * Math::DEG2RAD,
+                .m_nearZ = camera.m_nearZ,
+                .m_farZ = camera.m_farZ
+            };
+            if (!projection.IsValid())
+                continue;
 
-            // 視点とモードを同じCameraから採り、このフレームの描画へ渡す
-            auto& camera = cameras[index];
-            camera.m_view = Matrix4x4_SIMD::LookToLH(eye, forward, up);
-            GraphicsSystem::SetGameCamera({ camera.m_view, camera.m_proj, { world[3][0], world[3][1], world[3][2] } },
+            // ワールドの位置と回転を描画と影の計算へ渡す
+            const auto& world = transforms[index].m_worldMatrix;
+            const Vector3 position{ world[3][0], world[3][1], world[3][2] };
+            const auto rotation = TransformAPIImpl::GetWorldRotation(entity.GetHandle());
+            GraphicsSystem::SetGameCamera(CameraConstants::FromPose(position, rotation, projection),
                 camera.m_clearMode);
         }
     }

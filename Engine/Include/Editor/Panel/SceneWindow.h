@@ -16,7 +16,7 @@
 #include "Editor/Panel/EditorWindow.h"
 #include <cstdint>
 #include <optional>
-#include "Graphics/DX12Object.h"
+#include "Graphics/Camera.h"
 #include "Utility/Include/Math/Quaternion.h"
 #include "Utility/Include/Math/Vector2.h"
 

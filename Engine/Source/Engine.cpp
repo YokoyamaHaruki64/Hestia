@@ -267,9 +267,8 @@ namespace Hestia
 
         // Camera を含まない Scene でも描画できるよう初回の行列を用意する
         const Vector3 defaultCameraPosition{ 440.0f, 275.0f, -820.0f };
-        GraphicsSystem::SetGameCamera({ Matrix4x4_SIMD::LookAtLH(
-            Vector3_SIMD::Load(defaultCameraPosition), Vector3_SIMD{}, Vector3_SIMD::Up()),
-            CameraComponent{}.m_proj, defaultCameraPosition });
+        GraphicsSystem::SetGameCamera(CameraConstants::FromPose(
+            defaultCameraPosition, Quaternion::LookRotation(-defaultCameraPosition), CameraProjection{}));
 
         // 起動 Scene の Entity と Script を最初の更新までに復元する
         if (!SceneSystem::LoadScene("Scenes/Startup.scene") ||
