@@ -14,6 +14,9 @@ Author : Yokoyama Haruki
 #define _MATRIX4X4_H_
 
 #include <cassert>
+#include <cmath>
+#include <limits>
+#include <utility>
 
 #include "math/Vector3.h"
 #include "Math/MathCommon.h"
@@ -413,6 +416,62 @@ struct Matrix4x4
             m[0][2], m[1][2], m[2][2], m[3][2],
             m[0][3], m[1][3], m[2][3], m[3][3]
         );
+    }
+
+    /// @brief 透視投影を含む4x4行列の逆行列を返す
+    /// @pre 行列は有限かつ可逆で、逆行列の成分が float の範囲に収まる
+    Matrix4x4 Inverse() const
+    {
+        // 左に入力、右に単位行列を置き、消去法の途中計算を double で行う
+        constexpr int order = 4;
+        double augmented[order][order * 2]{};
+        for (int row = 0; row < order; ++row)
+        {
+            for (int column = 0; column < order; ++column)
+                augmented[row][column] = m[row][column];
+            augmented[row][order + row] = 1.0;
+        }
+
+        // 各列で絶対値が最大のピボットを選び、左側を単位行列へ変形する
+        for (int column = 0; column < order; ++column)
+        {
+            int pivot = column;
+            for (int row = column + 1; row < order; ++row)
+            {
+                if (std::abs(augmented[row][column]) > std::abs(augmented[pivot][column]))
+                    pivot = row;
+            }
+            if (pivot != column)
+                std::swap(augmented[column], augmented[pivot]);
+
+            const double divisor = augmented[column][column];
+            assert(std::isfinite(divisor) && divisor != 0.0);
+            const double inversePivot = 1.0 / divisor;
+            for (auto& entry : augmented[column])
+                entry *= inversePivot;
+
+            for (int row = 0; row < order; ++row)
+            {
+                if (row == column)
+                    continue;
+                const double factor = augmented[row][column];
+                for (int entry = 0; entry < order * 2; ++entry)
+                    augmented[row][entry] -= factor * augmented[column][entry];
+            }
+        }
+
+        // 同じ行操作を受けた右側が逆行列になる
+        Matrix4x4 result;
+        for (int row = 0; row < order; ++row)
+        {
+            for (int column = 0; column < order; ++column)
+            {
+                const double value = augmented[row][order + column];
+                assert(std::abs(value) <= std::numeric_limits<float>::max());
+                result.m[row][column] = static_cast<float>(value);
+            }
+        }
+        return result;
     }
 };
 

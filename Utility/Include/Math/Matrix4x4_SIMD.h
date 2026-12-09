@@ -3,6 +3,7 @@
 #include <cassert>
 #include <cmath>
 #include <cstddef>
+#include <utility>
 
 #include <immintrin.h>
 
@@ -468,6 +469,84 @@ public:
         result.m_rows[1].value = _mm_div_ps(value.m_rows[1].value, divisor);
         result.m_rows[2].value = _mm_div_ps(value.m_rows[2].value, divisor);
         result.m_rows[3].value = _mm_div_ps(value.m_rows[3].value, divisor);
+    }
+
+    /// @brief 透視投影を含む4x4行列の逆行列を返す
+    /// @pre value は有限かつ可逆で、逆行列の成分が float の範囲に収まる
+    static Matrix4x4_SIMD Inverse(const Matrix4x4_SIMD& value)
+    {
+        Matrix4x4_SIMD result;
+        Inverse(value, result);
+        return result;
+    }
+
+    /// @brief 逆行列を出力先へ格納する
+    /// @pre value は有限かつ可逆で、逆行列の成分が float の範囲に収まる
+    /// @note result は value と同じ行列でもよい
+    static void Inverse(const Matrix4x4_SIMD& value, Matrix4x4_SIMD& result)
+    {
+        // 入力と単位行列を横に並べ、1 行を double 2 成分のレジスタ 4 本で保持する
+        constexpr std::size_t order = 4;
+        constexpr std::size_t pairCount = 4;
+        __m128d augmented[order][pairCount];
+        for (std::size_t row = 0; row < order; ++row)
+        {
+            const __m128 input = value.m_rows[row].value;
+            augmented[row][0] = _mm_cvtps_pd(input);
+            augmented[row][1] = _mm_cvtps_pd(_mm_movehl_ps(input, input));
+            augmented[row][2] = _mm_setr_pd(row == 0 ? 1.0 : 0.0, row == 1 ? 1.0 : 0.0);
+            augmented[row][3] = _mm_setr_pd(row == 2 ? 1.0 : 0.0, row == 3 ? 1.0 : 0.0);
+        }
+
+        // ピボットの比較と消去係数の取得に使う成分だけを取り出す
+        const auto read = [&augmented](std::size_t row, std::size_t column)
+        {
+            const __m128d pair = augmented[row][column / 2];
+            return _mm_cvtsd_f64(column % 2 == 0 ? pair : _mm_unpackhi_pd(pair, pair));
+        };
+
+        // 絶対値が最大のピボットで正規化し、残りの行を 2 成分ずつ消去する
+        for (std::size_t column = 0; column < order; ++column)
+        {
+            std::size_t pivot = column;
+            double divisor = read(pivot, column);
+            for (std::size_t row = column + 1; row < order; ++row)
+            {
+                const double candidate = read(row, column);
+                if (std::abs(candidate) > std::abs(divisor))
+                {
+                    pivot = row;
+                    divisor = candidate;
+                }
+            }
+            if (pivot != column)
+                std::swap(augmented[column], augmented[pivot]);
+
+            assert(std::isfinite(divisor) && divisor != 0.0);
+            const __m128d inversePivot = _mm_set1_pd(1.0 / divisor);
+            auto& pivotRow = augmented[column];
+            for (auto& pair : pivotRow)
+                pair = _mm_mul_pd(pair, inversePivot);
+
+            for (std::size_t row = 0; row < order; ++row)
+            {
+                if (row == column)
+                    continue;
+                const __m128d factor = _mm_set1_pd(read(row, column));
+                for (std::size_t pair = 0; pair < pairCount; ++pair)
+                    augmented[row][pair] = _mm_sub_pd(augmented[row][pair], _mm_mul_pd(factor, pivotRow[pair]));
+            }
+        }
+
+        // 入力を読み終えた後で、右半分の逆行列を float の 4 成分へ戻す
+        for (std::size_t row = 0; row < order; ++row)
+        {
+            const __m128 low = _mm_cvtpd_ps(augmented[row][2]);
+            const __m128 high = _mm_cvtpd_ps(augmented[row][3]);
+            result.m_rows[row].value = _mm_movelh_ps(low, high);
+            for (const float entry : result.m_rows[row].lanes)
+                assert(std::isfinite(entry));
+        }
     }
 };
 
