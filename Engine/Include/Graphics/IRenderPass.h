@@ -67,17 +67,13 @@ namespace Hestia
 
         /// @brief パスに渡された描画対象を処理し、比較に使うキーを生成する
         virtual void Build(std::span<DrawCommand> commands, std::span<const RenderItem> items,
-            std::span<const UIRenderItem> uiSubmissions) = 0;
+            std::span<const RenderObjectData> objects) = 0;
 
         /// @brief Build結果の順序とバッチ範囲を確定する
         virtual void Sort(std::span<DrawCommand> commands, std::span<const RenderItem> items) = 0;
 
         /// @brief Context の共有描画データと確定済みバッチから CommandList へ記録する
-        virtual void Record(std::span<const DrawCommand> commands, std::span<const UIRenderItem> uiSubmissions,
-            const RenderPassRecordContext& context) = 0;
-
-        /// @brief フレームの記録が済んだ提出と借用参照を解放する
-        virtual void ClearFrame() = 0;
+        virtual void Record(std::span<const DrawCommand> commands, const RenderPassRecordContext& context) = 0;
     };
 }
 

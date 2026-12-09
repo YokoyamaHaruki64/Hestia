@@ -4,14 +4,14 @@
 
 ECS の `PreRender` は Transform、Camera、MeshRenderer の順に実行する。Transform が World 行列を確定し、Camera がゲーム描画の視点を設定し、MeshRenderer が `RenderData` を提出する。Graphics はフレームの提出列と、描画するビューのカメラ定数を Backend に渡す。
 
-`Submit` は World 行列、インスタンス色、Mesh 参照、Material Slot 配列を提出として保持する。Material Slot の参照先は提出時にコピーして確定する。Material や Mesh の実体は AssetSystem から借用し、記録が終わるまで有効とする。
+`Submit` は World 行列、インスタンス色、Mesh 参照、Material Slot 配列、Renderer 種類と型消去 context を提出として保持する。Material Slot 配列は提出時にコピーする。UI context は Submit 内でフレーム領域へコピーし、描画記録が終わるまで保持する。Material や Mesh の実体は AssetSystem から借用し、記録が終わるまで有効とする。
 
-`PreRender` の後、`DX12Backend` が提出を一度だけ解決する。GPU Mesh を引き、SubMesh の Slot に対応する Material と MaterialShader を取得する。空または範囲外の Slot は代替 Material へつなぐ。Shader が持つ Pass の `RenderType` に従って、対応する描画パスの Command 列に振り分ける。
+`PreRender` の後、`DX12Backend` が提出を一度だけ解決する。GPU Mesh を引き、SubMesh の Slot に対応する Material と MaterialShader を取得する。空または範囲外の Slot は代替 Material へつなぐ。Mesh Renderer は Shader Pass の `RenderType` に従い、UI Renderer は Shader の全 Pass を UI 描画パスへ振り分ける。
 
 | 型 | 1 件の単位 | 保持するデータ |
 | --- | --- | --- |
-| `RenderData` | Renderer からの提出 | World 行列、インスタンス色、Mesh 参照、Material Slot 配列 |
-| `RenderObjectData` | 描画対象の Renderer | World 行列、インスタンス色 |
+| `RenderData` | Renderer からの提出 | World 行列、インスタンス色、Mesh 参照、Material Slot 配列、Renderer 種類、型消去 context |
+| `RenderObjectData` | 描画対象の Renderer | World 行列、インスタンス色、Renderer 種類、context |
 | `RenderItem` | 解決済み SubMesh | GPU Mesh、SubMesh 番号、Material、MaterialShader、`RenderObjectData` の添字 |
 | `DrawCommand` | `RenderItem` と Shader Pass の組 | `RenderItem` の添字、`MaterialShaderPass` への非所有ポインタ、Sort Key |
 | `DrawBatch` | ソート済みの 1 Draw 分 | Command 列上の開始位置と件数 |
@@ -65,10 +65,9 @@ class IRenderPass
 public:
     virtual ~IRenderPass() = default;
     virtual void Build(std::span<DrawCommand> commands, std::span<const RenderItem> items,
-        std::span<const UIRenderItem> uiSubmissions) = 0;
+        std::span<const RenderObjectData> objects) = 0;
     virtual void Sort(std::span<DrawCommand> commands, std::span<const RenderItem> items) = 0;
-    virtual void Record(std::span<const DrawCommand> commands, std::span<const UIRenderItem> uiSubmissions,
-        const RenderPassRecordContext& context) = 0;
+    virtual void Record(std::span<const DrawCommand> commands, const RenderPassRecordContext& context) = 0;
     virtual void ClearFrame() = 0;
 };
 ```
@@ -77,13 +76,13 @@ public:
 
 | 段階 | 入力と成果物 |
 | --- | --- |
-| Build | パスに振り分け済みの `DrawCommand` 列を処理し、描画順に使う Sort Key を生成する。UI Pass はこの段階で UI の提出を解決する |
+| Build | パスに振り分け済みの `DrawCommand` 列を処理し、描画順に使う Sort Key を生成する。UI Pass は Renderer の context から Priority を読む |
 | Sort | Passの規則でコマンド列を並べ替え、同じDrawで記録できる範囲を `DrawBatch` として確定する |
 | Record | 確定した範囲を読み、PSO、定数、Descriptor、必要なインスタンスデータを設定し、CommandListへ記録する |
 
 **所有・参照**
 
-`DX12Backend` がフレーム内で共有する `RenderObjectData` と `RenderItem` の配列、Pass の実体、および Pass ごとの Command 列を所有する。Pass と Command 列を同じ添字で対応させ、`ResolveSubmissions` で振り分ける。`Build` と `Sort` は対象の Command 列を更新し、`Record` はソート済みの列を読み取る。バッチなど各 Pass が生成する作業データは Pass が所有する。ShadowCaster は Command の振り分け先を持ち、Pass の実体を登録した段階で実行する。
+`DX12Backend` がフレーム内で共有する `RenderObjectData` と `RenderItem` の配列、Pass の実体、および Pass ごとの Command 列を所有する。Pass と Command 列を同じ添字で対応させ、`ResolveSubmissions` で振り分ける。`Build` と `Sort` は対象の Command 列を更新し、`Record` はソート済みの列を読み取る。バッチなど各 Pass が生成する作業データは Pass が所有する。UI Renderer の型消去 context は GraphicsSystem が提出時にコピーし、全ビューの Record が終わるまで保持する。ShadowCaster は Command の振り分け先を持ち、Pass の実体を登録した段階で実行する。
 
 全ビューの記録が終わったら配列をクリアし、確保済みの容量を再利用する。CPU Asset は AssetSystem、GPU 資源は Backend 内の所有者が保持する。Record が転送した GPU データはフレームの Fence 完了まで保持する。
 
@@ -93,7 +92,7 @@ public:
 ---
 **役割**
 
-`DrawCommand` は Backend の解決段階で追加する。1 つの `RenderItem` を複数の Shader Pass が使う場合は、各 Command が同じ添字を持つ。World 行列や色は `RenderItem` から `RenderObjectData` を参照して取得する。Mesh の提出を使わない Pass も自身の `Record` を実行できる。
+`DrawCommand` は Backend の解決段階で追加する。1 つの `RenderItem` を複数の Shader Pass が使う場合は、各 Command が同じ添字を持つ。World 行列、色、Renderer 種類と context は `RenderItem` から `RenderObjectData` を参照して取得する。
 
 `DrawBatch` はソート済みのコマンド列に対する開始位置と件数を持つ。通常描画も件数1の範囲とし、Forward のインスタンシングでは、Sort Key が等しい連続した Command について、Material、Mesh、SubMesh、Shader Pass の一致を確認してバッチ化する。Record はバッチ先頭の `RenderItem` から描画状態を取得する。
 

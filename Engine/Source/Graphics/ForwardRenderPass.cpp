@@ -34,14 +34,8 @@ namespace
     static_assert(static_cast<unsigned int>(RenderQueue::Max) < (1u << 13));
 }
 
-void ForwardRenderPass::ClearFrame()
-{
-    m_batches.clear();
-    m_firstTransparentBatch = 0;
-}
-
 void ForwardRenderPass::Build(std::span<DrawCommand> commands, std::span<const RenderItem> items,
-    std::span<const UIRenderItem>)
+    std::span<const RenderObjectData>)
 {
     for (std::size_t index = 0; index < commands.size(); ++index)
     {
@@ -110,8 +104,7 @@ void ForwardRenderPass::Sort(std::span<DrawCommand> commands, std::span<const Re
     }
 }
 
-void ForwardRenderPass::Record(std::span<const DrawCommand> commands, std::span<const UIRenderItem>,
-    const RenderPassRecordContext& context)
+void ForwardRenderPass::Record(std::span<const DrawCommand> commands, const RenderPassRecordContext& context)
 {
     // 不透明物で空を遮り、透明物は空を含む Color に重ねる
     const std::span<const DrawBatch> batches = m_batches;

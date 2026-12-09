@@ -16,6 +16,7 @@
 #include "Graphics/DX12Object.h"
 #include "Graphics/Camera.h"
 #include <cstddef>
+#include <deque>
 #include <memory>
 #include "Utility/Include/WindowsHeaders.h"
 #include "Utility/Include/Math/Vector2.h"
@@ -31,13 +32,11 @@ namespace Hestia
     public:
 
         /// @brief 一件の描画要求を次の Render へ提出する
+        /// @pre rendererKind が UI の場合は context が UIRenderContext を指す
+        /// @note UI context は提出時にコピーし、描画記録が完了するまで保持する
         /// @note GPU Mesh が未登録の提出は描画時にスキップする
         /// @return 受付成功: true / 未初期化・容量超過・Mesh が null: false
         static bool Submit(RenderData renderData);
-
-        /// @brief UI描画要求を次のRenderへ提出する
-        /// @return 受付成功: true / 未初期化または容量超過: false
-        static bool SubmitUI(UIRenderItem item);
 
         /// @brief ゲーム描画のカメラ定数と次の Render の背景モードをまとめて設定する
         /// @note カメラ定数は次の設定まで保持し、背景モードは Render ごとに ClearColor へ戻す
@@ -93,7 +92,7 @@ namespace Hestia
         inline static GraphicsSystem* s_instance = nullptr;
 
         std::vector<RenderData> m_renderQueue;
-        std::vector<UIRenderItem> m_uiRenderQueue;
+        std::deque<UIRenderContext> m_rendererContexts;
         CameraConstants m_gameCamera;
         CameraClearMode m_cameraClearMode = CameraClearMode::ClearColor;
         Vector2 m_screenSize;

@@ -225,6 +225,14 @@ namespace Hestia
     void UIImageProcess::Run(std::size_t count, const Entity* entities,
         const UITransform* transforms, const TransformCache* caches, const UIImage* images)
     {
+        if (count == 0)
+            return;
+
+        const auto* quad = AssetSystem::Get(AssetSystem::Load<Mesh>("quad"));
+        if (!quad)
+            return;
+        AssetHandle<Material> defaultMaterialHandle;
+
         for (std::size_t index = 0; index < count; ++index)
         {
             const auto& transform = transforms[index];
@@ -237,17 +245,26 @@ namespace Hestia
             if (canvasEntity == nullptr || !canvasEntity->IsActive() || canvas == nullptr || canvas->m_canvasScale <= 0.0f)
                 continue;
 
-            // 単位矩形をSizeの矩形へ広げ、描画側にECSの借用ポインタを渡さない
+            // 共用 Quad Mesh の中心原点と Y 向きを UITransform の左上原点へ合わせる
             const Vector2 size = entities[index].GetHandle() == transform.m_canvas ? canvas->m_canvasSize : transform.m_size;
-            auto drawWorld = Matrix4x4_SIMD::Scaling(size.x, size.y, 1.0f);
+            auto drawWorld = Matrix4x4_SIMD::Translation(0.5f, -0.5f, 0.0f);
+            drawWorld *= Matrix4x4_SIMD::Scaling(size.x, -size.y, 1.0f);
             drawWorld *= caches[index].m_worldMatrix;
-            GraphicsSystem::SubmitUI({
+            if (!image.m_material.IsValid() && !defaultMaterialHandle.IsValid())
+                defaultMaterialHandle = AssetSystem::Load<Material>("Materials/UI/UIStandard.material");
+            const auto* material = AssetSystem::Get(
+                image.m_material.IsValid() ? image.m_material : defaultMaterialHandle);
+            if (!material || !material->GetShader())
+                continue;
+
+            UIRenderContext context{ canvas->m_projection, image.m_mainImage, image.m_priority };
+            GraphicsSystem::Submit({
                 .worldMatrix = drawWorld,
-                .projection = canvas->m_projection,
-                .mainImage = image.m_mainImage,
-                .material = image.m_material,
-                .color = image.m_color,
-                .priority = image.m_priority,
+                .mesh = quad,
+                .materials = { material },
+                .instanceColor = image.m_color,
+                .rendererKind = RendererKind::UI,
+                .context = &context,
             });
         }
     }

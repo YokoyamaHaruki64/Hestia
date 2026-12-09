@@ -22,14 +22,10 @@ namespace Hestia
     class ForwardRenderPass final : public IRenderPass
     {
     public:
-        /// @brief バッチ範囲を破棄し、次のフレームに容量を再利用する
-        void ClearFrame() override;
-
         void Build(std::span<DrawCommand> commands, std::span<const RenderItem> items,
-            std::span<const UIRenderItem> uiSubmissions) override;
+            std::span<const RenderObjectData> objects) override;
         void Sort(std::span<DrawCommand> commands, std::span<const RenderItem> items) override;
-        void Record(std::span<const DrawCommand> commands, std::span<const UIRenderItem> uiSubmissions,
-            const RenderPassRecordContext& context) override;
+        void Record(std::span<const DrawCommand> commands, const RenderPassRecordContext& context) override;
 
     private:
         struct InstanceData

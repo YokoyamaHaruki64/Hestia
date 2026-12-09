@@ -34,6 +34,7 @@ namespace Hestia
                 .mesh = renderer.m_mesh,
                 .materials = renderer.m_materials,
                 .instanceColor = renderer.m_instanceColor,
+                .rendererKind = RendererKind::Mesh,
             });
         }
     }

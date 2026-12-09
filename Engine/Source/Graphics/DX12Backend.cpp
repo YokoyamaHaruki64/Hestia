@@ -66,10 +66,8 @@ bool DX12Backend::Initialize(HWND hWnd, int width, int height, [[maybe_unused]] 
         !m_frames.CreateConstants(m_device.GetDevice()))
         return false;
 
-    // 記録順にPassを登録し、UIが参照する共用矩形を用意する
+    // 記録順に描画Passを登録する
     auto uiPass = std::make_unique<UIRenderPass>();
-    if (!uiPass->Initialize(m_device.GetDevice()))
-        return false;
 
     // ShadowCaster は描画パスの実装に先行して Command の振り分け先を用意する
     m_passes.resize(PassIndex::Count);
@@ -117,7 +115,6 @@ void DX12Backend::Finalize()
     m_views.clear();
     m_renderItems.clear();
     m_renderObjects.clear();
-    m_uiSubmissions.clear();
     m_resources.Finalize();
     m_frames.Finalize();
     m_presentation.Finalize();
@@ -161,10 +158,10 @@ bool DX12Backend::ResizeScreen(int width, int height)
     return true;
 }
 
-bool DX12Backend::BeginDraw(std::vector<RenderData>& renderData, std::vector<UIRenderItem>& uiRenderData,
+bool DX12Backend::BeginDraw(std::vector<RenderData>& renderData,
     const CameraConstants& gameCamera, CameraClearMode clearMode)
 {
-    if (!m_IsInitialized || renderData.size() > MAX_DRAW_COUNT || uiRenderData.size() > MAX_DRAW_COUNT)
+    if (!m_IsInitialized || renderData.size() > MAX_DRAW_COUNT)
         return false;
 
     // メインの Present を先に判定し、このフレームの描画ビューを集める
@@ -249,10 +246,6 @@ bool DX12Backend::BeginDraw(std::vector<RenderData>& renderData, std::vector<UIR
         ResolveSubmissions(renderData);
     }
     renderData.clear();
-    if (std::ranges::any_of(m_views, [](const FrameView& view) { return view.m_view == DX12View::Game; }))
-        m_uiSubmissions.swap(uiRenderData);
-    else
-        uiRenderData.clear();
     return true;
 }
 
@@ -292,32 +285,34 @@ void DX12Backend::ResolveSubmissions(std::span<const RenderData> submissions)
             std::optional<std::size_t> itemIndex;
             for (const auto& pass : shader->GetPasses())
             {
-                // Shader の RenderType に対応する列を決めてから共有 Item を登録する
-                PassIndex destination;
-                switch (pass.m_info.m_renderType)
+                // UI 提出は Renderer の種類を使い、それ以外は Shader の RenderType を使う
+                std::optional<PassIndex> destination;
+                if (data.rendererKind == RendererKind::UI)
+                    destination = PassIndex::UI;
+                else
                 {
-                case RenderType::ShadowCaster:
-                    destination = PassIndex::ShadowCaster;
-                    break;
-                case RenderType::Forward:
-                    destination = PassIndex::Forward;
-                    break;
-                default:
-                    continue;
+                    switch (pass.m_info.m_renderType)
+                    {
+                    case RenderType::ShadowCaster: destination = PassIndex::ShadowCaster; break;
+                    case RenderType::Forward: destination = PassIndex::Forward; break;
+                    case RenderType::GBuffer: break;
+                    }
                 }
+                if (!destination)
+                    continue;
 
                 if (!itemIndex)
                 {
                     itemIndex = m_renderItems.size();
                     m_renderItems.push_back({ mesh, material, shader, subMeshIndex, objectIndex });
                 }
-                m_passCommands[destination].push_back({ *itemIndex, &pass });
+                m_passCommands[*destination].push_back({ *itemIndex, &pass });
             }
         }
 
         // 描画する SubMesh がある Renderer の定数だけをフレームに残す
         if (m_renderItems.size() != firstItem)
-            m_renderObjects.push_back({ data.worldMatrix, data.instanceColor });
+            m_renderObjects.push_back({ data.worldMatrix, data.instanceColor, data.rendererKind, data.context });
     }
 }
 
@@ -334,7 +329,7 @@ void DX12Backend::Draw()
         if (!pass)
             continue;
         auto& commands = m_passCommands[index];
-        pass->Build(commands, m_renderItems, m_uiSubmissions);
+        pass->Build(commands, m_renderItems, m_renderObjects);
         pass->Sort(commands, m_renderItems);
     }
 
@@ -353,20 +348,15 @@ void DX12Backend::RecordView(const FrameView& view)
         view.m_view, view.m_camera, view.m_clearMode, m_renderObjects, m_renderItems };
     for (std::size_t index = 0; index < m_passes.size(); ++index)
         if (const auto& pass = m_passes[index])
-            pass->Record(m_passCommands[index], m_uiSubmissions, context);
+            pass->Record(m_passCommands[index], context);
 }
 
 void DX12Backend::EndDraw()
 {
-    // CPU側の記録が終わったので、フレームの送信結果にかかわらず借用参照を解除する
-    for (const auto& pass : m_passes)
-        if (pass)
-            pass->ClearFrame();
     for (auto& commands : m_passCommands)
         commands.clear();
     m_renderItems.clear();
     m_renderObjects.clear();
-    m_uiSubmissions.clear();
 
 #if HESTIA_EDITOR
     // このフレームに描画したビューの Color だけを Editor に渡す

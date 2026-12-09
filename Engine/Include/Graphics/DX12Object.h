@@ -83,6 +83,13 @@ namespace Hestia
         std::vector<SubMesh> m_subMeshes;
     };
 
+    enum class RendererKind : std::uint8_t
+    {
+        None,
+        Mesh,
+        UI
+    };
+
     /// @brief 1オブジェクト分の描画提出
     /// @note Mesh と Material は非所有参照。提出の消費まで参照先を維持する
     struct RenderData
@@ -94,6 +101,16 @@ namespace Hestia
         /// @note 範囲外または空の Slot は描画前に代替 Material へ解決する
         std::vector<const Material*> materials;
         Vector4 instanceColor{ 1.0f, 1.0f, 1.0f, 1.0f };
+        RendererKind rendererKind = RendererKind::None;
+        /// @brief Renderer 固有データ。UI の場合は UIRenderContext を指す
+        void* context = nullptr;
+    };
+
+    struct UIRenderContext
+    {
+        Matrix4x4_SIMD projection = Matrix4x4_SIMD::Identity();
+        AssetHandle<Texture> mainImage;
+        std::int32_t priority = 0;
     };
 
     /// @brief 描画対象の Renderer ごとにフレーム内で共有する値
@@ -101,6 +118,8 @@ namespace Hestia
     {
         Matrix4x4_SIMD m_worldMatrix;
         Vector4 m_instanceColor;
+        RendererKind m_rendererKind;
+        void* m_context;
     };
 
     /// @brief 各 Pass が共有する解決済みの SubMesh
@@ -114,16 +133,6 @@ namespace Hestia
         std::size_t m_objectIndex;
     };
 
-    /// @brief 1件のスクリーンスペースUI描画要求
-    struct UIRenderItem
-    {
-        Matrix4x4_SIMD worldMatrix = Matrix4x4_SIMD::Identity();
-        Matrix4x4_SIMD projection = Matrix4x4_SIMD::Identity();
-        AssetHandle<Texture> mainImage;
-        AssetHandle<Material> material;
-        Vector4 color{ 1.0f, 1.0f, 1.0f, 1.0f };
-        int priority = 0;
-    };
 }
 
 #endif // _DX12_OBJECT_H_

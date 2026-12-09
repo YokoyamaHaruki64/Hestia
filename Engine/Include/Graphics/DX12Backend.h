@@ -68,7 +68,6 @@ namespace Hestia
         std::vector<FrameView> m_views;
         std::vector<RenderObjectData> m_renderObjects;
         std::vector<RenderItem> m_renderItems;
-        std::vector<UIRenderItem> m_uiSubmissions;
 
     public:
         static constexpr size_t MAX_DRAW_COUNT = 1000000;
@@ -85,8 +84,8 @@ namespace Hestia
         bool ResizeScreen(int width, int height);
 
         /// @brief 描画先の表示状態とカメラ定数を確定してフレームの記録を開始する
-        bool BeginDraw(std::vector<RenderData>& renderData, std::vector<UIRenderItem>& uiRenderData,
-            const CameraConstants& gameCamera, CameraClearMode clearMode = CameraClearMode::ClearColor);
+        bool BeginDraw(std::vector<RenderData>& renderData, const CameraConstants& gameCamera,
+            CameraClearMode clearMode = CameraClearMode::ClearColor);
 
         void Draw();
         void EndDraw();

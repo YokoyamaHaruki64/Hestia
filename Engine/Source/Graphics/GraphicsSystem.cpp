@@ -69,7 +69,7 @@ namespace Hestia
         }
 
         m_renderQueue.clear();
-        m_uiRenderQueue.clear();
+        m_rendererContexts.clear();
         if (s_instance == this)
             s_instance = nullptr;
     }
@@ -81,17 +81,15 @@ namespace Hestia
             renderData.mesh == nullptr)
             return false;
 
+        // 型消去された Renderer Context は、提出が消費されるまでコピーして保持する
+        if (renderData.rendererKind == RendererKind::UI)
+        {
+            auto& context = s_instance->m_rendererContexts.emplace_back(
+                *static_cast<UIRenderContext*>(renderData.context));
+            renderData.context = &context;
+        }
+
         s_instance->m_renderQueue.push_back(std::move(renderData));
-        return true;
-    }
-
-    bool GraphicsSystem::SubmitUI(UIRenderItem item)
-    {
-        if (!s_instance || !s_instance->m_DX12Backend ||
-            s_instance->m_uiRenderQueue.size() >= DX12Backend::MAX_DRAW_COUNT)
-            return false;
-
-        s_instance->m_uiRenderQueue.push_back(std::move(item));
         return true;
     }
 
@@ -165,16 +163,17 @@ namespace Hestia
         // Camera の提出がない次フレームでは、最後の視点からクリア色で描く
         const auto clearMode = std::exchange(m_cameraClearMode, CameraClearMode::ClearColor);
         m_DX12Backend->Update();
-        if (!m_DX12Backend->BeginDraw(m_renderQueue, m_uiRenderQueue, camera, clearMode))
+        if (!m_DX12Backend->BeginDraw(m_renderQueue, camera, clearMode))
         {
             // 最小化などで描画を見送ったフレームの提出を持ち越さない
             m_renderQueue.clear();
-            m_uiRenderQueue.clear();
+            m_rendererContexts.clear();
             return;
         }
 
         // 確定した描画を記録して送信する
         m_DX12Backend->Draw();
         m_DX12Backend->EndDraw();
+        m_rendererContexts.clear();
     }
 }
