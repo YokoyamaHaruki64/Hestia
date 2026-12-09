@@ -1,7 +1,7 @@
 MaterialShader "Hestia/Unlit_Inst"
 {
     RenderType = Forward;
-    RenderPhase = Opaque;
+    RenderQueue = Geometry;
     Cull = None;
 
     [InstancedStruct]

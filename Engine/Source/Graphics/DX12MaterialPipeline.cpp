@@ -20,23 +20,14 @@
 namespace Hestia
 {
     ID3D12PipelineState* DX12Pipelines::GetMaterialPipeline(
-        ID3D12Device* device, const MaterialShader& shader, std::size_t passIndex, bool ui)
+        ID3D12Device* device, const MaterialShaderPass& pass)
     {
-        // 登録済み Shader の Forward Pass に対応するキャッシュを検索
-        const auto handle = shader.GetHandle();
-        const auto passes = shader.GetPasses();
-        if (!device || !m_RootSignature || !handle.IsValid() || passIndex >= passes.size())
+        // 現行の描画ターゲットに対応する Forward Pass の PSO を検索
+        if (!device || !m_RootSignature || pass.m_info.m_renderType != RenderType::Forward)
             return nullptr;
 
-        const auto& pass = passes[passIndex];
-        if (pass.m_info.m_renderType != RenderType::Forward)
-            return nullptr;
-
-        const uint64_t cacheKey = (static_cast<uint64_t>(handle.m_generation) << 32) | handle.m_index;
-        const auto cached = m_materialPipelines.find(cacheKey);
-        const std::size_t cacheIndex = passIndex + (ui ? passes.size() : 0);
-        if (cached != m_materialPipelines.end() && cached->second.size() > cacheIndex && cached->second[cacheIndex])
-            return cached->second[cacheIndex].Get();
+        if (const auto cached = m_materialPipelines.find(&pass); cached != m_materialPipelines.end())
+            return cached->second.Get();
 
         const auto& pipeline = pass.m_pipeline;
         if (pipeline.m_vertexShader.empty() || pipeline.m_pixelShader.empty())
@@ -116,32 +107,22 @@ namespace Hestia
             case CompareFunc::Always:       desc.DepthStencilState.DepthFunc = D3D12_COMPARISON_FUNC_ALWAYS; break;
             }
         }
-        if (ui)
-        {
-            // UI は Priority の描画順で重ねるため深度比較と書き込みを行わない
-            desc.DepthStencilState.DepthEnable = FALSE;
-            desc.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ZERO;
-        }
-
         // IA の描画命令が使用する PrimitiveTopology の種別を設定
-        switch (ui ? PrimitiveTopologyType::Triangle : pipeline.m_topology)
+        switch (pipeline.m_topology)
         {
         case PrimitiveTopologyType::Triangle: desc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE; break;
         case PrimitiveTopologyType::Line:     desc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_LINE; break;
         case PrimitiveTopologyType::Point:    desc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_POINT; break;
         }
 
-        // 生成が成功した PSO を Shader の Pass 番号に対応付ける
+        // 生成が成功した PSO を Shader Pass に対応付ける
         ComPtr<ID3D12PipelineState> state;
         const HRESULT result = device->CreateGraphicsPipelineState(&desc, IID_PPV_ARGS(state.GetAddressOf()));
         if (FAILED(result))
         {
-            Logger::Error("Failed to create MaterialShader pipeline state for " + std::string(shader.GetName()) +
-                " pass " + std::to_string(passIndex));
+            Logger::Error("Failed to create MaterialShader pipeline state for pass " + pass.m_info.m_name);
             return nullptr;
         }
-        auto& states = m_materialPipelines.try_emplace(cacheKey, passes.size() * 2).first->second;
-        states[cacheIndex] = std::move(state);
-        return states[cacheIndex].Get();
+        return m_materialPipelines.try_emplace(&pass, std::move(state)).first->second.Get();
     }
 }

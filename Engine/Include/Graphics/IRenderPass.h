@@ -17,7 +17,7 @@
 #include "Graphics/Camera.h"
 
 #include <span>
-#include <tuple>
+#include <cstdint>
 
 namespace Hestia
 {
@@ -25,14 +25,15 @@ namespace Hestia
     class DX12Resources;
     class DX12Descriptors;
     class DX12Pipelines;
+    struct MaterialShaderPass;
 
-    using SortKey = std::tuple<std::uintptr_t, std::size_t, std::uintptr_t, std::uintptr_t, std::size_t>;
+    using SortKey = std::uint64_t;
 
     /// @brief 描画パスへ振り分けた RenderItem と Shader Pass の組
     struct DrawCommand
     {
         std::size_t m_renderItemIndex;
-        std::size_t m_shaderPassIndex;
+        const MaterialShaderPass* m_shaderPass; // AssetSystem が所有する Pass を記録完了まで借用
         SortKey m_sortKey{};
     };
 
@@ -65,13 +66,14 @@ namespace Hestia
         virtual ~IRenderPass() = default;
 
         /// @brief パスに渡された描画対象を処理し、比較に使うキーを生成する
-        virtual void Build(std::span<const RenderItem> items, std::span<const UIRenderItem> uiSubmissions) = 0;
+        virtual void Build(std::span<DrawCommand> commands, std::span<const RenderItem> items,
+            std::span<const UIRenderItem> uiSubmissions) = 0;
 
         /// @brief Build結果の順序とバッチ範囲を確定する
-        virtual void Sort(std::span<const RenderItem> items) = 0;
+        virtual void Sort(std::span<DrawCommand> commands, std::span<const RenderItem> items) = 0;
 
         /// @brief Context の共有描画データと確定済みバッチから CommandList へ記録する
-        virtual void Record(std::span<const UIRenderItem> uiSubmissions,
+        virtual void Record(std::span<const DrawCommand> commands, std::span<const UIRenderItem> uiSubmissions,
             const RenderPassRecordContext& context) = 0;
 
         /// @brief フレームの記録が済んだ提出と借用参照を解放する

@@ -23,9 +23,10 @@ namespace Hestia
         /// @brief 全UI画像で共用する単位矩形を生成
         bool Initialize(ID3D12Device* device);
 
-        void Build(std::span<const RenderItem> items, std::span<const UIRenderItem> uiSubmissions) override;
-        void Sort(std::span<const RenderItem> items) override;
-        void Record(std::span<const UIRenderItem> uiSubmissions,
+        void Build(std::span<DrawCommand> commands, std::span<const RenderItem> items,
+            std::span<const UIRenderItem> uiSubmissions) override;
+        void Sort(std::span<DrawCommand> commands, std::span<const RenderItem> items) override;
+        void Record(std::span<const DrawCommand> commands, std::span<const UIRenderItem> uiSubmissions,
             const RenderPassRecordContext& context) override;
         void ClearFrame() override;
 

@@ -10,7 +10,6 @@
 | Input の拡張 | ゲームパッドと操作割り当ての公開範囲を決める。キーボードとマウスは [InputSystem の設計](Design/InputSystem.md) に定める |
 | Asset の拡張 | Game からの Material 作成・Property 操作、個別アンロード時の Handle と CPU／GPU 資源の寿命を決める |
 | 描画の拡張 | RenderGraph、描画スレッド、Record の分割を機能要件と計測結果から決める。初期 Pass は [RenderPass](Design/RenderPass.md) に定める |
-| `RenderQueue` | Shader の `RenderQueue = Geometry` のような名前付き値と `RenderQueue = 2500` のような整数値を読み込み時に整数へ解決し、`SortKey` の先頭に置く案を検討する。不透明・透明の値域、同じ値の並べ方、既存の `RenderPhase` との関係は導入時に決める。 [MaterialShader](Design/MaterialShader.md) ・ [RenderPass](Design/RenderPass.md) |
 | Transform の並列化 | 更新起点、親子間の順序、書き込みと描画参照の同期点を決める。現行設計は [Transform](Design/Transform.md) に定める |
 | ProjectSettings | [Sceneの起動設定](Design/SceneSystem.md#起動scene)を移す段階で、設定ファイルの形式と読み込む境界を決める |
 | Script の増分ビルド | `GameSetup.generated.cpp` が全 Script の生成ヘッダーを取り込むため、1つのヘッダーを変更するたびに全 Script のヘッダーを再解析する。Script 数が増えた段階で増分ビルド時間を計測し、型登録コードの分割が必要か判断する。[Script 登録の設計](Design/GameRuntime/CppScript.md#生成物とscript登録) |

@@ -30,14 +30,19 @@ namespace Hestia
     enum class RenderType
     {
         GBuffer,
-        Forward
+        Forward,
+        ShadowCaster
     };
 
-    enum class RenderPhase
+    enum class RenderQueue : std::uint16_t
     {
-        Opaque,
-        Masked,
-        Transparent
+        Background = 1000,
+        Geometry = 2000,
+        AlphaTest = 2450,
+        GeometryLast = 2500,
+        Transparent = 3000,
+        Overlay = 4000,
+        Max = 5000
     };
 
     enum class FillMode
@@ -107,7 +112,7 @@ namespace Hestia
     {
         std::string m_name;
         RenderType m_renderType = RenderType::GBuffer;
-        RenderPhase m_renderPhase = RenderPhase::Opaque;
+        std::uint16_t m_renderQueue = static_cast<std::uint16_t>(RenderQueue::Geometry);
         uint8_t m_shadingModelID = 0;
     };
 

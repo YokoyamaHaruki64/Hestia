@@ -30,11 +30,18 @@
 namespace Hestia
 {
     class Editor;
-    class ForwardRenderPass;
 
     /// @brief GraphicsSystem からの要求を受け、各機能クラスの初期化順と連携を管理する。
     class DX12Backend
     {
+        enum PassIndex : std::size_t
+        {
+            ShadowCaster,
+            Forward,
+            UI,
+            Count
+        };
+
         struct FrameView
         {
             DX12View m_view;
@@ -57,7 +64,7 @@ namespace Hestia
         Editor* m_editor = nullptr; // Engine が所有する Editor を初期化成功から終了まで借用する
 #endif
         std::vector<std::unique_ptr<IRenderPass>> m_passes;
-        ForwardRenderPass* m_forwardPass = nullptr; // m_passes が所有する Forward の振り分け先
+        std::vector<std::vector<DrawCommand>> m_passCommands; // m_passes と同じ添字で対応
         std::vector<FrameView> m_views;
         std::vector<RenderObjectData> m_renderObjects;
         std::vector<RenderItem> m_renderItems;

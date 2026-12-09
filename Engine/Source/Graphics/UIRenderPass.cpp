@@ -81,7 +81,8 @@ namespace Hestia
         return true;
     }
 
-    void UIRenderPass::Build(std::span<const RenderItem>, std::span<const UIRenderItem> uiSubmissions)
+    void UIRenderPass::Build(std::span<DrawCommand>, std::span<const RenderItem>,
+        std::span<const UIRenderItem> uiSubmissions)
     {
         // 画像ごとのMaterialを解決し、未指定の画像は共通の標準Materialへつなぐ
         for (std::size_t index = 0; index < uiSubmissions.size(); ++index)
@@ -95,19 +96,19 @@ namespace Hestia
         }
     }
 
-    void UIRenderPass::Sort(std::span<const RenderItem>)
+    void UIRenderPass::Sort(std::span<DrawCommand>, std::span<const RenderItem>)
     {
         // 同じPriorityでは提出順を保持し、半透明の重なりを維持する
         std::ranges::stable_sort(m_draws, {}, &ImageDraw::m_priority);
     }
 
-    void UIRenderPass::Record(std::span<const UIRenderItem> uiSubmissions,
+    void UIRenderPass::Record(std::span<const DrawCommand>, std::span<const UIRenderItem> uiSubmissions,
         const RenderPassRecordContext& context)
     {
         if (context.m_view != DX12View::Game || m_draws.empty())
             return;
 
-        // Forwardで設定したGameの描画先へ、深度を使わず同じ矩形を重ねる
+        // Forward で設定した Game の描画先へ、共用の矩形を重ねる
         auto& frames = context.m_frames;
         auto* commandList = frames.GetCommandList();
         commandList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
@@ -157,9 +158,13 @@ namespace Hestia
             commandList->IASetVertexBuffers(0, static_cast<UINT>(views.size()), views.data());
 
             // 1枚の画像に対するShader Passを完了してから次のPriorityへ進む
-            for (std::size_t index = 0; index < shader.GetPasses().size(); ++index)
+            for (const auto& pass : shader.GetPasses())
             {
-                auto* pipeline = context.m_pipelines.GetMaterialPipeline(context.m_device, shader, index, true);
+                // 共用の矩形は三角形インデックスで構成する
+                if (pass.m_pipeline.m_topology != PrimitiveTopologyType::Triangle)
+                    continue;
+
+                auto* pipeline = context.m_pipelines.GetMaterialPipeline(context.m_device, pass);
                 if (pipeline == nullptr)
                     continue;
 

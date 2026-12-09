@@ -14,36 +14,24 @@
 #define _FORWARD_RENDER_PASS_H_
 
 #include "Graphics/IRenderPass.h"
-#include <array>
 #include <vector>
 
 namespace Hestia
 {
-    enum class RenderPhase;
-
     /// @brief Forward の描画をソートし、不透明描画、Sky、透明描画の順に記録する
     class ForwardRenderPass final : public IRenderPass
     {
     public:
-        /// @brief コマンドが持つ借用参照を破棄し、次のフレームに容量を再利用する
+        /// @brief バッチ範囲を破棄し、次のフレームに容量を再利用する
         void ClearFrame() override;
 
-        /// @brief 解決済みの Shader Pass を Phase のコマンド列に積む
-        /// @pre phase は有効な Forward の描画フェーズ
-        void Submit(RenderPhase phase, std::size_t itemIndex, std::size_t shaderPassIndex);
-
-        void Build(std::span<const RenderItem> items, std::span<const UIRenderItem> uiSubmissions) override;
-        void Sort(std::span<const RenderItem> items) override;
-        void Record(std::span<const UIRenderItem> uiSubmissions,
+        void Build(std::span<DrawCommand> commands, std::span<const RenderItem> items,
+            std::span<const UIRenderItem> uiSubmissions) override;
+        void Sort(std::span<DrawCommand> commands, std::span<const RenderItem> items) override;
+        void Record(std::span<const DrawCommand> commands, std::span<const UIRenderItem> uiSubmissions,
             const RenderPassRecordContext& context) override;
 
     private:
-        struct PhaseDraws
-        {
-            std::vector<DrawCommand> m_commands;
-            std::vector<DrawBatch> m_batches;
-        };
-
         struct InstanceData
         {
             Matrix4x4_SIMD m_worldMatrix;
@@ -53,9 +41,11 @@ namespace Hestia
 
         void DrawMesh(DX12Frames& frames, const DX12Resources& resources, const DXMesh& mesh, const SubMesh& range,
             D3D_PRIMITIVE_TOPOLOGY topology, std::span<const VertexStream> streams, UINT instanceCount);
-        void RecordPhaseRange(const RenderPassRecordContext& context, std::size_t firstPhase, std::size_t phaseEnd);
+        void RecordBatches(std::span<const DrawCommand> commands, std::span<const DrawBatch> batches,
+            const RenderPassRecordContext& context);
 
-        std::array<PhaseDraws, 3> m_phaseDraws; // Opaque、Masked、Transparent の順
+        std::vector<DrawBatch> m_batches;
+        std::size_t m_firstTransparentBatch = 0;
         std::vector<InstanceData> m_instances; // バッチごとのUpload用作業領域
     };
 }

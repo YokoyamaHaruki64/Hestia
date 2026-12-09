@@ -234,13 +234,16 @@ namespace Hestia
             {
                 { "GBuffer", RenderType::GBuffer },
                 { "Forward", RenderType::Forward },
+                { "ShadowCaster", RenderType::ShadowCaster },
             };
 
-            static constexpr std::pair<std::string_view, RenderPhase> RENDER_PHASE_CHOICES[] =
+            static constexpr std::pair<std::string_view, RenderQueue> RENDER_QUEUE_CHOICES[] =
             {
-                { "Opaque", RenderPhase::Opaque },
-                { "Masked", RenderPhase::Masked },
-                { "Transparent", RenderPhase::Transparent },
+                { "Background", RenderQueue::Background },
+                { "Geometry", RenderQueue::Geometry },
+                { "AlphaTest", RenderQueue::AlphaTest },
+                { "Transparent", RenderQueue::Transparent },
+                { "Overlay", RenderQueue::Overlay },
             };
 
             static constexpr std::pair<std::string_view, FillMode> FILL_CHOICES[] =
@@ -572,9 +575,33 @@ namespace Hestia
             if (key == "RenderType")
                 return SetChoice(setting, info.m_renderType, RENDER_TYPE_CHOICES);
 
-            // RenderPhaseの設定
-            if (key == "RenderPhase")
-                return SetChoice(setting, info.m_renderPhase, RENDER_PHASE_CHOICES);
+            // 名前付き Queue を基準値へ変換し、整数または名前に続く差分を解決する
+            if (key == "RenderQueue")
+            {
+                const auto offset = value.find_first_of("+-", 1);
+                const auto name = value.substr(0, offset);
+                const auto named = std::ranges::find(RENDER_QUEUE_CHOICES, name,
+                    &std::pair<std::string_view, RenderQueue>::first);
+                const bool hasName = named != std::end(RENDER_QUEUE_CHOICES);
+                int queue = hasName ? static_cast<int>(named->second) : 0;
+
+                if (!hasName || offset != std::string_view::npos)
+                {
+                    const auto digits = hasName ? value.substr(offset + 1) : value;
+                    unsigned int number = 0;
+                    const auto* end = digits.data() + digits.size();
+                    const auto result = std::from_chars(digits.data(), end, number);
+                    if (result.ec != std::errc{} || result.ptr != end || number > static_cast<unsigned int>(RenderQueue::Max))
+                        return Fail(setting.m_value, "invalid RenderQueue value");
+                    const bool subtract = hasName && value[offset] == '-';
+                    queue += subtract ? -static_cast<int>(number) : static_cast<int>(number);
+                }
+
+                if (queue < 0 || queue > static_cast<int>(RenderQueue::Max))
+                    return Fail(setting.m_value, "RenderQueue is outside 0..5000");
+                info.m_renderQueue = static_cast<std::uint16_t>(queue);
+                return true;
+            }
 
             // ShadingModelの設定
             if (key == "ShadingModel")
@@ -823,7 +850,7 @@ namespace Hestia
             auto& result = pass.m_result;
             result.m_passDesc.m_pipeline = defaults.m_passDesc.m_pipeline;
             result.m_passDesc.m_info.m_renderType = defaults.m_passDesc.m_info.m_renderType;
-            result.m_passDesc.m_info.m_renderPhase = defaults.m_passDesc.m_info.m_renderPhase;
+            result.m_passDesc.m_info.m_renderQueue = defaults.m_passDesc.m_info.m_renderQueue;
             result.m_shadingModel = defaults.m_shadingModel;
 
             for (const auto& setting : pass.m_overrides)
@@ -839,14 +866,14 @@ namespace Hestia
                 return Fail(pass.m_start, "Pass requires '#pragma vertex'");
 
             // GBufferはSurfaceShaderが必須で、PixelShaderは不可
-            // ForwardはPixelShaderが必須でSurfaceShaderは不可
+            // その他の RenderType は現行の PixelShader 指定を使う
             if (result.m_passDesc.m_info.m_renderType == RenderType::GBuffer)
             {
                 if (result.m_surfaceEntry.empty() || !result.m_pixelEntry.empty())
                     return Fail(pass.m_start, "GBuffer Pass requires '#pragma surface' as its pixel entry");
             }
             else if (result.m_pixelEntry.empty() || !result.m_surfaceEntry.empty())
-                return Fail(pass.m_start, "Forward Pass requires '#pragma pixel' as its pixel entry");
+                return Fail(pass.m_start, "Pass requires '#pragma pixel' as its pixel entry");
             return true;
         }
 
@@ -876,7 +903,7 @@ namespace Hestia
                    Pass "MyPass"
                    {
                        RenderType = GBuffer;
-                       RenderPhase = Opaque;
+                       RenderQueue = Geometry;
                        ShadingModel = MyShadingModel;
 
                        Topology = Triangle;

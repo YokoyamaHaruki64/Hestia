@@ -1,7 +1,7 @@
 MaterialShader "Hestia/DefaultPBR"
 {
     RenderType = Forward;
-    RenderPhase = Opaque;
+    RenderQueue = Geometry;
 
     Properties
     {

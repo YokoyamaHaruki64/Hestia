@@ -70,10 +70,12 @@ bool DX12Backend::Initialize(HWND hWnd, int width, int height, [[maybe_unused]] 
     auto uiPass = std::make_unique<UIRenderPass>();
     if (!uiPass->Initialize(m_device.GetDevice()))
         return false;
-    auto forwardPass = std::make_unique<ForwardRenderPass>();
-    m_forwardPass = forwardPass.get();
-    m_passes.push_back(std::move(forwardPass));
-    m_passes.push_back(std::move(uiPass));
+
+    // ShadowCaster は描画パスの実装に先行して Command の振り分け先を用意する
+    m_passes.resize(PassIndex::Count);
+    m_passCommands.resize(m_passes.size());
+    m_passes[PassIndex::Forward] = std::make_unique<ForwardRenderPass>();
+    m_passes[PassIndex::UI] = std::move(uiPass);
 
 #if HESTIA_EDITOR
     // UI 用の BackBuffer RTV と SceneColor SRV を用意する
@@ -110,8 +112,8 @@ void DX12Backend::Finalize()
     }
 #endif
 
-    m_forwardPass = nullptr;
     m_passes.clear();
+    m_passCommands.clear();
     m_views.clear();
     m_renderItems.clear();
     m_renderObjects.clear();
@@ -263,9 +265,11 @@ void DX12Backend::ResolveSubmissions(std::span<const RenderData> submissions)
         // GPU Mesh を一度だけ解決し、この Renderer の添字を各 SubMesh で共有する
         if (!data.mesh)
             continue;
+
         const auto* mesh = m_resources.GetMesh(data.mesh->m_handle);
         if (!mesh)
             continue;
+
         const auto objectIndex = m_renderObjects.size();
         const auto firstItem = m_renderItems.size();
 
@@ -286,20 +290,28 @@ void DX12Backend::ResolveSubmissions(std::span<const RenderData> submissions)
 
             // 最初に対象となる Pass が見つかった時点で SubMesh を一度だけ登録する
             std::optional<std::size_t> itemIndex;
-            const auto passes = shader->GetPasses();
-            for (std::size_t passIndex = 0; passIndex < passes.size(); ++passIndex)
+            for (const auto& pass : shader->GetPasses())
             {
-                const auto& info = passes[passIndex].m_info;
-                if (info.m_renderType != RenderType::Forward ||
-                    static_cast<std::size_t>(info.m_renderPhase) > static_cast<std::size_t>(RenderPhase::Transparent))
+                // Shader の RenderType に対応する列を決めてから共有 Item を登録する
+                PassIndex destination;
+                switch (pass.m_info.m_renderType)
+                {
+                case RenderType::ShadowCaster:
+                    destination = PassIndex::ShadowCaster;
+                    break;
+                case RenderType::Forward:
+                    destination = PassIndex::Forward;
+                    break;
+                default:
                     continue;
+                }
 
                 if (!itemIndex)
                 {
                     itemIndex = m_renderItems.size();
                     m_renderItems.push_back({ mesh, material, shader, subMeshIndex, objectIndex });
                 }
-                m_forwardPass->Submit(info.m_renderPhase, *itemIndex, passIndex);
+                m_passCommands[destination].push_back({ *itemIndex, &pass });
             }
         }
 
@@ -316,10 +328,14 @@ void DX12Backend::Draw()
 
     HESTIA_PROFILE_SCOPE(Profiler::Section::DrawCPU);
     // ビュー共通の記録順とバッチを確定する
-    for (const auto& pass : m_passes)
+    for (std::size_t index = 0; index < m_passes.size(); ++index)
     {
-        pass->Build(m_renderItems, m_uiSubmissions);
-        pass->Sort(m_renderItems);
+        const auto& pass = m_passes[index];
+        if (!pass)
+            continue;
+        auto& commands = m_passCommands[index];
+        pass->Build(commands, m_renderItems, m_uiSubmissions);
+        pass->Sort(commands, m_renderItems);
     }
 
     // 確定したビューごとに描画先とカメラを切り替える
@@ -335,15 +351,19 @@ void DX12Backend::RecordView(const FrameView& view)
     const RenderPassRecordContext context{
         m_device.GetDevice(), m_frames, m_resources, m_descriptors, m_pipelines,
         view.m_view, view.m_camera, view.m_clearMode, m_renderObjects, m_renderItems };
-    for (const auto& pass : m_passes)
-        pass->Record(m_uiSubmissions, context);
+    for (std::size_t index = 0; index < m_passes.size(); ++index)
+        if (const auto& pass = m_passes[index])
+            pass->Record(m_passCommands[index], m_uiSubmissions, context);
 }
 
 void DX12Backend::EndDraw()
 {
     // CPU側の記録が終わったので、フレームの送信結果にかかわらず借用参照を解除する
     for (const auto& pass : m_passes)
-        pass->ClearFrame();
+        if (pass)
+            pass->ClearFrame();
+    for (auto& commands : m_passCommands)
+        commands.clear();
     m_renderItems.clear();
     m_renderObjects.clear();
     m_uiSubmissions.clear();
