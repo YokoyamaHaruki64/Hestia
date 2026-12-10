@@ -82,7 +82,7 @@ MaterialShader "Hestia/DefaultPBR"
             const float3 fresnel = f0 + (1.0f - f0) * pow(1.0f - vDotH, 5.0f);
             const float3 diffuse = (1.0f - fresnel) * (1.0f - metallic) * albedo / PI;
             const float3 specular = distribution * visibility * fresnel;
-            const float shadow = SampleDirectionalShadow(input.worldPosition);
+            const float shadow = SampleDirectionalShadow(input.worldPosition, normal);
             return float4(ambient + (diffuse + specular) * lightColor * (lightIntensity * nDotL * shadow), 1.0f);
         }
         HLSL_END

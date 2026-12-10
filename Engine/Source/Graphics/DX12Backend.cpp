@@ -240,7 +240,8 @@ bool DX12Backend::BeginDraw(std::vector<RenderData>& renderData,
         {
             const float cascadeFar = view.m_camera.m_cascadeFarDistances[cascade];
             validCascades = ShadowPass::FitViewProjection(view.m_camera, light,
-                cascadeNear, cascadeFar, constants.m_shadowViewProjections[cascade]);
+                cascadeNear, cascadeFar, constants.m_shadowViewProjections[cascade],
+                constants.m_cascadeWorldTexelSizes[cascade]);
             constants.m_cascadeFarDistances[cascade] = cascadeFar;
             constants.m_cascadeBlendStarts[cascade] = cascadeFar - (cascadeFar - cascadeNear) * 0.1f;
             cascadeNear = cascadeFar;

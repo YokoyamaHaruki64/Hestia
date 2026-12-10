@@ -34,7 +34,8 @@ namespace Hestia
         const DirectionalLightData& light,
         float nearZ,
         float farZ,
-        Matrix4x4_SIMD& viewProjection)
+        Matrix4x4_SIMD& viewProjection,
+        float& worldTexelSize)
     {
         constexpr float casterPadding = 50.0f;
         const auto& frustum = camera.m_frustum;
@@ -106,6 +107,9 @@ namespace Hestia
             minimum.y(), maximum.y(),
             shadowNear, maximum.z());
         Matrix4x4_SIMD::Multiply(lightView, lightProjection, viewProjection);
+
+        // カスケードごとの解像度に合わせて法線方向のずらし量を決められるようにする
+        worldTexelSize = std::max(maximum.x() - minimum.x(), maximum.y() - minimum.y()) / DX12_SHADOW_MAP_SIZE;
         return true;
     }
 

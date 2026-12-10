@@ -23,9 +23,10 @@ namespace Hestia
     {
     public:
         /// @brief カメラの影範囲を光の進行方向から見た正射影に収める
+        /// @param worldTexelSize 影テクスチャの1テクセルが覆うワールド空間の幅と高さのうち大きい方
         /// @return 投影を計算できた: true / カメラの範囲が無効: false
         static bool FitViewProjection(const CameraConstants& camera, const DirectionalLightData& light,
-            float nearZ, float farZ, Matrix4x4_SIMD& viewProjection);
+            float nearZ, float farZ, Matrix4x4_SIMD& viewProjection, float& worldTexelSize);
 
         void Build(std::span<DrawCommand>, std::span<const RenderItem>, std::span<const RenderObjectData>) override {}
         void Sort(std::span<DrawCommand> commands, std::span<const RenderItem> items) override;

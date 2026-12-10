@@ -85,14 +85,16 @@ namespace Hestia
         float m_lightPadding = 0.0f;
         std::array<float, 4> m_cascadeFarDistances{};
         std::array<float, 4> m_cascadeBlendStarts{};
+        std::array<float, 4> m_cascadeWorldTexelSizes{};
         std::uint32_t m_cascadeCount = 0;
         std::uint32_t m_cascadeIndex = 0;
     };
-    static_assert(sizeof(LightConstants) == 336 && offsetof(LightConstants, m_direction) == 256 &&
+    static_assert(sizeof(LightConstants) == 352 && offsetof(LightConstants, m_direction) == 256 &&
         offsetof(LightConstants, m_color) == 272 && offsetof(LightConstants, m_lightPadding) == 284 &&
         offsetof(LightConstants, m_cascadeFarDistances) == 288 &&
         offsetof(LightConstants, m_cascadeBlendStarts) == 304 &&
-        offsetof(LightConstants, m_cascadeCount) == 320 && offsetof(LightConstants, m_cascadeIndex) == 324);
+        offsetof(LightConstants, m_cascadeWorldTexelSizes) == 320 &&
+        offsetof(LightConstants, m_cascadeCount) == 336 && offsetof(LightConstants, m_cascadeIndex) == 340);
 
     struct PerObjectConstants
     {

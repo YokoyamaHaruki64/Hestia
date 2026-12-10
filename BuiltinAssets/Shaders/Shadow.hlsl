@@ -10,6 +10,7 @@ cbuffer LightBuffer : register(b4)
     float lightPadding;
     float4 shadowCascadeFarDistances;
     float4 shadowCascadeBlendStarts;
+    float4 shadowCascadeWorldTexelSizes;
     uint shadowCascadeCount;
     uint shadowCascadeIndex;
     uint2 shadowPadding;
@@ -23,10 +24,11 @@ float4 TransformToShadowClip(float4 worldPosition)
     return mul(worldPosition, shadowViewProjections[shadowCascadeIndex]);
 }
 
-float SampleShadowCascade(float3 worldPosition, uint cascadeIndex)
+float SampleShadowCascade(float3 worldPosition, float3 normalOffsetPerTexel, uint cascadeIndex)
 {
-    // 選んだ区間のライト投影からテクスチャ座標へ変換する
-    const float4 clip = mul(float4(worldPosition, 1.0f), shadowViewProjections[cascadeIndex]);
+    // カスケードのテクセル幅に合わせて、受け側のサンプル位置だけをずらす
+    const float3 samplePosition = worldPosition + normalOffsetPerTexel * shadowCascadeWorldTexelSizes[cascadeIndex];
+    const float4 clip = mul(float4(samplePosition, 1.0f), shadowViewProjections[cascadeIndex]);
     const float3 ndc = clip.xyz / clip.w;
     const float2 uv = ndc.xy * float2(0.5f, -0.5f) + 0.5f;
     if (any(uv < 0.0f) || any(uv > 1.0f) || ndc.z < 0.0f || ndc.z > 1.0f)
@@ -50,7 +52,8 @@ float SampleShadowCascade(float3 worldPosition, uint cascadeIndex)
     return visibility / 9.0f;
 }
 
-float SampleDirectionalShadow(float3 worldPosition)
+// worldNormal には法線マップ適用前の単位ワールド法線を渡す
+float SampleDirectionalShadow(float3 worldPosition, float3 worldNormal)
 {
     if (shadowCascadeCount == 0)
         return 1.0f;
@@ -63,7 +66,12 @@ float SampleDirectionalShadow(float3 worldPosition)
     while (cascadeIndex + 1 < shadowCascadeCount && viewDepth > shadowCascadeFarDistances[cascadeIndex])
         ++cascadeIndex;
 
-    const float visibility = SampleShadowCascade(worldPosition, cascadeIndex);
+    // 光が面をかすめるほど、受け面の法線方向へのオフセットを大きくする
+    const float maxNormalBiasTexels = 0.5f;
+    const float nDotL = dot(worldNormal, -lightDirection);
+    const float normalBiasTexels = maxNormalBiasTexels * sqrt(saturate(1.0f - nDotL * nDotL));
+    const float3 normalOffsetPerTexel = worldNormal * normalBiasTexels;
+    const float visibility = SampleShadowCascade(worldPosition, normalOffsetPerTexel, cascadeIndex);
     const float blendStart = shadowCascadeBlendStarts[cascadeIndex];
     
     if (viewDepth <= blendStart)
@@ -74,7 +82,7 @@ float SampleDirectionalShadow(float3 worldPosition)
         (shadowCascadeFarDistances[cascadeIndex] - blendStart));
     if (cascadeIndex + 1 < shadowCascadeCount)
     {
-        const float nextVisibility = SampleShadowCascade(worldPosition, cascadeIndex + 1);
+        const float nextVisibility = SampleShadowCascade(worldPosition, normalOffsetPerTexel, cascadeIndex + 1);
         return lerp(visibility, nextVisibility, blend);
     }
 
