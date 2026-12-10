@@ -32,12 +32,19 @@
 namespace Hestia
 {
     struct Prefab;
+#if HESTIA_EDITOR
+    class InspectorBuilder;
+    class InspectorLayout;
+#endif
 #if HESTIA_EDITOR || HESTIA_TEST
-    /// @brief Inspector に列挙する登録済み Process
+    /// @brief Editor の候補と Inspector の構築に使う登録済み Process
     struct EditorProcess
     {
         ProcessHandle m_handle;
         std::string_view m_name;
+#if HESTIA_EDITOR
+        InspectorLayout (*m_buildInspector)(InspectorBuilder) = nullptr;
+#endif
     };
 #endif
     /// @brief Scene の Entity 展開後に復元する Script。保存データは Scene から借用する。
@@ -270,23 +277,34 @@ namespace Hestia
         /// @brief Initialize中に標準Componentを登録してWorldを初期化する
         bool RegisterECS();
 
-        template<auto Function>
+        template<class Process>
+            requires requires(const ComponentRegistry& registry)
+            {
+                ECSProcessFunctionTraits<decltype(&Process::Run)>::BuildComponents(registry);
+            }
         bool RegisterProcess(ECSProcessPhase phase, [[maybe_unused]] std::string_view name)
         {
-            if (!m_world.RegisterProcess<Function>(phase))
+            // 型付きの Run を既存の Chunk 単位の実行経路へ登録する
+            if (!m_world.RegisterProcess<&Process::Run>(phase))
                 return false;
 
 #if HESTIA_EDITOR || HESTIA_TEST
-            m_editorProcesses.push_back({ { m_world.m_processes.size() - 1 }, name });
+            // Layout の構築は Editor 初期化に任せ、登録済み Handle と任意の関数を渡す
+            EditorProcess registered{ { m_world.m_processes.size() - 1 }, name };
+#if HESTIA_EDITOR
+            if constexpr (requires { &Process::BuildInspector; })
+                registered.m_buildInspector = &Process::BuildInspector;
+#endif
+            m_editorProcesses.push_back(registered);
 #endif
             return true;
         }
 
-        template<class API, auto Function>
+        template<class API, class Process>
         bool RegisterGameProcess(ECSProcessPhase phase, std::string_view name)
         {
             auto& binding = m_processAPI.Get<API>();
-            if (binding.m_process.IsValid() || !RegisterProcess<Function>(phase, name))
+            if (binding.m_process.IsValid() || !RegisterProcess<Process>(phase, name))
                 return false;
 
             // ECS の登録が成功してから、追加・検索に使うインデックスを公開する

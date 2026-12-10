@@ -112,15 +112,15 @@ namespace Hestia
         return false; \
     }
 
-#define REGISTER_PROCESS(Func, Phase, Name) \
-    if (!RegisterProcess<Func>(Phase, Name)) { \
-        Logger::Error("ECS: Failed to Process Register: " #Func); \
+#define REGISTER_PROCESS(Type, Phase, Name) \
+    if (!RegisterProcess<Type>(Phase, Name)) { \
+        Logger::Error("ECS: Failed to Process Register: " #Type); \
         return false; \
     }
 
-#define REGISTER_GAME_PROCESS(API, Func, Phase, Name) \
-    if (!RegisterGameProcess<API, Func>(Phase, Name)) { \
-        Logger::Error("ECS: Failed to Game Process Register: " #Func); \
+#define REGISTER_GAME_PROCESS(API, Type, Phase, Name) \
+    if (!RegisterGameProcess<API, Type>(Phase, Name)) { \
+        Logger::Error("ECS: Failed to Game Process Register: " #Type); \
         return false; \
     }
 
@@ -139,16 +139,15 @@ namespace Hestia
         REGISTER_COMPONENT(UIImage, "Hestia::UIImage");
 
         // World 行列を確定し、視点を更新してから描画を収集する
-        REGISTER_GAME_PROCESS(TransformAPI, &TransformProcess::Run, PreRender, "Transform");
-        REGISTER_PROCESS(&CameraProcess::Run, PreRender, "Camera");
-        REGISTER_PROCESS(&DirectionalLightProcess::Run, PreRender, "Directional Light");
-        REGISTER_GAME_PROCESS(MeshRendererAPI, &MeshRendererProcess::Run, PreRender, "Mesh Renderer");
+        REGISTER_GAME_PROCESS(TransformAPI, TransformProcess, PreRender, "Transform");
+        REGISTER_PROCESS(CameraProcess, PreRender, "Camera");
+        REGISTER_PROCESS(DirectionalLightProcess, PreRender, "Directional Light");
+        REGISTER_GAME_PROCESS(MeshRendererAPI, MeshRendererProcess, PreRender, "Mesh Renderer");
 
-        // CanvasとUI行列を画像の提出前に確定する。座標系のProcessは生成入口で構成する
-        if (!m_world.RegisterProcess<&CanvasProcess::Run>(PreRender) ||
-            !m_world.RegisterProcess<&UITransformProcess::Run>(PreRender))
-            return false;
-        REGISTER_PROCESS(&UIImageProcess::Run, PreRender, "UI Image");
+        // Canvas と UI 行列を画像の提出前に確定する
+        REGISTER_PROCESS(CanvasProcess, PreRender, "Canvas");
+        REGISTER_PROCESS(UITransformProcess, PreRender, "UI Transform");
+        REGISTER_PROCESS(UIImageProcess, PreRender, "UI Image");
 
         // マクロ解除
 #undef REGISTER_COMPONENT

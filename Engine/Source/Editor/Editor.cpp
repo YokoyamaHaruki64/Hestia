@@ -27,6 +27,7 @@
 #include "backends/imgui_impl_win32.h"
 #include "implot.h"
 #include "Editor/Command/EntityHierarchyCommands.h"
+#include "Editor/InspectorBuilder.h"
 #include "Editor/Panel/AssetReferenceField.h"
 #include "Application/Include/ApplicationAPI.h"
 #include "API/EngineAPI.h"
@@ -383,6 +384,28 @@ namespace Hestia
                 return false;
         }
         return SceneSystem::LoadScene(open);
+    }
+
+    void Editor::InitializeProcessInspectors(std::span<const EditorProcess> processes)
+    {
+        // ECS が発行した Handle を使い、定義がある Process の Layout を一度構築する
+        for (const auto& process : processes)
+        {
+            if (process.m_buildInspector)
+                m_processInspectorLayouts.try_emplace(process.m_handle.m_index,
+                    process.m_buildInspector(InspectorBuilder{}));
+        }
+    }
+
+    InspectorLayout* Editor::FindProcessInspectorLayout(ProcessHandle process) noexcept
+    {
+        const auto entry = m_processInspectorLayouts.find(process.m_index);
+        return entry == m_processInspectorLayouts.end() ? nullptr : &entry->second;
+    }
+
+    void Editor::ClearProcessInspectors() noexcept
+    {
+        m_processInspectorLayouts.clear();
     }
 
     void Editor::Finalize()

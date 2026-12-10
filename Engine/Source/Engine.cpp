@@ -258,6 +258,11 @@ namespace Hestia
         }
         m_ecsInitialized = true;
 
+#if HESTIA_EDITOR
+        // ECS に登録された Handle を使い、初回描画前に Inspector の定義を構築する
+        m_editor.InitializeProcessInspectors(ECSSystem::GetEditorProcesses());
+#endif
+
         // Game の初期化と Facade の接続は、参照先の System が揃ってから行う
         if (!LoadGame(executableDirectory))
         {
@@ -637,6 +642,9 @@ namespace Hestia
 
         if (m_ecsInitialized)
         {
+#if HESTIA_EDITOR
+            m_editor.ClearProcessInspectors();
+#endif
             m_ecs.Finalize();
             m_ecsInitialized = false;
         }

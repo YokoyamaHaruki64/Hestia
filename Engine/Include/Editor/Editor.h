@@ -14,10 +14,13 @@
 #define _EDITOR_H_
 
 #include <array>
+#include <cstddef>
 #include <filesystem>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <unordered_set>
 
 #include "Utility/Include/WindowsHeaders.h"
@@ -26,6 +29,7 @@
 
 #include "Editor/Command/EditorCommandHistory.h"
 #include "Editor/EditorState.h"
+#include "Editor/InspectorLayout.h"
 #include "Editor/Panel/AssetBrowser.h"
 #include "Editor/Panel/GameWindow.h"
 #include "Editor/Panel/HierarchyWindow.h"
@@ -46,6 +50,8 @@ namespace Hestia
     enum class EditorEntityKind;
 
     struct ApplicationAPI;
+    struct EditorProcess;
+    struct ProcessHandle;
     struct WindowMessageResult;
     class AssetDB;
 
@@ -65,6 +71,13 @@ namespace Hestia
         /// @brief ImGui が読み書きするレイアウトの保存先を設定する
         /// @pre Initialize の成功後、初回 Render の前に呼ぶ
         void SetLayoutPath(const std::filesystem::path& path);
+        /// @brief Inspector の定義を持つ Process の Layout を登録する
+        /// @pre ECS 初期化の成功後、初回 Render の前に一度呼ぶ
+        void InitializeProcessInspectors(std::span<const EditorProcess> processes);
+        /// @brief Process に登録した Layout を借用する。定義がなければ nullptr
+        InspectorLayout* FindProcessInspectorLayout(ProcessHandle process) noexcept;
+        /// @brief ECS の Process 登録を破棄する前に Layout を解放する
+        void ClearProcessInspectors() noexcept;
         /// @brief Fileメニューを登録する。AssetDBとStopの復元先はメニューの寿命中に借用する。
         void RegisterFileMenu(const ApplicationAPI& application, AssetDB& database, const AssetGuid& playSourceSceneGuid);
         /// @brief 現在の Scene と未保存 Asset の書き出しを予約する
@@ -156,6 +169,7 @@ namespace Hestia
         EditorWindow* m_semiSelectedWindow = nullptr;
         HierarchyWindow m_hierarchy;
         InspectorWindow m_inspector;
+        std::unordered_map<std::size_t, InspectorLayout> m_processInspectorLayouts;
         GameWindow m_gameWindow;
         SceneWindow m_sceneWindow;
         PerformanceWindow m_performance;
