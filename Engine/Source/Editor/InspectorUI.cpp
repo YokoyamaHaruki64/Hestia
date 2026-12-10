@@ -147,6 +147,16 @@ namespace Hestia::InspectorUI
             false);
     }
 
+    InspectorEditState ComboInt32(const char* name, std::int32_t& value, void* ctx, InspectorItemFlags flags)
+    {
+        // 選択肢の添字を値として返し、一回の選択を一件の編集にする
+        const auto choices = static_cast<const ComboContext*>(ctx)->m_choices;
+        return DrawWidget(name, flags, [&]
+        {
+            return ImGui::Combo(VALUE_LABEL, &value, choices.data(), static_cast<int>(choices.size()));
+        }, false);
+    }
+
     InspectorEditState DragFloat(const char* name, float& value, void* ctx, InspectorItemFlags flags)
     {
         const float speed = GetDragSpeed(ctx, 0.01f);
@@ -235,9 +245,21 @@ namespace Hestia::InspectorUI
             [](float* channels) { return ImGui::ColorEdit3(VALUE_LABEL, channels); });
     }
 
+    InspectorEditState ColorRGB(const char* name, Vector3& value, void*, InspectorItemFlags flags)
+    {
+        return DrawComponents(name, value, std::array{ value.x, value.y, value.z }, flags,
+            [](float* channels) { return ImGui::ColorEdit3(VALUE_LABEL, channels); });
+    }
+
     InspectorEditState ColorRGBA(const char* name, Color& value, void*, InspectorItemFlags flags)
     {
         return DrawComponents(name, value, std::array{ value.r, value.g, value.b, value.a }, flags,
+            [](float* channels) { return ImGui::ColorEdit4(VALUE_LABEL, channels); });
+    }
+
+    InspectorEditState ColorRGBA(const char* name, Vector4& value, void*, InspectorItemFlags flags)
+    {
+        return DrawComponents(name, value, std::array{ value.x, value.y, value.z, value.w }, flags,
             [](float* channels) { return ImGui::ColorEdit4(VALUE_LABEL, channels); });
     }
 

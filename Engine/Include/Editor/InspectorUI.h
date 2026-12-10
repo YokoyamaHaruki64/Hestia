@@ -15,6 +15,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <cstdio>
 #include <string>
 #include <utility>
@@ -73,6 +74,12 @@ namespace Hestia
             ImGuiID m_activeId = 0;
         };
 
+        /// @brief 整数値に対応する選択肢を借用する。添字がそのまま値になる
+        struct ComboContext
+        {
+            std::span<const char* const> m_choices;
+        };
+
         /// @brief Slider の上下限を指定する。ベクトルでは各軸に同じ範囲を使う
         template<class T>
         struct SliderContext
@@ -100,6 +107,8 @@ namespace Hestia
         InspectorEditState InputInt32(const char* name, std::int32_t& value, void* ctx, InspectorItemFlags flags);
         /// @brief 符号なし 32 ビット整数を直接入力する
         InspectorEditState InputUInt32(const char* name, std::uint32_t& value, void* ctx, InspectorItemFlags flags);
+        /// @brief ComboContext の選択肢から整数値を選ぶ
+        InspectorEditState ComboInt32(const char* name, std::int32_t& value, void* ctx, InspectorItemFlags flags);
 
         /// @brief 浮動小数点数をドラッグで編集する。ctx は DragContext または nullptr
         InspectorEditState DragFloat(const char* name, float& value, void* ctx, InspectorItemFlags flags);
@@ -127,8 +136,12 @@ namespace Hestia
 
         /// @brief RGB を編集し、アルファ値を保持する
         InspectorEditState ColorRGB(const char* name, Color& value, void* ctx, InspectorItemFlags flags);
+        /// @brief 3 成分のベクトルを RGB として編集する
+        InspectorEditState ColorRGB(const char* name, Vector3& value, void* ctx, InspectorItemFlags flags);
         /// @brief RGBA を編集する
         InspectorEditState ColorRGBA(const char* name, Color& value, void* ctx, InspectorItemFlags flags);
+        /// @brief 4 成分のベクトルを RGBA として編集する
+        InspectorEditState ColorRGBA(const char* name, Vector4& value, void* ctx, InspectorItemFlags flags);
 
         /// @brief Asset の参照欄を描画する。ctx は DropAssetContext を指す
         InspectorEditState DropAsset(const char* name, AssetGuid& value, void* ctx, InspectorItemFlags flags);

@@ -20,6 +20,10 @@
 #include <algorithm>
 #include <cmath>
 
+#if HESTIA_EDITOR
+#include "Editor/InspectorBuilder.h"
+#endif
+
 namespace Hestia
 {
     bool CameraProjection::IsValid() const
@@ -98,6 +102,28 @@ namespace Hestia
         camera->m_clearMode = static_cast<CameraClearMode>(mode);
         return true;
     }
+
+#if HESTIA_EDITOR
+    InspectorLayout CameraProcess::BuildInspector(InspectorBuilder builder)
+    {
+        static constexpr const char* clearModes[]{ "Clear Color", "Sky" };
+
+        builder.Property<std::int32_t>("Clear Mode")
+            .Getter(&CameraComponent::GetClearMode)
+            .Setter(&CameraComponent::SetClearMode)
+            .Custom(&InspectorUI::ComboInt32, InspectorUI::ComboContext{ clearModes })
+            .Property<&CameraComponent::m_fov>("Field of View")
+            .Property<&CameraComponent::m_nearZ>("Near Clip")
+            .Property<&CameraComponent::m_farZ>("Far Clip")
+            .Header("Shadow")
+            .Property<&CameraComponent::m_cascadeCount>("Cascade Count")
+            .Slider(1u, 4u)
+            .Property<&CameraComponent::m_shadowDistance>("Shadow Distance")
+            .DragSpeed(0.1f)
+            .Property<&CameraComponent::m_cascadeSplits>("Cascade Splits");
+        return builder.Build();
+    }
+#endif
 
     void CameraProcess::Run(std::size_t count, const Entity* entities,
         const TransformCache* transforms, CameraComponent* cameras)

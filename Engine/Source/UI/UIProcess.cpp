@@ -23,6 +23,10 @@
 #include "Transform/TransformData.h"
 #include "UI/UIData.h"
 
+#if HESTIA_EDITOR
+#include "Editor/InspectorBuilder.h"
+#endif
+
 namespace Hestia
 {
     namespace
@@ -105,6 +109,56 @@ namespace Hestia
             Logger::Warning("Could not load UIImage Material");
         return true;
     }
+
+#if HESTIA_EDITOR
+    InspectorLayout CanvasProcess::BuildInspector(InspectorBuilder builder)
+    {
+        builder.Property<&Canvas::m_referenceSize>("Reference Size").Setter(&Canvas::SetReferenceSize);
+        return builder.Build();
+    }
+
+    InspectorLayout UITransformProcess::BuildInspector(InspectorBuilder builder)
+    {
+        static constexpr const char* alignments[]{
+            "Top Left", "Top Center", "Top Right", "Middle Left", "Center",
+            "Middle Right", "Bottom Left", "Bottom Center", "Bottom Right"
+        };
+
+        // 配置項目は既存の Setter を使い、編集や履歴適用のたびに子孫の配置を無効化する
+        builder.Property<std::int32_t>("Anchor")
+            .Getter(&UITransform::GetAlignment<&UITransform::m_anchor>)
+            .Setter(&UITransform::SetAlignment<&UITransform::m_anchor>)
+            .Custom(&InspectorUI::ComboInt32, InspectorUI::ComboContext{ alignments })
+            .Property<std::int32_t>("Pivot")
+            .Getter(&UITransform::GetAlignment<&UITransform::m_pivot>)
+            .Setter(&UITransform::SetAlignment<&UITransform::m_pivot>)
+            .Custom(&InspectorUI::ComboInt32, InspectorUI::ComboContext{ alignments })
+            .Property<&UITransform::m_position>("Position")
+            .Setter(&UITransform::SetValue<Vector2, &UITransform::m_position>)
+            .Property<&UITransform::m_size>("Size")
+            .Setter(&UITransform::SetValue<Vector2, &UITransform::m_size>)
+            .Property<&UITransform::m_rotation>("Rotation (rad)")
+            .Setter(&UITransform::SetValue<float, &UITransform::m_rotation>)
+            .Property<&UITransform::m_scale>("Scale")
+            .Setter(&UITransform::SetValue<Vector2, &UITransform::m_scale>);
+        return builder.Build();
+    }
+
+    InspectorLayout UIImageProcess::BuildInspector(InspectorBuilder builder)
+    {
+        builder.Property<AssetGuid>("Main Image")
+            .Getter(&UIImage::GetMainImage)
+            .Setter(&UIImage::SetMainImage)
+            .DropAsset(AssetType::Texture)
+            .Property<AssetGuid>("Material")
+            .Getter(&UIImage::GetMaterial)
+            .Setter(&UIImage::SetMaterial)
+            .DropAsset(AssetType::Material)
+            .Property<&UIImage::m_color>("Color").ColorRGBA()
+            .Property<&UIImage::m_priority>("Priority");
+        return builder.Build();
+    }
+#endif
 
     void CanvasProcess::Run(std::size_t count, const Entity* entities, Canvas* canvases)
     {

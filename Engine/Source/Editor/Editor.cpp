@@ -393,7 +393,7 @@ namespace Hestia
         {
             if (process.m_buildInspector)
                 m_processInspectors.try_emplace(process.m_handle.m_index,
-                    ProcessInspector{ std::string{ process.m_name }, process.m_buildInspector(InspectorBuilder{}) });
+                    ProcessInspector{ std::string{ process.m_name }, process.m_buildInspector(InspectorBuilder{ *this }) });
         }
     }
 

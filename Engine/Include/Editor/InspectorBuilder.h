@@ -35,6 +35,8 @@ namespace Hestia
     {
     public:
         InspectorBuilder() = default;
+        /// @brief Layout を所有する Editor を Asset 操作用に借用する
+        explicit InspectorBuilder(Editor& editor) noexcept : m_editor(&editor) {}
         InspectorBuilder(InspectorBuilder&&) noexcept = default;
         InspectorBuilder& operator=(InspectorBuilder&&) noexcept = default;
 
@@ -74,6 +76,7 @@ namespace Hestia
         void Reject(std::string_view name, std::string_view reason);
 
         InspectorLayout m_layout;
+        Editor* m_editor = nullptr;
         bool m_valid = true;
     };
 
@@ -164,7 +167,7 @@ namespace Hestia
         }
 
         /// @brief RGB のみ編集する
-        InspectorPropertyBuilder& ColorRGB() requires std::same_as<T, Color>
+        InspectorPropertyBuilder& ColorRGB() requires (std::same_as<T, Color> || std::same_as<T, Vector3>)
         {
             if (SelectWidget())
                 m_property.m_draw = InspectorUI::ColorRGB;
@@ -172,7 +175,7 @@ namespace Hestia
         }
 
         /// @brief RGBA を編集する
-        InspectorPropertyBuilder& ColorRGBA() requires std::same_as<T, Color>
+        InspectorPropertyBuilder& ColorRGBA() requires (std::same_as<T, Color> || std::same_as<T, Vector4>)
         {
             if (SelectWidget())
                 m_property.m_draw = InspectorUI::ColorRGBA;
@@ -187,7 +190,7 @@ namespace Hestia
                 return *this;
 
             // 配列でも同じ単体ウィジェットと Asset 種別を使う
-            SetContext(InspectorUI::DropAssetContext{ expectedType, clearable, editor });
+            SetContext(InspectorUI::DropAssetContext{ expectedType, clearable, editor ? editor : m_builder.m_editor });
             if constexpr (std::same_as<T, AssetGuid>)
                 m_property.m_draw = InspectorUI::DropAsset;
             else
