@@ -111,7 +111,7 @@ bool DX12Pipelines::Initialize(ID3D12Device* device)
     }
 
     // Static Samplerの設定
-    std::array<D3D12_STATIC_SAMPLER_DESC, 5> staticSamplers{};
+    std::array<D3D12_STATIC_SAMPLER_DESC, 6> staticSamplers{};
     auto CreateSampler = [](D3D12_FILTER filter, D3D12_TEXTURE_ADDRESS_MODE addressMode, UINT shaderRegister)->D3D12_STATIC_SAMPLER_DESC
     {
         D3D12_STATIC_SAMPLER_DESC sampler{};
@@ -146,6 +146,13 @@ bool DX12Pipelines::Initialize(ID3D12Device* device)
         D3D12_TEXTURE_ADDRESS_MODE_WRAP, 4);
     staticSamplers[4].AddressV = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
     staticSamplers[4].AddressW = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+
+    // PCF は各タップで1テクセルだけ比較し、重み付けはシェーダーで行う
+    staticSamplers[5] = CreateSampler(
+        D3D12_FILTER_COMPARISON_MIN_MAG_MIP_POINT,
+        D3D12_TEXTURE_ADDRESS_MODE_CLAMP, 5);
+    staticSamplers[5].ComparisonFunc = D3D12_COMPARISON_FUNC_LESS_EQUAL;
+    staticSamplers[5].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
 
     // RootSignatureの作成
     D3D12_ROOT_SIGNATURE_DESC rootSignatureDesc{};

@@ -94,6 +94,13 @@ namespace Hestia
         case CullMode::Back:  desc.RasterizerState.CullMode = D3D12_CULL_MODE_BACK; break;
         }
 
+        // 光源から見た深度勾配に応じて補正し、急な面でも影が浮きすぎないよう上限を設ける
+        if (shadow)
+        {
+            desc.RasterizerState.SlopeScaledDepthBias = 1.5f;
+            desc.RasterizerState.DepthBiasClamp = 0.001f;
+        }
+
         // ZTest が Off でも ZWrite が On なら比較を常に通して深度書き込みを維持
         const auto& depth = pipeline.m_depthStencil;
         desc.DepthStencilState = CD3DX12_DEPTH_STENCIL_DESC(D3D12_DEFAULT);
