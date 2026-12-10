@@ -146,6 +146,12 @@ namespace Hestia
         /// @brief Asset の参照欄を描画する。ctx は DropAssetContext を指す
         InspectorEditState DropAsset(const char* name, AssetGuid& value, void* ctx, InspectorItemFlags flags);
 
+        /// @brief 区間を帯、目盛り、範囲一覧で描画し、ドラッグした境界の両隣の重みを更新する
+        /// @param rangeLabel 範囲一覧の各見出しに付ける名前。末尾に区間の添字を表示する
+        /// @pre weights は合計1に正規化済み。unit は目盛りに付ける単位。単位なしの場合は空文字列
+        InspectorEditState Split(const char* name, std::span<float> weights, float minimum,
+            float maximum, const char* unit, InspectorItemFlags flags, const char* rangeLabel = "Split");
+
         /// @brief 配列を添字順に描画し、変更された要素を編集用配列へ反映する
         /// @param ctx 全要素で共用し、DrawElement にそのまま渡す設定
         /// @note 要素の描画は添字で分けられた ImGui ID スコープで呼ばれる

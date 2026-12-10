@@ -48,14 +48,15 @@ namespace Hestia
     InspectorLayout MeshRendererProcess::BuildInspector(InspectorBuilder builder)
     {
         // Material の配列も、各要素は単体と同じ GUID のドロップ欄で編集する
-        builder.Property<AssetGuid>("Mesh")
-            .Getter(&MeshRenderer::GetMeshReference)
-            .Setter(&MeshRenderer::SetMeshReference)
-            .DropAsset(AssetType::Mesh)
+        builder
+            .Property<AssetGuid>("Mesh")
+                .Getter(&MeshRenderer::GetMeshReference)
+                .Setter(&MeshRenderer::SetMeshReference)
+                .DropAsset(AssetType::Mesh)
             .Property<std::vector<AssetGuid>>("Materials")
-            .Getter(&GetInspectorMaterials)
-            .Setter(&MeshRenderer::SetMaterialReferences)
-            .DropAsset(AssetType::Material);
+                .Getter(&GetInspectorMaterials)
+                .Setter(&MeshRenderer::SetMaterialReferences)
+                .DropAsset(AssetType::Material);
         return builder.Build();
     }
 #endif

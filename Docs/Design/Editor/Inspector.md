@@ -61,6 +61,8 @@ using DrawUIFn = InspectorEditState (*)(const char* name, T& value, void* ctx, I
 
 Builder は描画関数と、対応する設定構造体を指す `ctx` を組にして登録する。標準 UI の設定は Builder が生成し、`Custom(draw, context)` は設定の型を引数から推論して初期値を保持する。Property は `std::unique_ptr<void, void (*)(void*)>` に設定を一つ所有し、登録時に指定した具体型の破棄関数で解放する。描画関数は `ctx` を登録時と同じ型に戻して使う。Slider は範囲を読み、状態を持つ Custom は自身の構造体を読み書きできる。
 
+描画用にほかの値が必要な Custom は、`Custom(draw, context, updateContext)` で `void (*)(EntityHandle, void*)` の更新関数を登録できる。Property は編集値を取得した後で更新関数を呼び、対象 Entity から取得した入力値を `ctx` に準備する。編集コマンドには Property の編集値だけを渡す。
+
 Editor は `IInspectorItem::DrawUI()` を宣言順に呼ぶ。`Property<T>` は現在値のコピーを作り、名前、コピー、保持している `ctx`、`flags` を登録済みの描画関数へ渡す。描画関数はラベルと入力欄を描き、`InspectorEditState` で値の変更と操作の継続を返す。値が変わったときは編集コマンドを予約する。ImGui の入力状態は表示名から独立させ、Entity、Process、項目の組で識別する。選択が変われば途中入力を破棄する。
 
 ### InspectorUI の描画関数
@@ -112,6 +114,12 @@ namespace Hestia::InspectorUI
 Builder は、対応する値型と UI 種別の組の描画関数を登録する。値型に対応しない UI 種別の指定は定義エラーとし、UI 種別に対応しない個別設定は無効とする。`HeaderItem` は `InspectorUI::Header` に名前を渡し、変更なしを返す。
 
 文字列は Enter で確定し、回転は度数の Euler 角で操作して `Quaternion` の編集値を返す。文字列の入力バッファと回転の Euler 作業値は同じ入力操作中に引き継ぐ。Drag、Slider、色の継続編集は `InspectorEditState` で操作の継続を知らせる。Clear Mode や Anchor／Pivot の専用 UI は値型に合わせた Custom で登録する。`DropAsset` は既存の `DrawAssetReference` を使い、編集不可でも Material を開く操作は利用できる。Component の実体参照と GUID を対応させるアクセスは Property 側で扱う。 [現行の入力欄](../../../Engine/Source/Editor/Panel/InspectorWindow.cpp) ・ [アセット参照欄](../../../Engine/Include/Editor/Panel/AssetReferenceField.h)
+
+### Camera の Cascade Splits
+
+Camera の Custom は描画直前に有効なカスケード数と影の深度範囲を取得し、`InspectorUI::Split(name, weights, min, max, unit, flags, rangeLabel)` に渡す。範囲は `Near Clip` から `min(Far Clip, Shadow Distance)` までとする。共通関数は、合計1に正規化された重みの範囲から区間数を得て、帯に割合と深度の目盛りを表示する。重なる目盛りは省略し、帯の下には `Cascade 0` のような見出しと深度範囲を全区間分表示する。境界をドラッグしたら左右の区間だけを更新し、その合計を保つ。
+
+Camera は描画と共通の正規化処理を使い、有効区間に不正な重みがあれば等分として表示する。編集時は元の有効区間の重みの合計に戻し、区間数の範囲外にある成分は保持する。不正な重みを編集した場合は、等分を起点とした有効区間の重みを保存する。Undo／Redo は `m_cascadeSplits` を値として扱う。 [Shadow Map の分割](../ShadowMap.md#ライトの提出とビューの定数)
 
 ### 配列と Material スロット
 

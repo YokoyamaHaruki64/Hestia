@@ -13,7 +13,10 @@
 #include "pch.h"
 #include "Editor/InspectorUI.h"
 
+#include <algorithm>
 #include <array>
+#include <cmath>
+#include <cstdio>
 #include <numbers>
 #include <tuple>
 #include "Editor/ImGuiUtil.h"
@@ -25,6 +28,8 @@ namespace Hestia::InspectorUI
     namespace
     {
         constexpr char VALUE_LABEL[] = "##Value";
+        const std::array SPLIT_COLORS{ ImVec4{ 0.24f, 0.45f, 0.60f, 1.0f }, ImVec4{ 0.24f, 0.49f, 0.38f, 1.0f },
+            ImVec4{ 0.56f, 0.42f, 0.22f, 1.0f }, ImVec4{ 0.45f, 0.34f, 0.61f, 1.0f } };
 
         bool IsReadOnly(InspectorItemFlags flags)
         {
@@ -95,6 +100,88 @@ namespace Hestia::InspectorUI
                 return ImGui::SliderScalarN(VALUE_LABEL, ImGuiDataType_Float, axes, static_cast<int>(Count),
                     &context.m_minimum, &context.m_maximum);
             });
+        }
+
+        InspectorEditState EditSplitBoundaries(std::span<float> weights, ImVec2 origin, ImVec2 size)
+        {
+            constexpr float HIT_WIDTH = 8.0f;
+            InspectorEditState edit;
+            float start = 0.0f;
+            for (std::size_t index = 0; index + 1 < weights.size(); ++index)
+            {
+                // 各境界の操作 ID を固定し、押下位置に関係なくマウスの移動量で編集する
+                const float boundary = std::min(start + weights[index], 1.0f);
+                ImGui::SetCursorScreenPos({ origin.x + size.x * boundary - HIT_WIDTH * 0.5f, origin.y });
+                ImGui::PushID(static_cast<int>(index));
+                ImGui::InvisibleButton("##SplitBoundary", { HIT_WIDTH, size.y });
+                const bool active = ImGui::IsItemActive();
+                const bool dragging = active && !ImGui::IsItemActivated() && ImGui::IsMouseDown(ImGuiMouseButton_Left);
+                if (active || ImGui::IsItemHovered())
+                    ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
+                ImGui::PopID();
+                edit.m_active |= active;
+
+                // 隣接する区間の合計を保ち、境界が入れ替わらない範囲でそれぞれの重みを更新する
+                const float delta = dragging ? ImGui::GetIO().MouseDelta.x : 0.0f;
+                if (delta != 0.0f)
+                {
+                    const float pairWeight = weights[index] + weights[index + 1];
+                    const float minimum = std::min(pairWeight * 0.5f, 1.0f / size.x);
+                    const float left = std::clamp(weights[index] + delta / size.x, minimum, pairWeight - minimum);
+                    if (left != weights[index])
+                    {
+                        weights[index] = left;
+                        weights[index + 1] = pairWeight - left;
+                        edit.m_changed = true;
+                    }
+                }
+                start += weights[index];
+            }
+            return edit;
+        }
+
+        float SplitEnd(std::span<const float> weights, std::size_t index, float start)
+        {
+            return index + 1 == weights.size() ? 1.0f : std::min(start + weights[index], 1.0f);
+        }
+
+        void DrawSplitRanges(std::span<const float> weights, float minimum, float maximum,
+            const char* unit, const char* rangeLabel)
+        {
+            // 狭いパネルでは列数を減らし、帯の目盛りの間隔に関係なく全区間を表示する
+            const float preferredWidth = ImGui::GetFontSize() * 8.5f;
+            const int columns = std::clamp(static_cast<int>(ImGui::GetContentRegionAvail().x / preferredWidth),
+                1, static_cast<int>(std::min<std::size_t>(weights.size(), IMGUI_TABLE_MAX_COLUMNS)));
+            constexpr auto tableFlags = ImGuiTableFlags_SizingStretchSame | ImGuiTableFlags_NoSavedSettings |
+                ImGuiTableFlags_BordersInnerV;
+            if (!ImGui::BeginTable("##SplitRanges", columns, tableFlags))
+                return;
+
+            // 同じ色の帯と対応付け、各区間の両端を目盛りと同じ精度で表示する
+            float start = 0.0f;
+            for (std::size_t index = 0; index < weights.size(); ++index)
+            {
+                const bool visible = ImGui::TableNextColumn();
+                const float end = SplitEnd(weights, index, start);
+                if (visible)
+                {
+                    const auto cell = ImGui::GetCursorScreenPos();
+                    constexpr float lineHeight = 2.0f;
+                    const float right = cell.x + ImGui::GetContentRegionAvail().x;
+                    ImGui::TableSetBgColor(ImGuiTableBgTarget_CellBg, ImGui::GetColorU32(ImGuiCol_FrameBg));
+                    ImGui::GetWindowDrawList()->AddRectFilled(cell, { right, cell.y + lineHeight },
+                        ImGui::GetColorU32(SPLIT_COLORS[index % SPLIT_COLORS.size()]));
+                    ImGui::Dummy({ 0.0f, lineHeight });
+
+                    ImGui::PushTextWrapPos(0.0f);
+                    ImGui::Text("%s %zu", rangeLabel, index);
+                    ImGui::Text("%.4g - %.4g%s", std::lerp(minimum, maximum, start),
+                        std::lerp(minimum, maximum, end), unit);
+                    ImGui::PopTextWrapPos();
+                }
+                start = end;
+            }
+            ImGui::EndTable();
         }
     }
 
@@ -272,5 +359,82 @@ namespace Hestia::InspectorUI
         const bool changed = DrawAssetReference(value, context.m_expectedType, editable, context.m_clearable,
             context.m_editor);
         return { changed, false };
+    }
+
+    InspectorEditState Split(const char* name, std::span<float> weights, float minimum,
+        float maximum, const char* unit, InspectorItemFlags flags, const char* rangeLabel)
+    {
+        ImGui::TextUnformatted(name);
+        if (weights.empty() || !std::isfinite(minimum) || !std::isfinite(maximum) || minimum >= maximum)
+        {
+            ImGui::TextDisabled("No range");
+            return {};
+        }
+
+        // 帯の位置を確定し、編集できる場合は描画前に境界のドラッグを反映する
+        const auto origin = ImGui::GetCursorScreenPos();
+        const ImVec2 size{ ImGui::GetContentRegionAvail().x, ImGui::GetFrameHeight() * 1.8f };
+        if (size.x <= 0.0f)
+            return {};
+
+        InspectorEditState edit;
+        if (!IsReadOnly(flags) && !ImGui::IsItemDisabled())
+            edit = EditSplitBoundaries(weights, origin, size);
+        ImGui::SetCursorScreenPos(origin);
+        ImGui::Dummy({ size.x, size.y + ImGui::GetTextLineHeightWithSpacing() });
+
+        // 端の目盛りの場所を確保し、重なる中間のラベルを省略する
+        auto* draw = ImGui::GetWindowDrawList();
+        const ImU32 textColor = ImGui::GetColorU32(ImGuiCol_Text);
+        const float barBottom = origin.y + size.y;
+        const float tickY = barBottom + ImGui::GetStyle().ItemInnerSpacing.y;
+        const float spacing = ImGui::GetStyle().ItemInnerSpacing.x;
+        char lastText[48];
+        std::snprintf(lastText, sizeof(lastText), "%.4g%s", maximum, unit);
+        const float lastTextX = std::max(origin.x, origin.x + size.x - ImGui::CalcTextSize(lastText).x);
+        draw->AddText({ lastTextX, tickY }, textColor, lastText);
+
+        char firstText[48];
+        std::snprintf(firstText, sizeof(firstText), "%.4g%s", minimum, unit);
+        float nextTickX = origin.x + ImGui::CalcTextSize(firstText).x + spacing;
+        if (nextTickX <= lastTextX)
+            draw->AddText({ origin.x, tickY }, textColor, firstText);
+
+        float start = 0.0f;
+        for (std::size_t index = 0; index < weights.size(); ++index)
+        {
+            // 区間の長さは重みから求め、内部の境界だけにドラッグ位置を示す線を引く
+            const float end = SplitEnd(weights, index, start);
+            const float left = origin.x + start * size.x;
+            const float right = origin.x + end * size.x;
+            draw->AddRectFilled({ left, origin.y }, { right, barBottom },
+                ImGui::GetColorU32(SPLIT_COLORS[index % SPLIT_COLORS.size()]));
+
+            char percent[24];
+            std::snprintf(percent, sizeof(percent), "%.0f%%", weights[index] * 100.0f);
+            const auto textSize = ImGui::CalcTextSize(percent);
+            if (textSize.x + spacing * 2.0f <= right - left)
+                draw->AddText({ (left + right - textSize.x) * 0.5f, origin.y + (size.y - textSize.y) * 0.5f },
+                    textColor, percent);
+
+            if (index != 0)
+            {
+                draw->AddLine({ left, origin.y }, { left, barBottom }, textColor, 2.0f);
+                char tick[48];
+                std::snprintf(tick, sizeof(tick), "%.4g%s", std::lerp(minimum, maximum, start), unit);
+                const float tickWidth = ImGui::CalcTextSize(tick).x;
+                const float tickX = left - tickWidth * 0.5f;
+                if (tickX >= nextTickX && tickX + tickWidth + spacing <= lastTextX)
+                {
+                    draw->AddText({ tickX, tickY }, textColor, tick);
+                    nextTickX = tickX + tickWidth + spacing;
+                }
+            }
+            start = end;
+        }
+
+        ImGui::Spacing();
+        DrawSplitRanges(weights, minimum, maximum, unit, rangeLabel);
+        return edit;
     }
 }

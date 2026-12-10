@@ -122,13 +122,14 @@ namespace Hestia
     InspectorLayout TransformProcess::BuildInspector(InspectorBuilder builder)
     {
         // 編集と履歴適用を Local Setter に統一し、子孫まで行列を無効化する
-        builder.Property<&Transform::m_localPosition>("Position")
-            .Setter(&TransformAPIImpl::SetLocalPosition)
+        builder
+            .Property<&Transform::m_localPosition>("Position")
+                .Setter(&TransformAPIImpl::SetLocalPosition)
             .Property<&Transform::m_localRotation>("Rotation")
-            .Setter(&TransformAPIImpl::SetLocalRotation)
+                .Setter(&TransformAPIImpl::SetLocalRotation)
             .Property<&Transform::m_localScale>("Scale")
-            .Custom(&DrawScale, ScaleLinkContext{})
-            .Setter(&TransformAPIImpl::SetLocalScale);
+                .Custom(&DrawScale, ScaleLinkContext{})
+                .Setter(&TransformAPIImpl::SetLocalScale);
         return builder.Build();
     }
 #endif

@@ -24,6 +24,7 @@
 #include "UI/UIData.h"
 
 #if HESTIA_EDITOR
+#include <array>
 #include "Editor/InspectorBuilder.h"
 #endif
 
@@ -43,6 +44,40 @@ namespace Hestia
             const auto index = static_cast<int>(alignment);
             return { (index % 3) * 0.5f, (index / 3) * 0.5f };
         }
+
+#if HESTIA_EDITOR
+        InspectorEditState DrawAlignmentGrid(const char* name, std::int32_t& value, void*, InspectorItemFlags flags)
+        {
+            static constexpr std::array labels{ "TL", "TC", "TR", "ML", "MC", "MR", "BL", "BC", "BR" };
+            constexpr std::int32_t columns = 3;
+
+            // 候補を UIAlignment と同じ行優先順に並べ、現在値をボタン色で強調する
+            ImGui::TextUnformatted(name);
+            const float height = ImGui::GetFrameHeight();
+            const float available = ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x * (columns - 1);
+            const float width = std::clamp(available / columns, 1.0f, height * 2.0f);
+            bool changed = false;
+            ImGui::BeginDisabled(InspectorDetail::IsReadOnly(flags));
+            for (std::int32_t index = 0; index < static_cast<std::int32_t>(labels.size()); ++index)
+            {
+                if (index % columns != 0)
+                    ImGui::SameLine();
+
+                const bool selected = index == value;
+                if (selected)
+                    ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
+                if (ImGui::Button(labels[index], { width, height }) && !selected)
+                {
+                    value = index;
+                    changed = true;
+                }
+                if (selected)
+                    ImGui::PopStyleColor();
+            }
+            ImGui::EndDisabled();
+            return { changed, false };
+        }
+#endif
     }
 
     Vector2 Canvas::GetReferenceSize(EntityHandle entity)
@@ -119,41 +154,38 @@ namespace Hestia
 
     InspectorLayout UITransformProcess::BuildInspector(InspectorBuilder builder)
     {
-        static constexpr const char* alignments[]{
-            "Top Left", "Top Center", "Top Right", "Middle Left", "Center",
-            "Middle Right", "Bottom Left", "Bottom Center", "Bottom Right"
-        };
-
         // 配置項目は既存の Setter を使い、編集や履歴適用のたびに子孫の配置を無効化する
-        builder.Property<std::int32_t>("Anchor")
-            .Getter(&UITransform::GetAlignment<&UITransform::m_anchor>)
-            .Setter(&UITransform::SetAlignment<&UITransform::m_anchor>)
-            .Custom(&InspectorUI::ComboInt32, InspectorUI::ComboContext{ alignments })
+        builder
+            .Property<std::int32_t>("Anchor")
+                .Getter(&UITransform::GetAlignment<&UITransform::m_anchor>)
+                .Setter(&UITransform::SetAlignment<&UITransform::m_anchor>)
+                .Custom(&DrawAlignmentGrid)
             .Property<std::int32_t>("Pivot")
-            .Getter(&UITransform::GetAlignment<&UITransform::m_pivot>)
+                .Getter(&UITransform::GetAlignment<&UITransform::m_pivot>)
             .Setter(&UITransform::SetAlignment<&UITransform::m_pivot>)
-            .Custom(&InspectorUI::ComboInt32, InspectorUI::ComboContext{ alignments })
+                .Custom(&DrawAlignmentGrid)
             .Property<&UITransform::m_position>("Position")
-            .Setter(&UITransform::SetValue<Vector2, &UITransform::m_position>)
+                .Setter(&UITransform::SetValue<Vector2, &UITransform::m_position>)
             .Property<&UITransform::m_size>("Size")
-            .Setter(&UITransform::SetValue<Vector2, &UITransform::m_size>)
+                .Setter(&UITransform::SetValue<Vector2, &UITransform::m_size>)
             .Property<&UITransform::m_rotation>("Rotation (rad)")
-            .Setter(&UITransform::SetValue<float, &UITransform::m_rotation>)
+                .Setter(&UITransform::SetValue<float, &UITransform::m_rotation>)
             .Property<&UITransform::m_scale>("Scale")
-            .Setter(&UITransform::SetValue<Vector2, &UITransform::m_scale>);
+                .Setter(&UITransform::SetValue<Vector2, &UITransform::m_scale>);
         return builder.Build();
     }
 
     InspectorLayout UIImageProcess::BuildInspector(InspectorBuilder builder)
     {
-        builder.Property<AssetGuid>("Main Image")
-            .Getter(&UIImage::GetMainImage)
-            .Setter(&UIImage::SetMainImage)
-            .DropAsset(AssetType::Texture)
+        builder
+            .Property<AssetGuid>("Main Image")
+                .Getter(&UIImage::GetMainImage)
+                .Setter(&UIImage::SetMainImage)
+                .DropAsset(AssetType::Texture)
             .Property<AssetGuid>("Material")
-            .Getter(&UIImage::GetMaterial)
-            .Setter(&UIImage::SetMaterial)
-            .DropAsset(AssetType::Material)
+                .Getter(&UIImage::GetMaterial)
+                .Setter(&UIImage::SetMaterial)
+                .DropAsset(AssetType::Material)
             .Property<&UIImage::m_color>("Color").ColorRGBA()
             .Property<&UIImage::m_priority>("Priority");
         return builder.Build();

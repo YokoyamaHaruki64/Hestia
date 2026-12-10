@@ -206,11 +206,16 @@ namespace Hestia
         }
 
         /// @brief 専用描画と、Layout が所有するコンテキストの初期値を登録する
+        /// @param updateContext 描画の直前に対象 Entity から補助値を読み取る任意の関数
         template<class Context>
-        InspectorPropertyBuilder& Custom(DrawUIFn<T> draw, Context context)
+        InspectorPropertyBuilder& Custom(DrawUIFn<T> draw, Context context,
+            void (*updateContext)(EntityHandle, void*) = nullptr)
         {
             if (SelectCustom(draw))
+            {
                 SetContext(std::move(context));
+                m_property.m_updateContext = updateContext;
+            }
             return *this;
         }
 

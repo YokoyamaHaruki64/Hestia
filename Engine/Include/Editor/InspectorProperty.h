@@ -51,6 +51,9 @@ namespace Hestia
             if (!value)
                 return {};
 
+            // 描画に必要なほかの値は、現在の Entity からコンテキストへ取り込む
+            if (m_updateContext)
+                m_updateContext(entity, m_ctx.get());
             const auto edit = m_draw(m_name.c_str(), *value, m_ctx.get(), m_flags);
 
             // 同じ Entity を連続して描画したときだけドラッグの履歴番号を引き継ぐ
@@ -79,6 +82,7 @@ namespace Hestia
         InspectorDetail::PropertyAccess<T> m_access;
         DrawUIFn<T> m_draw = nullptr;
         std::unique_ptr<void, void (*)(void*)> m_ctx{ nullptr, nullptr };
+        void (*m_updateContext)(EntityHandle, void*) = nullptr;
         InspectorItemFlags m_flags = InspectorItemFlags::None;
         EntityHandle m_dragEntity;
         std::size_t m_dragId = 0;

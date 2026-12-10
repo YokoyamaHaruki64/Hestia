@@ -29,7 +29,8 @@ namespace Hestia
 #if HESTIA_EDITOR
     InspectorLayout DirectionalLightProcess::BuildInspector(InspectorBuilder builder)
     {
-        builder.Property<&DirectionalLight::m_color>("Color").ColorRGB()
+        builder
+            .Property<&DirectionalLight::m_color>("Color").ColorRGB()
             .Property<&DirectionalLight::m_intensity>("Intensity");
         return builder.Build();
     }
