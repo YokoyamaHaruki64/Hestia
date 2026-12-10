@@ -65,7 +65,7 @@ namespace Hestia
             .m_aspect = 1.0f, .m_nearZ = 0.0f, .m_farZ = 1.0f };
         float m_shadowDistance = 50.0f;
         std::uint32_t m_cascadeCount = 1;
-        std::array<float, 4> m_cascadeFarDistances{};
+        std::array<float, 4> m_cascadeEndFractions{ 1.0f }; // 影の描画区間内での各カスケードの終端
 
         /// @brief 同じワールド姿勢と投影設定から描画用の行列を用意する
         /// @pre rotation は単位 Quaternion、projection は有効

@@ -69,16 +69,13 @@ namespace Hestia
         if (!validWeights)
             total = static_cast<float>(constants.m_cascadeCount);
 
-        // 有効重みを区間長へ変換し、最後の境界を必ず描画遠端に揃える
-        const float nearZ = projection.m_nearZ;
-        const float farZ = std::min(projection.m_farZ, shadowDistance);
+        // 別の視錐台にも同じ分割を適用できるよう、区間長の累積比を保持する
         float cumulative = 0.0f;
         for (std::size_t index = 0; index < constants.m_cascadeCount; ++index)
         {
             const float weight = validWeights ? weights[index] : 1.0f;
             cumulative += total > 0.0f ? weight / total : 1.0f / constants.m_cascadeCount;
-            constants.m_cascadeFarDistances[index] = index + 1 == constants.m_cascadeCount
-                ? farZ : nearZ + (farZ - nearZ) * cumulative;
+            constants.m_cascadeEndFractions[index] = index + 1 == constants.m_cascadeCount ? 1.0f : cumulative;
         }
         return constants;
     }

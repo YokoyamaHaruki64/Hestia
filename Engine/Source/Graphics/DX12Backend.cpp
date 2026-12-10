@@ -204,9 +204,15 @@ bool DX12Backend::BeginDraw(std::vector<RenderData>& renderData,
             }
 
             // リサイズに失敗した場合は、ほかの描画を続けて次のフレームで再試行する
-            // Scene の背景モードは Game Camera と同じ値を使う
             if (target.m_viewport.Width == scene->m_size.x && target.m_viewport.Height == scene->m_size.y)
-                m_views.push_back({ DX12View::Scene, scene->m_camera, clearMode });
+            {
+                // Scene の視点と投影に、Game Camera の影設定と背景モードを適用する
+                auto sceneCamera = scene->m_camera;
+                sceneCamera.m_shadowDistance = gameCamera.m_shadowDistance;
+                sceneCamera.m_cascadeCount = gameCamera.m_cascadeCount;
+                sceneCamera.m_cascadeEndFractions = gameCamera.m_cascadeEndFractions;
+                m_views.push_back({ DX12View::Scene, sceneCamera, clearMode });
+            }
         }
     }
     else
@@ -234,11 +240,16 @@ bool DX12Backend::BeginDraw(std::vector<RenderData>& renderData,
             .m_color = light.m_color,
             .m_cascadeCount = view.m_camera.m_cascadeCount
         };
-        float cascadeNear = view.m_camera.m_frustum.m_nearZ;
+        // 共通の分割比を、このビュー自身の視錐台と影距離から深度へ変換する
+        const auto& frustum = view.m_camera.m_frustum;
+        const float shadowNear = frustum.m_nearZ;
+        const float shadowFar = std::min(frustum.m_farZ, view.m_camera.m_shadowDistance);
+        float cascadeNear = shadowNear;
         bool validCascades = light.m_intensity > 0.0f && view.m_camera.m_shadowDistance > 0.0f;
         for (std::size_t cascade = 0; validCascades && cascade < constants.m_cascadeCount; ++cascade)
         {
-            const float cascadeFar = view.m_camera.m_cascadeFarDistances[cascade];
+            const float cascadeFar = cascade + 1 == constants.m_cascadeCount ? shadowFar
+                : shadowNear + (shadowFar - shadowNear) * view.m_camera.m_cascadeEndFractions[cascade];
             validCascades = ShadowPass::FitViewProjection(view.m_camera, light,
                 cascadeNear, cascadeFar, constants.m_shadowViewProjections[cascade],
                 constants.m_cascadeWorldTexelSizes[cascade]);
