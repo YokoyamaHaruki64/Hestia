@@ -589,6 +589,9 @@
     <ClInclude Include="Include\Editor\ImGuiUtil.h">
       <Filter>_Include\Editor</Filter>
     </ClInclude>
+    <ClInclude Include="Include\Editor\InspectorUI.h">
+      <Filter>_Include\Editor</Filter>
+    </ClInclude>
     <ClInclude Include="Include\Editor\Panel\AssetBrowser.h">
       <Filter>_Include\Editor\Panel</Filter>
     </ClInclude>
@@ -620,6 +623,9 @@
       <Filter>_Include\Editor\Panel</Filter>
     </ClInclude>
     <ClCompile Include="Source\Editor\ImGuiUtil.cpp">
+      <Filter>_Source\Editor</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Editor\InspectorUI.cpp">
       <Filter>_Source\Editor</Filter>
     </ClCompile>
     <ClCompile Include="Source\Editor\Panel\AssetBrowser.cpp">

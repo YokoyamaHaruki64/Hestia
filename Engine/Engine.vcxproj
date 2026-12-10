@@ -241,6 +241,7 @@
   <PropertyGroup Label="UserMacros" />
   <ItemGroup Condition="'$(Configuration)'=='Editor'">
     <ClInclude Include="Include\Editor\ImGuiUtil.h" />
+    <ClInclude Include="Include\Editor\InspectorUI.h" />
     <ClInclude Include="Include\Editor\Panel\AssetBrowser.h" />
     <ClInclude Include="Include\Editor\Panel\AssetReferenceField.h" />
     <ClInclude Include="Include\Editor\Panel\EditorWindow.h" />
@@ -252,6 +253,7 @@
     <ClInclude Include="Include\Editor\Panel\SceneWindow.h" />
     <ClInclude Include="Include\Editor\Panel\SettingsWindow.h" />
     <ClCompile Include="Source\Editor\ImGuiUtil.cpp" />
+    <ClCompile Include="Source\Editor\InspectorUI.cpp" />
     <ClCompile Include="Source\Editor\Panel\AssetBrowser.cpp" />
     <ClCompile Include="Source\Editor\Panel\AssetReferenceField.cpp" />
     <ClCompile Include="Source\Editor\Panel\EditorWindow.cpp" />

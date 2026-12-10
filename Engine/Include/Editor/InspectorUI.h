@@ -1,0 +1,174 @@
+﻿/*=============================================================================
+
+ File   : InspectorUI.h
+ Desc   : Inspector の値型に対応する描画関数と設定
+
+------------------------------------------------------------------------------
+
+ Date   : 2026/12/10
+ Author : Yokoyama Haruki
+
+=============================================================================*/
+
+#ifndef _INSPECTOR_UI_H_
+#define _INSPECTOR_UI_H_
+
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <string>
+#include <utility>
+#include <vector>
+#include "API/AssetTypes.h"
+#include "Utility/Include/Color.h"
+#include "Utility/Include/Math/Quaternion.h"
+#include "Utility/Include/Math/Vector2.h"
+#include "Utility/Include/Math/Vector3.h"
+#include "Utility/Include/Math/Vector4.h"
+#include "imgui.h"
+
+namespace Hestia
+{
+    class Editor;
+
+    /// @brief Property の描画時と編集コマンド発行時に使う属性
+    enum class InspectorItemFlags : std::uint32_t
+    {
+        None = 0,
+        ReadOnly = 1,
+    };
+
+    /// @brief 描画中の値の変更と入力操作の継続を示す
+    struct InspectorEditState
+    {
+        bool m_changed = false;
+        bool m_active = false;
+    };
+
+    /// @brief Property の編集用コピーを描画して変更する関数
+    template<class T>
+    using DrawUIFn = InspectorEditState (*)(const char* name, T& value, void* ctx, InspectorItemFlags flags);
+
+    namespace InspectorUI
+    {
+        /// @brief 文字列入力の確定前の値を、操作中の項目 ID とともに保持する
+        struct InputTextContext
+        {
+            std::string m_buffer;
+            ImGuiID m_itemId = 0;
+        };
+
+        /// @brief Drag の速度を指定する
+        struct DragContext
+        {
+            float m_speed = 0.1f;
+        };
+
+        /// @brief 回転のドラッグ中に度数の Euler 角を保持する
+        struct DragRotationContext
+        {
+            float m_speed = 0.1f;
+            Vector3 m_eulerDegrees;
+            ImGuiID m_itemId = 0;
+            ImGuiID m_activeId = 0;
+        };
+
+        /// @brief Slider の上下限を指定する。ベクトルでは各軸に同じ範囲を使う
+        template<class T>
+        struct SliderContext
+        {
+            T m_minimum{};
+            T m_maximum{};
+        };
+
+        /// @brief ドロップを受け付ける Asset の型、解除可否、Material を開くための Editor を指定する
+        struct DropAssetContext
+        {
+            AssetType m_expectedType = AssetType::None;
+            bool m_clearable = true;
+            Editor* m_editor = nullptr;
+        };
+
+        /// @brief 配列の各要素に使う描画関数とテキスト入力などのコンテキストを保持する
+        template<class T>
+        struct VectorContext
+        {
+            DrawUIFn<T> m_drawElement = nullptr;
+            void* m_elementContext = nullptr;
+        };
+
+        /// @brief 見出しと区切り線を描画する
+        InspectorEditState Header(const char* name);
+
+        /// @brief 真偽値をチェックボックスで編集する
+        InspectorEditState Checkbox(const char* name, bool& value, void* ctx, InspectorItemFlags flags);
+        /// @brief 文字列を Enter で確定する。ctx は InputTextContext を指す
+        InspectorEditState InputText(const char* name, std::string& value, void* ctx, InspectorItemFlags flags);
+        /// @brief 符号付き 32 ビット整数を直接入力する
+        InspectorEditState InputInt32(const char* name, std::int32_t& value, void* ctx, InspectorItemFlags flags);
+        /// @brief 符号なし 32 ビット整数を直接入力する
+        InspectorEditState InputUInt32(const char* name, std::uint32_t& value, void* ctx, InspectorItemFlags flags);
+
+        /// @brief 浮動小数点数をドラッグで編集する。ctx は DragContext または nullptr
+        InspectorEditState DragFloat(const char* name, float& value, void* ctx, InspectorItemFlags flags);
+        /// @brief 2 成分をドラッグで編集する。ctx は DragContext または nullptr
+        InspectorEditState DragVector2(const char* name, Vector2& value, void* ctx, InspectorItemFlags flags);
+        /// @brief 3 成分をドラッグで編集する。ctx は DragContext または nullptr
+        InspectorEditState DragVector3(const char* name, Vector3& value, void* ctx, InspectorItemFlags flags);
+        /// @brief 4 成分をドラッグで編集する。ctx は DragContext または nullptr
+        InspectorEditState DragVector4(const char* name, Vector4& value, void* ctx, InspectorItemFlags flags);
+        /// @brief 度数の Euler 角で回転を編集する。ctx は DragRotationContext を指す
+        InspectorEditState DragRotation(const char* name, Quaternion& value, void* ctx, InspectorItemFlags flags);
+
+        /// @brief 浮動小数点数をスライダーで編集する。ctx は SliderContext<float> を指す
+        InspectorEditState SliderFloat(const char* name, float& value, void* ctx, InspectorItemFlags flags);
+        /// @brief 符号付き 32 ビット整数をスライダーで編集する。ctx は SliderContext<std::int32_t> を指す
+        InspectorEditState SliderInt32(const char* name, std::int32_t& value, void* ctx, InspectorItemFlags flags);
+        /// @brief 符号なし 32 ビット整数をスライダーで編集する。ctx は SliderContext<std::uint32_t> を指す
+        InspectorEditState SliderUInt32(const char* name, std::uint32_t& value, void* ctx, InspectorItemFlags flags);
+        /// @brief 2 成分をスライダーで編集する。ctx は SliderContext<float> を指す
+        InspectorEditState SliderVector2(const char* name, Vector2& value, void* ctx, InspectorItemFlags flags);
+        /// @brief 3 成分をスライダーで編集する。ctx は SliderContext<float> を指す
+        InspectorEditState SliderVector3(const char* name, Vector3& value, void* ctx, InspectorItemFlags flags);
+        /// @brief 4 成分をスライダーで編集する。ctx は SliderContext<float> を指す
+        InspectorEditState SliderVector4(const char* name, Vector4& value, void* ctx, InspectorItemFlags flags);
+
+        /// @brief RGB を編集し、アルファ値を保持する
+        InspectorEditState ColorRGB(const char* name, Color& value, void* ctx, InspectorItemFlags flags);
+        /// @brief RGBA を編集する
+        InspectorEditState ColorRGBA(const char* name, Color& value, void* ctx, InspectorItemFlags flags);
+
+        /// @brief Asset の参照欄を描画する。ctx は DropAssetContext を指す
+        InspectorEditState DropAsset(const char* name, AssetGuid& value, void* ctx, InspectorItemFlags flags);
+
+        /// @brief 配列を添字順に描画し、変更された要素を編集用配列へ反映する
+        /// @pre ctx は有効な描画関数を持つ VectorContext<T> を指す
+        /// @note 要素の描画関数は添字で分けられた ImGui ID スコープで呼ばれる
+        template<class T>
+        InspectorEditState Vector(const char* name, std::vector<T>& value, void* ctx, InspectorItemFlags flags)
+        {
+            auto& context = *static_cast<VectorContext<T>*>(ctx);
+            ImGui::TextUnformatted(name);
+
+            // 型付きの編集値を要素ごとに渡し、変更のあった添字だけを書き戻す
+            InspectorEditState state;
+            for (std::size_t index = 0; index < value.size(); ++index)
+            {
+                char label[32];
+                std::snprintf(label, sizeof(label), "[%zu]", index);
+                ImGui::PushID(label);
+                T element = value[index];
+                const auto edit = context.m_drawElement(label, element, context.m_elementContext, flags);
+                ImGui::PopID();
+
+                if (edit.m_changed)
+                    value[index] = std::move(element);
+                state.m_changed |= edit.m_changed;
+                state.m_active |= edit.m_active;
+            }
+            return state;
+        }
+    }
+}
+
+#endif // _INSPECTOR_UI_H_
