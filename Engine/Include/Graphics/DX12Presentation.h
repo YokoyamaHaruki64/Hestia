@@ -20,6 +20,13 @@ namespace Hestia
 {
     class DX12Descriptors;
 
+    /// @brief ビューの影を描画し、Forward で読み取る深度配列と Descriptor
+    struct DX12ShadowMap
+    {
+        DXTexture m_texture;
+        std::array<int, 4> m_dsv{ -1, -1, -1, -1 };
+    };
+
     /// @brief 一つのビューの描画資源と描画範囲
     struct DX12ViewTarget
     {
@@ -27,9 +34,13 @@ namespace Hestia
         ComPtr<ID3D12Resource> m_depth;
         int m_rtv = -1;
         int m_dsv = -1;
+        DX12ShadowMap m_shadowMap;
         D3D12_VIEWPORT m_viewport{};
         D3D12_RECT m_scissor{};
         D3D12_RESOURCE_STATES m_colorState = D3D12_RESOURCE_STATE_RENDER_TARGET;
+#if HESTIA_EDITOR
+        D3D12_GPU_DESCRIPTOR_HANDLE m_editorSrv{};
+#endif
     };
 
     /// @brief 各ビューの描画先と SwapChain の BackBuffer を管理する
@@ -41,6 +52,9 @@ namespace Hestia
         /// @pre Direct Queue がそのビューの旧資源を使い終わっていること
         bool CreateTargets(ID3D12Device* device, DX12Descriptors& descriptors, DX12ViewTarget& target,
             int width, int height);
+        /// @brief ビューに初回の影描画用の深度配列と DSV・SRV を用意する
+        /// @return 資源を利用可能: true / 生成に失敗: false
+        bool CreateShadowMap(ID3D12Device* device, DX12Descriptors& descriptors, DX12ShadowMap& shadowMap);
         /// @brief フレームの記録で使う描画先を借用する
         DX12ViewTarget& GetTarget(DX12View view);
         /// @brief BackBuffer をクライアント領域に合わせて再作成する
@@ -51,7 +65,7 @@ namespace Hestia
 #if HESTIA_EDITOR
         bool CreateBackBufferViews(ID3D12Device* device, DX12Descriptors& descriptors);
         void BeginEditorDraw(ID3D12GraphicsCommandList* cmd, const DX12Descriptors& descriptors,
-            bool drewGame, bool drewScene, bool presentMain);
+            const DX12ViewTextures& viewTextures, bool presentMain);
         void EndEditorDraw(ID3D12GraphicsCommandList* cmd);
 #endif
         void Present();
@@ -67,10 +81,9 @@ namespace Hestia
         ComPtr<ID3D12Resource> m_BackBuffers[MAX_BACKBUFFER_COUNT];
 #if HESTIA_EDITOR
         int m_backBufferRtvIndices[MAX_BACKBUFFER_COUNT] = { -1, -1 };
-        DX12ViewTarget m_sceneTarget;
 #endif
         bool m_AllowTearing = false;
-        DX12ViewTarget m_gameTarget;
+        std::array<DX12ViewTarget, static_cast<std::size_t>(DX12View::Count)> m_viewTargets;
     };
 }
 

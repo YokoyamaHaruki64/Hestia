@@ -42,6 +42,7 @@ struct ImGui_ImplDX12_InitInfo;
 
 namespace Hestia
 {
+    enum class DX12View;
     enum class EditorEntityKind;
 
     struct ApplicationAPI;

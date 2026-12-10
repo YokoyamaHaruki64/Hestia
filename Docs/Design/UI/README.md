@@ -98,18 +98,19 @@ Editor で UI の親を変更する際は、初版では Position と Rotation �
 
 1. Game ビューの実描画サイズから Canvas の倍率、論理解像度、正射影行列を更新する。
 2. `UITransformProcess` が Dirty な UI を親から子の順に更新し、`TransformCache` に書く。
-3. `UIImageProcess` が `UITransform`、`TransformCache`、`UIImage` を持つ有効な Entity を走査し、`UIRenderItem` を `GraphicsSystem::SubmitUI` から UI 用の提出列へ渡す。提出には描画用行列、Canvas の投影に必要な情報、画像と Material の Handle、色、Priority を含める。
+3. `UIImageProcess` が有効な Entity を共用 `RenderData` として `GraphicsSystem::Submit` に渡す。提出は `RendererKind::UI` と型消去 context を持つ。context には Canvas 投影、`MainImage`、Priority を入れ、Submit がその値をフレーム領域にコピーする。World 行列と色、Mesh、Material は通常の描画提出と共通の項目を使う。
 
 座標系を共用 Cache の利用側で区別する。`CameraProcess` は `CameraComponent`、`MeshRendererProcess` は `MeshRenderer`、`UIImageProcess` は `UIImage` を要求する。UI の描画は基準矩形の Size を参照するため `UITransform` も要求する。
 
 ### 共通の矩形と座標変換
 
-すべての画像で、`(0, 0)`、`(1, 0)`、`(0, 1)`、`(1, 1)` の頂点4つと、2三角形を構成するインデックス6つを共有する。UV は矩形全体を `(0, 0)` から `(1, 1)` に対応させる。画像ごとの Size とアニメーションを行列に反映し、頂点バッファは共通の矩形を使う。
+すべての画像で組み込みの `quad` Mesh を共有する。頂点は中心原点で、UV は矩形全体を `(0, 0)` から `(1, 1)` に対応させる。
 
-描画提出時に単位矩形を Size の矩形に変換する行列を、計算済みの変換の左に合成する。UITransform の Scale は計算済み行列に含まれる。
+描画提出時に中心原点の Quad を UI の左上原点に移し、Y を反転してから Size を適用し、計算済みの変換へ合成する。UITransform の Scale は計算済み行列に含まれる。
 
 ```cpp
-const auto drawWorld = Matrix4x4_SIMD::Scaling(size.x, size.y, 1.0f)
+const auto drawWorld = Matrix4x4_SIMD::Translation(0.5f, -0.5f, 0.0f)
+    * Matrix4x4_SIMD::Scaling(size.x, -size.y, 1.0f)
     * cache.m_worldMatrix;
 ```
 
@@ -126,7 +127,7 @@ Viewport は実描画サイズに合わせる。正射影と Viewport が論理�
 
 `UIImage` は `MainImage` を `AssetHandle<Texture>`、Material を `AssetHandle<Material>` として持つ。標準 UI Material を使う画像は `MainImage` の指定だけで描ける。色の既定値は白とし、画像ごとの描画データとして渡す。Scene と Prefab にはテクスチャと Material の参照を GUID で保存する。 [MaterialShader](../MaterialShader.md) ・ [Component のシリアライズ](../Serialize/ComponentSerialization.md)
 
-Material と MaterialShader は画像ごとに選べる。同じ Material を使う複数の画像も、描画ごとに異なる `MainImage` を参照できる。Root Signature に SRV 1個分の descriptor table を設け、`UIRenderPass` が各 Draw で `MainImage` をバインドする。
+Material と MaterialShader は画像ごとに選べる。同じ Material を使う複数の画像も、描画ごとに異なる `MainImage` を参照できる。Root Signature に SRV 1個分の descriptor table を設け、`UIRenderPass` が各 Draw で `MainImage` をバインドする。描画対象の Texture Handle と Priority は型消去 context にまとめ、World 行列と色は共有 `RenderObjectData` に置く。
 
 ```hlsl
 Texture2D MainImage : register(t0, space3);
@@ -136,11 +137,11 @@ Material の共通パラメータと追加テクスチャには既存の Materia
 
 ### 描画 Pass の実行順
 
-`DX12Backend` は Pass を `std::vector<std::unique_ptr<IRenderPass>>` で保持する。初版の登録順は `ForwardRenderPass` → `UIRenderPass`。フレームに一度、登録順に `Build` と `Sort` を行う。`IRenderPass` の入力から Mesh と UI の提出列を参照でき、各 Pass は自身の列を使う。 [RenderPass](../RenderPass.md)
+`DX12Backend` は Pass を `std::vector<std::unique_ptr<IRenderPass>>` で保持し、同じ添字の Command 列を渡す。フレームに一度、登録順に `Build` と `Sort` を行う。UI Renderer の Shader は RenderType にかかわらず全 Pass を UI の Command 列へ積み、`UIRenderPass` が context の Priority で安定ソートする。 [RenderPass](../RenderPass.md)
 
-描画先をビューごとに一度設定してから、同じ登録順で `Record` を呼ぶ。Forward は Game と Scene の両方、UI は Game の Color に重ねて記録する。フレーム終了時は同じ Pass 列を巡って作業データを片付ける。通常のポストエフェクトを導入した場合の登録順は Forward → PostEffect → UI とする。
+ビューの Shadow Map を記録した後、そのビューの Color と Depth を設定する。Forward は Game と Scene の両方、UI は Game の Color に重ねて記録する。UI は Color を出力できる Forward の PSO を使う。フレーム終了時は Backend が Command 列と共有描画データを破棄する。通常のポストエフェクトを導入した場合は Forward と UI の間に置く。
 
-同じ Canvas 内では画像を `Priority` の昇順で描き、値の大きい画像を手前に重ねる。初版の既定値は `0` とし、同値は安定ソートでそのフレームの収集順を維持する。UI Pass は深度テストと深度書き込みを無効にし、描画順を使って合成する。前後関係を指定する画像には異なる値を付ける。
+同じ Canvas 内では画像を `Priority` の昇順で描き、値の大きい画像を手前に重ねる。既定値は `0` とし、同値は安定ソートでそのフレームの収集順を維持する。画像は三角形で構成した矩形を使うため、Shader Pass の Topology は `Triangle` とする。描画順で画像を重ねる場合は Shader Pass の `ZTest` と `ZWrite` を `Off` にする。組み込み UI Shader はこの設定を使う。
 
 ## 後続の設計
 

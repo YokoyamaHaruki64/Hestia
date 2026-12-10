@@ -6,7 +6,7 @@
 
 ## 所有と初期化
 
-GraphicsSystem は unique_ptr で DX12Backend を所有し、RenderData の queue、View／Projection と適用済みのゲーム描画サイズを保持する。単一 instance を接続し、初期化・資源登録・描画・終了は同じスレッドで行う。null HWND、正でない寸法、二重初期化を拒否する。初期 View は単位行列、Projection は初期描画サイズの左手系正射影（near 0.1、far 100）。Engine は通常更新前に GameWindow またはクライアントの寸法を `GraphicsSystem::ResizeScreen` に渡す。Editor のメイン BackBuffer は描画開始時にクライアント実寸へ合わせる。Scene の描画サイズ変更と BackBuffer の再作成はいずれも GPU の完了を待つ。 [起動モードと描画領域](../../Design/Editor.md#起動モードと描画領域)
+GraphicsSystem は unique_ptr で DX12Backend を所有し、RenderData の queue、Renderer context、View／Projection と適用済みのゲーム描画サイズを保持する。UI Renderer の context は Submit 時に型に応じてコピーし、描画記録後に解放する。単一 instance を接続し、初期化・資源登録・描画・終了は同じスレッドで行う。null HWND、正でない寸法、二重初期化を拒否する。初期 View は単位行列、Projection は初期描画サイズの左手系正射影（near 0.1、far 100）。Engine は通常更新前に GameWindow またはクライアントの寸法を `GraphicsSystem::ResizeScreen` に渡す。Editor のメイン BackBuffer は描画開始時にクライアント実寸へ合わせる。Scene の描画サイズ変更と BackBuffer の再作成はいずれも GPU の完了を待つ。 [起動モードと描画領域](../../Design/Editor.md#起動モードと描画領域)
 
 BackendはDevice、Direct Queue、SwapChain、二つのFrameContext、描画先、depth、descriptor heap、RootSignature、PSO cache、定数Buffer、GPU Asset Storage、UploadContextPool、Fenceを管理する。RTV/DSVは各64、master SRVは2048、MaterialのTextureは1テーブル16枠。
 
@@ -20,7 +20,7 @@ MeshはStream別Vertex Bufferとindex Bufferに変換する。TextureはRGBA8画
 
 SubmitはRenderDataを値で受け取りqueueに追加する。未初期化、容量超過、Meshがnullの場合はfalse。提出上限は1,000,000件。GPU Meshの有無はBuildで調べ、未登録ならその提出を飛ばす。 [提出上限の定義](../../../Engine/Include/Graphics/DX12Backend.h)
 
-RenderはUpdate → BeginDraw → Draw → EndDrawを呼ぶ。BeginDraw失敗時は以降を呼ばない。BeginDrawはフレーム資源を準備し、PerFrame定数を書き、提出queueをBackend側へswapする。DrawはForwardRenderPassのBuild → Sort → Recordを実行する。Shader Passが要求する任意頂点Streamが欠ける場合は既定Bufferを使う。 [RenderPassの設計](../../Design/RenderPass.md)
+RenderはUpdate → BeginDraw → Draw → EndDrawを呼ぶ。BeginDraw失敗時は以降を呼ばない。BeginDrawはフレーム資源を準備し、PerFrame定数を書き、共通の提出queueを解決する。Drawは登録したPassごとにBuild → Sort → Recordを実行する。Shader Passが要求する任意頂点Streamが欠ける場合は既定Bufferを使う。 [RenderPassの設計](../../Design/RenderPass.md)
 
 描画記録で通常Drawが使うObject定数は、フレームごとのUploadページに追加する。Material定数とSRVテーブルはフレーム内の同じMaterialで共有する。提出キュー、Upload領域、Materialテーブルにはそれぞれ別の制約がある。 [定数とSRVの割り当て](MaterialShader.md)
 

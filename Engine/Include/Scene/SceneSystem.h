@@ -44,12 +44,12 @@ namespace Hestia
         /// @brief 現在のScene設定を借用する。
         /// @return SceneSystemが所有する設定への参照。
         static const SceneSettings& GetSettings() noexcept;
-        /// @brief Sceneの空テクスチャGUIDを設定し、Graphicsへ解決結果を反映する。
+        /// @brief Scene の空テクスチャをロードし、描画と保存で共通の GUID を設定する
         /// @param guid 空テクスチャの永続GUID。無効値は空設定として扱う。
         /// @return 設定を受理: true。Asset未解決でもGUIDを保持する。
         static bool SetSkyTexture(AssetGuid guid);
 
-        /// @brief Sceneの空Materialを設定し、Graphicsへ解決結果を反映する。
+        /// @brief Sceneの空Materialをロードし、描画と保存で共通のGUIDを設定する
         /// @param guid 空Materialの永続GUID。無効値は組み込みの既定Materialを選ぶ。
         /// @return 設定を受理: true。指定されたAssetが未解決でもGUIDを保持する。
         static bool SetSkyMaterial(AssetGuid guid);

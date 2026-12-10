@@ -14,53 +14,26 @@
 #define _FORWARD_RENDER_PASS_H_
 
 #include "Graphics/IRenderPass.h"
-#include <array>
 #include <vector>
 
 namespace Hestia
 {
-    /// @brief Forward描画を展開・ソートし、OpaqueとMaskedを記録する
+    /// @brief Forward の描画をソートし、不透明描画、Sky、透明描画の順に記録する
     class ForwardRenderPass final : public IRenderPass
     {
     public:
-        /// @brief コマンドが持つ借用参照を破棄し、次のフレームに容量を再利用する
-        void ClearFrame() override;
-
-        void Build(std::span<const RenderData> submissions, std::span<const UIRenderItem> uiSubmissions,
-            const DX12Resources& resources) override;
-        void Sort() override;
-        void Record(std::span<const RenderData> submissions, std::span<const UIRenderItem> uiSubmissions,
-            const RenderPassRecordContext& context) override;
-
-        /// @brief Sky より前に Opaque と Masked を記録する
-        void RecordOpaqueAndMasked(std::span<const RenderData> submissions,
-            const RenderPassRecordContext& context);
-
-        /// @brief Sky より後に Transparent を記録する
-        void RecordTransparent(std::span<const RenderData> submissions,
-            const RenderPassRecordContext& context);
+        void Build(std::span<DrawCommand> commands, std::span<const RenderItem> items,
+            std::span<const RenderObjectData> objects) override;
+        void Sort(std::span<DrawCommand> commands, std::span<const RenderItem> items) override;
+        void Record(std::span<const DrawCommand> commands, const RenderPassRecordContext& context) override;
 
     private:
-        struct PhaseDraws
-        {
-            std::vector<DrawCommand> m_commands;
-            std::vector<DrawBatch> m_batches;
-        };
+        void RecordBatches(std::span<const DrawCommand> commands, std::span<const DrawBatch> batches,
+            const RenderPassRecordContext& context);
 
-        struct InstanceData
-        {
-            Matrix4x4_SIMD m_worldMatrix;
-            Vector4 m_color;
-        };
-        static_assert(sizeof(InstanceData) == 80 && offsetof(InstanceData, m_color) == 64);
-
-        void DrawMesh(DX12Frames& frames, const DX12Resources& resources, const DXMesh& mesh, const SubMesh& range,
-            D3D_PRIMITIVE_TOPOLOGY topology, std::span<const VertexStream> streams, UINT instanceCount);
-        void RecordPhaseRange(std::span<const RenderData> submissions, const RenderPassRecordContext& context,
-            std::size_t firstPhase, std::size_t phaseEnd);
-
-        std::array<PhaseDraws, 3> m_phaseDraws; // Opaque、Masked、Transparent の順
-        std::vector<InstanceData> m_instances; // バッチごとのUpload用作業領域
+        std::vector<DrawBatch> m_batches;
+        std::size_t m_firstTransparentBatch = 0;
+        std::vector<InstanceConstants> m_instances; // バッチごとのUpload用作業領域
     };
 }
 

@@ -10,6 +10,8 @@
 
 ===============================================================================*/
 
+#pragma once
+
 // 通常型と SIMD 型の明示的な変換を集約し、行優先格納を維持する
 #include <math.h>
 
@@ -68,6 +70,12 @@ inline Matrix4x4 Matrix4x4_SIMD::Store() const
         m_rows[1].lanes[0], m_rows[1].lanes[1], m_rows[1].lanes[2], m_rows[1].lanes[3],
         m_rows[2].lanes[0], m_rows[2].lanes[1], m_rows[2].lanes[2], m_rows[2].lanes[3],
         m_rows[3].lanes[0], m_rows[3].lanes[1], m_rows[3].lanes[2], m_rows[3].lanes[3]);
+}
+
+inline Matrix4x4_SIMD Matrix4x4_SIMD::OrthographicOffCenterLH(float left, float right, float bottom, float top,
+    float nearZ, float farZ)
+{
+    return Load(Matrix4x4::OrthographicOffCenterLH(left, right, bottom, top, nearZ, farZ));
 }
 
 inline void Matrix4x4_SIMD::Store(Matrix4x4& destination) const

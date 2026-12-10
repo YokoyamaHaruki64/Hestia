@@ -18,6 +18,8 @@
 struct Vector3_SIMD
 {
 private:
+    friend struct Matrix4x4_SIMD;
+
     union alignas(16) Storage
     {
         __m128 value;
@@ -89,6 +91,20 @@ private:
     explicit Vector3_SIMD(const __m128 value) { m_storage.value = value; }
 
 public:
+    /// @brief 対応する成分の小さい値を出力する
+    /// @note result は入力と同じベクトルでもよい
+    static void ComponentMin(const Vector3_SIMD& a, const Vector3_SIMD& b, Vector3_SIMD& result)
+    {
+        result.m_storage.value = _mm_min_ps(a.m_storage.value, b.m_storage.value);
+    }
+
+    /// @brief 対応する成分の大きい値を出力する
+    /// @note result は入力と同じベクトルでもよい
+    static void ComponentMax(const Vector3_SIMD& a, const Vector3_SIMD& b, Vector3_SIMD& result)
+    {
+        result.m_storage.value = _mm_max_ps(a.m_storage.value, b.m_storage.value);
+    }
+
     /// @brief 加算結果をこの値へ反映する。
     Vector3_SIMD& operator+=(const Vector3_SIMD& other)
     {

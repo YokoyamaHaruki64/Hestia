@@ -108,6 +108,18 @@ namespace Hestia
         template<class T>
         static T* Get(AssetHandle<T> handle);
 
+        /// @brief 永続GUIDからロード済みの Asset を借用する
+        /// @return ロード済みなら非所有参照、未登録または未ロードなら nullptr
+        template<class T>
+        static const T* GetLoaded(const AssetGuid& guid)
+        {
+            if (!s_instance || !guid)
+                return nullptr;
+
+            const auto& storage = std::get<AssetStorage<T>>(s_instance->m_storages);
+            return storage.Get(storage.Find(guid));
+        }
+
         /// @brief CPU Asset の所有権を受け取り、名前 Cache に登録する。
         /// @param name ASCII 英字の大小を区別しない一意な Asset 名。
         /// @param asset 登録する Asset。呼び出し時点で所有権が移る。

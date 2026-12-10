@@ -30,7 +30,7 @@ CPU Asset のアドレスは所有側から解放されるまで安定する。M
 2. DXMaterialShaderCompiler が Property 宣言を生成し、共通 HLSL と Pass 本文から各 Stage をコンパイルする。HLSL 本文の解釈は DXC に委ね、DSL の Parser はブロック境界と独自 pragma を扱う。
 3. Compiler が Reflection を統合し、Pass の Bytecode、描画設定、要求 Stream と、Shader 全体の Property 配置を返す。Loader は Texture 参照を解決して Asset を登録する。
 
-現在の描画対象は Forward Pass。GBuffer の宣言は Parser で扱い、Compiler で未対応として通知する。
+描画対象は Forward と [ShadowCaster](ShadowMap.md)。Forward は VS と PS が必須。ShadowCaster は VS が必須で PS は任意とし、カラー出力なしの PSO で深度を書き込む。GBuffer の宣言は Parser で扱い、Compiler で未対応として通知する。
 
 ## Pass の Input Layout と SubMesh 描画
 
@@ -49,9 +49,10 @@ CPU Asset のアドレスは所有側から解放されるまで安定する。M
 
 ## 描画順と GPU 資源
 
-- Forward は Opaque → Masked → Transparent の順。Opaque・Maskedは描画状態でソートし、Transparentは提出順を保つ。深度・ブレンド・ラスタライザの状態にはShader Passの指定を反映する。 [RenderPassの設計](./RenderPass.md)
+- `RenderType` は描画パスへの振り分けに使い、`RenderQueue` は Forward 内の描画順を指定する。深度・ブレンド・ラスタライザの状態には Shader Pass の指定を反映する。 [RenderPassの設計](./RenderPass.md)
+- `RenderQueue` は `0`〜`5000` の整数。`Background` は `1000`、`Geometry` は `2000`、`AlphaTest` は `2450`、`Transparent` は `3000`、`Overlay` は `4000` とする。既定は `Geometry`。名前に符号付き整数を続ける `Geometry+1` なども読み込み時に解決する。旧 `.matsh` の `RenderPhase` は `RenderQueue` へ書き換える。
 - Shader直下の `[InstancedStruct]` はインスタンス描画を指定する。初版のレイアウトはWorld行列と色。バッチはPSO、Material、Mesh、SubMeshを共有し、個別データをInstance Bufferに並べる。
-- PSO は登録済み Shader の Handle と Pass 番号を基に再利用する。Mesh や個々の Material 値が変わっても同じ Pass の PSO を使う。
+- PSO キャッシュは登録済み `MaterialShaderPass` のアドレスで引く。Pass 配列は Shader の生成時に確定し、Engine は Backend を終了してから Asset を解放する。個別アンロードを導入する場合は、Pass の解放前に対応する PSO をキャッシュから外す。
 - 同一フレームのDraw間で、同じMaterialの定数とTextureテーブルを共有する。Object定数は通常Drawが使用する分をフレーム用のUploadページから確保する。アップロード領域とDescriptorは、参照したフレームのFence完了後に再利用する。
 - GBuffer 描画、LightingShader、透明物の距離ソート、個別アンロードと GPU Cache の連動は後続の設計対象。
 

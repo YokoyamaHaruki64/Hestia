@@ -35,6 +35,7 @@
 #include "Asset/ModelImporter.h"
 #include "DirectXTex/DirectXTex.h"
 #include "ECS/ECSSystem.h"
+#include "Graphics/DX12Object.h"
 #include "Input/InputSystem.h"
 #include "Log/Logger.h"
 #include "Scene/SceneSystem.h"
@@ -747,9 +748,15 @@ namespace Hestia
     void Editor::CreateHierarchyEntity(EntityHandle parent, EditorEntityKind kind)
     {
         auto select = [this](EntityHandle created) { m_hierarchy.SelectCreated(created); };
-        const auto commandName = kind == EditorEntityKind::Canvas ? "Create Canvas" :
-            kind == EditorEntityKind::UIImage ? "Create UI Image" :
-            kind == EditorEntityKind::UI ? "Create UI" : "Create Entity";
+        const char* commandName = "Create Entity";
+        switch (kind)
+        {
+        case EditorEntityKind::Empty: break;
+        case EditorEntityKind::Canvas: commandName = "Create Canvas"; break;
+        case EditorEntityKind::UIImage: commandName = "Create UI Image"; break;
+        case EditorEntityKind::UI: commandName = "Create UI"; break;
+        case EditorEntityKind::DirectionalLight: commandName = "Create Directional Light"; break;
+        }
         EnqueueCommand(std::make_unique<CreateEntityCmd>(parent, m_commands, select, kind), commandName);
     }
 

@@ -1,7 +1,7 @@
 ﻿/*=============================================================================
 
  File   : UIRenderPass.cpp
- Desc   : UIの描画順と共用矩形を使ってGameビューへ画像を重ねる
+ Desc   : UI Renderer の Command を Priority 順で記録する。
 
 ------------------------------------------------------------------------------
 
@@ -16,26 +16,17 @@
 #include <algorithm>
 #include <cstring>
 
-#include "Asset/AssetSystem.h"
+#include "Asset/Material.h"
+#include "Asset/MaterialShader.h"
 #include "Graphics/DX12Frames.h"
 #include "Graphics/DX12Pipelines.h"
+#include "Graphics/DX12Resources.h"
 #include "Graphics/DX12Support.h"
 
 namespace Hestia
 {
     namespace
     {
-        struct QuadData
-        {
-            std::array<PositionVertex, 4> m_positions{{
-                {{ 0.0f, 0.0f, 0.0f }}, {{ 1.0f, 0.0f, 0.0f }},
-                {{ 0.0f, 1.0f, 0.0f }}, {{ 1.0f, 1.0f, 0.0f }} }};
-            std::array<PrimaryTexCoordVertex, 4> m_uvs{{
-                {{ 0.0f, 0.0f }}, {{ 1.0f, 0.0f }}, {{ 0.0f, 1.0f }}, {{ 1.0f, 1.0f }} }};
-            std::array<NormalTangentVertex, 4> m_normals{};
-            std::array<std::uint16_t, 6> m_indices{ 0, 1, 2, 2, 1, 3 };
-        };
-
         struct ImageConstants
         {
             Matrix4x4_SIMD m_world;
@@ -43,136 +34,101 @@ namespace Hestia
         };
     }
 
-    bool UIRenderPass::Initialize(ID3D12Device* device)
+    void UIRenderPass::Build(std::span<DrawCommand> commands, std::span<const RenderItem> items,
+        std::span<const RenderObjectData> objects)
     {
-        // 小さな共用矩形を1リソースへまとめ、StreamごとのViewで参照する
-        const QuadData quad;
-        D3D12_HEAP_PROPERTIES heap{};
-        heap.Type = D3D12_HEAP_TYPE_UPLOAD;
-        D3D12_RESOURCE_DESC buffer{};
-        buffer.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-        buffer.Width = sizeof(QuadData);
-        buffer.Height = 1;
-        buffer.DepthOrArraySize = 1;
-        buffer.MipLevels = 1;
-        buffer.SampleDesc.Count = 1;
-        buffer.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-        if (!CheckDX12Result(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &buffer,
-            D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(m_quad.GetAddressOf())),
-            L"Failed to create UI quad."))
-            return false;
-
-        // 頂点とインデックスは一度だけ書き込み、フレームごとの変換は定数で渡す
-        void* mapped = nullptr;
-        const D3D12_RANGE noRead{};
-        if (!CheckDX12Result(m_quad->Map(0, &noRead, &mapped), L"Failed to map UI quad."))
-            return false;
-        std::memcpy(mapped, &quad, sizeof(quad));
-        m_quad->Unmap(0, nullptr);
-
-        const auto address = m_quad->GetGPUVirtualAddress();
-        m_vertexViews[static_cast<size_t>(VertexStream::Position)] = {
-            address + offsetof(QuadData, m_positions), sizeof(quad.m_positions), sizeof(PositionVertex) };
-        m_vertexViews[static_cast<size_t>(VertexStream::PrimaryTexCoord)] = {
-            address + offsetof(QuadData, m_uvs), sizeof(quad.m_uvs), sizeof(PrimaryTexCoordVertex) };
-        m_vertexViews[static_cast<size_t>(VertexStream::NormalTangent)] = {
-            address + offsetof(QuadData, m_normals), sizeof(quad.m_normals), sizeof(NormalTangentVertex) };
-        m_indexView = { address + offsetof(QuadData, m_indices), sizeof(quad.m_indices), DXGI_FORMAT_R16_UINT };
-        return true;
-    }
-
-    void UIRenderPass::Build(std::span<const RenderData>, std::span<const UIRenderItem> uiSubmissions,
-        const DX12Resources&)
-    {
-        // 画像ごとのMaterialを解決し、未指定の画像は共通の標準Materialへつなぐ
-        for (std::size_t index = 0; index < uiSubmissions.size(); ++index)
+        // Priority を符号付き整数順に比較できるキーへ変換する
+        for (auto& command : commands)
         {
-            const auto& image = uiSubmissions[index];
-            if (!image.material.IsValid() && !m_defaultMaterial.IsValid())
-                m_defaultMaterial = AssetSystem::Load<Material>("Materials/UI/UIStandard.material");
-            const auto* material = AssetSystem::Get(image.material.IsValid() ? image.material : m_defaultMaterial);
-            if (material != nullptr && material->GetShader() != nullptr)
-                m_draws.push_back({ index, material, image.priority });
+            const auto& item = items[command.m_renderItemIndex];
+            const auto& object = objects[item.m_objectIndex];
+            const auto& context = *static_cast<const UIRenderContext*>(object.m_context);
+            const auto priority = static_cast<std::uint32_t>(context.priority) ^ 0x80000000u;
+            command.m_sortKey = static_cast<SortKey>(priority) << 32;
         }
     }
 
-    void UIRenderPass::Sort()
+    void UIRenderPass::Sort(std::span<DrawCommand> commands, std::span<const RenderItem>)
     {
-        // 同じPriorityでは提出順を保持し、半透明の重なりを維持する
-        std::ranges::stable_sort(m_draws, {}, &ImageDraw::m_priority);
+        // 同じ Priority は Submit 順と Shader Pass 順を保つ
+        std::ranges::stable_sort(commands, {}, &DrawCommand::m_sortKey);
     }
 
-    void UIRenderPass::Record(std::span<const RenderData>, std::span<const UIRenderItem> uiSubmissions,
+    void UIRenderPass::Record(std::span<const DrawCommand> commands,
         const RenderPassRecordContext& context)
     {
-        if (context.m_view != DX12View::Game || m_draws.empty())
+        if (context.m_view != DX12View::Game)
             return;
 
-        // Forwardで設定したGameの描画先へ、深度を使わず同じ矩形を重ねる
         auto& frames = context.m_frames;
         auto* commandList = frames.GetCommandList();
-        commandList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-        commandList->IASetIndexBuffer(&m_indexView);
-        auto views = m_vertexViews;
         Matrix4x4_SIMD lastProjection;
         D3D12_GPU_VIRTUAL_ADDRESS cameraAddress = 0;
 
-        for (const auto& draw : m_draws)
+        for (const auto& command : commands)
         {
-            const auto& image = uiSubmissions[draw.m_itemIndex];
-            const auto& material = *draw.m_material;
-            const auto& shader = *material.GetShader();
+            const auto& item = context.m_renderItems[command.m_renderItemIndex];
+            const auto& object = context.m_renderObjects[item.m_objectIndex];
+            const auto& ui = *static_cast<const UIRenderContext*>(object.m_context);
+            const auto& pass = *command.m_shaderPass;
+            if (pass.m_info.m_renderType != RenderType::Forward)
+                continue;
 
-            // 同じCanvas投影が続く間はカメラ定数のUploadを再利用する
-            if (cameraAddress == 0 || std::memcmp(&lastProjection, &image.projection, sizeof(lastProjection)) != 0)
+            // Canvas の投影が変わったときだけ UI 用の Camera 定数を更新する
+            if (cameraAddress == 0 || std::memcmp(&lastProjection, &ui.projection, sizeof(lastProjection)) != 0)
             {
-                const CameraConstants camera{ Matrix4x4_SIMD::Identity(), image.projection, {} };
+                const CameraShaderConstants camera{ Matrix4x4_SIMD::Identity(), ui.projection, {} };
                 cameraAddress = frames.UploadDrawData(context.m_device, std::as_bytes(std::span(&camera, 1)));
                 if (cameraAddress == 0)
                     continue;
-                lastProjection = image.projection;
+                lastProjection = ui.projection;
                 commandList->SetGraphicsRootConstantBufferView(
                     static_cast<UINT>(DX12RootParameterIndex::CameraCBV), cameraAddress);
             }
 
-            // 共有Materialと画像ごとのMainImageを別々のRoot Parameterへ設定する
-            if (!frames.BindMaterial(context.m_device, context.m_resources, context.m_descriptors, material) ||
-                !frames.BindMainImage(context.m_device, context.m_resources, context.m_descriptors, image.mainImage))
+            // Material と画像単位の MainImage をそれぞれの Descriptor へ設定する
+            if (!frames.BindMaterial(context.m_device, context.m_resources, context.m_descriptors, *item.m_material) ||
+                !frames.BindMainImage(context.m_device, context.m_resources, context.m_descriptors, ui.mainImage))
                 continue;
 
-            // 行列と頂点色は記録済みDrawが読むフレーム資源にまとめて置く
-            ImageConstants constants{ image.worldMatrix, {} };
-            constants.m_colors.fill(ColorVertex{{ image.color.x, image.color.y, image.color.z, image.color.w }});
+            // World 行列と色を通常の PerObject と Color Stream に接続する
+            ImageConstants constants{ object.m_worldMatrix, {} };
+            constants.m_colors.fill(ColorVertex{{
+                object.m_instanceColor.x, object.m_instanceColor.y, object.m_instanceColor.z, object.m_instanceColor.w
+            }});
             const auto address = frames.UploadDrawData(context.m_device, std::as_bytes(std::span(&constants, 1)));
             if (address == 0)
                 continue;
 
             commandList->SetGraphicsRootConstantBufferView(
                 static_cast<UINT>(DX12RootParameterIndex::PerObjectCBV), address);
-            if (shader.IsInstancing())
+            if (item.m_shader->IsInstancing())
                 commandList->SetGraphicsRootShaderResourceView(
                     static_cast<UINT>(DX12RootParameterIndex::InstancesSRV), address);
 
-            views[static_cast<size_t>(VertexStream::Color)] = {
+            std::array<D3D12_VERTEX_BUFFER_VIEW, static_cast<std::size_t>(VertexStream::Count)> views{};
+            for (const auto stream : pass.m_pipeline.m_requiredVertexStreams)
+                views[static_cast<std::size_t>(stream)] = context.m_resources.GetVertexBuffer(*item.m_mesh, stream).m_view;
+            views[static_cast<std::size_t>(VertexStream::Color)] = {
                 address + offsetof(ImageConstants, m_colors), sizeof(constants.m_colors), sizeof(ColorVertex) };
+
+            auto topology = D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST;
+            if (pass.m_pipeline.m_topology == PrimitiveTopologyType::Line)
+                topology = D3D_PRIMITIVE_TOPOLOGY_LINELIST;
+            else if (pass.m_pipeline.m_topology == PrimitiveTopologyType::Point)
+                topology = D3D_PRIMITIVE_TOPOLOGY_POINTLIST;
+
+            const auto& subMesh = item.m_mesh->m_subMeshes[item.m_subMeshIndex];
+            auto* pipeline = context.m_pipelines.GetMaterialPipeline(context.m_device, pass);
+            if (pipeline == nullptr)
+                continue;
+
+            commandList->SetPipelineState(pipeline);
+            commandList->IASetPrimitiveTopology(topology);
             commandList->IASetVertexBuffers(0, static_cast<UINT>(views.size()), views.data());
-
-            // 1枚の画像に対するShader Passを完了してから次のPriorityへ進む
-            for (std::size_t index = 0; index < shader.GetPasses().size(); ++index)
-            {
-                auto* pipeline = context.m_pipelines.GetMaterialPipeline(context.m_device, shader, index, true);
-                if (pipeline == nullptr)
-                    continue;
-
-                commandList->SetPipelineState(pipeline);
-                commandList->DrawIndexedInstanced(6, 1, 0, 0, 0);
-            }
+            commandList->IASetIndexBuffer(&item.m_mesh->m_indexView);
+            commandList->DrawIndexedInstanced(
+                subMesh.m_indexCount, 1, subMesh.m_firstIndex, 0, 0);
         }
-    }
-
-    void UIRenderPass::ClearFrame()
-    {
-        // ECS・Assetから借用した参照を次のフレームへ持ち越さない
-        m_draws.clear();
     }
 }

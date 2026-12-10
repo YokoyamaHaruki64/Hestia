@@ -22,7 +22,7 @@
 #include "Graphics/DX12Frames.h"
 #include "Graphics/IRenderPass.h"
 #include "Graphics/Camera.h"
-#include "Graphics/SkyRenderPass.h"
+#include <optional>
 
 #pragma comment(lib, "d3d12.lib")
 #pragma comment(lib, "dxgi.lib")
@@ -35,10 +35,28 @@ namespace Hestia
     /// @brief GraphicsSystem からの要求を受け、各機能クラスの初期化順と連携を管理する。
     class DX12Backend
     {
+        enum PassIndex : std::size_t
+        {
+            ShadowCaster,
+            Forward,
+            UI,
+            Count
+        };
+
+        struct FrameView
+        {
+            DX12View m_view;
+            CameraConstants m_camera;
+            CameraClearMode m_clearMode;
+            D3D12_GPU_VIRTUAL_ADDRESS m_cameraAddress = 0;
+            D3D12_GPU_VIRTUAL_ADDRESS m_lightAddress = 0;
+            std::array<D3D12_GPU_VIRTUAL_ADDRESS, 4> m_shadowLightAddresses{};
+            const DX12ShadowMap* m_shadowMap = nullptr;
+        };
+
         bool m_IsInitialized = false;
         HWND m_window = nullptr;
         SIZE m_clientSize{};
-        bool m_drawGame = false;
         bool m_presentMain = false;
         DX12Device m_device;
         DX12Descriptors m_descriptors;
@@ -48,15 +66,12 @@ namespace Hestia
         DX12Frames m_frames;
 #if HESTIA_EDITOR
         Editor* m_editor = nullptr; // Engine が所有する Editor を初期化成功から終了まで借用する
-        D3D12_GPU_DESCRIPTOR_HANDLE m_gameSrv{};
-        D3D12_GPU_DESCRIPTOR_HANDLE m_sceneSrv{};
-        bool m_drawScene = false;
 #endif
         std::vector<std::unique_ptr<IRenderPass>> m_passes;
-        CameraClearMode m_cameraClearMode = CameraClearMode::ClearColor;
-        AssetHandle<Material> m_skyMaterial;
-        std::vector<RenderData> m_submissions;
-        std::vector<UIRenderItem> m_uiSubmissions;
+        std::vector<std::vector<DrawCommand>> m_passCommands; // m_passes と同じ添字で対応
+        std::vector<FrameView> m_views;
+        std::vector<RenderObjectData> m_renderObjects;
+        std::vector<RenderItem> m_renderItems;
 
     public:
         static constexpr size_t MAX_DRAW_COUNT = 1000000;
@@ -73,22 +88,9 @@ namespace Hestia
         bool ResizeScreen(int width, int height);
 
         /// @brief 描画先の表示状態とカメラ定数を確定してフレームの記録を開始する
-        bool BeginDraw(std::vector<RenderData>& renderData, std::vector<UIRenderItem>& uiRenderData, const Matrix4x4_SIMD& view,
-            const Matrix4x4_SIMD& projection, const Vector3& position = {});
-
-        /// @brief SkyのTexture、背景モード、Materialを指定してフレームの記録を開始する
-        bool BeginDraw(std::vector<RenderData>& renderData, std::vector<UIRenderItem>& uiRenderData, const Matrix4x4_SIMD& view,
-            const Matrix4x4_SIMD& projection, const Vector3& position, AssetHandle<Texture> skyTexture,
-            CameraClearMode clearMode, AssetHandle<Material> skyMaterial = {});
-
-        /// @brief UI提出を持たない描画呼び出しを開始する
-        bool BeginDraw(std::vector<RenderData>& renderData, const Matrix4x4_SIMD& view,
-            const Matrix4x4_SIMD& projection, const Vector3& position = {});
-
-        /// @brief UI提出を持たない Sky 描画呼び出しを開始する
-        bool BeginDraw(std::vector<RenderData>& renderData, const Matrix4x4_SIMD& view,
-            const Matrix4x4_SIMD& projection, const Vector3& position, AssetHandle<Texture> skyTexture,
-            CameraClearMode clearMode, AssetHandle<Material> skyMaterial = {});
+        bool BeginDraw(std::vector<RenderData>& renderData, const CameraConstants& gameCamera,
+            CameraClearMode clearMode = CameraClearMode::ClearColor,
+            const std::optional<DirectionalLightData>& directionalLight = {});
 
         void Draw();
         void EndDraw();
@@ -126,7 +128,8 @@ namespace Hestia
         }
 
     private:
-        void RecordView(DX12View view);
+        void ResolveSubmissions(std::span<const RenderData> submissions);
+        void RecordView(const FrameView& view);
 
     };
 }

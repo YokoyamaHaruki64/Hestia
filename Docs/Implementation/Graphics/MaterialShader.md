@@ -27,7 +27,7 @@ DX12 の Forward 描画は MaterialShader の Pass を使う。
 
 Parser は DSL の空白とコメントを読み飛ばす。HLSL 本文は境界と行頭の `#` を探して一括コピーする。コメント・引用符内の境界は無視し、独自の `#pragma vertex`・`pixel`・`surface` を取り出した範囲だけを空白に置き換える。 `#include` などは HLSL 本文に残る。
 
-Property は Bool、Int、Float、Vector2/3/4、Color、Matrix3x3/4x4、Texture2D を扱う。 `Range` は端点の順序を検証し、値型は Float として保持する。固定描画設定は `RenderType`、`RenderPhase`、`ShadingModel`、`Fill`、`Cull`、`Blend`、`Topology`、`ZWrite`、`ZTest` を受け付ける。Forward では vertex と pixel の指定が必要で、ShadingModel は `None`。GBuffer では Parser が vertex と surface の指定を確認し、Compiler が未実装エラーを返す。
+Property は Bool、Int、Float、Vector2/3/4、Color、Matrix3x3/4x4、Texture2D を扱う。 `Range` は端点の順序を検証し、値型は Float として保持する。固定描画設定は `RenderType`、`RenderQueue`、`ShadingModel`、`Fill`、`Cull`、`Blend`、`Topology`、`ZWrite`、`ZTest` を受け付ける。Forward では vertex と pixel が必須、[ShadowCaster](../../Design/ShadowMap.md) では vertex が必須で pixel は任意。ShadingModel は `None`。GBuffer では Parser が vertex と surface の指定を確認し、Compiler が未実装エラーを返す。
 
 生成する数値宣言は `PerMaterial` CBuffer にまとめる。Texture は宣言順に `t0` から割り当て、16 枠を超える宣言を拒否する。Reflection は使われた定数の Offset・サイズ・行列方向、使われた Texture の Slot を確定し、Stage／Pass 間の不一致を拒否する。
 
@@ -37,10 +37,10 @@ Property は Bool、Int、Float、Vector2/3/4、Color、Matrix3x3/4x4、Texture2
 
 ## 提出から描画まで
 
-1. [RenderData](../../../Engine/Include/Graphics/DX12Object.h) に Mesh と Material の非所有ポインタ、World 行列、インスタンス色を渡して `GraphicsSystem::Submit` する。Material 配列は MaterialSlot 順で、空の場合は描画を行わない。
-2. Backend はアップロード時に GPU Mesh へ SubMesh の範囲をコピーする。SubMesh 未指定時は Index 全体を Slot 0 にする。Build は提出1件につき GPU Mesh を一度解決し、Slot が範囲外、または Material／Shader がない SubMesh を飛ばす。
-3. [DX12MaterialPipeline.cpp](../../../Engine/Source/Graphics/DX12MaterialPipeline.cpp) が、登録済み Shader Handle の index／generation と Pass 番号で PSO を検索する。未作成なら `m_requiredVertexStreams` に対応する要素を固定表から取り出し、Blend、Rasterizer、Depth、Topology と共に PSO を生成する。
-4. [ForwardRenderPass](../../../Engine/Source/Graphics/ForwardRenderPass.cpp) が Build、Sort、Record を実行する。Build は SubMesh × Shader Pass を共通の `DrawCommand` に展開する。Sort は Opaque と Masked を並べ替えて同じ描画状態のインスタンスをまとめ、Transparent は提出順で1件ずつ扱う。Record は Opaque → Masked → Transparent の順に、各バッチの `DrawIndexedInstanced` を記録する。 [RenderPassの設計](../../Design/RenderPass.md)
+1. [RenderData](../../../Engine/Include/Graphics/DX12Object.h) に Mesh と Material の非所有ポインタ、World 行列、インスタンス色を渡して `GraphicsSystem::Submit` する。Material 配列は MaterialSlot 順で、提出時の割り当てを保持する。
+2. Backend は `PreRender` の後に GPU Mesh を解決し、各 SubMesh の Material と Shader を `RenderItem` にまとめる。空または範囲外の Slot は代替 Material を使う。Shader Pass の `RenderType` で `DrawCommand` の提出先を決める。アップロード時に SubMesh が未指定なら、GPU Mesh は Index 全体を Slot 0 として保持する。
+3. [DX12MaterialPipeline.cpp](../../../Engine/Source/Graphics/DX12MaterialPipeline.cpp) が、`MaterialShaderPass` のアドレスで PSO を検索する。未作成なら `m_requiredVertexStreams` に対応する要素を固定表から取り出し、Pass の Blend、Rasterizer、Depth、Topology を使って PSO を生成する。
+4. [ForwardRenderPass](../../../Engine/Source/Graphics/ForwardRenderPass.cpp) の Build が、64 ビットの Sort Key の上位13ビットに `RenderQueue` を入れる。`2500` 以下は描画状態でまとめ、`2501` 以上は同じ Queue 内の提出順を保って1件ずつ記録する。Sky はこの境界に挟む。 [RenderPassの設計](../../Design/RenderPass.md)
 
 Compiler は VS Reflection のシステム値を除外し、頂点入力のセマンティクス、インデックス 0、float32 型、成分マスクを確認する。対応する `VertexStream` は Pass 内に1件だけ登録する。Engineの提出例は [MeshRenderer](../ECSProcess/MeshRenderer.md) を参照。
 

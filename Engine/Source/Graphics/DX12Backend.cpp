@@ -13,37 +13,22 @@
 #include "pch.h"
 #include "Graphics/DX12Backend.h"
 
+#include "Asset/AssetSystem.h"
+#include "Asset/Material.h"
+#include "Asset/MaterialShader.h"
 #include "Editor/Profiler.h"
 #include "Graphics/ForwardRenderPass.h"
+#include "Graphics/ShadowPass.h"
 #include "Graphics/UIRenderPass.h"
+#include "Scene/SceneSystem.h"
+#include <algorithm>
+#include <optional>
 
 #if HESTIA_EDITOR
 #include "Editor/Editor.h"
 #endif
 
 using namespace Hestia;
-
-namespace
-{
-    class ForwardTransparentRenderPass final : public IRenderPass
-    {
-    public:
-        explicit ForwardTransparentRenderPass(ForwardRenderPass& forward) : m_forward(forward) {}
-
-        void Build(std::span<const RenderData>, std::span<const UIRenderItem>,
-            const DX12Resources&) override {}
-        void Sort() override {}
-        void Record(std::span<const RenderData> submissions, std::span<const UIRenderItem>,
-            const RenderPassRecordContext& context) override
-        {
-            m_forward.RecordTransparent(submissions, context);
-        }
-        void ClearFrame() override {}
-
-    private:
-        ForwardRenderPass& m_forward;
-    };
-}
 
 bool DX12Backend::Initialize(HWND hWnd, int width, int height, [[maybe_unused]] Editor* editor)
 {
@@ -82,16 +67,12 @@ bool DX12Backend::Initialize(HWND hWnd, int width, int height, [[maybe_unused]] 
         !m_frames.CreateConstants(m_device.GetDevice()))
         return false;
 
-    // 記録順にPassを登録し、UIが参照する共用矩形を用意する
-    auto uiPass = std::make_unique<UIRenderPass>();
-    if (!uiPass->Initialize(m_device.GetDevice()))
-        return false;
-    auto forwardPass = std::make_unique<ForwardRenderPass>();
-    auto* forward = forwardPass.get();
-    m_passes.push_back(std::move(forwardPass));
-    m_passes.push_back(std::make_unique<SkyRenderPass>());
-    m_passes.push_back(std::make_unique<ForwardTransparentRenderPass>(*forward));
-    m_passes.push_back(std::move(uiPass));
+    // 記録順に Pass を登録し、同じ添字で Command 列を割り当てる
+    m_passes.resize(PassIndex::Count);
+    m_passCommands.resize(m_passes.size());
+    m_passes[PassIndex::ShadowCaster] = std::make_unique<ShadowPass>();
+    m_passes[PassIndex::Forward] = std::make_unique<ForwardRenderPass>();
+    m_passes[PassIndex::UI] = std::make_unique<UIRenderPass>();
 
 #if HESTIA_EDITOR
     // UI 用の BackBuffer RTV と SceneColor SRV を用意する
@@ -102,10 +83,11 @@ bool DX12Backend::Initialize(HWND hWnd, int width, int height, [[maybe_unused]] 
                 DXGI_FORMAT_R8G8B8A8_UNORM, DX12_FRAME_COUNT))
             return false;
         m_editor = editor;
-        m_gameSrv = m_editor->SetViewTexture(m_device.GetDevice(), DX12View::Game, gameTarget.m_color.Get());
+        gameTarget.m_editorSrv = m_editor->SetViewTexture(m_device.GetDevice(), DX12View::Game, gameTarget.m_color.Get());
     }
 #endif
 
+    m_views.reserve(static_cast<std::size_t>(DX12View::Count));
     m_window = hWnd;
     m_clientSize = { width, height };
     m_IsInitialized = true;
@@ -124,14 +106,14 @@ void DX12Backend::Finalize()
     {
         m_editor->Finalize();
         m_editor = nullptr;
-        m_gameSrv = {};
-        m_sceneSrv = {};
     }
 #endif
 
     m_passes.clear();
-    m_submissions.clear();
-    m_uiSubmissions.clear();
+    m_passCommands.clear();
+    m_views.clear();
+    m_renderItems.clear();
+    m_renderObjects.clear();
     m_resources.Finalize();
     m_frames.Finalize();
     m_presentation.Finalize();
@@ -160,7 +142,7 @@ bool DX12Backend::ResizeScreen(int width, int height)
 #if HESTIA_EDITOR
     if (m_editor)
     {
-        m_gameSrv = m_editor->SetViewTexture(device, DX12View::Game, target.m_color.Get());
+        target.m_editorSrv = m_editor->SetViewTexture(device, DX12View::Game, target.m_color.Get());
         return true;
     }
 #endif
@@ -175,52 +157,25 @@ bool DX12Backend::ResizeScreen(int width, int height)
     return true;
 }
 
-bool DX12Backend::BeginDraw(std::vector<RenderData>& renderData, const Matrix4x4_SIMD& view,
-    const Matrix4x4_SIMD& projection, const Vector3& position)
+bool DX12Backend::BeginDraw(std::vector<RenderData>& renderData,
+    const CameraConstants& gameCamera, CameraClearMode clearMode,
+    const std::optional<DirectionalLightData>& directionalLight)
 {
-    std::vector<UIRenderItem> uiRenderData;
-    return BeginDraw(renderData, uiRenderData, view, projection, position, {}, CameraClearMode::ClearColor);
-}
-
-bool DX12Backend::BeginDraw(std::vector<RenderData>& renderData, const Matrix4x4_SIMD& view,
-    const Matrix4x4_SIMD& projection, const Vector3& position, AssetHandle<Texture> skyTexture,
-    CameraClearMode clearMode, AssetHandle<Material> skyMaterial)
-{
-    std::vector<UIRenderItem> uiRenderData;
-    return BeginDraw(renderData, uiRenderData, view, projection, position, skyTexture, clearMode, skyMaterial);
-}
-
-bool DX12Backend::BeginDraw(std::vector<RenderData>& renderData, std::vector<UIRenderItem>& uiRenderData,
-    const Matrix4x4_SIMD& view, const Matrix4x4_SIMD& projection, const Vector3& position)
-{
-    return BeginDraw(renderData, uiRenderData, view, projection, position, {}, CameraClearMode::ClearColor);
-}
-
-bool DX12Backend::BeginDraw(std::vector<RenderData>& renderData, std::vector<UIRenderItem>& uiRenderData,
-    const Matrix4x4_SIMD& view, const Matrix4x4_SIMD& projection, const Vector3& position,
-    AssetHandle<Texture> skyTexture, CameraClearMode clearMode, AssetHandle<Material> skyMaterial)
-{
-    if (!m_IsInitialized || renderData.size() > MAX_DRAW_COUNT || uiRenderData.size() > MAX_DRAW_COUNT)
+    if (!m_IsInitialized || renderData.size() > MAX_DRAW_COUNT)
         return false;
 
-    // 不正な enum 値は背景をクリア色へ戻す
-    m_cameraClearMode = clearMode == CameraClearMode::Sky
-        ? CameraClearMode::Sky : CameraClearMode::ClearColor;
-    m_skyMaterial = skyMaterial;
-
-    // メインの Present と各ビューの描画は、それぞれの表示先の状態で決める
+    // メインの Present を先に判定し、このフレームの描画ビューを集める
+    m_views.clear();
     RECT client{};
     m_presentMain = !IsIconic(m_window) && GetClientRect(m_window, &client) &&
         client.right > 0 && client.bottom > 0;
-    m_drawGame = m_presentMain;
-    const CameraConstants* sceneCamera = nullptr;
 #if HESTIA_EDITOR
-    m_drawScene = false;
     if (m_editor)
     {
-        m_drawGame = m_editor->IsGameDisplayed(m_presentMain);
+        if (m_editor->IsGameDisplayed(m_presentMain))
+            m_views.push_back({ DX12View::Game, gameCamera, clearMode });
         const auto* scene = m_editor->GetSceneView(m_presentMain);
-        if (!m_presentMain && !m_drawGame && !scene && !m_editor->HasVisiblePlatformWindow())
+        if (!m_presentMain && m_views.empty() && !scene && !m_editor->HasVisiblePlatformWindow())
             return false;
 
         // Editor のメインの BackBuffer は GameWindow の寸法から独立している
@@ -245,93 +200,242 @@ bool DX12Backend::BeginDraw(std::vector<RenderData>& renderData, std::vector<UIR
                 if ((!target.m_color || m_device.WaitForGPU()) &&
                     m_presentation.CreateTargets(device, m_descriptors, target,
                         static_cast<int>(scene->m_size.x), static_cast<int>(scene->m_size.y)))
-                    m_sceneSrv = m_editor->SetViewTexture(device, DX12View::Scene, target.m_color.Get());
+                    target.m_editorSrv = m_editor->SetViewTexture(device, DX12View::Scene, target.m_color.Get());
             }
 
             // リサイズに失敗した場合は、ほかの描画を続けて次のフレームで再試行する
-            m_drawScene = target.m_viewport.Width == scene->m_size.x && target.m_viewport.Height == scene->m_size.y;
-            if (m_drawScene)
-                sceneCamera = &scene->m_camera;
+            if (target.m_viewport.Width == scene->m_size.x && target.m_viewport.Height == scene->m_size.y)
+            {
+                // Scene の視点と投影に、Game Camera の影設定と背景モードを適用する
+                auto sceneCamera = scene->m_camera;
+                sceneCamera.m_shadowDistance = gameCamera.m_shadowDistance;
+                sceneCamera.m_cascadeCount = gameCamera.m_cascadeCount;
+                sceneCamera.m_cascadeEndFractions = gameCamera.m_cascadeEndFractions;
+                m_views.push_back({ DX12View::Scene, sceneCamera, clearMode });
+            }
         }
     }
     else
 #endif
-    if (!m_presentMain)
-        return false;
-
-    const CameraConstants gameCamera{ view, projection, position };
-    if (!m_frames.BeginDraw(m_device, m_pipelines, m_drawGame ? &gameCamera : nullptr, sceneCamera))
-        return false;
-
-    // System Texture は Material の記録より前に一度だけ共有テーブルへ設定する
-    if ((m_drawGame || sceneCamera) && !m_frames.BindSystemTexture(
-        m_device.GetDevice(), m_resources, m_descriptors, skyTexture))
     {
-        m_frames.GetCommandList()->Close();
-        return false;
+        if (!m_presentMain)
+            return false;
+        m_views.push_back({ DX12View::Game, gameCamera, clearMode });
     }
 
-    // 表示先があるビューで描画提出を共有する
-    if (m_drawGame || sceneCamera)
-        m_submissions.swap(renderData);
-    else
-        renderData.clear();
-    if (m_drawGame)
-        m_uiSubmissions.swap(uiRenderData);
-    else
-        uiRenderData.clear();
+    // Fence 完了済みのフレーム資源に切り替えてからビューごとの定数を配置する
+    if (!m_frames.BeginDraw(m_device, m_pipelines, !m_views.empty()))
+        return false;
+    auto* device = m_device.GetDevice();
+    // 未提出時はモデル確認用のライトを影なしで使う
+    const DirectionalLightData fallback{ Vector3{ 0.4f, -0.7f, 0.6f }.Normalized(),
+        { 1.0f, 1.0f, 1.0f }, 2.5f };
+    const auto& light = directionalLight ? *directionalLight : fallback;
+    for (auto& view : m_views)
+    {
+        // ビュー単位で投影と描画先を揃え、投影や確保に失敗したビューは影を無効にする
+        LightConstants constants{
+            .m_direction = light.m_direction,
+            .m_intensity = light.m_intensity,
+            .m_color = light.m_color,
+            .m_cascadeCount = view.m_camera.m_cascadeCount
+        };
+        // 共通の分割比を、このビュー自身の視錐台と影距離から深度へ変換する
+        const auto& frustum = view.m_camera.m_frustum;
+        const float shadowNear = frustum.m_nearZ;
+        const float shadowFar = std::min(frustum.m_farZ, view.m_camera.m_shadowDistance);
+        float cascadeNear = shadowNear;
+        bool validCascades = light.m_intensity > 0.0f && view.m_camera.m_shadowDistance > 0.0f;
+        for (std::size_t cascade = 0; validCascades && cascade < constants.m_cascadeCount; ++cascade)
+        {
+            const float cascadeFar = cascade + 1 == constants.m_cascadeCount ? shadowFar
+                : shadowNear + (shadowFar - shadowNear) * view.m_camera.m_cascadeEndFractions[cascade];
+            validCascades = ShadowPass::FitViewProjection(view.m_camera, light,
+                cascadeNear, cascadeFar, constants.m_shadowViewProjections[cascade],
+                constants.m_cascadeWorldTexelSizes[cascade]);
+            constants.m_cascadeFarDistances[cascade] = cascadeFar;
+            constants.m_cascadeBlendStarts[cascade] = cascadeFar - (cascadeFar - cascadeNear) * 0.1f;
+            cascadeNear = cascadeFar;
+        }
+        if (validCascades)
+        {
+            auto& map = m_presentation.GetTarget(view.m_view).m_shadowMap;
+            if (m_presentation.CreateShadowMap(device, m_descriptors, map))
+                view.m_shadowMap = &map;
+            else
+                constants.m_cascadeCount = 0;
+        }
+        else
+            constants.m_cascadeCount = 0;
+
+        // ビュー用のLight定数と、ShadowCasterの各区間用定数を配置する
+        const CameraShaderConstants camera{ view.m_camera.m_view, view.m_camera.m_projection, view.m_camera.m_position };
+        view.m_cameraAddress = m_frames.UploadDrawData(device, std::as_bytes(std::span(&camera, 1)));
+        view.m_lightAddress = m_frames.UploadDrawData(device, std::as_bytes(std::span(&constants, 1)));
+        for (std::size_t cascade = 0; cascade < constants.m_cascadeCount; ++cascade)
+        {
+            constants.m_cascadeIndex = static_cast<std::uint32_t>(cascade);
+            view.m_shadowLightAddresses[cascade] = m_frames.UploadDrawData(device,
+                std::as_bytes(std::span(&constants, 1)));
+        }
+        if (view.m_cameraAddress == 0 || view.m_lightAddress == 0 ||
+            std::ranges::any_of(std::span(view.m_shadowLightAddresses).first(constants.m_cascadeCount),
+                [](D3D12_GPU_VIRTUAL_ADDRESS address) { return address == 0; }))
+        {
+            m_frames.GetCommandList()->Close();
+            return false;
+        }
+    }
+
+    if (!m_views.empty())
+    {
+        // Scene の Texture を全ビュー共通のテーブルに設定し、未解決なら既定の黒を使う
+        const auto* skyTexture = AssetSystem::GetLoaded<Texture>(SceneSystem::GetSettings().m_skyTexture);
+        const auto textureHandle = skyTexture ? skyTexture->m_handle : AssetHandle<Texture>{};
+        if (!m_frames.BindSystemTexture(device, m_resources, m_descriptors, textureHandle))
+        {
+            m_frames.GetCommandList()->Close();
+            return false;
+        }
+
+        // 提出の解決結果を全ビューで共有する
+        ResolveSubmissions(renderData);
+    }
+    renderData.clear();
     return true;
+}
+
+void DX12Backend::ResolveSubmissions(std::span<const RenderData> submissions)
+{
+    HESTIA_PROFILE_SCOPE(Profiler::Section::DrawCPU);
+    std::optional<const Material*> fallback;
+    for (const auto& data : submissions)
+    {
+        // GPU Mesh を一度だけ解決し、この Renderer の添字を各 SubMesh で共有する
+        if (!data.mesh)
+            continue;
+
+        const auto* mesh = m_resources.GetMesh(data.mesh->m_handle);
+        if (!mesh)
+            continue;
+
+        const auto objectIndex = m_renderObjects.size();
+        const auto firstItem = m_renderItems.size();
+
+        for (std::size_t subMeshIndex = 0; subMeshIndex < mesh->m_subMeshes.size(); ++subMeshIndex)
+        {
+            // 提出時の Slot 配列を使い、空の Slot にはフレーム共通の代替 Material を使う
+            const auto slot = mesh->m_subMeshes[subMeshIndex].m_materialSlot;
+            const auto* material = slot < data.materials.size() ? data.materials[slot] : nullptr;
+            if (!material)
+            {
+                if (!fallback)
+                    fallback = AssetSystem::Get(AssetSystem::Load<Material>("Materials/MissingMaterial.material"));
+                material = *fallback;
+            }
+            const auto* shader = material ? material->GetShader() : nullptr;
+            if (!shader)
+                continue;
+
+            // 最初に対象となる Pass が見つかった時点で SubMesh を一度だけ登録する
+            std::optional<std::size_t> itemIndex;
+            for (const auto& pass : shader->GetPasses())
+            {
+                // UI 提出は Renderer の種類を使い、それ以外は Shader の RenderType を使う
+                std::optional<PassIndex> destination;
+                if (data.rendererKind == RendererKind::UI)
+                    destination = PassIndex::UI;
+                else
+                {
+                    switch (pass.m_info.m_renderType)
+                    {
+                    case RenderType::ShadowCaster: destination = PassIndex::ShadowCaster; break;
+                    case RenderType::Forward: destination = PassIndex::Forward; break;
+                    case RenderType::GBuffer: break;
+                    }
+                }
+                if (!destination)
+                    continue;
+
+                if (!itemIndex)
+                {
+                    itemIndex = m_renderItems.size();
+                    m_renderItems.push_back({ mesh, material, shader, subMeshIndex, objectIndex });
+                }
+                m_passCommands[*destination].push_back({ *itemIndex, &pass });
+            }
+        }
+
+        // 描画する SubMesh がある Renderer の定数だけをフレームに残す
+        if (m_renderItems.size() != firstItem)
+            m_renderObjects.push_back({ data.worldMatrix, data.instanceColor, data.rendererKind, data.context });
+    }
 }
 
 void DX12Backend::Draw()
 {
-    if (!m_drawGame
-#if HESTIA_EDITOR
-        && !m_drawScene
-#endif
-        )
+    if (m_views.empty())
         return;
 
     HESTIA_PROFILE_SCOPE(Profiler::Section::DrawCPU);
     // ビュー共通の記録順とバッチを確定する
-    for (const auto& pass : m_passes)
+    for (std::size_t index = 0; index < m_passes.size(); ++index)
     {
-        pass->Build(m_submissions, m_uiSubmissions, m_resources);
-        pass->Sort();
+        const auto& pass = m_passes[index];
+        if (!pass)
+            continue;
+        auto& commands = m_passCommands[index];
+        pass->Build(commands, m_renderItems, m_renderObjects);
+        pass->Sort(commands, m_renderItems);
     }
-    if (m_drawGame)
-        RecordView(DX12View::Game);
-#if HESTIA_EDITOR
-    if (m_drawScene)
-        RecordView(DX12View::Scene);
-#endif
+
+    // 確定したビューごとに描画先とカメラを切り替える
+    for (const auto& view : m_views)
+        RecordView(view);
 }
 
-void DX12Backend::RecordView(DX12View view)
+void DX12Backend::RecordView(const FrameView& view)
 {
-    // ビューのカメラを設定し、登録された Pass 順に同じ描画先へ記録する
-    m_presentation.BeginDraw(m_frames.GetCommandList(), m_descriptors, m_presentation.GetTarget(view));
-    m_frames.BindCamera(view);
+    // 同じ Camera と Light を使い、メインの描画先より先に Shadow Map を記録する
+    m_frames.BindCamera(view.m_cameraAddress);
+    m_frames.BindLight(view.m_lightAddress);
     const RenderPassRecordContext context{
-        m_device.GetDevice(), m_frames, m_resources, m_descriptors, m_pipelines, view, m_cameraClearMode, m_skyMaterial };
-    for (const auto& pass : m_passes)
-        pass->Record(m_submissions, m_uiSubmissions, context);
+        m_device.GetDevice(), m_frames, m_resources, m_descriptors, m_pipelines,
+        view.m_view, view.m_camera, view.m_clearMode, m_renderObjects, m_renderItems,
+        view.m_shadowMap, view.m_shadowLightAddresses };
+    m_passes[PassIndex::ShadowCaster]->Record(m_passCommands[PassIndex::ShadowCaster], context);
+
+    // Color と Depth の描画先を設定してから Forward と UI を記録する
+    m_presentation.BeginDraw(m_frames.GetCommandList(), m_descriptors, m_presentation.GetTarget(view.m_view));
+    m_frames.BindLight(view.m_lightAddress);
+    m_frames.BindShadowMap(context.m_device, m_descriptors, view.m_view,
+        view.m_shadowMap ? view.m_shadowMap->m_texture.m_masterSRVIndex : UINT32_MAX);
+    for (std::size_t index = PassIndex::Forward; index < m_passes.size(); ++index)
+        if (const auto& pass = m_passes[index])
+            pass->Record(m_passCommands[index], context);
 }
 
 void DX12Backend::EndDraw()
 {
-    // CPU側の記録が終わったので、フレームの送信結果にかかわらず借用参照を解除する
-    for (const auto& pass : m_passes)
-        pass->ClearFrame();
-    m_submissions.clear();
-    m_uiSubmissions.clear();
+    for (auto& commands : m_passCommands)
+        commands.clear();
+    m_renderItems.clear();
+    m_renderObjects.clear();
+
 #if HESTIA_EDITOR
+    // このフレームに描画したビューの Color だけを Editor に渡す
+    DX12ViewTextures viewTextures{};
+    if (m_editor)
+    {
+        for (const auto& view : m_views)
+            viewTextures[static_cast<std::size_t>(view.m_view)] = m_presentation.GetTarget(view.m_view).m_editorSrv;
+    }
     const bool submitted = m_frames.EndDraw(m_device, m_presentation, m_descriptors,
-        m_presentMain, m_editor, m_drawGame ? m_gameSrv : D3D12_GPU_DESCRIPTOR_HANDLE{},
-        m_drawScene ? m_sceneSrv : D3D12_GPU_DESCRIPTOR_HANDLE{});
+        m_presentMain, m_editor, viewTextures);
 #else
     const bool submitted = m_frames.EndDraw(m_device, m_presentation, m_descriptors, m_presentMain);
 #endif
+    m_views.clear();
     if (!submitted)
         m_IsInitialized = false;
 }

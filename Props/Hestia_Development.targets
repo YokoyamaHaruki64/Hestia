@@ -1,0 +1,48 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <Target Name="PrepareHestiaDevelopmentGame" BeforeTargets="PrepareForBuild" Condition="'$(DesignTimeBuild)' != 'true'">
+    <!-- 開発チェックアウトから必要なランタイムとリンク成果物を集める -->
+    <ItemGroup>
+      <_HestiaDevelopmentRuntime Include="$(HestiaBinDir)App.exe;$(HestiaBinDir)Engine.dll;$(HestiaBinDir)dxcompiler.dll;$(HestiaBinDir)dxil.dll">
+        <FullDestinationPath>$(OutDir)%(Filename)%(Extension)</FullDestinationPath>
+        <HestiaDevelopmentCommand>CopyHestiaRuntime</HestiaDevelopmentCommand>
+      </_HestiaDevelopmentRuntime>
+      <_HestiaDevelopmentRuntime Include="$(HestiaBinDir)assimp-vc145-mt.dll" Condition="'$(Configuration)'=='Editor'">
+        <FullDestinationPath>$(OutDir)%(Filename)%(Extension)</FullDestinationPath>
+        <HestiaDevelopmentCommand>CopyHestiaRuntime</HestiaDevelopmentCommand>
+      </_HestiaDevelopmentRuntime>
+      <_HestiaDevelopmentSymbols Include="$(HestiaBinDir)App.pdb" Condition="Exists('$(HestiaBinDir)App.pdb')">
+        <FullDestinationPath>$(OutDir)%(Filename)%(Extension)</FullDestinationPath>
+        <HestiaDevelopmentCommand>CopyHestiaRuntime</HestiaDevelopmentCommand>
+      </_HestiaDevelopmentSymbols>
+      <_HestiaDevelopmentSymbols Include="$(HestiaBinDir)Engine.pdb" Condition="Exists('$(HestiaBinDir)Engine.pdb')">
+        <FullDestinationPath>$(OutDir)%(Filename)%(Extension)</FullDestinationPath>
+        <HestiaDevelopmentCommand>CopyHestiaRuntime</HestiaDevelopmentCommand>
+      </_HestiaDevelopmentSymbols>
+      <_HestiaDevelopmentRequired Include="@(_HestiaDevelopmentRuntime)" />
+      <_HestiaDevelopmentRequired Include="$(HestiaLibDir)$(Configuration)\GameCore.lib" />
+      <_HestiaDevelopmentRequired Include="$(HestiaLibDir)$(HestiaLibraryConfiguration)\Utility.lib" />
+      <_HestiaDevelopmentRequired Include="$(HestiaThirdPartyDir)Library\DirectXTex\DirectXTex_$(HestiaLibraryConfiguration).lib" />
+    </ItemGroup>
+
+    <!-- 同じ構成のSDK成果物が揃っていることを先に確認する -->
+    <Error Condition="!Exists('%(_HestiaDevelopmentRequired.Identity)')" Text="%(_HestiaDevelopmentRequired.Identity) が見つかりません。Hestia の $(Configuration)|$(Platform) を先にビルドしてください。" />
+
+    <!-- アセットルートとVSの追跡ログ保存先を用意する -->
+    <MakeDir Directories="$(GameAssetRoot);$(TLogLocation)" />
+
+    <!-- 開発チェックアウトのランタイム更新をVSのF5最新判定へ反映する -->
+    <GetOutOfDateItems
+      Condition="'$(HestiaEditorReload)' != 'true' and '@(SelectedFiles)' == '' and '$(TrackFileAccess)' == 'true'"
+      Sources="@(_HestiaDevelopmentRuntime);@(_HestiaDevelopmentSymbols)"
+      OutputsMetadataName="FullDestinationPath"
+      CommandMetadataName="HestiaDevelopmentCommand"
+      TLogDirectory="$(TLogLocation)"
+      TLogNamePrefix="HestiaDevelopmentRuntime"
+      TrackFileAccess="$(TrackFileAccess)" />
+
+    <!-- Editor内リロード中は、既存Engineの実行ファイルとDLLを差し替えない -->
+    <Copy SourceFiles="@(_HestiaDevelopmentRuntime);@(_HestiaDevelopmentSymbols)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true"
+      Condition="'$(HestiaEditorReload)' != 'true'" />
+  </Target>
+</Project>

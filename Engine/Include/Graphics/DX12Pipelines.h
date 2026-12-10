@@ -18,7 +18,7 @@
 
 namespace Hestia
 {
-    class MaterialShader;
+    struct MaterialShaderPass;
 
     /// @brief 共通 Root Signature と MaterialShader の Pass ごとの PSO を保持する。
     class DX12Pipelines
@@ -26,13 +26,14 @@ namespace Hestia
     public:
         bool Initialize(ID3D12Device* device);
         void Finalize();
-        ID3D12PipelineState* GetMaterialPipeline(ID3D12Device* device, const MaterialShader& shader,
-            std::size_t passIndex, bool ui = false);
+        /// @brief Forward または ShadowCaster の PSO を Pass の定義から取得または作成する
+        /// @pre pass はキャッシュの解放まで有効な登録済み Shader に属する
+        ID3D12PipelineState* GetMaterialPipeline(ID3D12Device* device, const MaterialShaderPass& pass);
         ID3D12RootSignature* GetRootSignature() const { return m_RootSignature.Get(); }
 
     private:
         ComPtr<ID3D12RootSignature> m_RootSignature;
-        std::unordered_map<uint64_t, std::vector<ComPtr<ID3D12PipelineState>>> m_materialPipelines;
+        std::unordered_map<const MaterialShaderPass*, ComPtr<ID3D12PipelineState>> m_materialPipelines;
         D3D12_INPUT_LAYOUT_DESC m_InputLayoutDesc{};
     };
 }

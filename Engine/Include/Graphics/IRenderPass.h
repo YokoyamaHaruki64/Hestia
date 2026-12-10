@@ -17,7 +17,7 @@
 #include "Graphics/Camera.h"
 
 #include <span>
-#include <tuple>
+#include <cstdint>
 
 namespace Hestia
 {
@@ -25,21 +25,17 @@ namespace Hestia
     class DX12Resources;
     class DX12Descriptors;
     class DX12Pipelines;
-    class MaterialShader;
+    struct DX12ShadowMap;
+    struct MaterialShaderPass;
 
-    using SortKey = std::tuple<std::uintptr_t, std::size_t, std::uintptr_t, std::uintptr_t, std::size_t>;
+    using SortKey = std::uint64_t;
 
-    /// @brief Buildで解決済みのSubMeshとShader Passの組
-    /// @note 参照先と元の提出列はRecord完了まで有効
+    /// @brief 描画パスへ振り分けた RenderItem と Shader Pass の組
     struct DrawCommand
     {
-        SortKey m_sortKey;
-        const DXMesh* m_mesh;
-        const Material* m_material;
-        const MaterialShader* m_shader;
-        std::size_t m_subMeshIndex;
-        std::size_t m_shaderPassIndex;
-        std::size_t m_submissionIndex;
+        std::size_t m_renderItemIndex;
+        const MaterialShaderPass* m_shaderPass; // AssetSystem が所有する Pass を記録完了まで借用
+        SortKey m_sortKey{};
     };
 
     /// @brief 1 Drawで記録するソート済みコマンド列の範囲
@@ -58,8 +54,12 @@ namespace Hestia
         const DX12Descriptors& m_descriptors;
         DX12Pipelines& m_pipelines;
         DX12View m_view;
+        const CameraConstants& m_camera;
         CameraClearMode m_cameraClearMode;
-        AssetHandle<Material> m_skyMaterial;
+        std::span<const RenderObjectData> m_renderObjects;
+        std::span<const RenderItem> m_renderItems;
+        const DX12ShadowMap* m_shadowMap; // 影を描くビューの資源を Record の間だけ借用
+        std::array<D3D12_GPU_VIRTUAL_ADDRESS, 4> m_shadowLightAddresses;
     };
 
     /// @brief BackendがBuild、Sort、Recordの順で実行する論理的な描画段階
@@ -68,19 +68,15 @@ namespace Hestia
     public:
         virtual ~IRenderPass() = default;
 
-        /// @brief 対象を選別し、解決済みコマンドとSort Keyを生成する
-        virtual void Build(std::span<const RenderData> submissions, std::span<const UIRenderItem> uiSubmissions,
-            const DX12Resources& resources) = 0;
+        /// @brief パスに渡された描画対象を処理し、比較に使うキーを生成する
+        virtual void Build(std::span<DrawCommand> commands, std::span<const RenderItem> items,
+            std::span<const RenderObjectData> objects) = 0;
 
         /// @brief Build結果の順序とバッチ範囲を確定する
-        virtual void Sort() = 0;
+        virtual void Sort(std::span<DrawCommand> commands, std::span<const RenderItem> items) = 0;
 
-        /// @brief Buildに渡した提出と確定済みバッチからCommandListへ記録する
-        virtual void Record(std::span<const RenderData> submissions, std::span<const UIRenderItem> uiSubmissions,
-            const RenderPassRecordContext& context) = 0;
-
-        /// @brief フレームの記録が済んだ提出と借用参照を解放する
-        virtual void ClearFrame() = 0;
+        /// @brief Context の共有描画データと確定済みバッチから CommandList へ記録する
+        virtual void Record(std::span<const DrawCommand> commands, const RenderPassRecordContext& context) = 0;
     };
 }
 

@@ -2,7 +2,7 @@
 MaterialShader "Hestia/Sky"
 {
     RenderType = Forward;
-    RenderPhase = Opaque;
+    RenderQueue = Geometry;
 
     Pass "Sky"
     {

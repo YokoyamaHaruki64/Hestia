@@ -23,7 +23,7 @@ bool DX12Pipelines::Initialize(ID3D12Device* device)
 {
     HRESULT hr;
     // すべての MaterialShader Pass で使う CBV と SRV のスロットを定義する。
-    const int rootParamCount = 8;
+    constexpr auto rootParamCount = static_cast<int>(DX12RootParameterIndex::Count);
     std::array<D3D12_ROOT_PARAMETER, rootParamCount> rootParams{};
     std::array<D3D12_ROOT_PARAMETER_TYPE, rootParamCount> rootParamTypes
     {
@@ -34,10 +34,12 @@ bool DX12Pipelines::Initialize(ID3D12Device* device)
         D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE,	// System Texture SRV
         D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE,	// Material Texture SRV
         D3D12_ROOT_PARAMETER_TYPE_SRV,                // インスタンスデータ
-        D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE    // UI MainImage
+        D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE,   // UI MainImage
+        D3D12_ROOT_PARAMETER_TYPE_CBV,                // Light Constants
+        D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE    // Shadow Map
     };
 
-    std::array<D3D12_DESCRIPTOR_RANGE, 3> descriptorRanges
+    std::array<D3D12_DESCRIPTOR_RANGE, 4> descriptorRanges
     {
         // System Texture SRV
         D3D12_DESCRIPTOR_RANGE
@@ -65,6 +67,11 @@ bool DX12Pipelines::Initialize(ID3D12Device* device)
             0,
             3,
             D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND
+        },
+        // 現在のビューの Shadow Map を配列 SRV 一つで読む
+        D3D12_DESCRIPTOR_RANGE
+        {
+            D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 0, 4, D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND
         }
     };
 
@@ -77,7 +84,8 @@ bool DX12Pipelines::Initialize(ID3D12Device* device)
         switch (rootParamTypes[i])
         {
         case D3D12_ROOT_PARAMETER_TYPE_CBV:
-            rootParams[i].Descriptor.ShaderRegister = i;
+            rootParams[i].Descriptor.ShaderRegister =
+                i == static_cast<int>(DX12RootParameterIndex::LightCBV) ? 4 : i;
             rootParams[i].Descriptor.RegisterSpace = 0;
             break;
         case D3D12_ROOT_PARAMETER_TYPE_SRV:
@@ -103,7 +111,7 @@ bool DX12Pipelines::Initialize(ID3D12Device* device)
     }
 
     // Static Samplerの設定
-    std::array<D3D12_STATIC_SAMPLER_DESC, 5> staticSamplers{};
+    std::array<D3D12_STATIC_SAMPLER_DESC, 6> staticSamplers{};
     auto CreateSampler = [](D3D12_FILTER filter, D3D12_TEXTURE_ADDRESS_MODE addressMode, UINT shaderRegister)->D3D12_STATIC_SAMPLER_DESC
     {
         D3D12_STATIC_SAMPLER_DESC sampler{};
@@ -138,6 +146,13 @@ bool DX12Pipelines::Initialize(ID3D12Device* device)
         D3D12_TEXTURE_ADDRESS_MODE_WRAP, 4);
     staticSamplers[4].AddressV = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
     staticSamplers[4].AddressW = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+
+    // PCF は各タップで1テクセルだけ比較し、重み付けはシェーダーで行う
+    staticSamplers[5] = CreateSampler(
+        D3D12_FILTER_COMPARISON_MIN_MAG_MIP_POINT,
+        D3D12_TEXTURE_ADDRESS_MODE_CLAMP, 5);
+    staticSamplers[5].ComparisonFunc = D3D12_COMPARISON_FUNC_LESS_EQUAL;
+    staticSamplers[5].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
 
     // RootSignatureの作成
     D3D12_ROOT_SIGNATURE_DESC rootSignatureDesc{};

@@ -13,223 +13,154 @@
 #include "pch.h"
 #include "Graphics/ForwardRenderPass.h"
 
-#include "Asset/AssetSystem.h"
 #include "Graphics/DX12Frames.h"
 #include "Graphics/DX12Resources.h"
 #include "Graphics/DX12Pipelines.h"
 #include "Graphics/DX12Support.h"
+#include "Graphics/SkyRenderPass.h"
 #include "Asset/Material.h"
 #include "Asset/MaterialShader.h"
 #include <algorithm>
-#include <array>
-#include <optional>
-#include <tuple>
+#include <functional>
 
 using namespace Hestia;
 
-void ForwardRenderPass::ClearFrame()
+namespace
 {
-    for (auto& phase : m_phaseDraws)
-    {
-        phase.m_commands.clear();
-        phase.m_batches.clear();
-    }
+    constexpr unsigned int RENDER_QUEUE_SHIFT = 64 - 13;
+    constexpr unsigned int MATERIAL_SHIFT = RENDER_QUEUE_SHIFT - 32;
+    constexpr SortKey DRAW_STATE_MASK = (SortKey{1} << MATERIAL_SHIFT) - 1;
+    static_assert(static_cast<unsigned int>(RenderQueue::Max) < (1u << 13));
 }
 
-void ForwardRenderPass::Build(std::span<const RenderData> submissions, std::span<const UIRenderItem>, const DX12Resources& resources)
+void ForwardRenderPass::Build(std::span<DrawCommand> commands, std::span<const RenderItem> items,
+    std::span<const RenderObjectData>)
 {
-    // Phase の値をそのまま配列添字に使い、提出順を保ったまま描画順へ振り分ける
-    static_assert(static_cast<std::size_t>(RenderPhase::Opaque) == 0 &&
-        static_cast<std::size_t>(RenderPhase::Masked) == 1 &&
-        static_cast<std::size_t>(RenderPhase::Transparent) == 2);
-    ClearFrame();
-    std::optional<const Material*> fallback;
-
-    for (std::size_t submissionIndex = 0; submissionIndex < submissions.size(); ++submissionIndex)
+    for (std::size_t index = 0; index < commands.size(); ++index)
     {
-        // 提出ごとに一度だけ GPU Mesh を解決し、全 SubMesh と Pass で共有
-        const auto& data = submissions[submissionIndex];
-        if (!data.mesh)
-            continue;
-        const auto* mesh = resources.GetMesh(data.mesh->m_handle);
-        if (!mesh)
-            continue;
-
-        for (std::size_t subMeshIndex = 0; subMeshIndex < mesh->m_subMeshes.size(); ++subMeshIndex)
+        // 上位13ビットには Queue を入れ、透明側は同じ Queue 内の提出順を保つ
+        auto& command = commands[index];
+        const auto& item = items[command.m_renderItemIndex];
+        const auto queue = command.m_shaderPass->m_info.m_renderQueue;
+        command.m_sortKey = static_cast<SortKey>(queue) << RENDER_QUEUE_SHIFT;
+        if (queue > static_cast<std::uint16_t>(RenderQueue::GeometryLast))
         {
-            // 空のSlotでは、このフレームで最初に必要になったときだけ代替Materialを取得する
-            const auto& subMesh = mesh->m_subMeshes[subMeshIndex];
-            const auto* material = subMesh.m_materialSlot < data.materials.size()
-                ? data.materials[subMesh.m_materialSlot] : nullptr;
-            if (!material)
-            {
-                if (!fallback)
-                    fallback = AssetSystem::Get(AssetSystem::Load<Material>("Materials/MissingMaterial.material"));
-                material = *fallback;
-            }
-
-            // 選んだMaterialから使えるForward Passを展開する
-            const auto* shader = material ? material->GetShader() : nullptr;
-            if (!shader)
-                continue;
-
-            const auto passes = shader->GetPasses();
-            for (std::size_t passIndex = 0; passIndex < passes.size(); ++passIndex)
-            {
-                const auto& info = passes[passIndex].m_info;
-                const auto phaseIndex = static_cast<std::size_t>(info.m_renderPhase);
-                if (info.m_renderType != RenderType::Forward || phaseIndex >= m_phaseDraws.size())
-                    continue;
-
-                // フレーム内の参照から比較用のキーを一度だけ生成
-                const SortKey sortKey{
-                    reinterpret_cast<std::uintptr_t>(shader), passIndex,
-                    reinterpret_cast<std::uintptr_t>(material),
-                    reinterpret_cast<std::uintptr_t>(mesh), subMeshIndex,
-                };
-                m_phaseDraws[phaseIndex].m_commands.push_back({
-                    sortKey, mesh, material, shader, subMeshIndex, passIndex, submissionIndex,
-                });
-            }
+            command.m_sortKey |= index;
+            continue;
         }
+
+        // 不透明側は Material を優先し、Mesh・SubMesh・Pass の組をその下に並べる
+        const auto materialIndex = item.m_material->GetHandle().m_index;
+        const auto meshAddress = reinterpret_cast<std::uintptr_t>(item.m_mesh);
+        const auto meshKey = (meshAddress >> 4) ^ (meshAddress >> 23);
+        const auto passAddress = reinterpret_cast<std::uintptr_t>(command.m_shaderPass);
+        const auto drawState = (meshKey * 31 + item.m_subMeshIndex) * 31 + (passAddress >> 3);
+        command.m_sortKey |= (static_cast<SortKey>(materialIndex) << MATERIAL_SHIFT) | (drawState & DRAW_STATE_MASK);
     }
 }
 
-void ForwardRenderPass::Sort()
+void ForwardRenderPass::Sort(std::span<DrawCommand> commands, std::span<const RenderItem> items)
 {
     constexpr std::size_t maxInstancesPerDraw = 1024; // 連続Upload領域に収まる件数で分割
-    for (std::size_t phaseIndex = 0; phaseIndex < m_phaseDraws.size(); ++phaseIndex)
-    {
-        // 透明物はブレンド順を維持し、OpaqueとMaskedだけをまとめる
-        auto& phase = m_phaseDraws[phaseIndex];
-        auto& commands = phase.m_commands;
-        const bool canReorder = phaseIndex != static_cast<std::size_t>(RenderPhase::Transparent);
-        if (canReorder)
-            std::ranges::sort(commands, [](const DrawCommand& left, const DrawCommand& right)
-            {
-                return std::tie(left.m_sortKey, left.m_submissionIndex) <
-                    std::tie(right.m_sortKey, right.m_submissionIndex);
-            });
+    m_batches.clear();
+    m_firstTransparentBatch = 0;
 
-        // Sort Keyの表現にかかわらず、実際の描画状態が一致する連続範囲を確定
-        for (std::size_t next = 0; next < commands.size();)
+    // Queue と Queue 内の優先順を一度に並べ替える
+    std::ranges::sort(commands, [](const DrawCommand& left, const DrawCommand& right)
+    {
+        if (left.m_sortKey != right.m_sortKey)
+            return left.m_sortKey < right.m_sortKey;
+        if (left.m_renderItemIndex != right.m_renderItemIndex)
+            return left.m_renderItemIndex < right.m_renderItemIndex;
+        return std::less<>{}(left.m_shaderPass, right.m_shaderPass);
+    });
+
+    // Sky の前に描くバッチだけを数え、圧縮キーが一致しても実際の描画状態を確認する
+    for (std::size_t next = 0; next < commands.size();)
+    {
+        const auto first = next++;
+        const auto& draw = commands[first];
+        const bool opaque = (draw.m_sortKey >> RENDER_QUEUE_SHIFT) <= static_cast<std::uint16_t>(RenderQueue::GeometryLast);
+        if (opaque)
         {
-            const auto first = next++;
-            const auto& draw = commands[first];
-            if (canReorder && draw.m_shader->IsInstancing())
+            ++m_firstTransparentBatch;
+            const auto& item = items[draw.m_renderItemIndex];
+            if (item.m_shader->IsInstancing())
             {
                 while (next < commands.size() && next - first < maxInstancesPerDraw)
                 {
                     const auto& candidate = commands[next];
-                    if (candidate.m_mesh != draw.m_mesh || candidate.m_subMeshIndex != draw.m_subMeshIndex ||
-                        candidate.m_material != draw.m_material || candidate.m_shader != draw.m_shader ||
-                        candidate.m_shaderPassIndex != draw.m_shaderPassIndex)
+                    const auto& nextItem = items[candidate.m_renderItemIndex];
+                    if (candidate.m_sortKey != draw.m_sortKey || candidate.m_shaderPass != draw.m_shaderPass ||
+                        nextItem.m_material != item.m_material ||
+                        nextItem.m_mesh != item.m_mesh || nextItem.m_subMeshIndex != item.m_subMeshIndex)
                         break;
                     ++next;
                 }
             }
-            phase.m_batches.push_back({ first, next - first });
         }
+        m_batches.push_back({ first, next - first });
     }
 }
 
-void ForwardRenderPass::Record(std::span<const RenderData> submissions, std::span<const UIRenderItem>, const RenderPassRecordContext& context)
+void ForwardRenderPass::Record(std::span<const DrawCommand> commands, const RenderPassRecordContext& context)
 {
-    RecordOpaqueAndMasked(submissions, context);
+    // 不透明物で空を遮り、透明物は空を含む Color に重ねる
+    const std::span<const DrawBatch> batches = m_batches;
+    RecordBatches(commands, batches.first(m_firstTransparentBatch), context);
+    SkyRenderPass::Record(context);
+    RecordBatches(commands, batches.subspan(m_firstTransparentBatch), context);
 }
 
-void ForwardRenderPass::RecordOpaqueAndMasked(std::span<const RenderData> submissions,
+void ForwardRenderPass::RecordBatches(std::span<const DrawCommand> commands, std::span<const DrawBatch> batches,
     const RenderPassRecordContext& context)
-{
-    RecordPhaseRange(submissions, context, static_cast<std::size_t>(RenderPhase::Opaque),
-        static_cast<std::size_t>(RenderPhase::Transparent));
-}
-
-void ForwardRenderPass::RecordTransparent(std::span<const RenderData> submissions,
-    const RenderPassRecordContext& context)
-{
-    RecordPhaseRange(submissions, context, static_cast<std::size_t>(RenderPhase::Transparent),
-        m_phaseDraws.size());
-}
-
-void ForwardRenderPass::RecordPhaseRange(std::span<const RenderData> submissions,
-    const RenderPassRecordContext& context, std::size_t firstPhase, std::size_t phaseEnd)
 {
     auto& frames = context.m_frames;
     const auto& resources = context.m_resources;
 
-    // 指定された Phase 範囲の確定済みバッチを順番に記録
-    for (std::size_t phaseIndex = firstPhase; phaseIndex < phaseEnd; ++phaseIndex)
+    // 指定された範囲の確定済みバッチを順番に記録
+    for (const auto& batch : batches)
     {
-        const auto& phase = m_phaseDraws[phaseIndex];
-        for (const auto& batch : phase.m_batches)
+        // バッチ共通のPSOとMaterialを設定
+        const auto& draw = commands[batch.m_first];
+        const auto& item = context.m_renderItems[draw.m_renderItemIndex];
+        const auto& pass = *draw.m_shaderPass;
+        auto* pipeline = context.m_pipelines.GetMaterialPipeline(context.m_device, pass);
+        if (!pipeline || !frames.BindMaterial(context.m_device, resources, context.m_descriptors, *item.m_material))
+            continue;
+
+        // 各InstanceのWorld行列と色を、SV_InstanceIDで参照する順に配置
+        if (item.m_shader->IsInstancing())
         {
-            // バッチ共通のPSOとMaterialを設定
-            const auto& draw = phase.m_commands[batch.m_first];
-            const auto& pass = draw.m_shader->GetPasses()[draw.m_shaderPassIndex];
-            auto* pipeline = context.m_pipelines.GetMaterialPipeline(context.m_device, *draw.m_shader, draw.m_shaderPassIndex);
-            if (!pipeline || !frames.BindMaterial(context.m_device, resources, context.m_descriptors, *draw.m_material))
+            m_instances.clear();
+            m_instances.reserve(batch.m_count);
+            for (const auto& command : commands.subspan(batch.m_first, batch.m_count))
+            {
+                const auto objectIndex = context.m_renderItems[command.m_renderItemIndex].m_objectIndex;
+                const auto& data = context.m_renderObjects[objectIndex];
+                m_instances.push_back({ data.m_worldMatrix, data.m_instanceColor });
+            }
+            const auto address = frames.UploadDrawData(context.m_device, std::as_bytes(std::span(m_instances)));
+            if (address == 0)
                 continue;
-
-            // 各InstanceのWorld行列と色を、SV_InstanceIDで参照する順に配置
-            if (draw.m_shader->IsInstancing())
-            {
-                m_instances.clear();
-                m_instances.reserve(batch.m_count);
-                const auto commands = std::span(phase.m_commands).subspan(batch.m_first, batch.m_count);
-                for (const auto& command : commands)
-                {
-                    const auto& data = submissions[command.m_submissionIndex];
-                    m_instances.push_back({ data.worldMatrix, data.instanceColor });
-                }
-                const auto address = frames.UploadDrawData(context.m_device, std::as_bytes(std::span(m_instances)));
-                if (address == 0)
-                    continue;
-                frames.GetCommandList()->SetGraphicsRootShaderResourceView(
-                    static_cast<UINT>(DX12RootParameterIndex::InstancesSRV), address);
-            }
-            else
-            {
-                // 通常描画のWorld行列も、Fence完了まで保持するUploadページに配置
-                const PerObjectConstants constants{ submissions[draw.m_submissionIndex].worldMatrix };
-                const auto address = frames.UploadDrawData(context.m_device, std::as_bytes(std::span(&constants, 1)));
-                if (address == 0)
-                    continue;
-                frames.GetCommandList()->SetGraphicsRootConstantBufferView(
-                    static_cast<UINT>(DX12RootParameterIndex::PerObjectCBV), address);
-            }
-            frames.GetCommandList()->SetPipelineState(pipeline);
-
-            // Pass のトポロジと Stream で SubMesh の範囲を描画
-            auto topology = D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST;
-            if (pass.m_pipeline.m_topology == PrimitiveTopologyType::Line)
-                topology = D3D_PRIMITIVE_TOPOLOGY_LINELIST;
-            else if (pass.m_pipeline.m_topology == PrimitiveTopologyType::Point)
-                topology = D3D_PRIMITIVE_TOPOLOGY_POINTLIST;
-
-            const auto& subMesh = draw.m_mesh->m_subMeshes[draw.m_subMeshIndex];
-            DrawMesh(frames, resources, *draw.m_mesh, subMesh, topology, pass.m_pipeline.m_requiredVertexStreams,
-                static_cast<UINT>(batch.m_count));
+            frames.GetCommandList()->SetGraphicsRootShaderResourceView(
+                static_cast<UINT>(DX12RootParameterIndex::InstancesSRV), address);
         }
+        else
+        {
+            // 通常描画のWorld行列も、Fence完了まで保持するUploadページに配置
+            const PerObjectConstants constants{ context.m_renderObjects[item.m_objectIndex].m_worldMatrix };
+            const auto address = frames.UploadDrawData(context.m_device, std::as_bytes(std::span(&constants, 1)));
+            if (address == 0)
+                continue;
+            frames.GetCommandList()->SetGraphicsRootConstantBufferView(
+                static_cast<UINT>(DX12RootParameterIndex::PerObjectCBV), address);
+        }
+        frames.GetCommandList()->SetPipelineState(pipeline);
+
+        // Pass のトポロジと Stream で SubMesh の範囲を描画する
+        const auto& subMesh = item.m_mesh->m_subMeshes[item.m_subMeshIndex];
+        frames.DrawMesh(resources, *item.m_mesh, subMesh, pass.m_pipeline.m_topology,
+            pass.m_pipeline.m_requiredVertexStreams, static_cast<UINT>(batch.m_count));
     }
-}
-
-void ForwardRenderPass::DrawMesh(DX12Frames& frames, const DX12Resources& resources, const DXMesh& mesh, const SubMesh& range, D3D_PRIMITIVE_TOPOLOGY topology,
-    std::span<const VertexStream> streams, UINT instanceCount)
-{
-    std::array<D3D12_VERTEX_BUFFER_VIEW, static_cast<size_t>(VertexStream::Count)> views{};
-
-    // 要求された Stream のスロットだけを埋め、Mesh にないものは共通バッファで補う
-    for (const VertexStream vertexStream : streams)
-    {
-        const auto i = static_cast<std::size_t>(vertexStream);
-        views[i] = resources.GetVertexBuffer(mesh, vertexStream).m_view;
-
-    }
-
-    auto* commandList = frames.GetCommandList();
-    commandList->IASetPrimitiveTopology(topology);
-    commandList->IASetVertexBuffers(0, static_cast<UINT>(views.size()), views.data());
-    commandList->IASetIndexBuffer(&mesh.m_indexView);
-    commandList->DrawIndexedInstanced(range.m_indexCount, instanceCount, range.m_firstIndex, 0, 0);
 }

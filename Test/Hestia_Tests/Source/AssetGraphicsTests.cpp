@@ -363,7 +363,7 @@ MaterialShader "Test/ForwardSubMesh"
         ASSERT_TRUE(SUCCEEDED(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &buffer,
             D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(readback.GetAddressOf()))));
 
-        ASSERT_TRUE(backend->BeginDraw(draws, Matrix4x4_SIMD::Identity(), Matrix4x4_SIMD::Identity()));
+        ASSERT_TRUE(backend->BeginDraw(draws, Hestia::CameraConstants{}));
         auto* commandList = backend->GetCommandList();
         commandList->BeginQuery(query.Get(), D3D12_QUERY_TYPE_PIPELINE_STATISTICS, 0);
         backend->Draw();
@@ -449,7 +449,7 @@ MaterialShader "Test/ForwardSubMesh"
                 }
             };
 
-            if (!backend->BeginDraw(renderData, Matrix4x4_SIMD::Identity(), Matrix4x4_SIMD::Identity()))
+            if (!backend->BeginDraw(renderData, Hestia::CameraConstants{}))
                 return false;
 
             backend->Draw();

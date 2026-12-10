@@ -34,6 +34,7 @@ using Microsoft::WRL::ComPtr;
 namespace Hestia
 {
     class Material;
+    class MaterialShader;
 
     static constexpr uint32_t MATERIAL_CONSTANT_BUFFER_REGISTER = 2;
     static constexpr uint32_t MATERIAL_TEXTURE_REGISTER_SPACE = 1;
@@ -51,19 +52,61 @@ namespace Hestia
         float m_time;
     };
 
-    enum class DX12View { Game, Scene };
+    enum class DX12View { Game, Scene, Count };
 
-    struct CameraConstants
+    using DX12ViewTextures = std::array<D3D12_GPU_DESCRIPTOR_HANDLE, static_cast<std::size_t>(DX12View::Count)>;
+
+    /// @brief b3 で GPU に渡す行列とワールド位置
+    struct CameraShaderConstants
     {
         Matrix4x4_SIMD m_view = Matrix4x4_SIMD::Identity();
         Matrix4x4_SIMD m_projection = Matrix4x4_SIMD::Identity();
         Vector3 m_position{};
     };
+    static_assert(sizeof(CameraShaderConstants) == 144 && offsetof(CameraShaderConstants, m_position) == 128);
+
+    /// @brief ECS からフレームへ提出する平行光
+    struct DirectionalLightData
+    {
+        Vector3 m_direction; // 光の進行方向
+        Vector3 m_color;
+        float m_intensity;
+    };
+
+    /// @brief ShadowCaster と Forward が同じビューで参照する照明定数
+    struct LightConstants
+    {
+        std::array<Matrix4x4_SIMD, 4> m_shadowViewProjections{
+            Matrix4x4_SIMD::Identity(), Matrix4x4_SIMD::Identity(),
+            Matrix4x4_SIMD::Identity(), Matrix4x4_SIMD::Identity() };
+        Vector3 m_direction;
+        float m_intensity;
+        Vector3 m_color;
+        float m_lightPadding = 0.0f;
+        std::array<float, 4> m_cascadeFarDistances{};
+        std::array<float, 4> m_cascadeBlendStarts{};
+        std::array<float, 4> m_cascadeWorldTexelSizes{};
+        std::uint32_t m_cascadeCount = 0;
+        std::uint32_t m_cascadeIndex = 0;
+    };
+    static_assert(sizeof(LightConstants) == 352 && offsetof(LightConstants, m_direction) == 256 &&
+        offsetof(LightConstants, m_color) == 272 && offsetof(LightConstants, m_lightPadding) == 284 &&
+        offsetof(LightConstants, m_cascadeFarDistances) == 288 &&
+        offsetof(LightConstants, m_cascadeBlendStarts) == 304 &&
+        offsetof(LightConstants, m_cascadeWorldTexelSizes) == 320 &&
+        offsetof(LightConstants, m_cascadeCount) == 336 && offsetof(LightConstants, m_cascadeIndex) == 340);
 
     struct PerObjectConstants
     {
         Matrix4x4_SIMD worldMatrix;
     };
+
+    struct InstanceConstants
+    {
+        Matrix4x4_SIMD m_worldMatrix;
+        Vector4 m_color;
+    };
+    static_assert(sizeof(InstanceConstants) == 80 && offsetof(InstanceConstants, m_color) == 64);
 
     struct DXVertexBuffer
     {
@@ -80,6 +123,13 @@ namespace Hestia
         std::vector<SubMesh> m_subMeshes;
     };
 
+    enum class RendererKind : std::uint8_t
+    {
+        None,
+        Mesh,
+        UI
+    };
+
     /// @brief 1オブジェクト分の描画提出
     /// @note Mesh と Material は非所有参照。提出の消費まで参照先を維持する
     struct RenderData
@@ -88,21 +138,41 @@ namespace Hestia
         const Mesh* mesh = nullptr;
 
         /// @brief SubMesh の MaterialSlot に対応する Material の配列
-        /// @note 範囲外または空の Slot に対応する SubMesh は描画しない
+        /// @note 範囲外または空の Slot は描画前に代替 Material へ解決する
         std::vector<const Material*> materials;
         Vector4 instanceColor{ 1.0f, 1.0f, 1.0f, 1.0f };
+        RendererKind rendererKind = RendererKind::None;
+        /// @brief Renderer 固有データ。UI の場合は UIRenderContext を指す
+        void* context = nullptr;
     };
 
-    /// @brief 1件のスクリーンスペースUI描画要求
-    struct UIRenderItem
+    struct UIRenderContext
     {
-        Matrix4x4_SIMD worldMatrix = Matrix4x4_SIMD::Identity();
         Matrix4x4_SIMD projection = Matrix4x4_SIMD::Identity();
         AssetHandle<Texture> mainImage;
-        AssetHandle<Material> material;
-        Vector4 color{ 1.0f, 1.0f, 1.0f, 1.0f };
-        int priority = 0;
+        std::int32_t priority = 0;
     };
+
+    /// @brief 描画対象の Renderer ごとにフレーム内で共有する値
+    struct RenderObjectData
+    {
+        Matrix4x4_SIMD m_worldMatrix;
+        Vector4 m_instanceColor;
+        RendererKind m_rendererKind;
+        void* m_context;
+    };
+
+    /// @brief 各 Pass が共有する解決済みの SubMesh
+    /// @note Asset と GPU Mesh は全ビューの Record が終わるまで借用する
+    struct RenderItem
+    {
+        const DXMesh* m_mesh;
+        const Material* m_material;
+        const MaterialShader* m_shader;
+        std::size_t m_subMeshIndex;
+        std::size_t m_objectIndex;
+    };
+
 }
 
 #endif // _DX12_OBJECT_H_

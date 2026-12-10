@@ -18,27 +18,31 @@
 #include "Asset/MaterialShader.h"
 #include "Graphics/DX12Frames.h"
 #include "Graphics/DX12Pipelines.h"
+#include "Graphics/IRenderPass.h"
+#include "Scene/SceneSystem.h"
 
 namespace Hestia
 {
-    void SkyRenderPass::Record(std::span<const RenderData>, std::span<const UIRenderItem>,
-        const RenderPassRecordContext& context)
+    void SkyRenderPass::Record(const RenderPassRecordContext& context)
     {
         // SkyTextureを使わないShaderも描けるよう、描画の可否はMaterialから判断する
         if (context.m_cameraClearMode != CameraClearMode::Sky)
             return;
 
-        const auto* material = AssetSystem::Get(context.m_skyMaterial);
+        // Scene がロードした Material を現在の設定から取得する
+        const auto* material = AssetSystem::GetLoaded<Material>(SceneSystem::GetSettings().m_skyMaterial);
         const auto* shader = material ? material->GetShader() : nullptr;
         if (!shader || shader->GetPasses().empty() || shader->IsInstancing())
             return;
 
         // 全画面三角形を記録するPassでは、メッシュ入力を要求するPipelineを使えない
-        const auto& desc = shader->GetPasses().front().m_pipeline;
-        if (!desc.m_requiredVertexStreams.empty() || desc.m_topology != PrimitiveTopologyType::Triangle)
+        const auto& pass = shader->GetPasses().front();
+        const auto& desc = pass.m_pipeline;
+        if (pass.m_info.m_renderType != RenderType::Forward ||
+            !desc.m_requiredVertexStreams.empty() || desc.m_topology != PrimitiveTopologyType::Triangle)
             return;
 
-        auto* pipeline = context.m_pipelines.GetMaterialPipeline(context.m_device, *shader, 0);
+        auto* pipeline = context.m_pipelines.GetMaterialPipeline(context.m_device, pass);
         if (!pipeline || !context.m_frames.BindMaterial(
                 context.m_device, context.m_resources, context.m_descriptors, *material))
             return;

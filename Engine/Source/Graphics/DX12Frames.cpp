@@ -35,12 +35,6 @@ namespace
 {
     constexpr UINT Align256(UINT size) { return (size + 255) & ~255u; }
     constexpr UINT FRAME_CONSTANTS_SIZE = Align256(sizeof(PerFrameConstants));
-    constexpr UINT CAMERA_CONSTANTS_SIZE = Align256(sizeof(CameraConstants));
-
-    constexpr UINT CameraOffset(DX12View view)
-    {
-        return FRAME_CONSTANTS_SIZE + CAMERA_CONSTANTS_SIZE * static_cast<UINT>(view);
-    }
 }
 
 bool DX12Frames::CreateVisibleHeaps(ID3D12Device* device, const DX12Descriptors& descriptors)
@@ -100,12 +94,8 @@ bool DX12Frames::CreateConstants(ID3D12Device* device)
     cbDesc.SampleDesc.Quality = 0;
     cbDesc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
 
-    // 時刻と各ビューの定数は、同じフレーム資源の別の CBV 領域に置く
-#if HESTIA_EDITOR
-    cbDesc.Width = CameraOffset(DX12View::Scene) + CAMERA_CONSTANTS_SIZE;
-#else
-    cbDesc.Width = CameraOffset(DX12View::Game) + CAMERA_CONSTANTS_SIZE;
-#endif
+    // 全ビューで共有するフレーム定数を確保する
+    cbDesc.Width = FRAME_CONSTANTS_SIZE;
     for( int i = 0; i < DX12_FRAME_COUNT; ++i)
     {
         hr = device->CreateCommittedResource(
@@ -122,8 +112,7 @@ bool DX12Frames::CreateConstants(ID3D12Device* device)
     return true;
 }
 
-bool DX12Frames::BeginDraw(DX12Device& device, const DX12Pipelines& pipelines,
-    const CameraConstants* gameCamera, [[maybe_unused]] const CameraConstants* sceneCamera)
+bool DX12Frames::BeginDraw(DX12Device& device, const DX12Pipelines& pipelines, bool hasViews)
 {
     m_frameIndex = (m_frameIndex + 1) % DX12_FRAME_COUNT;
     FrameContext& frame = m_FrameContexts[m_frameIndex];
@@ -144,7 +133,7 @@ bool DX12Frames::BeginDraw(DX12Device& device, const DX12Pipelines& pipelines,
         return false;
 
     // 3D ビューがなければ UI だけを記録する
-    if (!gameCamera && !sceneCamera)
+    if (!hasViews)
         return true;
 
     // VisibleSRVHeapの設定
@@ -154,7 +143,7 @@ bool DX12Frames::BeginDraw(DX12Device& device, const DX12Pipelines& pipelines,
     // RootSignatureの設定
     cmd->SetGraphicsRootSignature(pipelines.GetRootSignature());
 
-    // Fence が完了した領域へ時刻と各ビューの定数を書き込む
+    // Fence が完了した領域へ全ビュー共通の時刻を書き込む
     void* pData;
     if (FAILED(frame.perFrameCB->Map(0, nullptr, &pData)))
     {
@@ -163,14 +152,7 @@ bool DX12Frames::BeginDraw(DX12Device& device, const DX12Pipelines& pipelines,
     }
 
     const PerFrameConstants perFrame{ TimeSystem::TotalTime() };
-    auto* bytes = static_cast<std::byte*>(pData);
-    std::memcpy(bytes, &perFrame, sizeof(perFrame));
-    if (gameCamera)
-        std::memcpy(bytes + CameraOffset(DX12View::Game), gameCamera, sizeof(*gameCamera));
-#if HESTIA_EDITOR
-    if (sceneCamera)
-        std::memcpy(bytes + CameraOffset(DX12View::Scene), sceneCamera, sizeof(*sceneCamera));
-#endif
+    std::memcpy(pData, &perFrame, sizeof(perFrame));
     frame.perFrameCB->Unmap(0, nullptr);
 
     cmd->SetGraphicsRootConstantBufferView(static_cast<UINT>(DX12RootParameterIndex::PerFrameCBV),
@@ -184,11 +166,68 @@ bool DX12Frames::BeginDraw(DX12Device& device, const DX12Pipelines& pipelines,
     return true;
 }
 
-void DX12Frames::BindCamera(DX12View view)
+void DX12Frames::BindCamera(D3D12_GPU_VIRTUAL_ADDRESS address)
 {
+    GetCommandList()->SetGraphicsRootConstantBufferView(static_cast<UINT>(DX12RootParameterIndex::CameraCBV), address);
+}
+
+void DX12Frames::BindLight(D3D12_GPU_VIRTUAL_ADDRESS address)
+{
+    GetCommandList()->SetGraphicsRootConstantBufferView(static_cast<UINT>(DX12RootParameterIndex::LightCBV), address);
+}
+
+void DX12Frames::BindShadowMap(ID3D12Device* device, const DX12Descriptors& descriptors, DX12View view, UINT srvIndex)
+{
+    // 同じフレーム内で他のビューが記録済みの Descriptor を上書きしない
     auto& frame = Current();
-    frame.commandList->SetGraphicsRootConstantBufferView(static_cast<UINT>(DX12RootParameterIndex::CameraCBV),
-        frame.perFrameCB->GetGPUVirtualAddress() + CameraOffset(view));
+    const UINT slot = DX12_SYSTEM_TEXTURE_COUNT + DX12_MAX_MATERIAL_COUNT * MAX_MATERIAL_TEXTURE +
+        DX12_MAX_UI_TEXTURE_COUNT + static_cast<UINT>(view);
+    const auto offset = static_cast<SIZE_T>(descriptors.GetSRVIncrementSize()) * slot;
+    auto destination = frame.srvVisibleHeap->GetCPUDescriptorHandleForHeapStart();
+    destination.ptr += offset;
+
+    // 影が無効なビューも Shader と同じ型の null SRV をバインドする
+    if (srvIndex != UINT32_MAX)
+    {
+        device->CopyDescriptorsSimple(1, destination, descriptors.GetSRVHandle(srvIndex),
+            D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+    }
+    else
+    {
+        D3D12_SHADER_RESOURCE_VIEW_DESC srv{};
+        srv.Format = DX12_SHADOW_SRV_FORMAT;
+        srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2DARRAY;
+        srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+        srv.Texture2DArray.MipLevels = 1;
+        srv.Texture2DArray.ArraySize = 4;
+        device->CreateShaderResourceView(nullptr, &srv, destination);
+    }
+
+    auto gpuHandle = frame.srvVisibleHeap->GetGPUDescriptorHandleForHeapStart();
+    gpuHandle.ptr += offset;
+    GetCommandList()->SetGraphicsRootDescriptorTable(static_cast<UINT>(DX12RootParameterIndex::ShadowMapSRV), gpuHandle);
+}
+
+void DX12Frames::DrawMesh(const DX12Resources& resources, const DXMesh& mesh, const SubMesh& range,
+    PrimitiveTopologyType topology, std::span<const VertexStream> streams, UINT instanceCount)
+{
+    // Mesh に必要な Stream がない場合は共通バッファで補う
+    std::array<D3D12_VERTEX_BUFFER_VIEW, static_cast<std::size_t>(VertexStream::Count)> views{};
+    for (const auto stream : streams)
+        views[static_cast<std::size_t>(stream)] = resources.GetVertexBuffer(mesh, stream).m_view;
+
+    // Shader Pass のトポロジで SubMesh の範囲を描画する
+    auto primitive = D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST;
+    if (topology == PrimitiveTopologyType::Line)
+        primitive = D3D_PRIMITIVE_TOPOLOGY_LINELIST;
+    else if (topology == PrimitiveTopologyType::Point)
+        primitive = D3D_PRIMITIVE_TOPOLOGY_POINTLIST;
+
+    auto* commandList = GetCommandList();
+    commandList->IASetPrimitiveTopology(primitive);
+    commandList->IASetVertexBuffers(0, static_cast<UINT>(views.size()), views.data());
+    commandList->IASetIndexBuffer(&mesh.m_indexView);
+    commandList->DrawIndexedInstanced(range.m_indexCount, instanceCount, range.m_firstIndex, 0, 0);
 }
 
 bool DX12Frames::BindSystemTexture(ID3D12Device* device, const DX12Resources& resources,
@@ -224,8 +263,7 @@ bool DX12Frames::BindSystemTexture(ID3D12Device* device, const DX12Resources& re
 
 bool DX12Frames::EndDraw(DX12Device& device, DX12Presentation& presentation,
     [[maybe_unused]] const DX12Descriptors& descriptors, bool presentMain,
-    [[maybe_unused]] Editor* editor, [[maybe_unused]] D3D12_GPU_DESCRIPTOR_HANDLE gameSrv,
-    [[maybe_unused]] D3D12_GPU_DESCRIPTOR_HANDLE sceneSrv)
+    [[maybe_unused]] Editor* editor, [[maybe_unused]] const DX12ViewTextures& viewTextures)
 {
     ID3D12GraphicsCommandList* commandList = m_FrameContexts[m_frameIndex].commandList.Get();
 
@@ -234,8 +272,9 @@ bool DX12Frames::EndDraw(DX12Device& device, DX12Presentation& presentation,
     if (editor)
     {
         HESTIA_PROFILE_SCOPE(Profiler::Section::EditorUI);
-        presentation.BeginEditorDraw(commandList, descriptors, gameSrv.ptr != 0, sceneSrv.ptr != 0, presentMain);
-        editor->Render(presentMain ? commandList : nullptr, gameSrv, sceneSrv);
+        presentation.BeginEditorDraw(commandList, descriptors, viewTextures, presentMain);
+        editor->Render(presentMain ? commandList : nullptr, viewTextures[static_cast<std::size_t>(DX12View::Game)],
+            viewTextures[static_cast<std::size_t>(DX12View::Scene)]);
         if (presentMain)
             presentation.EndEditorDraw(commandList);
     }
@@ -296,13 +335,14 @@ D3D12_GPU_VIRTUAL_ADDRESS DX12Frames::UploadDrawData(ID3D12Device* device, std::
         const auto desc = CD3DX12_RESOURCE_DESC::Buffer(pageSize);
         const D3D12_RANGE readRange{ 0, 0 };
         void* mappedData = nullptr;
-        if (FAILED(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc,
-                D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(page.resource.GetAddressOf()))) ||
-            FAILED(page.resource->Map(0, &readRange, &mappedData)))
-        {
-            Logger::Error("Could not allocate the frame draw data buffer");
+        const HRESULT createResult = device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc,
+            D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(page.resource.GetAddressOf()));
+        if (!CheckDX12Result(createResult, L"Failed to create frame draw data buffer."))
             return 0;
-        }
+
+        const HRESULT mapResult = page.resource->Map(0, &readRange, &mappedData);
+        if (!CheckDX12Result(mapResult, L"Failed to map frame draw data buffer."))
+            return 0;
         page.mappedData = static_cast<std::byte*>(mappedData);
         frame.drawDataPages.push_back(std::move(page));
     }

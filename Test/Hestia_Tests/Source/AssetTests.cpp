@@ -318,7 +318,7 @@ namespace
 MaterialShader "Tests/Material"
 {
     RenderType = Forward;
-    RenderPhase = Opaque;
+    RenderQueue = Geometry+1;
     Properties
     {
         _Color ("Color", Color) = (1, 1, 1, 1)
@@ -479,7 +479,7 @@ MaterialShader "Tests/Material"
 MaterialShader "Tests/Alternate"
 {
     RenderType = Forward;
-    RenderPhase = Opaque;
+    RenderQueue = 2000;
     Properties
     {
         _Color ("Color", Color) = (0, 0, 0, 1)

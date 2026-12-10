@@ -31,6 +31,18 @@ struct Vector3
     constexpr Vector3() = default;
     constexpr Vector3(float x, float y, float z) : x(x), y(y), z(z) {}
 
+    /// @brief 対応する成分の小さい値を集めたベクトルを返す
+    static constexpr Vector3 ComponentMin(const Vector3& a, const Vector3& b)
+    {
+        return { Math::Min(a.x, b.x), Math::Min(a.y, b.y), Math::Min(a.z, b.z) };
+    }
+
+    /// @brief 対応する成分の大きい値を集めたベクトルを返す
+    static constexpr Vector3 ComponentMax(const Vector3& a, const Vector3& b)
+    {
+        return { Math::Max(a.x, b.x), Math::Max(a.y, b.y), Math::Max(a.z, b.z) };
+    }
+
     // ===============================
     // 演算子オーバーロード
     // ===============================
