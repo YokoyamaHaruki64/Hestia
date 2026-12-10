@@ -71,20 +71,28 @@ namespace Hestia
         Vector3 m_direction; // 光の進行方向
         Vector3 m_color;
         float m_intensity;
-        float m_shadowDistance;
     };
 
     /// @brief ShadowCaster と Forward が同じビューで参照する照明定数
     struct LightConstants
     {
-        Matrix4x4_SIMD m_shadowViewProjection = Matrix4x4_SIMD::Identity();
+        std::array<Matrix4x4_SIMD, 4> m_shadowViewProjections{
+            Matrix4x4_SIMD::Identity(), Matrix4x4_SIMD::Identity(),
+            Matrix4x4_SIMD::Identity(), Matrix4x4_SIMD::Identity() };
         Vector3 m_direction;
         float m_intensity;
         Vector3 m_color;
+        float m_lightPadding = 0.0f;
+        std::array<float, 4> m_cascadeFarDistances{};
+        std::array<float, 4> m_cascadeBlendStarts{};
         std::uint32_t m_cascadeCount = 0;
+        std::uint32_t m_cascadeIndex = 0;
     };
-    static_assert(sizeof(LightConstants) == 96 && offsetof(LightConstants, m_direction) == 64 &&
-        offsetof(LightConstants, m_color) == 80 && offsetof(LightConstants, m_cascadeCount) == 92);
+    static_assert(sizeof(LightConstants) == 336 && offsetof(LightConstants, m_direction) == 256 &&
+        offsetof(LightConstants, m_color) == 272 && offsetof(LightConstants, m_lightPadding) == 284 &&
+        offsetof(LightConstants, m_cascadeFarDistances) == 288 &&
+        offsetof(LightConstants, m_cascadeBlendStarts) == 304 &&
+        offsetof(LightConstants, m_cascadeCount) == 320 && offsetof(LightConstants, m_cascadeIndex) == 324);
 
     struct PerObjectConstants
     {

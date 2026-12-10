@@ -199,7 +199,7 @@ void DX12Frames::BindShadowMap(ID3D12Device* device, const DX12Descriptors& desc
         srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2DARRAY;
         srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
         srv.Texture2DArray.MipLevels = 1;
-        srv.Texture2DArray.ArraySize = 1;
+        srv.Texture2DArray.ArraySize = 4;
         device->CreateShaderResourceView(nullptr, &srv, destination);
     }
 
@@ -335,13 +335,14 @@ D3D12_GPU_VIRTUAL_ADDRESS DX12Frames::UploadDrawData(ID3D12Device* device, std::
         const auto desc = CD3DX12_RESOURCE_DESC::Buffer(pageSize);
         const D3D12_RANGE readRange{ 0, 0 };
         void* mappedData = nullptr;
-        if (FAILED(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc,
-                D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(page.resource.GetAddressOf()))) ||
-            FAILED(page.resource->Map(0, &readRange, &mappedData)))
-        {
-            Logger::Error("Could not allocate the frame draw data buffer");
+        const HRESULT createResult = device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc,
+            D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(page.resource.GetAddressOf()));
+        if (!CheckDX12Result(createResult, L"Failed to create frame draw data buffer."))
             return 0;
-        }
+
+        const HRESULT mapResult = page.resource->Map(0, &readRange, &mappedData);
+        if (!CheckDX12Result(mapResult, L"Failed to map frame draw data buffer."))
+            return 0;
         page.mappedData = static_cast<std::byte*>(mappedData);
         frame.drawDataPages.push_back(std::move(page));
     }

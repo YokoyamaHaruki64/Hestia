@@ -22,7 +22,7 @@ Game ビューに追加するスクリーンスペース UI の描画順と座�
 
 ## Camera
 
-ゲーム描画は有効な Camera Entity 1 台を使う。`CameraComponent` は透視投影の縦 FOV、Near、Far とクリアモードを保持する。`CameraProcess` は Transform の World 位置と回転から、カメラの拡縮を除いた View を計算する。`CameraConstants` は View、Projection、World 位置に加え、CPU の影計算に使う World 回転と投影パラメータを持つ。Game ビューでは Graphics が現在の描画サイズから Aspect を設定し、同じ投影パラメータから Projection を作り直す。
+ゲーム描画は有効な Camera Entity 1 台を使う。`CameraComponent` は透視投影の縦 FOV、Near、Far、影の描画距離とクリアモードを保持する。`CameraProcess` は Transform の World 位置と回転から、カメラの拡縮を除いた View を計算する。`CameraConstants` は View、Projection、World 位置に加え、CPU の影計算に使う World 回転、投影パラメータと影の描画距離を持つ。Game ビューでは Graphics が現在の描画サイズから Aspect を設定し、同じ投影パラメータから Projection を作り直す。
 
 Scene は CameraComponent の設定と Transform を保存する。起動 Scene の Camera は従来の固定視点と同じ位置・向きで置く。Camera のない Scene のゲーム描画には Graphics が保持している最後のカメラ定数を使う。Editor の Scene ビューは `SceneWindow` の位置・回転と描画サイズから作ったカメラ定数を使う。 [SceneWindow](Editor/SceneWindow.md#カメラと入力)
 

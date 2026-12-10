@@ -14,6 +14,7 @@
 #define _SHADOW_PASS_H_
 
 #include "Graphics/IRenderPass.h"
+#include <vector>
 
 namespace Hestia
 {
@@ -24,11 +25,15 @@ namespace Hestia
         /// @brief カメラの影範囲を光の進行方向から見た正射影に収める
         /// @return 投影を計算できた: true / カメラの範囲が無効: false
         static bool FitViewProjection(const CameraConstants& camera, const DirectionalLightData& light,
-            Matrix4x4_SIMD& viewProjection);
+            float nearZ, float farZ, Matrix4x4_SIMD& viewProjection);
 
         void Build(std::span<DrawCommand>, std::span<const RenderItem>, std::span<const RenderObjectData>) override {}
-        void Sort(std::span<DrawCommand>, std::span<const RenderItem>) override {}
+        void Sort(std::span<DrawCommand> commands, std::span<const RenderItem> items) override;
         void Record(std::span<const DrawCommand> commands, const RenderPassRecordContext& context) override;
+
+    private:
+        std::vector<DrawBatch> m_batches;
+        std::vector<InstanceConstants> m_instances;
     };
 }
 

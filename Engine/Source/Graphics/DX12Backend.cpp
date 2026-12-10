@@ -223,7 +223,7 @@ bool DX12Backend::BeginDraw(std::vector<RenderData>& renderData,
     auto* device = m_device.GetDevice();
     // 未提出時はモデル確認用のライトを影なしで使う
     const DirectionalLightData fallback{ Vector3{ 0.4f, -0.7f, 0.6f }.Normalized(),
-        { 1.0f, 1.0f, 1.0f }, 2.5f, 0.0f };
+        { 1.0f, 1.0f, 1.0f }, 2.5f };
     const auto& light = directionalLight ? *directionalLight : fallback;
     for (auto& view : m_views)
     {
@@ -231,24 +231,44 @@ bool DX12Backend::BeginDraw(std::vector<RenderData>& renderData,
         LightConstants constants{
             .m_direction = light.m_direction,
             .m_intensity = light.m_intensity,
-            .m_color = light.m_color
+            .m_color = light.m_color,
+            .m_cascadeCount = view.m_camera.m_cascadeCount
         };
-        if (light.m_intensity > 0.0f && light.m_shadowDistance > 0.0f &&
-            ShadowPass::FitViewProjection(view.m_camera, light, constants.m_shadowViewProjection))
+        float cascadeNear = view.m_camera.m_frustum.m_nearZ;
+        bool validCascades = light.m_intensity > 0.0f && view.m_camera.m_shadowDistance > 0.0f;
+        for (std::size_t cascade = 0; validCascades && cascade < constants.m_cascadeCount; ++cascade)
+        {
+            const float cascadeFar = view.m_camera.m_cascadeFarDistances[cascade];
+            validCascades = ShadowPass::FitViewProjection(view.m_camera, light,
+                cascadeNear, cascadeFar, constants.m_shadowViewProjections[cascade]);
+            constants.m_cascadeFarDistances[cascade] = cascadeFar;
+            constants.m_cascadeBlendStarts[cascade] = cascadeFar - (cascadeFar - cascadeNear) * 0.1f;
+            cascadeNear = cascadeFar;
+        }
+        if (validCascades)
         {
             auto& map = m_presentation.GetTarget(view.m_view).m_shadowMap;
             if (m_presentation.CreateShadowMap(device, m_descriptors, map))
-            {
                 view.m_shadowMap = &map;
-                constants.m_cascadeCount = 1;
-            }
+            else
+                constants.m_cascadeCount = 0;
         }
+        else
+            constants.m_cascadeCount = 0;
 
-        // Camera と Light の定数を記録終了後も GPU が読める領域に配置する
+        // ビュー用のLight定数と、ShadowCasterの各区間用定数を配置する
         const CameraShaderConstants camera{ view.m_camera.m_view, view.m_camera.m_projection, view.m_camera.m_position };
         view.m_cameraAddress = m_frames.UploadDrawData(device, std::as_bytes(std::span(&camera, 1)));
         view.m_lightAddress = m_frames.UploadDrawData(device, std::as_bytes(std::span(&constants, 1)));
-        if (view.m_cameraAddress == 0 || view.m_lightAddress == 0)
+        for (std::size_t cascade = 0; cascade < constants.m_cascadeCount; ++cascade)
+        {
+            constants.m_cascadeIndex = static_cast<std::uint32_t>(cascade);
+            view.m_shadowLightAddresses[cascade] = m_frames.UploadDrawData(device,
+                std::as_bytes(std::span(&constants, 1)));
+        }
+        if (view.m_cameraAddress == 0 || view.m_lightAddress == 0 ||
+            std::ranges::any_of(std::span(view.m_shadowLightAddresses).first(constants.m_cascadeCount),
+                [](D3D12_GPU_VIRTUAL_ADDRESS address) { return address == 0; }))
         {
             m_frames.GetCommandList()->Close();
             return false;
@@ -369,11 +389,13 @@ void DX12Backend::RecordView(const FrameView& view)
     m_frames.BindLight(view.m_lightAddress);
     const RenderPassRecordContext context{
         m_device.GetDevice(), m_frames, m_resources, m_descriptors, m_pipelines,
-        view.m_view, view.m_camera, view.m_clearMode, m_renderObjects, m_renderItems, view.m_shadowMap };
+        view.m_view, view.m_camera, view.m_clearMode, m_renderObjects, m_renderItems,
+        view.m_shadowMap, view.m_shadowLightAddresses };
     m_passes[PassIndex::ShadowCaster]->Record(m_passCommands[PassIndex::ShadowCaster], context);
 
     // Color と Depth の描画先を設定してから Forward と UI を記録する
     m_presentation.BeginDraw(m_frames.GetCommandList(), m_descriptors, m_presentation.GetTarget(view.m_view));
+    m_frames.BindLight(view.m_lightAddress);
     m_frames.BindShadowMap(context.m_device, m_descriptors, view.m_view,
         view.m_shadowMap ? view.m_shadowMap->m_texture.m_masterSRVIndex : UINT32_MAX);
     for (std::size_t index = PassIndex::Forward; index < m_passes.size(); ++index)

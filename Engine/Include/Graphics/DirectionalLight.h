@@ -26,12 +26,10 @@ namespace Hestia
     {
         Vector3 m_color{ 1.0f, 1.0f, 1.0f };
         float m_intensity = 2.5f;
-        float m_shadowDistance = 50.0f;
 
         SERIALIZE_FIELDS(
             ("color", &DirectionalLight::m_color, InspectorFieldMode::Editable)
             ("intensity", &DirectionalLight::m_intensity, InspectorFieldMode::Editable)
-            ("shadowDistance", &DirectionalLight::m_shadowDistance, InspectorFieldMode::Editable)
         )
     };
 

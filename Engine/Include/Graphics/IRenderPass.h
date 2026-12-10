@@ -59,6 +59,7 @@ namespace Hestia
         std::span<const RenderObjectData> m_renderObjects;
         std::span<const RenderItem> m_renderItems;
         const DX12ShadowMap* m_shadowMap; // 影を描くビューの資源を Record の間だけ借用
+        std::array<D3D12_GPU_VIRTUAL_ADDRESS, 4> m_shadowLightAddresses;
     };
 
     /// @brief BackendがBuild、Sort、Recordの順で実行する論理的な描画段階

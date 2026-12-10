@@ -23,21 +23,23 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <functional>
+
+#include "Log/Logger.h"
 
 namespace Hestia
 {
     bool ShadowPass::FitViewProjection(
         const CameraConstants& camera,
         const DirectionalLightData& light,
+        float nearZ,
+        float farZ,
         Matrix4x4_SIMD& viewProjection)
     {
         constexpr float casterPadding = 50.0f;
         const auto& frustum = camera.m_frustum;
-        const float nearZ = frustum.m_nearZ;
-        const float farZ = Math::Min(frustum.m_farZ, light.m_shadowDistance);
 
-        if (!std::isfinite(light.m_shadowDistance) ||
-            light.m_shadowDistance <= 0.0f || farZ <= nearZ)
+        if (!std::isfinite(nearZ) || !std::isfinite(farZ) || farZ <= nearZ)
             return false;
 
         // カメラローカルのNear・Far面のサイズを算出
@@ -107,8 +109,55 @@ namespace Hestia
         return true;
     }
 
+    void ShadowPass::Sort(std::span<DrawCommand> commands, std::span<const RenderItem> items)
+    {
+        constexpr std::size_t maxInstancesPerDraw = 1024;
+
+        // 描画順に意味がないため、Pass・Material・Mesh・SubMesh の順で状態をまとめる
+        std::ranges::sort(commands, [&items](const DrawCommand& left, const DrawCommand& right)
+        {
+            if (left.m_shaderPass != right.m_shaderPass)
+                return std::less<>{}(left.m_shaderPass, right.m_shaderPass);
+
+            const auto& leftItem = items[left.m_renderItemIndex];
+            const auto& rightItem = items[right.m_renderItemIndex];
+            if (leftItem.m_material != rightItem.m_material)
+                return std::less<>{}(leftItem.m_material, rightItem.m_material);
+            if (leftItem.m_mesh != rightItem.m_mesh)
+                return std::less<>{}(leftItem.m_mesh, rightItem.m_mesh);
+            if (leftItem.m_subMeshIndex != rightItem.m_subMeshIndex)
+                return leftItem.m_subMeshIndex < rightItem.m_subMeshIndex;
+            return left.m_renderItemIndex < right.m_renderItemIndex;
+        });
+
+        // 同じ描画状態を使うインスタンスだけを1 Drawにまとめる
+        m_batches.clear();
+        for (std::size_t next = 0; next < commands.size();)
+        {
+            const auto first = next++;
+            const auto& draw = commands[first];
+            const auto& item = items[draw.m_renderItemIndex];
+            if (item.m_shader->IsInstancing())
+            {
+                while (next < commands.size() && next - first < maxInstancesPerDraw)
+                {
+                    const auto& candidate = commands[next];
+                    const auto& candidateItem = items[candidate.m_renderItemIndex];
+                    if (candidate.m_shaderPass != draw.m_shaderPass ||
+                        candidateItem.m_material != item.m_material || candidateItem.m_mesh != item.m_mesh ||
+                        candidateItem.m_subMeshIndex != item.m_subMeshIndex)
+                        break;
+                    ++next;
+                }
+            }
+            m_batches.push_back({ first, next - first });
+        }
+    }
+
     void ShadowPass::Record(std::span<const DrawCommand> commands, const RenderPassRecordContext& context)
     {
+        auto start = std::chrono::high_resolution_clock::now();
+
         if (!context.m_shadowMap)
             return;
 
@@ -120,47 +169,62 @@ namespace Hestia
         const auto write = CD3DX12_RESOURCE_BARRIER::Transition(texture,
             D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_DEPTH_WRITE);
         commandList->ResourceBarrier(1, &write);
-        const auto dsv = context.m_descriptors.GetDSVHandle(map.m_dsv);
         const CD3DX12_VIEWPORT viewport(0.0f, 0.0f, DX12_SHADOW_MAP_SIZE, DX12_SHADOW_MAP_SIZE);
         const CD3DX12_RECT scissor(0, 0, DX12_SHADOW_MAP_SIZE, DX12_SHADOW_MAP_SIZE);
         commandList->RSSetViewports(1, &viewport);
         commandList->RSSetScissorRects(1, &scissor);
-        commandList->OMSetRenderTargets(0, nullptr, FALSE, &dsv);
-        commandList->ClearDepthStencilView(dsv, D3D12_CLEAR_FLAG_DEPTH, 1.0f, 0, 0, nullptr);
 
-        // Shader の宣言どおりに個別の PSO、Material と頂点 Stream を設定する
-        for (const auto& command : commands)
+        // 同じバッチを各カスケードの DSV と Light 定数で記録する
+        for (std::size_t cascade = 0; cascade < context.m_camera.m_cascadeCount; ++cascade)
         {
-            const auto& pass = *command.m_shaderPass;
-            const auto& item = context.m_renderItems[command.m_renderItemIndex];
-            auto* pipeline = context.m_pipelines.GetMaterialPipeline(context.m_device, pass);
-            if (!pipeline || !frames.BindMaterial(context.m_device, context.m_resources, context.m_descriptors, *item.m_material))
-                continue;
+            const auto dsv = context.m_descriptors.GetDSVHandle(map.m_dsv[cascade]);
+            commandList->OMSetRenderTargets(0, nullptr, FALSE, &dsv);
+            commandList->ClearDepthStencilView(dsv, D3D12_CLEAR_FLAG_DEPTH, 1.0f, 0, 0, nullptr);
+            frames.BindLight(context.m_shadowLightAddresses[cascade]);
 
-            // インスタンシングを使う Shader にも1個分の既存レイアウトを渡す
-            const auto& object = context.m_renderObjects[item.m_objectIndex];
-            if (item.m_shader->IsInstancing())
+            for (std::size_t index = 0; index < m_batches.size(); ++index)
             {
-                const InstanceConstants instance{ object.m_worldMatrix, object.m_instanceColor };
-                const auto address = frames.UploadDrawData(context.m_device, std::as_bytes(std::span(&instance, 1)));
-                if (address == 0)
+                const auto& batch = m_batches[index];
+                const auto& draw = commands[batch.m_first];
+                const auto& item = context.m_renderItems[draw.m_renderItemIndex];
+                const auto& pass = *draw.m_shaderPass;
+                auto* pipeline = context.m_pipelines.GetMaterialPipeline(context.m_device, pass);
+                if (!pipeline || !frames.BindMaterial(context.m_device, context.m_resources, context.m_descriptors, *item.m_material))
                     continue;
-                commandList->SetGraphicsRootShaderResourceView(
-                    static_cast<UINT>(DX12RootParameterIndex::InstancesSRV), address);
+
+                // InstancedStruct を使う Shader にはバッチ分の Object データを渡す
+                if (item.m_shader->IsInstancing())
+                {
+                    m_instances.clear();
+                    m_instances.reserve(batch.m_count);
+                    for (const auto& command : commands.subspan(batch.m_first, batch.m_count))
+                    {
+                        const auto objectIndex = context.m_renderItems[command.m_renderItemIndex].m_objectIndex;
+                        const auto& object = context.m_renderObjects[objectIndex];
+                        m_instances.push_back({ object.m_worldMatrix, object.m_instanceColor });
+                    }
+
+                    const auto address = frames.UploadDrawData(context.m_device, std::as_bytes(std::span(m_instances)));
+                    if (address == 0)
+                        continue;
+                    commandList->SetGraphicsRootShaderResourceView(
+                        static_cast<UINT>(DX12RootParameterIndex::InstancesSRV), address);
+                }
+                else
+                {
+                    const auto& object = context.m_renderObjects[item.m_objectIndex];
+                    const PerObjectConstants constants{ object.m_worldMatrix };
+                    const auto address = frames.UploadDrawData(context.m_device, std::as_bytes(std::span(&constants, 1)));
+                    if (address == 0)
+                        continue;
+                    commandList->SetGraphicsRootConstantBufferView(
+                        static_cast<UINT>(DX12RootParameterIndex::PerObjectCBV), address);
+                }
+                commandList->SetPipelineState(pipeline);
+                const auto& subMesh = item.m_mesh->m_subMeshes[item.m_subMeshIndex];
+                frames.DrawMesh(context.m_resources, *item.m_mesh, subMesh, pass.m_pipeline.m_topology,
+                    pass.m_pipeline.m_requiredVertexStreams, static_cast<UINT>(batch.m_count));
             }
-            else
-            {
-                const PerObjectConstants constants{ object.m_worldMatrix };
-                const auto address = frames.UploadDrawData(context.m_device, std::as_bytes(std::span(&constants, 1)));
-                if (address == 0)
-                    continue;
-                commandList->SetGraphicsRootConstantBufferView(
-                    static_cast<UINT>(DX12RootParameterIndex::PerObjectCBV), address);
-            }
-            commandList->SetPipelineState(pipeline);
-            const auto& subMesh = item.m_mesh->m_subMeshes[item.m_subMeshIndex];
-            frames.DrawMesh(context.m_resources, *item.m_mesh, subMesh, pass.m_pipeline.m_topology,
-                pass.m_pipeline.m_requiredVertexStreams, 1);
         }
 
         // 同じビューの Forward が読み、次フレームもこの状態から書き込みを始める
@@ -168,5 +232,9 @@ namespace Hestia
         const auto read = CD3DX12_RESOURCE_BARRIER::Transition(texture,
             D3D12_RESOURCE_STATE_DEPTH_WRITE, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
         commandList->ResourceBarrier(1, &read);
+
+        auto end = std::chrono::high_resolution_clock::now();
+        const auto duration = std::chrono::duration_cast<std::chrono::microseconds>(end - start).count();
+        Logger::Log("ShadowPass::Record took " + std::to_string(duration) + " microseconds");
     }
 }

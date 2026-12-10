@@ -17,6 +17,7 @@
 #include "Graphics/GraphicsSystem.h"
 #include "Transform/TransformData.h"
 #include "Utility/Include/Math/H_SIMDMath.h"
+#include <algorithm>
 #include <cmath>
 
 namespace Hestia
@@ -46,12 +47,40 @@ namespace Hestia
     }
 
     CameraConstants CameraConstants::FromPose(const Vector3& position, const Quaternion& rotation,
-        const CameraProjection& projection)
+        const CameraProjection& projection, float shadowDistance, std::uint32_t cascadeCount,
+        const Vector4& cascadeSplits)
     {
         // 回転からカメラの軸を作り、ワールドの拡縮を View へ持ち込まない
         const auto view = Matrix4x4_SIMD::LookToLH(Vector3_SIMD::Load(position),
             Vector3_SIMD::Load(rotation.Forward()), Vector3_SIMD::Load(rotation.Up()));
-        return { view, projection.ToMatrix(), position, rotation, projection };
+        CameraConstants constants{ view, projection.ToMatrix(), position, rotation, projection, shadowDistance };
+
+        // カスケード数と重みを境界で制限し、設定した数を超える値は描画に使わない
+        constants.m_cascadeCount = std::clamp(cascadeCount, 1u, 4u);
+        const std::array<float, 4> weights{ cascadeSplits.x, cascadeSplits.y, cascadeSplits.z, cascadeSplits.w };
+        float total = 0.0f;
+        bool validWeights = true;
+        for (std::size_t index = 0; index < constants.m_cascadeCount; ++index)
+        {
+            validWeights &= std::isfinite(weights[index]) && weights[index] > 0.0f;
+            total += weights[index];
+        }
+        validWeights &= std::isfinite(total);
+        if (!validWeights)
+            total = static_cast<float>(constants.m_cascadeCount);
+
+        // 有効重みを区間長へ変換し、最後の境界を必ず描画遠端に揃える
+        const float nearZ = projection.m_nearZ;
+        const float farZ = std::min(projection.m_farZ, shadowDistance);
+        float cumulative = 0.0f;
+        for (std::size_t index = 0; index < constants.m_cascadeCount; ++index)
+        {
+            const float weight = validWeights ? weights[index] : 1.0f;
+            cumulative += total > 0.0f ? weight / total : 1.0f / constants.m_cascadeCount;
+            constants.m_cascadeFarDistances[index] = index + 1 == constants.m_cascadeCount
+                ? farZ : nearZ + (farZ - nearZ) * cumulative;
+        }
+        return constants;
     }
 
     std::int32_t CameraComponent::GetClearMode(EntityHandle entity)
@@ -93,11 +122,16 @@ namespace Hestia
             if (!projection.IsValid())
                 continue;
 
+            // 不正な距離はカメラ描画を止めず、ビューの影だけ無効にする
+            const float shadowDistance = std::isfinite(camera.m_shadowDistance) && camera.m_shadowDistance > 0.0f
+                ? camera.m_shadowDistance : 0.0f;
+
             // ワールドの位置と回転を描画と影の計算へ渡す
             const auto& world = transforms[index].m_worldMatrix;
             const Vector3 position{ world[3][0], world[3][1], world[3][2] };
             const auto rotation = TransformAPIImpl::GetWorldRotation(entity.GetHandle());
-            GraphicsSystem::SetGameCamera(CameraConstants::FromPose(position, rotation, projection),
+            GraphicsSystem::SetGameCamera(CameraConstants::FromPose(position, rotation, projection, shadowDistance,
+                camera.m_cascadeCount, camera.m_cascadeSplits),
                 camera.m_clearMode);
         }
     }

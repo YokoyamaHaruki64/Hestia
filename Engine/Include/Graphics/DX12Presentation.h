@@ -24,7 +24,7 @@ namespace Hestia
     struct DX12ShadowMap
     {
         DXTexture m_texture;
-        int m_dsv = -1;
+        std::array<int, 4> m_dsv{ -1, -1, -1, -1 };
     };
 
     /// @brief 一つのビューの描画資源と描画範囲

@@ -133,7 +133,7 @@ bool DX12Presentation::CreateShadowMap(ID3D12Device* device, DX12Descriptors& de
         return true;
     const auto heap = CD3DX12_HEAP_PROPERTIES(D3D12_HEAP_TYPE_DEFAULT);
     const auto desc = CD3DX12_RESOURCE_DESC::Tex2D(DXGI_FORMAT_R32_TYPELESS, DX12_SHADOW_MAP_SIZE,
-        DX12_SHADOW_MAP_SIZE, 1, 1, 1, 0, D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL);
+        DX12_SHADOW_MAP_SIZE, 4, 1, 1, 0, D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL);
     const CD3DX12_CLEAR_VALUE clear(DX12_SHADOW_DEPTH_FORMAT, 1.0f, 0);
     DX12ShadowMap map;
     if (!CheckDX12Result(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc,
@@ -141,7 +141,7 @@ bool DX12Presentation::CreateShadowMap(ID3D12Device* device, DX12Descriptors& de
         L"Failed to create shadow map."))
         return false;
 
-    // スライスを書き込む DSV と配列全体を読む SRV を作る
+    // カスケードごとのDSVと全スライスを読むSRVを作る
     D3D12_DEPTH_STENCIL_VIEW_DESC dsv{};
     dsv.Format = DX12_SHADOW_DEPTH_FORMAT;
     dsv.ViewDimension = D3D12_DSV_DIMENSION_TEXTURE2DARRAY;
@@ -151,10 +151,15 @@ bool DX12Presentation::CreateShadowMap(ID3D12Device* device, DX12Descriptors& de
     srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2DARRAY;
     srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
     srv.Texture2DArray.MipLevels = 1;
-    srv.Texture2DArray.ArraySize = 1;
+    srv.Texture2DArray.ArraySize = 4;
     auto* resource = map.m_texture.m_resource.Get();
-    if (!descriptors.CreateDepthStencilView(device, resource, map.m_dsv, &dsv) ||
-        !descriptors.CreateShaderResourceView(device, resource, map.m_texture.m_masterSRVIndex, &srv))
+    for (UINT slice = 0; slice < 4; ++slice)
+    {
+        dsv.Texture2DArray.FirstArraySlice = slice;
+        if (!descriptors.CreateDepthStencilView(device, resource, map.m_dsv[slice], &dsv))
+            return false;
+    }
+    if (!descriptors.CreateShaderResourceView(device, resource, map.m_texture.m_masterSRVIndex, &srv))
         return false;
 
     shadowMap = std::move(map);

@@ -50,6 +50,7 @@ namespace Hestia
             CameraClearMode m_clearMode;
             D3D12_GPU_VIRTUAL_ADDRESS m_cameraAddress = 0;
             D3D12_GPU_VIRTUAL_ADDRESS m_lightAddress = 0;
+            std::array<D3D12_GPU_VIRTUAL_ADDRESS, 4> m_shadowLightAddresses{};
             const DX12ShadowMap* m_shadowMap = nullptr;
         };
 
