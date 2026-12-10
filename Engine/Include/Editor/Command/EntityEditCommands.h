@@ -29,35 +29,6 @@ namespace Hestia
 {
     struct GameRuntimeAPI;
 
-    /// @brief Component の登録済みフィールドを変更する
-    class SetComponentFieldCmd final : public IEditorCommand
-    {
-    public:
-        /// @brief 編集対象と Inspector で入力された値を保持する
-        SetComponentFieldCmd(EntityHandle entity, ComponentTypeId componentType, std::size_t fieldIndex,
-            SerializedValue value);
-        EditorCommandResult Execute() override;
-        EditorCommandResult Undo() override;
-        EditorCommandResult Redo() override;
-
-    private:
-        friend class EditorCommandHistory;
-
-        enum class FieldChange { FirstEdit, ContinueEdit, Undo, Redo };
-
-        bool ResolveEntities(const EditorCommandHistory& history) override;
-        EditorCommandResult Continue(const SetComponentFieldCmd& next);
-        bool HasChange() const;
-        EditorCommandResult ApplyValue(const SerializedValue& value, const SerializedValue* expected,
-            FieldChange change);
-
-        EntityHandle m_entity;
-        ComponentTypeId m_componentType;
-        std::size_t m_fieldIndex;
-        SerializedValue m_after;
-        std::optional<SerializedValue> m_before;
-    };
-
     /// @brief Script の一項目を、Entity・型 GUID・名前で指定して変更する。
     class SetScriptFieldCmd final : public IEditorCommand
     {

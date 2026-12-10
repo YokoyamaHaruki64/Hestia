@@ -28,8 +28,8 @@ namespace Hestia
         float m_intensity = 2.5f;
 
         SERIALIZE_FIELDS(
-            ("color", &DirectionalLight::m_color, InspectorFieldMode::Editable)
-            ("intensity", &DirectionalLight::m_intensity, InspectorFieldMode::Editable)
+            ("color", &DirectionalLight::m_color)
+            ("intensity", &DirectionalLight::m_intensity)
         )
     };
 

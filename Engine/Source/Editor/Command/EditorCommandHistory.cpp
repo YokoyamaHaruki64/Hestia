@@ -13,7 +13,6 @@
 #include "pch.h"
 #include "Editor/Command/EditorCommandHistory.h"
 
-#include "Editor/Command/EntityEditCommands.h"
 #include "Editor/Command/MaterialCommands.h"
 #include <utility>
 #include "ECS/ECSSystem.h"
@@ -30,11 +29,6 @@ namespace Hestia
     {
         if (command)
             m_pending.emplace_back(Entry{ std::move(command), 0, std::move(name), AssetGuid{} });
-    }
-
-    void EditorCommandHistory::EnqueueFieldEdit(std::unique_ptr<SetComponentFieldCmd> command, std::size_t dragId)
-    {
-        EnqueueDrag(std::move(command), dragId, {}, {});
     }
 
     void EditorCommandHistory::EnqueueMaterialEdit(std::unique_ptr<SetMaterialPropertyCmd> command, std::size_t dragId)

@@ -57,6 +57,7 @@
     <ClCompile Include="Source\Asset\AssetLoader.cpp" />
     <ClCompile Include="Source\Asset\MeshLoader.cpp" />
     <ClInclude Include="Include\Editor\Command\EntityEditCommands.h" />
+    <ClInclude Include="Include\Editor\Command\SetComponentPropertyCmd.h" />
     <ClInclude Include="Include\Editor\Command\EntityHierarchyCommands.h" />
     <ClInclude Include="Include\Editor\Command\AssetBrowserCommands.h" />
     <ClInclude Include="Include\Editor\Command\EditorCommandHistory.h" />

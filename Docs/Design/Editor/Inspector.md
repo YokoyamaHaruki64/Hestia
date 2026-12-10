@@ -146,7 +146,7 @@ InspectorLayout TransformProcess::BuildInspector(InspectorBuilder builder)
 }
 ```
 
-Scale の XYZ 連動は Custom の描画関数で扱う。Link の ON／OFF は、その Scale 欄が持つ `ctx` の状態として Custom が読み書きする。Layout の生存中は選択 Entity が変わっても Link 状態を引き継ぐ。Link の切り替えだけなら値の変更なしを返し、履歴と Scene の未保存判定は Entity の Scale が変わったときに更新する。Scale を編集したときは、Custom が連動後の XYZ を一つの Local `Vector3` として返し、共通の編集コマンドで適用する。非均一またはゼロの Scale に対する具体的な連動規則は、実装前に決める。
+Scale の XYZ 連動は Custom の描画関数で扱う。Link の ON／OFF は、その Scale 欄が持つ `ctx` の状態として Custom が読み書きする。Layout の生存中は選択 Entity が変わっても Link 状態を引き継ぐ。Link の切り替えだけなら値の変更なしを返し、履歴と Scene の未保存判定は Entity の Scale が変わったときに更新する。Scale を編集したときは、Custom が連動後の XYZ を一つの Local `Vector3` として返し、共通の編集コマンドで適用する。Link が ON のときは、操作開始時に取得した XYZ に操作軸の変化倍率を掛け、各軸の比率を保つ。操作軸の開始値がゼロの場合は、倍率を求められないため、その軸だけを変更する。
 
 ## 実装時の確認項目
 

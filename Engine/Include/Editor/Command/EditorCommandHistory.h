@@ -29,7 +29,6 @@
 
 namespace Hestia
 {
-    class SetComponentFieldCmd;
     class SetMaterialPropertyCmd;
     class SetMaterialShaderCmd;
 
@@ -49,8 +48,6 @@ namespace Hestia
         {
             EnqueueDrag(std::move(command), dragId, {}, std::move(name));
         }
-        /// @brief フィールド変更を積む。非 0 の dragId は同一ドラッグ内で共通
-        void EnqueueFieldEdit(std::unique_ptr<SetComponentFieldCmd> command, std::size_t dragId);
         /// @brief Material の Property 編集を予約し、ドラッグ中は履歴をまとめる
         void EnqueueMaterialEdit(std::unique_ptr<SetMaterialPropertyCmd> command, std::size_t dragId);
         /// @brief Material の Shader 差し替えを予約する

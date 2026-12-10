@@ -87,13 +87,13 @@ namespace Hestia
         CameraClearMode m_clearMode = CameraClearMode::ClearColor;
 
         SERIALIZE_FIELDS(
-            ("clearMode", &CameraComponent::GetClearMode, &CameraComponent::SetClearMode, InspectorFieldMode::Editable)
-            ("fov", &CameraComponent::m_fov, InspectorFieldMode::Editable)
-            ("nearZ", &CameraComponent::m_nearZ, InspectorFieldMode::Editable)
-            ("farZ", &CameraComponent::m_farZ, InspectorFieldMode::Editable)
-            ("shadowDistance", &CameraComponent::m_shadowDistance, InspectorFieldMode::Editable)
-            ("cascadeCount", &CameraComponent::m_cascadeCount, InspectorFieldMode::Editable)
-            ("cascadeSplits", &CameraComponent::m_cascadeSplits, InspectorFieldMode::Editable)
+            ("clearMode", &CameraComponent::GetClearMode, &CameraComponent::SetClearMode)
+            ("fov", &CameraComponent::m_fov)
+            ("nearZ", &CameraComponent::m_nearZ)
+            ("farZ", &CameraComponent::m_farZ)
+            ("shadowDistance", &CameraComponent::m_shadowDistance)
+            ("cascadeCount", &CameraComponent::m_cascadeCount)
+            ("cascadeSplits", &CameraComponent::m_cascadeSplits)
         )
 
     private:

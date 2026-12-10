@@ -42,7 +42,7 @@ namespace Hestia
         static bool SetReferenceSize(EntityHandle entity, const Vector2& size);
 
         SERIALIZE_FIELDS(
-            ("referenceSize", &Canvas::GetReferenceSize, &Canvas::SetReferenceSize, InspectorFieldMode::Editable)
+            ("referenceSize", &Canvas::GetReferenceSize, &Canvas::SetReferenceSize)
         )
     };
 
@@ -60,17 +60,17 @@ namespace Hestia
 
         SERIALIZE_FIELDS(
             ("anchor", &UITransform::GetAlignment<&UITransform::m_anchor>,
-                &UITransform::SetAlignment<&UITransform::m_anchor>, InspectorFieldMode::Editable)
+                &UITransform::SetAlignment<&UITransform::m_anchor>)
             ("pivot", &UITransform::GetAlignment<&UITransform::m_pivot>,
-                &UITransform::SetAlignment<&UITransform::m_pivot>, InspectorFieldMode::Editable)
+                &UITransform::SetAlignment<&UITransform::m_pivot>)
             ("position", &UITransform::GetValue<Vector2, &UITransform::m_position>,
-                &UITransform::SetValue<Vector2, &UITransform::m_position>, InspectorFieldMode::Editable)
+                &UITransform::SetValue<Vector2, &UITransform::m_position>)
             ("size", &UITransform::GetValue<Vector2, &UITransform::m_size>,
-                &UITransform::SetValue<Vector2, &UITransform::m_size>, InspectorFieldMode::Editable)
+                &UITransform::SetValue<Vector2, &UITransform::m_size>)
             ("rotation", &UITransform::GetValue<float, &UITransform::m_rotation>,
-                &UITransform::SetValue<float, &UITransform::m_rotation>, InspectorFieldMode::Editable)
+                &UITransform::SetValue<float, &UITransform::m_rotation>)
             ("scale", &UITransform::GetValue<Vector2, &UITransform::m_scale>,
-                &UITransform::SetValue<Vector2, &UITransform::m_scale>, InspectorFieldMode::Editable)
+                &UITransform::SetValue<Vector2, &UITransform::m_scale>)
         )
 
     private:
@@ -135,10 +135,10 @@ namespace Hestia
         std::int32_t m_priority = 0;
 
         SERIALIZE_FIELDS(
-            ("mainImage", &UIImage::m_mainImage, &UIImage::GetMainImage, &UIImage::SetMainImage)
-            ("material", &UIImage::m_material, &UIImage::GetMaterial, &UIImage::SetMaterial)
-            ("color", &UIImage::m_color, InspectorFieldMode::Editable)
-            ("priority", &UIImage::m_priority, InspectorFieldMode::Editable)
+            ("mainImage", &UIImage::GetMainImage, &UIImage::SetMainImage)
+            ("material", &UIImage::GetMaterial, &UIImage::SetMaterial)
+            ("color", &UIImage::m_color)
+            ("priority", &UIImage::m_priority)
         )
 
     private:

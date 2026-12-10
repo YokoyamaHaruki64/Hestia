@@ -20,7 +20,7 @@
 #include <utility>
 #include "Editor/Command/EditorCommandHistory.h"
 #include "Editor/Command/EntityHierarchyCommands.h"
-#include "Editor/Command/EntityEditCommands.h"
+#include "Editor/Command/SetComponentPropertyCmd.h"
 #include "Editor/Editor.h"
 #include "Editor/ImGuiUtil.h"
 #include "Editor/Panel/AssetReferenceField.h"
@@ -314,9 +314,8 @@ namespace Hestia
         // Inspector と同じ Name フィールドの変更を履歴へ送る
         if (entered)
         {
-            const auto nameType = *ECSSystem::GetRegistry()->GetId<Name>();
-            commands.EnqueueSceneEdit(std::make_unique<SetComponentFieldCmd>(edit.m_entity, nameType, 0,
-                SerializedValue{ std::move(edit.m_name) }), "Rename Entity");
+            commands.EnqueueSceneEdit(
+                MakeComponentPropertyEdit<&Name::m_value>(edit.m_entity, std::move(edit.m_name)), "Rename Entity");
             m_rename.reset();
         }
         else if (ImGui::IsItemDeactivated())

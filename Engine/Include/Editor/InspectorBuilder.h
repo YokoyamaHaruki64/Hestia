@@ -16,6 +16,7 @@
 #include <concepts>
 #include <string_view>
 #include <type_traits>
+#include <vector>
 #include "Editor/InspectorProperty.h"
 
 namespace Hestia
@@ -27,21 +28,6 @@ namespace Hestia
 
         template<class T>
         inline constexpr bool IsVector<std::vector<T>> = true;
-
-        template<auto Member>
-        struct MemberBinding;
-
-        template<class Component, class T, T Component::*Member>
-        struct MemberBinding<Member>
-        {
-            using Value = T;
-
-            static T* Resolve(EntityHandle entity) noexcept
-            {
-                auto* component = ECSSystem::GetComponent<Component>(entity);
-                return component ? &(component->*Member) : nullptr;
-            }
-        };
     }
 
     /// @brief 宣言順に Inspector の項目を作り、確定した Layout を返す

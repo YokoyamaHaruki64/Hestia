@@ -256,13 +256,13 @@ namespace
         EXPECT_EQ(secondRegistry.Register<Position>("Test::Position"), first);
     }
 
-    TEST_F(ECSFixture, HiddenInspectorFieldRetainsSerializationAccess)
+    TEST_F(ECSFixture, RegisteredComponentFieldCanBeSavedAndRestored)
     {
         struct SavedSetting
         {
             int m_value = 17;
             SERIALIZE_FIELDS(
-                ("value", &SavedSetting::m_value, Hestia::InspectorFieldMode::HideInspector)
+                ("value", &SavedSetting::m_value)
             )
         };
 
@@ -272,7 +272,6 @@ namespace
         ASSERT_NE(info, nullptr);
         ASSERT_EQ(info->serializeFields.size(), 1u);
         const auto& field = info->serializeFields.front();
-        EXPECT_EQ(field.inspectorMode, Hestia::InspectorFieldMode::HideInspector);
 
         const std::array types{
             *m_registry.GetId<Hestia::Name>(),
@@ -288,7 +287,7 @@ namespace
         auto* component = m_world.GetComponent<SavedSetting>(entity);
         ASSERT_NE(component, nullptr);
 
-        // 表示を隠したフィールドにも保存用の読み書きが登録される
+        // 保存値を使って Component のメンバーを復元する
         const auto saved = field.read(component, entity);
         EXPECT_EQ(saved, (Hestia::SerializedValue{ int64_t{ 17 } }));
         component->m_value = 0;

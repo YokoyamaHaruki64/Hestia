@@ -550,6 +550,9 @@
     <ClInclude Include="Include\Editor\Command\EntityEditCommands.h">
       <Filter>_Include\Editor\Command</Filter>
     </ClInclude>
+    <ClInclude Include="Include\Editor\Command\SetComponentPropertyCmd.h">
+      <Filter>_Include\Editor\Command</Filter>
+    </ClInclude>
     <ClInclude Include="Include\Editor\Command\EntityHierarchyCommands.h">
       <Filter>_Include\Editor\Command</Filter>
     </ClInclude>

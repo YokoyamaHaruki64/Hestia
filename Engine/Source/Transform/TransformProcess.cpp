@@ -22,6 +22,12 @@
 #include "Log/Logger.h"
 #include "Transform/EntityHierarchy.h"
 
+#if HESTIA_EDITOR
+#include "API/ECSProcess/TransformAPI.h"
+#include "Editor/InspectorBuilder.h"
+#include "imgui_internal.h"
+#endif
+
 namespace Hestia
 {
     namespace
@@ -59,7 +65,73 @@ namespace Hestia
             }
             return { values[0], values[1], values[2] };
         }
+
+#if HESTIA_EDITOR
+        struct ScaleLinkContext
+        {
+            InspectorUI::DragContext m_drag;
+            Vector3 m_start{};
+            ImGuiID m_activeId = 0;
+            bool m_linked = false;
+        };
+
+        InspectorEditState DrawScale(const char* name, Vector3& value, void* ctx, InspectorItemFlags flags)
+        {
+            // Link の切り替えは Layout 内の状態だけに反映する
+            auto& context = *static_cast<ScaleLinkContext*>(ctx);
+            ImGui::BeginDisabled(InspectorDetail::IsReadOnly(flags));
+            ImGui::Checkbox("Link XYZ", &context.m_linked);
+            ImGui::EndDisabled();
+
+            // ゼロをまたぐ操作でも最初の比率を使えるよう、操作の開始値を覚える
+            const Vector3 before = value;
+            const ImGuiID previousId = ImGui::GetActiveID();
+            const auto edit = InspectorUI::DragVector3(name, value, &context.m_drag, flags);
+            const ImGuiID activeId = edit.m_active ? ImGui::GetActiveID() : 0;
+            if (context.m_activeId == 0 || context.m_activeId != previousId ||
+                (activeId != 0 && activeId != previousId))
+                context.m_start = before;
+            context.m_activeId = activeId;
+
+            if (!edit.m_changed || !context.m_linked)
+                return edit;
+
+            // 操作軸の倍率を残りの軸へ適用する。操作軸がゼロから始まったときは倍率を求めない
+            constexpr std::array axes{ &Vector3::x, &Vector3::y, &Vector3::z };
+            for (const auto axis : axes)
+            {
+                if (before.*axis == value.*axis)
+                    continue;
+
+                const float start = context.m_start.*axis;
+                if (start == 0.0f)
+                    break;
+
+                const double ratio = static_cast<double>(value.*axis) / start;
+                for (const auto other : axes)
+                    if (other != axis)
+                        value.*other = static_cast<float>(context.m_start.*other * ratio);
+                break;
+            }
+            return edit;
+        }
+#endif
     }
+
+#if HESTIA_EDITOR
+    InspectorLayout TransformProcess::BuildInspector(InspectorBuilder builder)
+    {
+        // 編集と履歴適用を Local Setter に統一し、子孫まで行列を無効化する
+        builder.Property<&Transform::m_localPosition>("Position")
+            .Setter(&TransformAPIImpl::SetLocalPosition)
+            .Property<&Transform::m_localRotation>("Rotation")
+            .Setter(&TransformAPIImpl::SetLocalRotation)
+            .Property<&Transform::m_localScale>("Scale")
+            .Custom(&DrawScale, ScaleLinkContext{})
+            .Setter(&TransformAPIImpl::SetLocalScale);
+        return builder.Build();
+    }
+#endif
 
     ECSWorld* TransformProcess::Resolve(EntityHandle handle) noexcept
     {

@@ -13,8 +13,6 @@
 #include "pch.h"
 #include "Editor/Panel/InspectorWindow.h"
 
-#include <algorithm>
-#include <iterator>
 #include <memory>
 #include <numbers>
 #include <type_traits>
@@ -23,13 +21,15 @@
 #include "Editor/Command/EntityEditCommands.h"
 #include "Editor/Editor.h"
 #include "Editor/ImGuiUtil.h"
+#include "Editor/InspectorBuilder.h"
 #include "Editor/Panel/AssetReferenceField.h"
 #include "Engine/Include/API/GameRuntimeAPI.h"
 #include "Engine/Include/API/ScriptFieldValue.h"
+#include "ECS/Component.h"
 #include "ECS/ECSSystem.h"
 #include "Scene/SceneSystem.h"
+#include "Serialize/SerializeFields.h"
 #include "Asset/AssetMetadata.h"
-#include "UI/UIData.h"
 #include "Utility/Include/StringUtils.h"
 #include "Utility/Include/Math/Quaternion.h"
 #include "Utility/Include/Color.h"
@@ -208,6 +208,15 @@ namespace Hestia
         }
     }
 
+    InspectorWindow::InspectorWindow() : EditorWindow(EditorWindowKind::Inspector, "Inspector")
+    {
+        InspectorBuilder builder;
+        builder.Property<&Name::m_value>("Name")
+            .Property<&Tag::m_value>("Tag")
+            .Property<&Layer::m_value>("Layer");
+        m_commonLayout = builder.Build();
+    }
+
     void InspectorWindow::Draw(Editor& editor, EntityHandle entity, EditorCommandHistory& commands,
         const GameRuntimeAPI* scriptAPI, void* scriptRuntime, bool editing, bool sceneEditing)
     {
@@ -217,9 +226,6 @@ namespace Hestia
             m_entity = entity;
         }
 
-        // 選択や開閉で入力欄が消えた場合も作業値を持ち越さない
-        m_textDrawn = false;
-        m_numericDrawn = false;
         const auto* viewport = ImGui::GetMainViewport();
         ImGui::SetNextWindowPos({ viewport->WorkPos.x + viewport->WorkSize.x - 364.0f,
             viewport->WorkPos.y + 24.0f }, ImGuiCond_FirstUseEver);
@@ -227,7 +233,6 @@ namespace Hestia
         if (Begin())
         {
             ImGui::BeginDisabled(!editing);
-
 
             ImGui::BeginDisabled(!commands.CanUndo());
             if (ImGui::Button("Undo"))
@@ -249,18 +254,11 @@ namespace Hestia
             ImGui::EndDisabled();
         }
         ImGui::End();
-
-        if (!m_textDrawn)
-            m_textEdit.reset();
-        if (!m_numericDrawn)
-            m_numericEdit.reset();
     }
 
     void InspectorWindow::Reset()
     {
         m_entity = {};
-        m_textEdit.reset();
-        m_numericEdit.reset();
         m_addSearch.fill('\0');
     }
 
@@ -278,100 +276,8 @@ namespace Hestia
         if (ImGui::Checkbox("Active", &active))
             commands.EnqueueSceneEdit(std::make_unique<SetEntityActiveCmd>(entity, active));
 
-        // Signature と Layout の順序は一致するため、その行の Column を順に参照する
-        const auto& types = slot->m_archetype->GetSignature().m_types;
-        const auto& columns = slot->m_archetype->GetLayout().m_components;
-        for (std::size_t column = 0; column < types.size(); ++column)
-        {
-            const auto componentType = types[column];
-            const auto& component = *columns[column].m_info;
-            if (std::ranges::none_of(component.serializeFields, [](const auto& field)
-            {
-                return field.inspectorMode != InspectorFieldMode::HideInspector;
-            }))
-                continue;
-            if (!ImGui::CollapsingHeader(component.name.c_str(), ImGuiTreeNodeFlags_DefaultOpen))
-                continue;
-            ImGui::PushID(component.name.c_str());
-            const void* data = slot->m_chunk->GetElement(column, slot->m_row);
-            for (std::size_t fieldIndex = 0; fieldIndex < component.serializeFields.size(); ++fieldIndex)
-            {
-                const auto& field = component.serializeFields[fieldIndex];
-                if (field.inspectorMode == InspectorFieldMode::HideInspector)
-                    continue;
-                auto current = field.ReadForInspector(data, entity);
-                ImGui::PushID(static_cast<int>(fieldIndex));
-                ImGui::TextUnformatted(field.name.data(), field.name.data() + field.name.size());
-                if (field.assetType != AssetType::None)
-                {
-                    const bool editable = field.inspectorMode == InspectorFieldMode::Editable &&
-                        !(ImGui::GetItemFlags() & ImGuiItemFlags_Disabled);
-                    if (DrawAssetValue(editor, field.assetType, current, editable))
-                        commands.EnqueueSceneEdit(std::make_unique<SetComponentFieldCmd>(entity, componentType, fieldIndex, std::move(current)));
-                }
-                else if (field.inspectorMode != InspectorFieldMode::Editable)
-                    std::visit(DrawReadOnlyValueVisitor{}, current.m_value);
-                else if (auto* text = std::get_if<std::string>(&current.m_value))
-                    DrawText(entity, componentType, fieldIndex, std::move(*text), commands);
-                else if (field.valueType == typeid(uint32_t) || field.valueType == typeid(int32_t))
-                {
-                    if (field.valueType == typeid(int32_t) && component.name == "Hestia::CameraComponent" &&
-                        field.name == "clearMode")
-                    {
-                        // ClearMode は選択肢だけを出し、実値の検査は Component の Setter に任せる
-                        static constexpr const char* clearModes[] = { "Clear Color", "Sky" };
-                        const int mode = static_cast<int>(std::get<int64_t>(current.m_value));
-                        const int preview = mode >= 0 && mode < static_cast<int>(std::size(clearModes)) ? mode : 0;
-                        if (ImGui::BeginCombo("##Value", clearModes[preview]))
-                        {
-                            for (int option = 0; option < static_cast<int>(std::size(clearModes)); ++option)
-                            {
-                                if (ImGui::Selectable(clearModes[option], option == mode))
-                                    commands.EnqueueSceneEdit(std::make_unique<SetComponentFieldCmd>(entity,
-                                        componentType, fieldIndex, SerializedValue{ static_cast<int64_t>(option) }));
-                            }
-                            ImGui::EndCombo();
-                        }
-                    }
-                    else if (field.valueType == typeid(int32_t) &&
-                        (field.name == "anchor" || field.name == "pivot"))
-                    {
-                        static constexpr const char* alignments[]{
-                            "Top Left", "Top Center", "Top Right", "Middle Left", "Center",
-                            "Middle Right", "Bottom Left", "Bottom Center", "Bottom Right"
-                        };
-                        int alignment = static_cast<int>(std::get<int64_t>(current.m_value));
-                        if (ImGui::BeginCombo("##Value", alignments[std::clamp(alignment, 0, 8)]))
-                        {
-                            for (int option = 0; option < static_cast<int>(std::size(alignments)); ++option)
-                            {
-                                if (ImGui::Selectable(alignments[option], option == alignment))
-                                    commands.EnqueueSceneEdit(std::make_unique<SetComponentFieldCmd>(entity,
-                                        componentType, fieldIndex, SerializedValue{ static_cast<int64_t>(option) }));
-                            }
-                            ImGui::EndCombo();
-                        }
-                    }
-                    else
-                    {
-                        const bool unsignedValue = field.valueType == typeid(uint32_t);
-                        ImS64 value = unsignedValue ? static_cast<ImS64>(std::get<uint64_t>(current.m_value)) :
-                            static_cast<ImS64>(std::get<int64_t>(current.m_value));
-                        if (ImGui::InputScalar("##Value", ImGuiDataType_S64, &value))
-                            commands.EnqueueSceneEdit(std::make_unique<SetComponentFieldCmd>(entity,
-                                componentType, fieldIndex, SerializedValue{ static_cast<int64_t>(value) }));
-                    }
-                }
-                else if (field.valueType == typeid(float) || field.valueType == typeid(Vector2) ||
-                    field.valueType == typeid(Vector3) || field.valueType == typeid(Vector4) ||
-                    field.valueType == typeid(Color) || field.valueType == typeid(Quaternion))
-                    DrawNumeric(entity, componentType, fieldIndex, field, current, commands);
-                else
-                    std::visit(DrawReadOnlyValueVisitor{}, current.m_value);
-                ImGui::PopID();
-            }
-            ImGui::PopID();
-        }
+        // Entity の共通設定も型付き Layout で描画する
+        m_commonLayout.DrawUI(entity, commands);
 
         // 選択中の Entity の Archetype に一致する Process のうち、定義された Layout を描画する
         for (const auto process : slot->m_archetype->GetMatchingProcesses())
@@ -511,118 +417,5 @@ namespace Hestia
         });
         if (selectedScript)
             commands.EnqueueSceneEdit(std::make_unique<AddScriptCmd>(api, runtime, entity, selectedScript), "Add Script");
-    }
-
-    void InspectorWindow::DrawText(EntityHandle entity, ComponentTypeId componentType, std::size_t fieldIndex,
-        std::string current, EditorCommandHistory& commands)
-    {
-        // 入力中の文字列はフィールド単位で引き継ぎ、別の入力欄は現在値から始める
-        const bool continuing = m_textEdit && m_textEdit->m_componentType == componentType &&
-            m_textEdit->m_fieldIndex == fieldIndex;
-        auto buffer = continuing ? std::move(m_textEdit->m_buffer) : std::move(current);
-
-        // Enter で確定した値を Component の編集履歴へ送る
-        if (ImGuiUtil::InputText("##Value", buffer, ImGuiInputTextFlags_EnterReturnsTrue))
-        {
-            commands.EnqueueSceneEdit(std::make_unique<SetComponentFieldCmd>(
-                entity, componentType, fieldIndex, SerializedValue{ buffer }));
-        }
-        if (ImGui::IsItemActive())
-        {
-            m_textEdit = TextEdit{ componentType, fieldIndex, std::move(buffer) };
-            m_textDrawn = true;
-        }
-        else if (continuing)
-            m_textEdit.reset();
-    }
-
-    void InspectorWindow::DrawNumeric(EntityHandle entity, ComponentTypeId componentType,
-        std::size_t fieldIndex, const SerializeFieldDescriptor& field, const SerializedValue& current,
-        EditorCommandHistory& commands)
-    {
-        // 活性中は ImGui の操作値を使い、回転の Euler 表示を毎フレーム逆変換しない
-        constexpr float degreesPerRadian = 180.0f / std::numbers::pi_v<float>;
-        const bool rotation = field.valueType == typeid(Quaternion);
-        const bool continuing = m_numericEdit && m_numericEdit->m_componentType == componentType &&
-            m_numericEdit->m_fieldIndex == fieldIndex;
-        const bool scalar = field.valueType == typeid(float);
-        const bool vector2 = field.valueType == typeid(Vector2);
-        const bool vector3 = field.valueType == typeid(Vector3);
-        const bool color = field.valueType == typeid(Color);
-        std::array<float, 4> axes{};
-        if (continuing)
-            axes = m_numericEdit->m_axes;
-        else
-        {
-            if (rotation)
-            {
-                const auto xyz = SerializeDetail::FromSerializedValue<Quaternion>(current)->QuatToEuler() * degreesPerRadian;
-                axes = { xyz.x, xyz.y, xyz.z, 0.0f };
-            }
-            else if (scalar)
-                axes[0] = *SerializeDetail::FromSerializedValue<float>(current);
-            else if (vector2)
-            {
-                const auto value = *SerializeDetail::FromSerializedValue<Vector2>(current);
-                axes = { value.x, value.y, 0.0f, 0.0f };
-            }
-            else if (vector3)
-            {
-                const auto value = *SerializeDetail::FromSerializedValue<Vector3>(current);
-                axes = { value.x, value.y, value.z, 0.0f };
-            }
-            else if (color)
-            {
-                const auto value = *SerializeDetail::FromSerializedValue<Color>(current);
-                axes = { value.r, value.g, value.b, value.a };
-            }
-            else
-            {
-                const auto value = *SerializeDetail::FromSerializedValue<Vector4>(current);
-                axes = { value.x, value.y, value.z, value.w };
-            }
-        }
-
-        // 同じドラッグの更新を、履歴側で一つの操作としてまとめる
-        bool changed = false;
-        if (scalar)
-            changed = ImGui::DragFloat("##Value", axes.data(), 0.01f, 0.0f, 0.0f, "%.3f");
-        else if (vector2)
-            changed = ImGui::DragFloat2("##Value", axes.data(), 0.1f);
-        else if (vector3 || rotation)
-            changed = ImGui::DragFloat3("##Value", axes.data(), 0.1f, 0.0f, 0.0f,
-                rotation ? "%.2f deg" : "%.3f");
-        else if (color)
-            changed = ImGui::ColorEdit4("##Value", axes.data());
-        else
-            changed = ImGui::DragFloat4("##Value", axes.data(), 0.1f);
-        const bool editing = ImGui::IsItemActive();
-        const auto dragId = continuing ? m_numericEdit->m_dragId : (editing ? ++m_nextDragId : 0);
-        if (changed)
-        {
-            SerializedValue serialized;
-            if (rotation)
-                serialized = SerializeDetail::ToSerializedValue(Quaternion::EulerToQuat(
-                    Vector3{ axes[0], axes[1], axes[2] } / degreesPerRadian));
-            else if (scalar)
-                serialized = SerializeDetail::ToSerializedValue(axes[0]);
-            else if (vector2)
-                serialized = SerializeDetail::ToSerializedValue(Vector2{ axes[0], axes[1] });
-            else if (vector3)
-                serialized = SerializeDetail::ToSerializedValue(Vector3{ axes[0], axes[1], axes[2] });
-            else if (color)
-                serialized = SerializeDetail::ToSerializedValue(Color{ axes[0], axes[1], axes[2], axes[3] });
-            else
-                serialized = SerializeDetail::ToSerializedValue(Vector4{ axes[0], axes[1], axes[2], axes[3] });
-            commands.EnqueueFieldEdit(std::make_unique<SetComponentFieldCmd>(
-                entity, componentType, fieldIndex, std::move(serialized)), dragId);
-        }
-        if (editing)
-        {
-            m_numericEdit = NumericEdit{ componentType, fieldIndex, dragId, axes };
-            m_numericDrawn = true;
-        }
-        else if (continuing)
-            m_numericEdit.reset();
     }
 }

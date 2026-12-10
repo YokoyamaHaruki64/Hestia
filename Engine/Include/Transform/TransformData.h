@@ -34,12 +34,9 @@ namespace Hestia
         bool m_worldDirty = false;
 
         SERIALIZE_FIELDS(
-            ("position", &TransformAPIImpl::GetLocalPosition, &TransformAPIImpl::SetLocalPosition,
-                InspectorAccess{ &TransformAPIImpl::GetWorldPosition, &TransformAPIImpl::SetWorldPosition })
-            ("rotation", &TransformAPIImpl::GetLocalRotation, &TransformAPIImpl::SetLocalRotation,
-                InspectorAccess{ &TransformAPIImpl::GetWorldRotation, &TransformAPIImpl::SetWorldRotation })
-            ("scale", &TransformAPIImpl::GetLocalScale, &TransformAPIImpl::SetLocalScale,
-                InspectorAccess{ &TransformAPIImpl::GetWorldScale, &TransformAPIImpl::SetWorldScale })
+            ("position", &TransformAPIImpl::GetLocalPosition, &TransformAPIImpl::SetLocalPosition)
+            ("rotation", &TransformAPIImpl::GetLocalRotation, &TransformAPIImpl::SetLocalRotation)
+            ("scale", &TransformAPIImpl::GetLocalScale, &TransformAPIImpl::SetLocalScale)
         )
     };
 

@@ -25,7 +25,7 @@ namespace Hestia
         std::string m_value;
 
         SERIALIZE_FIELDS(
-            ("value", &Name::m_value, InspectorFieldMode::Editable)
+            ("value", &Name::m_value)
         )
     };
 
@@ -34,7 +34,7 @@ namespace Hestia
         std::string m_value;
 
         SERIALIZE_FIELDS(
-            ("value", &Tag::m_value, InspectorFieldMode::Editable)
+            ("value", &Tag::m_value)
         )
     };
 
@@ -43,7 +43,7 @@ namespace Hestia
         uint32_t m_value = 0;
 
         SERIALIZE_FIELDS(
-            ("value", &Layer::m_value, InspectorFieldMode::Editable)
+            ("value", &Layer::m_value)
         )
     };
 }
