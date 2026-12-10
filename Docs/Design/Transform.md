@@ -71,6 +71,10 @@ namespace Hestia
 
 行ベクトルを使い、Local行列を `S × R × T`、World行列を `Local × ParentWorld` とする。親なしの場合はLocalがWorldになる。行列は公開APIを含めて `Matrix4x4_SIMD` を使う。World操作も最終的にLocal TRSを更新する。
 
+### Inspector の編集
+
+標準の Transform Inspector は親基準の Local TRS を表示・編集する。編集と Undo／Redo は同じ Local Setter を使い、子孫を含む行列の無効化を通常の更新経路に任せる。Scale の XYZ 連動は Inspector の Custom 描画が自身のコンテキストに保持する。 [Transform の Inspector 定義](Editor/Inspector.md#transform-の-local-trs-と-scale-link)
+
 ### TransformCache
 ---
 **役割**

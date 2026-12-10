@@ -39,7 +39,7 @@ Scene Root とツリーの余白は `Create Empty` と `Paste` の共通メニ�
 | コマンド | Execute | Undo | Redo |
 | --- | --- | --- | --- |
 | `CreateEntityCmd` | 親 Handle を受け取り、`ECSSystem::CreateEntity()` で作成する。子を作る場合は指定した親に接続する | 作成した Entity を削除する | 同じ親に作成する |
-| 既存の `SetComponentFieldCmd` | Inspector と同じ `Name` の登録済みフィールドに確定した名前を設定する | 変更前の名前に戻す | 変更後の名前を再適用する |
+| Component のフィールド設定 | Inspector と共通の `Name` プロパティに確定した名前を設定する | 変更前の名前に戻す | 変更後の名前を再適用する |
 | `DuplicateEntitiesCmd` | 元の階層を取得し、同じ操作の中で構築する。退避データ、元の親、複製側の Handle を保持する | 複製側の階層を削除する | 保持した退避データを同じ親の下に構築する |
 | `PasteEntitiesCmd` | 発行時に保持した Clipboard の内容を、指定した親の下に構築する | 貼り付けた階層を削除する | 保持したデータを同じ親の下に構築する |
 | `DeleteEntitiesCmd` | 削除直前に階層と親を保持し、対象ルートを子孫ごと削除する | 保持した階層を元の親の下に構築する | Undo で生成された階層を削除する |

@@ -9,13 +9,7 @@ PrefabはEntityの親子関係、各EntityのComponent構成、復元するフ�
 ```cpp
 // Name の宣言内
 SERIALIZE_FIELDS(
-    ("value", &Name::m_value, InspectorFieldMode::Editable)
-)
-
-// Transform の position の宣言
-SERIALIZE_FIELDS(
-    ("position", &TransformAPIImpl::GetLocalPosition, &TransformAPIImpl::SetLocalPosition,
-        InspectorAccess{ &TransformAPIImpl::GetWorldPosition, &TransformAPIImpl::SetWorldPosition })
+    ("value", &Name::m_value)
 )
 ```
 
@@ -26,11 +20,11 @@ SERIALIZE_FIELDS(
 
 マクロはフィールド一覧を返す `static constexpr SerializeFields()` に展開する。各項目は一覧を組み立てる連続した `operator()` 呼び出しとし、Component登録時に `requires` で関数の有無を確認する。Registryはキー、型、読み書き操作をComponent型ごとに保持する。登録と呼び出しは2つの宣言形式で共通化する。
 
-Inspector での扱いは末尾の引数で指定できる。`InspectorFieldMode::ReadOnly` が既定で、`Editable` は保存と同じ読み書きを使い、`HideInspector` は表示対象から外す。`InspectorAccess` に同じ値型の Getter と Setter を渡すと、Inspector の表示・編集時にその組を使う。Scene・Prefab の保存と復元は、各宣言のメンバまたは先に指定した Getter と Setter を使う。 [Editor のフィールド編集](../Editor.md#component-フィールド設定)
+Scene／Prefab の保存と復元は、各宣言のメンバーまたは Getter と Setter を使う。保存対象と Inspector の表示対象は独立させる。表示名、編集可否、ウィジェット、Inspector 用の読み書きは Process の定義で指定する。既存の Component 型名、YAML のフィールドキー、値の形式は保存契約として維持する。 [Process 単位の Inspector](../Editor/Inspector.md#定義と登録)
 
-例えば `Transform` は Local TRS を保存し、Inspector からは World TRS を読み書きする。既存の Setter を通じて Local 行列と子孫の World 行列を無効化する。 [Transformの更新契約](../Transform.md) ・ [現行API](../../../Engine/Include/API/ECSProcess/TransformAPI.h)
+`Transform` は Local TRS を保存する。復元時は Local TRS を更新し、自身の Local 行列と自身・子孫の World 行列を無効化する。Component の保存宣言は、こうした更新が必要な値に対して Component または共通のデータ更新処理の読み書きを指定する。 [Transform の更新契約](../Transform.md)
 
-フィールド情報は型単位で保持する。Componentには関数と宣言を置けるため、各インスタンスのデータサイズとChunk内の配列配置を維持できる。通常のProcessはChunkのComponent列を走査し、Registry経由のフィールド操作は保存・復元とInspectorで使う。
+フィールド情報は型単位で保持する。Componentには関数と宣言を置けるため、各インスタンスのデータサイズとChunk内の配列配置を維持できる。通常のProcessはChunkのComponent列を走査し、Registry経由のフィールド操作は保存と復元で使う。
 
 ## メモリ上の保存データ
 
