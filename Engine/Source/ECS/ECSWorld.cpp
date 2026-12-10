@@ -169,11 +169,20 @@ namespace Hestia
         ECSProcessInvoke key,
         std::unique_ptr<ECSProcess> process)
     {
-        // 登録完了までProcessをWorldのProcess一覧へ追加しない
+        // 登録完了まで Process の検索表と Archetype の一覧を更新しない
+#if HESTIA_EDITOR
+        std::vector<Archetype*> matches;
+#endif
         for (const auto& [signature, archetype] : m_archetypes)
         {
-            if (process->MatchesArchetype(*archetype))
-                process->RegisterArchetype(*archetype);
+            if (!process->MatchesArchetype(*archetype))
+                continue;
+
+            process->RegisterArchetype(*archetype);
+#if HESTIA_EDITOR
+            archetype->m_matchingProcesses.reserve(archetype->m_matchingProcesses.size() + 1);
+            matches.push_back(archetype.get());
+#endif
         }
 
         // Map登録後のProcess追加で再確保しないよう、両コンテナを先に準備する
@@ -187,6 +196,11 @@ namespace Hestia
         }
 
         m_processes.push_back(std::move(process));
+#if HESTIA_EDITOR
+        // Process の登録が成功してから、同じ照合結果を Archetype からも引けるようにする
+        for (auto* archetype : matches)
+            archetype->m_matchingProcesses.push_back({ index });
+#endif
         return true;
     }
 
@@ -749,13 +763,19 @@ namespace Hestia
 
         Archetype* result = archetype.get();
 
-        // Processに新しいArchetypeを登録する
+        // 実行用の列対応と Inspector 用の一覧に、同じ照合結果を使う
         try
         {
-            for (const auto& process : m_processes)
+            for (std::size_t index = 0; index < m_processes.size(); ++index)
             {
-                if (process->MatchesArchetype(*result))
-                    process->RegisterArchetype(*result);
+                auto& process = *m_processes[index];
+                if (!process.MatchesArchetype(*result))
+                    continue;
+
+                process.RegisterArchetype(*result);
+#if HESTIA_EDITOR
+                result->m_matchingProcesses.push_back({ index });
+#endif
             }
 
             // 構築済みArchetypeをMapに登録する。例外が発生した場合はProcess登録を巻き戻す

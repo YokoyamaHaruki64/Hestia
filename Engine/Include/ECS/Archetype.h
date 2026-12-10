@@ -18,6 +18,10 @@
 #include <vector>
 
 #include "ECS/ComponentRegistry.h"
+#if HESTIA_EDITOR
+#include <span>
+#include "API/EntityAPI.h"
+#endif
 
 namespace Hestia
 {
@@ -71,6 +75,11 @@ namespace Hestia
         /// @brief Chunk共通の配置情報を取得する。
         const ChunkLayout& GetLayout() const noexcept { return m_layout; }
 
+#if HESTIA_EDITOR
+        /// @brief この構成に一致する Process の Handle を登録順に借用する
+        std::span<const ProcessHandle> GetMatchingProcesses() const noexcept { return m_matchingProcesses; }
+#endif
+
         /// @brief 所有するChunk数を取得する。
         size_t GetChunkCount() const noexcept { return m_chunks.size(); }
 
@@ -94,6 +103,9 @@ namespace Hestia
         ArchetypeSignature m_signature;
         ChunkLayout m_layout;
         std::vector<std::unique_ptr<Chunk>> m_chunks;
+#if HESTIA_EDITOR
+        std::vector<ProcessHandle> m_matchingProcesses;
+#endif
         bool m_isValid = false;
 
         Chunk* m_activeChunk = nullptr;         // 現在の書き込み先

@@ -1,7 +1,7 @@
 ﻿/*=============================================================================
 
  File   : InspectorWindow.cpp
- Desc   : 選択 Entity の Component を表示して、編集コマンドを発行する
+ Desc   : 選択 Entity の設定を表示して、編集コマンドを発行する
 
 ------------------------------------------------------------------------------
 
@@ -372,6 +372,20 @@ namespace Hestia
             }
             ImGui::PopID();
         }
+
+        // 選択中の Entity の Archetype に一致する Process のうち、定義された Layout を描画する
+        for (const auto process : slot->m_archetype->GetMatchingProcesses())
+        {
+            auto* inspector = editor.FindProcessInspector(process);
+            if (!inspector || inspector->m_layout.IsEmpty())
+                continue;
+
+            ImGui::PushID(static_cast<int>(process.m_index));
+            if (ImGui::CollapsingHeader(inspector->m_name.c_str(), ImGuiTreeNodeFlags_DefaultOpen))
+                inspector->m_layout.DrawUI(entity, commands);
+            ImGui::PopID();
+        }
+
         if (scriptAPI)
         {
             DrawScripts(editor, entity, commands, *scriptAPI, scriptRuntime);

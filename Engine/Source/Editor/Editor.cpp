@@ -392,20 +392,20 @@ namespace Hestia
         for (const auto& process : processes)
         {
             if (process.m_buildInspector)
-                m_processInspectorLayouts.try_emplace(process.m_handle.m_index,
-                    process.m_buildInspector(InspectorBuilder{}));
+                m_processInspectors.try_emplace(process.m_handle.m_index,
+                    ProcessInspector{ std::string{ process.m_name }, process.m_buildInspector(InspectorBuilder{}) });
         }
     }
 
-    InspectorLayout* Editor::FindProcessInspectorLayout(ProcessHandle process) noexcept
+    ProcessInspector* Editor::FindProcessInspector(ProcessHandle process) noexcept
     {
-        const auto entry = m_processInspectorLayouts.find(process.m_index);
-        return entry == m_processInspectorLayouts.end() ? nullptr : &entry->second;
+        const auto entry = m_processInspectors.find(process.m_index);
+        return entry == m_processInspectors.end() ? nullptr : &entry->second;
     }
 
     void Editor::ClearProcessInspectors() noexcept
     {
-        m_processInspectorLayouts.clear();
+        m_processInspectors.clear();
     }
 
     void Editor::Finalize()

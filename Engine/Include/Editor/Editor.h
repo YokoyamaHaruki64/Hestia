@@ -55,6 +55,13 @@ namespace Hestia
     struct WindowMessageResult;
     class AssetDB;
 
+    /// @brief Inspector に表示する Process の名前と Layout
+    struct ProcessInspector
+    {
+        std::string m_name;
+        InspectorLayout m_layout;
+    };
+
     /// @brief Win32／DX12 バックエンドと Editor パネルの寿命をまとめる
     class Editor
     {
@@ -74,8 +81,8 @@ namespace Hestia
         /// @brief Inspector の定義を持つ Process の Layout を登録する
         /// @pre ECS 初期化の成功後、初回 Render の前に一度呼ぶ
         void InitializeProcessInspectors(std::span<const EditorProcess> processes);
-        /// @brief Process に登録した Layout を借用する。定義がなければ nullptr
-        InspectorLayout* FindProcessInspectorLayout(ProcessHandle process) noexcept;
+        /// @brief Process の表示名と Layout を借用する。定義がなければ nullptr
+        ProcessInspector* FindProcessInspector(ProcessHandle process) noexcept;
         /// @brief ECS の Process 登録を破棄する前に Layout を解放する
         void ClearProcessInspectors() noexcept;
         /// @brief Fileメニューを登録する。AssetDBとStopの復元先はメニューの寿命中に借用する。
@@ -169,7 +176,7 @@ namespace Hestia
         EditorWindow* m_semiSelectedWindow = nullptr;
         HierarchyWindow m_hierarchy;
         InspectorWindow m_inspector;
-        std::unordered_map<std::size_t, InspectorLayout> m_processInspectorLayouts;
+        std::unordered_map<std::size_t, ProcessInspector> m_processInspectors;
         GameWindow m_gameWindow;
         SceneWindow m_sceneWindow;
         PerformanceWindow m_performance;
