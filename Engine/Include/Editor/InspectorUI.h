@@ -89,14 +89,6 @@ namespace Hestia
             Editor* m_editor = nullptr;
         };
 
-        /// @brief 配列の各要素に使う描画関数とテキスト入力などのコンテキストを保持する
-        template<class T>
-        struct VectorContext
-        {
-            DrawUIFn<T> m_drawElement = nullptr;
-            void* m_elementContext = nullptr;
-        };
-
         /// @brief 見出しと区切り線を描画する
         InspectorEditState Header(const char* name);
 
@@ -142,12 +134,11 @@ namespace Hestia
         InspectorEditState DropAsset(const char* name, AssetGuid& value, void* ctx, InspectorItemFlags flags);
 
         /// @brief 配列を添字順に描画し、変更された要素を編集用配列へ反映する
-        /// @pre ctx は有効な描画関数を持つ VectorContext<T> を指す
-        /// @note 要素の描画関数は添字で分けられた ImGui ID スコープで呼ばれる
-        template<class T>
+        /// @param ctx 全要素で共用し、DrawElement にそのまま渡す設定
+        /// @note 要素の描画は添字で分けられた ImGui ID スコープで呼ばれる
+        template<class T, DrawUIFn<T> DrawElement>
         InspectorEditState Vector(const char* name, std::vector<T>& value, void* ctx, InspectorItemFlags flags)
         {
-            auto& context = *static_cast<VectorContext<T>*>(ctx);
             ImGui::TextUnformatted(name);
 
             // 型付きの編集値を要素ごとに渡し、変更のあった添字だけを書き戻す
@@ -158,7 +149,7 @@ namespace Hestia
                 std::snprintf(label, sizeof(label), "[%zu]", index);
                 ImGui::PushID(label);
                 T element = value[index];
-                const auto edit = context.m_drawElement(label, element, context.m_elementContext, flags);
+                const auto edit = DrawElement(label, element, ctx, flags);
                 ImGui::PopID();
 
                 if (edit.m_changed)

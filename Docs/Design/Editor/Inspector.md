@@ -44,7 +44,7 @@ InspectorLayout CameraProcess::BuildInspector(InspectorBuilder builder)
 
 型付きの関数ポインタ `T (*getter)(EntityHandle)` と `bool (*setter)(EntityHandle, const T&)` を個別に指定できる。未指定の側はメンバーを直接読み書きする。Getter だけを指定した欄は Getter から読み、書き込みにはメンバーを使う。読み取り専用にする場合は `ReadOnly()` を指定する。検証や更新通知が必要なフィールドには、同じ値型を受け取る既存の Setter を登録する。
 
-`Property<T>` は UI 種別と、`Build()` でその種別に対して確定した描画関数および `ctx` を持つ。
+UI 種別と宣言順の確認は Builder が担当する。確定した `Property<T>` は描画関数と、その関数に渡す `ctx` を一つ持つ。
 
 ```cpp
 enum class InspectorItemFlags : std::uint32_t
@@ -57,9 +57,9 @@ template<class T>
 using DrawUIFn = InspectorEditState (*)(const char* name, T& value, void* ctx, InspectorItemFlags flags);
 ```
 
-`flags` はビットフラグとして扱う。属性を追加するときは `1u << 1`、`1u << 2` のように独立したビットを割り当てる。DrawUI へは項目に設定した属性と、Editor の状態による編集可否を反映して渡す。`ReadOnly` の場合は描画関数側で値の入力を抑止し、Property もコマンド発行時に編集可否を確認する。
+`flags` はビットフラグとして扱う。属性を追加するときは `1u << 1`、`1u << 2` のように独立したビットを割り当てる。Property が自身の属性を標準の描画関数や Custom に渡す。`ReadOnly` の場合は描画関数側で値の入力を抑止し、Property もコマンド発行時に編集可否を確認する。Editor の状態による入力の無効化は、パネルの ImGui スコープで扱う。
 
-Builder は描画関数と、対応する設定構造体を指す `ctx` を組にして登録する。`Custom(draw, context)` では描画関数に加えて設定構造体の初期値を指定できる。Layout は構造体を所有し、描画関数が利用する間そのアドレスを保つ。`ctx` の型と状態の扱いは描画関数が定める。Slider は範囲を読み、状態を持つ Custom は自身の構造体を読み書きできる。
+Builder は描画関数と、対応する設定構造体を指す `ctx` を組にして登録する。標準 UI の設定は Builder が生成し、`Custom(draw, context)` は設定の型を引数から推論して初期値を保持する。Property は `std::unique_ptr<void, void (*)(void*)>` に設定を一つ所有し、登録時に指定した具体型の破棄関数で解放する。描画関数は `ctx` を登録時と同じ型に戻して使う。Slider は範囲を読み、状態を持つ Custom は自身の構造体を読み書きできる。
 
 Editor は `IInspectorItem::DrawUI()` を宣言順に呼ぶ。`Property<T>` は現在値のコピーを作り、名前、コピー、保持している `ctx`、`flags` を登録済みの描画関数へ渡す。描画関数はラベルと入力欄を描き、`InspectorEditState` で値の変更と操作の継続を返す。値が変わったときは編集コマンドを予約する。ImGui の入力状態は表示名から独立させ、Entity、Process、項目の組で識別する。選択が変われば途中入力を破棄する。
 
@@ -95,18 +95,18 @@ namespace Hestia::InspectorUI
 
     InspectorEditState DropAsset(const char* name, AssetGuid& value, void* ctx, InspectorItemFlags flags);
 
-    template<class T>
+    template<class T, DrawUIFn<T> DrawElement>
     InspectorEditState Vector(const char* name, std::vector<T>& value, void* ctx, InspectorItemFlags flags);
 }
 ```
 
 | Builder の指定 | 登録する描画関数と設定 |
 | --- | --- |
-| `Default` | `bool` は `Checkbox`、文字列は `InputText`、整数は対応する `InputInt32`／`InputUInt32`。`float`、`Vector2`～`Vector4`、`Quaternion` は対応する Drag、`Color` は `ColorRGBA`、`std::vector<T>` は `Vector<T>` を選ぶ |
+| `Default` | `bool` は `Checkbox`、文字列は `InputText`、整数は対応する `InputInt32`／`InputUInt32`。`float`、`Vector2`～`Vector4`、`Quaternion` は対応する Drag、`Color` は `ColorRGBA`、`std::vector<T>` は要素の既定描画を固定した `Vector` を選ぶ |
 | `Drag` | 値型に対応する Drag を登録し、`ctx` にドラッグ速度を持つ。`Default` で Drag が選ばれた項目にも `DragSpeed` を反映する |
 | `Slider(min, max)` | 値型に対応する Slider を登録し、`ctx` に上下限を持つ。整数の上下限は対応する整数型とし、ベクトルでは全軸に同じ float の範囲を使う |
 | `ColorRGB()`／`ColorRGBA()` | `Color` 用の描画関数を選ぶ。`ColorRGB` は RGB だけを編集して既存の A を保つ |
-| アセット参照欄 | `AssetGuid` の描画に `DropAsset` を登録する。`ctx` には対象の `AssetType`、解除可否と参照先を開くための Editor への参照を持つ。GUID 配列ではこれを `Vector<AssetGuid>` の要素描画に使う |
+| アセット参照欄 | `AssetGuid` は `DropAsset`、GUID 配列は `Vector<AssetGuid, &DropAsset>` を登録する。`ctx` には対象の `AssetType`、解除可否と参照先を開くための Editor への参照を持つ |
 | `Custom(draw, context)` | 指定された `DrawUIFn<T>` とコンテキストを登録する |
 
 Builder は、対応する値型と UI 種別の組の描画関数を登録する。値型に対応しない UI 種別の指定は定義エラーとし、UI 種別に対応しない個別設定は無効とする。`HeaderItem` は `InspectorUI::Header` に名前を渡し、変更なしを返す。
@@ -115,11 +115,11 @@ Builder は、対応する値型と UI 種別の組の描画関数を登録す�
 
 ### 配列と Material スロット
 
-`Property<std::vector<T>>` は配列全体を一つの編集値として扱う。Builder は `Default` で `InspectorUI::Vector<T>` を選び、その `ctx` に要素用の `DrawUIFn<T>` とコンテキストを登録する。要素の描画関数は既定では要素型から選び、Asset 種別などの設定が必要な場合は登録時に指定する。
+`Property<std::vector<T>>` は配列全体を一つの編集値として扱う。Builder は `InspectorUI::Vector<T, DrawElement>` のテンプレート引数に要素用の描画関数を指定する。既定では要素型の描画関数を使い、Asset 種別などの設定が必要な場合は Property の `ctx` に持たせる。
 
-`Vector<T>` は受け取った編集用の配列を順に描画し、要素の ImGui ID を添字で区別する。各要素の値を読み、要素用の描画関数に値、コンテキスト、`flags` を渡して、変更があれば同じ添字に書き戻す。途中入力を持つ要素の状態も添字で区別する。コマンドは更新後の配列を Setter に渡し、Undo／Redo も配列単位で扱う。初版の操作は既存要素の値編集とし、`Append`／`Delete` の契約は必要な用途が出た時点で決める。
+`Vector` は受け取った編集用の配列を順に描画し、要素の ImGui ID を添字で区別する。全要素の描画に同じ `ctx` と `flags` を渡し、変更があれば同じ添字に書き戻す。途中入力を保持する描画関数は、操作中の ImGui ID で要素を区別する。コマンドは更新後の配列を Setter に渡し、Undo／Redo も配列単位で扱う。初版の操作は既存要素の値編集とし、`Append`／`Delete` の契約は必要な用途が出た時点で決める。
 
-MeshRenderer の Material 欄は `std::vector<AssetGuid>` を編集値にし、`Vector<AssetGuid>` の各要素に `DropAsset` と `AssetType::Material` を使う。Inspector 用の Getter は `GetMaterialReferences()` が返す順序と空スロットを保ち、必要に応じて Mesh が使う最大の MaterialSlot 番号まで空の GUID で補う。これで未割り当てのスロットにも値を設定できる。解除は同じ添字の GUID を空にする操作とし、編集後の配列は `SetMaterialReferences()` に渡す。 [Material 参照の読み書き](../../../Engine/Source/API/ECSProcess/MeshRendererAPI.cpp#L59) ・ [SubMesh の MaterialSlot](../../../Engine/Source/Graphics/DX12Backend.cpp#L328)
+MeshRenderer の Material 欄は `std::vector<AssetGuid>` を編集値にし、`Vector<AssetGuid, &DropAsset>` を `AssetType::Material` の設定で使う。Inspector 用の Getter は `GetMaterialReferences()` が返す順序と空スロットを保ち、必要に応じて Mesh が使う最大の MaterialSlot 番号まで空の GUID で補う。これで未割り当てのスロットにも値を設定できる。解除は同じ添字の GUID を空にする操作とし、編集後の配列は `SetMaterialReferences()` に渡す。 [Material 参照の読み書き](../../../Engine/Source/API/ECSProcess/MeshRendererAPI.cpp#L59) ・ [SubMesh の MaterialSlot](../../../Engine/Source/Graphics/DX12Backend.cpp#L328)
 
 ## 編集と履歴
 
