@@ -25,6 +25,7 @@
 #if HESTIA_EDITOR
 #include "API/ECSProcess/TransformAPI.h"
 #include "Editor/InspectorBuilder.h"
+#include "Editor/InspectorUI.h"
 #include "imgui_internal.h"
 #endif
 
@@ -77,11 +78,7 @@ namespace Hestia
 
         InspectorEditState DrawScale(const char* name, Vector3& value, void* ctx, InspectorItemFlags flags)
         {
-            // Link の切り替えは Layout 内の状態だけに反映する
             auto& context = *static_cast<ScaleLinkContext*>(ctx);
-            ImGui::BeginDisabled(InspectorDetail::IsReadOnly(flags));
-            ImGui::Checkbox("Link XYZ", &context.m_linked);
-            ImGui::EndDisabled();
 
             // ゼロをまたぐ操作でも最初の比率を使えるよう、操作の開始値を覚える
             const Vector3 before = value;
@@ -92,6 +89,13 @@ namespace Hestia
                 (activeId != 0 && activeId != previousId))
                 context.m_start = before;
             context.m_activeId = activeId;
+
+            // 4 枠目を Link のチェックボックスとして使い、値と同じ行に置く
+            ImGui::SameLine();
+            ImGui::BeginDisabled(InspectorDetail::IsReadOnly(flags));
+            ImGui::Checkbox("##LinkXYZ", &context.m_linked);
+            ImGui::SetItemTooltip("Link XYZ");
+            ImGui::EndDisabled();
 
             if (!edit.m_changed || !context.m_linked)
                 return edit;

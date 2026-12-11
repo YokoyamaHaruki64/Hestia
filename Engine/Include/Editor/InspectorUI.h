@@ -18,6 +18,7 @@
 #include <span>
 #include <cstdio>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 #include "API/AssetTypes.h"
@@ -52,6 +53,16 @@ namespace Hestia
 
     namespace InspectorUI
     {
+        /// @brief 左側の名前欄と右側の 4 個の数値枠から成る Property 行の配置
+        struct PropertyRowLayout
+        {
+            ImVec2 m_valuePosition{};
+            float m_valueWidth = 0.0f;
+            float m_cellWidth = 0.0f;
+            float m_cellSpacing = 0.0f;
+            bool m_editable = false;
+        };
+
         /// @brief 文字列入力の確定前の値を、操作中の項目 ID とともに保持する
         struct InputTextContext
         {
@@ -95,6 +106,13 @@ namespace Hestia
             bool m_clearable = true;
             Editor* m_editor = nullptr;
         };
+
+        /// @brief 名前欄を描画し、値欄の位置と幅を返す
+        PropertyRowLayout BeginPropertyRow(const char* name);
+        /// @brief 長さ付き文字列の名前欄を描画し、値欄の位置と幅を返す
+        PropertyRowLayout BeginPropertyRow(std::string_view name);
+        /// @brief BeginPropertyRow で開始した ImGui 行を閉じる
+        void EndPropertyRow();
 
         /// @brief 見出しと区切り線を描画する
         InspectorEditState Header(const char* name);
@@ -158,7 +176,8 @@ namespace Hestia
         template<class T, DrawUIFn<T> DrawElement>
         InspectorEditState Vector(const char* name, std::vector<T>& value, void* ctx, InspectorItemFlags flags)
         {
-            ImGui::TextUnformatted(name);
+            BeginPropertyRow(name);
+            EndPropertyRow();
 
             // 型付きの編集値を要素ごとに渡し、変更のあった添字だけを書き戻す
             InspectorEditState state;

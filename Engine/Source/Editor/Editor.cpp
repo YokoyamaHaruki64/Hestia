@@ -61,11 +61,13 @@ namespace Hestia
             std::optional<EditorWindowKind> m_from;
             std::optional<EditorWindowKind> m_to;
             EditorWindowState m_sourceState;
+            bool m_clearHierarchySelection = false;
         };
 
         constexpr auto ANY_WINDOW = std::nullopt;
         constexpr WindowTransition WINDOW_TRANSITIONS[] = {
             { ANY_WINDOW, EditorWindowKind::Inspector, EditorWindowState::SemiSelect },
+            { ANY_WINDOW, EditorWindowKind::AssetBrowser, EditorWindowState::None, true },
             { ANY_WINDOW, ANY_WINDOW, EditorWindowState::None },
         };
 
@@ -871,21 +873,25 @@ namespace Hestia
         if (next == m_activeWindow)
             return;
 
+        // 遷移元と先から、表示状態と選択解除の方針をまとめて得る
+        const auto rule = std::ranges::find_if(WINDOW_TRANSITIONS, [&](const auto& entry)
+        {
+            return (!entry.m_from || (m_activeWindow && entry.m_from == m_activeWindow->m_kind)) &&
+                (!entry.m_to || (next && entry.m_to == next->m_kind));
+        });
+
         // Inspector から準選択中のパネルに戻るときは、その対象を保ったまま Select に戻す
         auto* previousSemi = std::exchange(m_semiSelectedWindow, nullptr);
         if (previousSemi && previousSemi != next)
             previousSemi->SetState(EditorWindowState::None);
         if (m_activeWindow)
         {
-            const auto rule = std::ranges::find_if(WINDOW_TRANSITIONS, [&](const auto& entry)
-            {
-                return (!entry.m_from || entry.m_from == m_activeWindow->m_kind) &&
-                    (!entry.m_to || (next && entry.m_to == next->m_kind));
-            });
             m_activeWindow->SetState(rule->m_sourceState);
             if (rule->m_sourceState == EditorWindowState::SemiSelect)
                 m_semiSelectedWindow = m_activeWindow;
         }
+        if (rule->m_clearHierarchySelection)
+            m_hierarchy.ResetSelection();
         if (next)
             next->SetState(EditorWindowState::Select);
         m_activeWindow = next;

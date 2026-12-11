@@ -26,6 +26,7 @@
 #if HESTIA_EDITOR
 #include <array>
 #include "Editor/InspectorBuilder.h"
+#include "Editor/InspectorUI.h"
 #endif
 
 namespace Hestia
@@ -52,16 +53,19 @@ namespace Hestia
             constexpr std::int32_t columns = 3;
 
             // 候補を UIAlignment と同じ行優先順に並べ、現在値をボタン色で強調する
-            ImGui::TextUnformatted(name);
+            const auto row = InspectorUI::BeginPropertyRow(name);
             const float height = ImGui::GetFrameHeight();
-            const float available = ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x * (columns - 1);
+            const float spacing = ImGui::GetStyle().ItemSpacing.x;
+            const float available = row.m_valueWidth - spacing * (columns - 1);
             const float width = std::clamp(available / columns, 1.0f, height * 2.0f);
             bool changed = false;
-            ImGui::BeginDisabled(InspectorDetail::IsReadOnly(flags));
+            ImGui::BeginDisabled(InspectorDetail::IsReadOnly(flags) || !row.m_editable);
             for (std::int32_t index = 0; index < static_cast<std::int32_t>(labels.size()); ++index)
             {
-                if (index % columns != 0)
-                    ImGui::SameLine();
+                const int rowIndex = index / columns;
+                const int column = index % columns;
+                ImGui::SetCursorScreenPos({ row.m_valuePosition.x + static_cast<float>(column) * (width + spacing),
+                    row.m_valuePosition.y + static_cast<float>(rowIndex) * (height + spacing) });
 
                 const bool selected = index == value;
                 if (selected)
@@ -75,6 +79,7 @@ namespace Hestia
                     ImGui::PopStyleColor();
             }
             ImGui::EndDisabled();
+            InspectorUI::EndPropertyRow();
             return { changed, false };
         }
 #endif

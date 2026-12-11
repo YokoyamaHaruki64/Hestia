@@ -28,6 +28,9 @@ namespace Hestia::InspectorUI
     namespace
     {
         constexpr char VALUE_LABEL[] = "##Value";
+        constexpr float LABEL_COLUMN_WIDTH = 100.0f;
+        constexpr std::size_t FIELD_CELL_COUNT = 4;
+        constexpr std::array COMPONENT_LABELS{ "X", "Y", "Z", "W" };
         const std::array SPLIT_COLORS{ ImVec4{ 0.24f, 0.45f, 0.60f, 1.0f }, ImVec4{ 0.24f, 0.49f, 0.38f, 1.0f },
             ImVec4{ 0.56f, 0.42f, 0.22f, 1.0f }, ImVec4{ 0.45f, 0.34f, 0.61f, 1.0f } };
 
@@ -37,24 +40,71 @@ namespace Hestia::InspectorUI
         }
 
         template<class Draw>
-        InspectorEditState DrawWidget(const char* name, InspectorItemFlags flags, Draw draw, bool trackActivity = true)
+        InspectorEditState DrawWidget(const char* name, InspectorItemFlags flags, Draw draw,
+            bool trackActivity = true, bool fullWidth = false)
         {
-            // 表示名から独立した ID で描画し、呼び出し元の ID スコープで項目を区別する
-            ImGui::TextUnformatted(name);
-            const bool editable = !IsReadOnly(flags) && !ImGui::IsItemDisabled();
+            // 固定した名前欄の右に、単体値用の幅でウィジェットを置く
+            const auto row = BeginPropertyRow(name);
+            const bool editable = !IsReadOnly(flags) && row.m_editable;
             ImGui::BeginDisabled(!editable);
+            ImGui::SetCursorScreenPos(row.m_valuePosition);
+            ImGui::SetNextItemWidth(fullWidth ? row.m_valueWidth : row.m_cellWidth);
             const bool changed = draw();
             const bool active = trackActivity && ImGui::IsItemActive();
             ImGui::EndDisabled();
+            EndPropertyRow();
             return { editable && changed, editable && active };
         }
 
         template<class T, std::size_t Count, class Draw>
         InspectorEditState DrawComponents(const char* name, T& value, std::array<float, Count> components,
+            InspectorItemFlags flags, Draw draw, bool trackActivity = true)
+        {
+            // 色編集のような複合ウィジェットは値欄全体を使う
+            const auto edit = DrawWidget(name, flags, [&] { return draw(components.data()); }, trackActivity, true);
+            if (edit.m_changed)
+                value = std::make_from_tuple<T>(components);
+            return edit;
+        }
+
+        template<std::size_t Count, class Draw>
+        InspectorEditState DrawAxisWidgets(const char* name, std::array<float, Count>& components,
             InspectorItemFlags flags, Draw draw)
         {
-            // ImGui には連続した配列を渡し、変更が確定した成分を値へ反映する
-            const auto edit = DrawWidget(name, flags, [&] { return draw(components.data()); });
+            // 各成分を独立した数値枠に置き、変更とドラッグ中の状態をまとめる
+            const auto row = BeginPropertyRow(name);
+            const bool editable = !IsReadOnly(flags) && row.m_editable;
+            ImGui::BeginDisabled(!editable);
+            InspectorEditState edit;
+            const float labelSpacing = ImGui::GetStyle().ItemInnerSpacing.x;
+            for (std::size_t index = 0; index < Count; ++index)
+            {
+                const float cellX = row.m_valuePosition.x + static_cast<float>(index) *
+                    (row.m_cellWidth + row.m_cellSpacing);
+                ImGui::SetCursorScreenPos({ cellX, row.m_valuePosition.y });
+                ImGui::PushID(static_cast<int>(index));
+                ImGui::AlignTextToFramePadding();
+                ImGui::TextUnformatted(COMPONENT_LABELS[index]);
+                ImGui::SameLine(0.0f, labelSpacing);
+                const float inputWidth = std::max(1.0f, row.m_cellWidth - ImGui::CalcTextSize(COMPONENT_LABELS[index]).x -
+                    labelSpacing);
+                ImGui::SetNextItemWidth(inputWidth);
+                edit.m_changed |= draw(&components[index]);
+                edit.m_active |= ImGui::IsItemActive();
+                ImGui::PopID();
+            }
+            ImGui::EndDisabled();
+            EndPropertyRow();
+            edit.m_changed &= editable;
+            edit.m_active &= editable;
+            return edit;
+        }
+
+        template<class T, std::size_t Count, class Draw>
+        InspectorEditState DrawAxisComponents(const char* name, T& value, std::array<float, Count> components,
+            InspectorItemFlags flags, Draw draw)
+        {
+            const auto edit = DrawAxisWidgets(name, components, flags, draw);
             if (edit.m_changed)
                 value = std::make_from_tuple<T>(components);
             return edit;
@@ -71,9 +121,9 @@ namespace Hestia::InspectorUI
         {
             // ベクトルの各軸に同じドラッグ速度を使う
             const float speed = GetDragSpeed(ctx, 0.1f);
-            return DrawComponents(name, value, components, flags, [&](float* axes)
+            return DrawAxisComponents(name, value, components, flags, [&](float* axis)
             {
-                return ImGui::DragScalarN(VALUE_LABEL, ImGuiDataType_Float, axes, static_cast<int>(Count), speed);
+                return ImGui::DragFloat(VALUE_LABEL, axis, speed);
             });
         }
 
@@ -95,10 +145,9 @@ namespace Hestia::InspectorUI
         {
             // ベクトルは全軸で一組の範囲を共用する
             const auto& context = *static_cast<const SliderContext<float>*>(ctx);
-            return DrawComponents(name, value, components, flags, [&](float* axes)
+            return DrawAxisComponents(name, value, components, flags, [&](float* axis)
             {
-                return ImGui::SliderScalarN(VALUE_LABEL, ImGuiDataType_Float, axes, static_cast<int>(Count),
-                    &context.m_minimum, &context.m_maximum);
+                return ImGui::SliderFloat(VALUE_LABEL, axis, context.m_minimum, context.m_maximum);
             });
         }
 
@@ -185,6 +234,48 @@ namespace Hestia::InspectorUI
         }
     }
 
+    PropertyRowLayout BeginPropertyRow(const char* name)
+    {
+        return BeginPropertyRow(std::string_view{ name });
+    }
+
+    PropertyRowLayout BeginPropertyRow(std::string_view name)
+    {
+        // Inspector の横幅を基準に値欄を確保し、通常幅では名前欄を 100 px に固定する
+        ImGui::BeginGroup();
+        const ImVec2 origin = ImGui::GetCursorScreenPos();
+        const float available = ImGui::GetContentRegionAvail().x;
+        const float spacing = ImGui::GetStyle().ItemSpacing.x;
+        const float minimumValueWidth = ImGui::GetFrameHeight() * 2.0f;
+        const float labelWidth = std::min(LABEL_COLUMN_WIDTH, std::max(0.0f, available - minimumValueWidth - spacing));
+        const float valueWidth = std::max(1.0f, available - labelWidth - spacing);
+        const float cellSpacing = spacing;
+        const float cellWidth = std::max(1.0f,
+            (valueWidth - cellSpacing * static_cast<float>(FIELD_CELL_COUNT - 1)) / FIELD_CELL_COUNT);
+        const float lineHeight = ImGui::GetFrameHeight();
+
+        // 長い名前を列内で切り、Dummy で disabled 状態と行の高さを記録する
+        const ImVec2 clipMin{ origin.x, origin.y };
+        const ImVec2 clipMax{ origin.x + labelWidth, origin.y + lineHeight };
+        auto* draw = ImGui::GetWindowDrawList();
+        draw->PushClipRect(clipMin, clipMax, true);
+        draw->AddText({ origin.x + ImGui::GetStyle().FramePadding.x,
+            origin.y + (lineHeight - ImGui::GetTextLineHeight()) * 0.5f }, ImGui::GetColorU32(ImGuiCol_Text), name.data(),
+            name.data() + name.size());
+        draw->PopClipRect();
+        ImGui::Dummy({ labelWidth, lineHeight });
+        const bool editable = !ImGui::IsItemDisabled();
+
+        const ImVec2 valuePosition{ origin.x + labelWidth + spacing, origin.y };
+        ImGui::SetCursorScreenPos(valuePosition);
+        return { valuePosition, valueWidth, cellWidth, cellSpacing, editable };
+    }
+
+    void EndPropertyRow()
+    {
+        ImGui::EndGroup();
+    }
+
     InspectorEditState Header(const char* name)
     {
         ImGui::SeparatorText(name);
@@ -207,7 +298,7 @@ namespace Hestia::InspectorUI
         const auto edit = DrawWidget(name, flags, [&]
         {
             return ImGuiUtil::InputText(VALUE_LABEL, buffer, ImGuiInputTextFlags_EnterReturnsTrue);
-        });
+        }, true, true);
 
         // 確定後の値だけを返し、ほかの要素の入力バッファは保持する
         if (edit.m_changed)
@@ -241,7 +332,7 @@ namespace Hestia::InspectorUI
         return DrawWidget(name, flags, [&]
         {
             return ImGui::Combo(VALUE_LABEL, &value, choices.data(), static_cast<int>(choices.size()));
-        }, false);
+        }, false, true);
     }
 
     InspectorEditState DragFloat(const char* name, float& value, void* ctx, InspectorItemFlags flags)
@@ -270,17 +361,17 @@ namespace Hestia::InspectorUI
         // 操作中は入力した Euler 角を保持し、Quaternion からの逆変換で表示が飛ぶのを防ぐ
         constexpr float degreesPerRadian = 180.0f / std::numbers::pi_v<float>;
         auto& context = *static_cast<DragRotationContext*>(ctx);
-        const ImGuiID itemId = ImGui::GetID(VALUE_LABEL);
+        const ImGuiID itemId = ImGui::GetID(name);
         const ImGuiID activeId = ImGui::GetActiveID();
         const bool continuing = context.m_itemId == itemId && context.m_activeId == activeId && activeId != 0;
         const Vector3 angles = continuing ? context.m_eulerDegrees : value.QuatToEuler() * degreesPerRadian;
-        float axes[]{ angles.x, angles.y, angles.z };
-        const auto edit = DrawWidget(name, flags, [&]
+        auto axes = std::array{ angles.x, angles.y, angles.z };
+        const auto edit = DrawAxisWidgets(name, axes, flags, [&](float* axis)
         {
-            return ImGui::DragFloat3(VALUE_LABEL, axes, context.m_speed, 0.0f, 0.0f, "%.2f deg");
+            return ImGui::DragFloat(VALUE_LABEL, axis, context.m_speed, 0.0f, 0.0f, "%.2f");
         });
 
-        // 配列でコンテキストを共用するときも、操作中の要素の角度だけを引き継ぐ
+        // 同じ Property のいずれかの軸を操作している間は入力角を保持する
         const Vector3 edited{ axes[0], axes[1], axes[2] };
         if (edit.m_active)
         {
@@ -329,56 +420,64 @@ namespace Hestia::InspectorUI
     {
         // RGB だけを渡し、元のアルファ値を配列に残す
         return DrawComponents(name, value, std::array{ value.r, value.g, value.b, value.a }, flags,
-            [](float* channels) { return ImGui::ColorEdit3(VALUE_LABEL, channels); });
+            [](float* channels) { return ImGui::ColorEdit3(VALUE_LABEL, channels); }, false);
     }
 
     InspectorEditState ColorRGB(const char* name, Vector3& value, void*, InspectorItemFlags flags)
     {
         return DrawComponents(name, value, std::array{ value.x, value.y, value.z }, flags,
-            [](float* channels) { return ImGui::ColorEdit3(VALUE_LABEL, channels); });
+            [](float* channels) { return ImGui::ColorEdit3(VALUE_LABEL, channels); }, false);
     }
 
     InspectorEditState ColorRGBA(const char* name, Color& value, void*, InspectorItemFlags flags)
     {
         return DrawComponents(name, value, std::array{ value.r, value.g, value.b, value.a }, flags,
-            [](float* channels) { return ImGui::ColorEdit4(VALUE_LABEL, channels); });
+            [](float* channels) { return ImGui::ColorEdit4(VALUE_LABEL, channels); }, false);
     }
 
     InspectorEditState ColorRGBA(const char* name, Vector4& value, void*, InspectorItemFlags flags)
     {
         return DrawComponents(name, value, std::array{ value.x, value.y, value.z, value.w }, flags,
-            [](float* channels) { return ImGui::ColorEdit4(VALUE_LABEL, channels); });
+            [](float* channels) { return ImGui::ColorEdit4(VALUE_LABEL, channels); }, false);
     }
 
     InspectorEditState DropAsset(const char* name, AssetGuid& value, void* ctx, InspectorItemFlags flags)
     {
         // 参照の差し替え可否だけを渡し、読み取り専用でも Material を開けるようにする
         const auto& context = *static_cast<const DropAssetContext*>(ctx);
-        ImGui::TextUnformatted(name);
-        const bool editable = !IsReadOnly(flags) && !ImGui::IsItemDisabled();
+        const auto row = BeginPropertyRow(name);
+        const bool editable = !IsReadOnly(flags) && row.m_editable;
+        ImGui::SetCursorScreenPos(row.m_valuePosition);
         const bool changed = DrawAssetReference(value, context.m_expectedType, editable, context.m_clearable,
             context.m_editor);
-        return { changed, false };
+        EndPropertyRow();
+        return { editable && changed, false };
     }
 
     InspectorEditState Split(const char* name, std::span<float> weights, float minimum,
         float maximum, const char* unit, InspectorItemFlags flags, const char* rangeLabel)
     {
-        ImGui::TextUnformatted(name);
+        const auto row = BeginPropertyRow(name);
+        const bool editable = !IsReadOnly(flags) && row.m_editable;
+        ImGui::SetCursorScreenPos(row.m_valuePosition);
         if (weights.empty() || !std::isfinite(minimum) || !std::isfinite(maximum) || minimum >= maximum)
         {
             ImGui::TextDisabled("No range");
+            EndPropertyRow();
             return {};
         }
 
         // 帯の位置を確定し、編集できる場合は描画前に境界のドラッグを反映する
-        const auto origin = ImGui::GetCursorScreenPos();
-        const ImVec2 size{ ImGui::GetContentRegionAvail().x, ImGui::GetFrameHeight() * 1.8f };
+        const auto origin = row.m_valuePosition;
+        const ImVec2 size{ row.m_valueWidth, ImGui::GetFrameHeight() * 1.8f };
         if (size.x <= 0.0f)
+        {
+            EndPropertyRow();
             return {};
+        }
 
         InspectorEditState edit;
-        if (!IsReadOnly(flags) && !ImGui::IsItemDisabled())
+        if (editable)
             edit = EditSplitBoundaries(weights, origin, size);
         ImGui::SetCursorScreenPos(origin);
         ImGui::Dummy({ size.x, size.y + ImGui::GetTextLineHeightWithSpacing() });
@@ -435,6 +534,7 @@ namespace Hestia::InspectorUI
 
         ImGui::Spacing();
         DrawSplitRanges(weights, minimum, maximum, unit, rangeLabel);
+        EndPropertyRow();
         return edit;
     }
 }

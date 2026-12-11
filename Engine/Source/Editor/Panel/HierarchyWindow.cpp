@@ -41,7 +41,7 @@ namespace Hestia
     void HierarchyWindow::OnStateChanged(EditorWindowState state)
     {
         if (state == EditorWindowState::None)
-            ResetSelection();
+            m_rename.reset();
     }
 
     void HierarchyWindow::ResetSelection() noexcept
@@ -183,8 +183,9 @@ namespace Hestia
             ImGuiTreeNodeFlags_NoTreePushOnOpen;
         if (EntityHierarchy::GetChildren(handle).empty())
             flags |= ImGuiTreeNodeFlags_Leaf;
-        const bool selected = handle == m_selected && GetState() != EditorWindowState::None;
-        const bool semiSelected = selected && GetState() == EditorWindowState::SemiSelect;
+        const auto state = GetState();
+        const bool selected = handle == m_selected;
+        const bool semiSelected = selected && state != EditorWindowState::Select;
         if (selected)
             flags |= ImGuiTreeNodeFlags_Selected;
         const float indent = row.m_depth * ImGui::GetStyle().IndentSpacing;

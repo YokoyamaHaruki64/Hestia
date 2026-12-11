@@ -33,6 +33,8 @@ namespace Hestia
         /// @brief ツリーに対する入力を選択 Handle に反映する
         void Draw(Editor& editor, EditorCommandHistory& commands, bool editing, bool sceneEditing);
         EntityHandle GetSelection() const noexcept { return m_selected; }
+        /// @brief Entity の選択と改名入力を終了する
+        void ResetSelection() noexcept;
         /// @brief 生成済みのルートを選択し、表示できるよう祖先を展開する
         void SelectCreated(EntityHandle entity);
         /// @brief World の再構築時に選択と開閉状態を破棄する
@@ -53,7 +55,6 @@ namespace Hestia
         };
 
         void OnStateChanged(EditorWindowState state) override;
-        void ResetSelection() noexcept;
         void CollectRows();
         void AppendRows(EntityHandle entity, int depth);
         void DrawRow(Editor& editor, const Row& row, EditorCommandHistory& commands, bool sceneEditing);

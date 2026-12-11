@@ -13,6 +13,8 @@
 #include "pch.h"
 #include "Editor/Panel/InspectorWindow.h"
 
+#include <algorithm>
+#include <array>
 #include <memory>
 #include <numbers>
 #include <type_traits>
@@ -22,6 +24,7 @@
 #include "Editor/Editor.h"
 #include "Editor/ImGuiUtil.h"
 #include "Editor/InspectorBuilder.h"
+#include "Editor/InspectorUI.h"
 #include "Editor/Panel/AssetReferenceField.h"
 #include "Engine/Include/API/GameRuntimeAPI.h"
 #include "Engine/Include/API/ScriptFieldValue.h"
@@ -122,25 +125,54 @@ namespace Hestia
             return changed;
         }
 
+        bool DrawScriptVector(const InspectorUI::PropertyRowLayout& row, float* values, std::size_t count,
+            const char* format, ImGuiInputTextFlags flags)
+        {
+            static constexpr std::array labels{ "X", "Y", "Z", "W" };
+            const float labelSpacing = ImGui::GetStyle().ItemInnerSpacing.x;
+            bool changed = false;
+            for (std::size_t index = 0; index < count; ++index)
+            {
+                const float cellX = row.m_valuePosition.x + static_cast<float>(index) *
+                    (row.m_cellWidth + row.m_cellSpacing);
+                ImGui::SetCursorScreenPos({ cellX, row.m_valuePosition.y });
+                ImGui::PushID(static_cast<int>(index));
+                ImGui::AlignTextToFramePadding();
+                ImGui::TextUnformatted(labels[index]);
+                ImGui::SameLine(0.0f, labelSpacing);
+                const float inputWidth = std::max(1.0f, row.m_cellWidth - ImGui::CalcTextSize(labels[index]).x -
+                    labelSpacing);
+                ImGui::SetNextItemWidth(inputWidth);
+                changed |= ImGui::InputFloat("##Value", &values[index], 0.0f, 0.0f, format, flags);
+                ImGui::PopID();
+            }
+            return changed;
+        }
+
         struct DrawScriptValueVisitor
         {
             static constexpr auto INPUT_FLAGS = ImGuiInputTextFlags_EnterReturnsTrue;
+            const InspectorUI::PropertyRowLayout& m_row;
 
             bool operator()(bool& item) const { return ImGui::Checkbox("##Value", &item); }
             bool operator()(int64_t& item) const
             {
+                ImGui::SetNextItemWidth(m_row.m_cellWidth);
                 return ImGui::InputScalar("##Value", ImGuiDataType_S64, &item, nullptr, nullptr, nullptr, INPUT_FLAGS);
             }
             bool operator()(uint64_t& item) const
             {
+                ImGui::SetNextItemWidth(m_row.m_cellWidth);
                 return ImGui::InputScalar("##Value", ImGuiDataType_U64, &item, nullptr, nullptr, nullptr, INPUT_FLAGS);
             }
             bool operator()(double& item) const
             {
+                ImGui::SetNextItemWidth(m_row.m_cellWidth);
                 return ImGui::InputScalar("##Value", ImGuiDataType_Double, &item, nullptr, nullptr, "%.6g", INPUT_FLAGS);
             }
             bool operator()(std::string& item) const
             {
+                ImGui::SetNextItemWidth(m_row.m_valueWidth);
                 return ImGuiUtil::InputText("##Value", item, INPUT_FLAGS);
             }
             bool operator()(const AssetGuid& item) const
@@ -167,10 +199,11 @@ namespace Hestia
             }
         };
 
-        bool DrawEditableScriptField(InspectorFieldKind kind, SerializedValue& value)
+        bool DrawEditableScriptField(InspectorFieldKind kind, SerializedValue& value,
+            const InspectorUI::PropertyRowLayout& row)
         {
             if (kind == InspectorFieldKind::Default)
-                return std::visit(DrawScriptValueVisitor{}, value.m_value);
+                return std::visit(DrawScriptValueVisitor{ row }, value.m_value);
 
             constexpr auto flags = DrawScriptValueVisitor::INPUT_FLAGS;
             if (kind == InspectorFieldKind::Quaternion)
@@ -178,7 +211,7 @@ namespace Hestia
                 constexpr float degreesPerRadian = 180.0f / std::numbers::pi_v<float>;
                 const auto euler = SerializeDetail::FromSerializedValue<Quaternion>(value)->QuatToEuler() * degreesPerRadian;
                 float axes[]{ euler.x, euler.y, euler.z };
-                if (!ImGui::InputFloat3("##Value", axes, "%.3f deg", flags))
+                if (!DrawScriptVector(row, axes, 3, "%.3f deg", flags))
                     return false;
                 value = SerializeDetail::ToSerializedValue(
                     Quaternion::EulerToQuat(Vector3{ axes[0], axes[1], axes[2] } / degreesPerRadian));
@@ -193,10 +226,13 @@ namespace Hestia
             bool changed = false;
             switch (kind)
             {
-            case InspectorFieldKind::Vector2: changed = ImGui::InputFloat2("##Value", axes, "%.3f", flags); break;
-            case InspectorFieldKind::Vector3: changed = ImGui::InputFloat3("##Value", axes, "%.3f", flags); break;
-            case InspectorFieldKind::Vector4: changed = ImGui::InputFloat4("##Value", axes, "%.3f", flags); break;
-            case InspectorFieldKind::Color:   changed = ImGui::ColorEdit4("##Value", axes); break;
+            case InspectorFieldKind::Vector2: changed = DrawScriptVector(row, axes, 2, "%.3f", flags); break;
+            case InspectorFieldKind::Vector3: changed = DrawScriptVector(row, axes, 3, "%.3f", flags); break;
+            case InspectorFieldKind::Vector4: changed = DrawScriptVector(row, axes, 4, "%.3f", flags); break;
+            case InspectorFieldKind::Color:
+                ImGui::SetNextItemWidth(row.m_valueWidth);
+                changed = ImGui::ColorEdit4("##Value", axes);
+                break;
             default: return false;
             }
             if (changed)
@@ -273,7 +309,7 @@ namespace Hestia
         ImGui::PushID(static_cast<int>(entity.m_index));
         ImGui::PushID(static_cast<int>(entity.m_generation));
         bool active = slot->m_chunk->GetEntity(slot->m_row)->IsActive();
-        if (ImGui::Checkbox("Active", &active))
+        if (InspectorUI::Checkbox("Active", active, nullptr, InspectorItemFlags::None).m_changed)
             commands.EnqueueSceneEdit(std::make_unique<SetEntityActiveCmd>(entity, active));
 
         // Entity の共通設定も型付き Layout で描画する
@@ -331,14 +367,16 @@ namespace Hestia
 
                         const auto name = field.m_name;
                         ImGui::PushID(name.data(), name.data() + name.size());
-                        ImGui::TextUnformatted(name.data(), name.data() + name.size());
+                        const auto row = InspectorUI::BeginPropertyRow(name);
+                        ImGui::SetCursorScreenPos(row.m_valuePosition);
                         if (field.m_assetType != AssetType::None || field.m_options.m_mode == InspectorMode::Editable)
                         {
                             auto value = field.m_value;
                             const bool editable = field.m_options.m_mode == InspectorMode::Editable &&
-                                !(ImGui::GetItemFlags() & ImGuiItemFlags_Disabled);
+                                row.m_editable;
                             const bool changed = field.m_assetType == AssetType::None
-                                ? DrawEditableScriptField(field.m_kind, value) : DrawAssetValue(draw.m_editor, field.m_assetType, value, editable);
+                                ? DrawEditableScriptField(field.m_kind, value, row)
+                                : DrawAssetValue(draw.m_editor, field.m_assetType, value, editable);
                             if (changed)
                             {
                                 draw.m_commands.EnqueueSceneEdit(std::make_unique<SetScriptFieldCmd>(
@@ -347,6 +385,7 @@ namespace Hestia
                         }
                         else
                             std::visit(DrawReadOnlyValueVisitor{}, field.m_value.m_value);
+                        InspectorUI::EndPropertyRow();
                         ImGui::PopID();
                     }
                 }
