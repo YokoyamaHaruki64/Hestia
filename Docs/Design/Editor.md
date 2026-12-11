@@ -175,6 +175,12 @@ Asset Browser から `.prefab` をドロップすると、Hierarchy はペイロ
 
 `AddScriptCmd` は既存の `AttachSceneScript` で Script の実体を追加する。同じ Entity への同じ Script の重複を防ぐ。Undo は GUID で Script を個別に解除し、Redo は再アタッチする。GameRuntime 側には登録候補の照会と、既存の個別解除を GUID で呼ぶ入口を用意する。Edit 中は Script のライフサイクルコールバックを呼ばない。 [Script の設計](GameRuntime/Script.md) ・ [Script の保存](Serialize/ScriptSerialization.md)
 
+### Process と Script の削除
+
+Edit 中は Process と Script の見出しを右クリックして `Remove` を選べる。折りたたんだ見出しも対象にする。Process は必須 Component と現在一致する他の Process の要求を残す。削除できる Component がなく対象 Process に一致し続ける場合は、項目を無効にして理由を表示する。変更は描画後に適用し、削除する Component をコピーして Undo で元の値を復元する。コピーできない Component の削除も理由を表示して無効にする。
+
+Script は選択 Entity へのアタッチを解除する。Undo は同じ GUID で再度アタッチし、削除前に取得した全フィールドを追加確定前に書き戻す。
+
 両方のコマンドを Editor の共通履歴に積む。Edit 中の適用・Undo・Redo で Scene に変更があった場合は、未保存状態を更新する。 [未保存の変更と保存](#未保存の変更と保存)
 
 ## SettingsWindow

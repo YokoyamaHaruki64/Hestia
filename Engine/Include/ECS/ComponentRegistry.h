@@ -15,6 +15,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <new>
 #include <optional>
 #include <string>
@@ -41,7 +42,16 @@ namespace Hestia
         void (*construct)(void*) = nullptr;
         void (*destroy)(void*) noexcept = nullptr;
         void (*moveConstruct)(void*, void*) noexcept = nullptr;
+        std::shared_ptr<const void> (*capture)(const void*) = nullptr;
+        void (*copyConstruct)(void*, const void*) = nullptr;
         std::vector<SerializeFieldDescriptor> serializeFields;
+    };
+
+    /// @brief Editor の履歴が所有する Component の型付きコピー
+    struct ComponentSnapshot
+    {
+        ComponentTypeId m_type;
+        std::shared_ptr<const void> m_value;
     };
 
     /// @brief 登録名とComponent型の対応および寿命操作を所有する。
@@ -108,6 +118,21 @@ namespace Hestia
                 {
                     ::new (destination) Component(std::move(*static_cast<Component*>(source)));
                 };
+
+#if HESTIA_EDITOR || HESTIA_TEST
+                // Inspector 専用の値も含め、コピー可能な型を削除履歴に保持する
+                if constexpr (std::is_copy_constructible_v<Component>)
+                {
+                    info.capture = [](const void* source) -> std::shared_ptr<const void>
+                    {
+                        return std::make_shared<Component>(*static_cast<const Component*>(source));
+                    };
+                    info.copyConstruct = [](void* destination, const void* source)
+                    {
+                        ::new (destination) Component(*static_cast<const Component*>(source));
+                    };
+                }
+#endif
 
                 // コンパイル時に組み立てた最終リストから、登録時に各フィールドの記述子を構築する
                 if constexpr (requires { Component::SerializeFields(); })

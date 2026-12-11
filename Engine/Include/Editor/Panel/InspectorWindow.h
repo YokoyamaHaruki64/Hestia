@@ -39,7 +39,7 @@ namespace Hestia
         void DrawEntity(Editor& editor, EntityHandle entity, EditorCommandHistory& commands,
             const GameRuntimeAPI* scriptAPI, void* scriptRuntime, bool sceneEditing);
         void DrawScripts(Editor& editor, EntityHandle entity, EditorCommandHistory& commands,
-            const GameRuntimeAPI& api, void* runtime);
+            const GameRuntimeAPI& api, void* runtime, bool sceneEditing);
         void DrawAddActions(EntityHandle entity, EditorCommandHistory& commands, const GameRuntimeAPI& api, void* runtime);
         InspectorLayout m_commonLayout;
         EntityHandle m_entity;

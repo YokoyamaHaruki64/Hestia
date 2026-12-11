@@ -46,6 +46,14 @@ namespace Hestia
         InspectorLayout (*m_buildInspector)(InspectorBuilder) = nullptr;
 #endif
     };
+
+    /// @brief Process の要求を外すために削除できる Component と、削除できない理由
+    struct EditorProcessRemoval
+    {
+        enum class Status { Available, Unavailable, RequiredOrShared, CannotCapture };
+        Status m_status = Status::Unavailable;
+        std::vector<ComponentTypeId> m_types;
+    };
 #endif
     /// @brief Scene の Entity 展開後に復元する Script。保存データは Scene から借用する。
     struct SceneScriptAttachment
@@ -168,8 +176,15 @@ namespace Hestia
         /// @brief 既存の Process 追加経路を使い、追加した Component の型だけを返す
         /// @return 追加不要は空の配列、操作失敗は nullopt
         static std::optional<std::vector<ComponentTypeId>> AddEditorProcess(EntityHandle entity, ProcessHandle process);
-        /// @brief Process の追加時に記録した Component だけを取り除く
+        /// @brief 現在の構成から Process の削除可否と、削除対象の型を取得する
+        static EditorProcessRemoval GetEditorProcessRemoval(EntityHandle entity, ProcessHandle process);
+        /// @brief 指定した Component の値を履歴へコピーする。取得不能なら nullopt
+        static std::optional<std::vector<ComponentSnapshot>> CaptureEditorComponents(EntityHandle entity,
+            std::span<const ComponentTypeId> types);
+        /// @brief 指定した Component だけを取り除く
         static bool RemoveEditorComponents(EntityHandle entity, std::span<const ComponentTypeId> types);
+        /// @brief 記録した値で不足している Component を復元する。すでに存在する型があれば失敗する
+        static bool RestoreEditorComponents(EntityHandle entity, std::span<const ComponentSnapshot> snapshots);
 #endif
 
         /// @brief 生存中のEntityからComponent構成と保存フィールドを取得する

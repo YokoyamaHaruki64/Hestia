@@ -90,6 +90,24 @@ namespace Hestia
         std::vector<ComponentTypeId> m_added;
     };
 
+    /// @brief Process 固有の Component を取り除き、Undo 用に値を保持する
+    class RemoveProcessCmd final : public IEditorCommand
+    {
+    public:
+        RemoveProcessCmd(EntityHandle entity, ProcessHandle process);
+        EditorCommandResult Execute() override;
+        EditorCommandResult Undo() override;
+        EditorCommandResult Redo() override;
+
+    private:
+        bool ResolveEntities(const EditorCommandHistory& history) override;
+        EditorCommandResult Remove(bool redo);
+
+        EntityHandle m_entity;
+        ProcessHandle m_process;
+        std::vector<ComponentSnapshot> m_removed;
+    };
+
     /// @brief Edit 中の Entity に指定 GUID の Script を追加する
     class AddScriptCmd final : public IEditorCommand
     {
@@ -106,6 +124,25 @@ namespace Hestia
         void* m_runtime;
         EntityHandle m_entity;
         AssetGuid m_script;
+    };
+
+    /// @brief Entity の Script を解除し、Undo 用に全フィールドを保持する
+    class RemoveScriptCmd final : public IEditorCommand
+    {
+    public:
+        RemoveScriptCmd(const GameRuntimeAPI& api, void* runtime, EntityHandle entity, AssetGuid script);
+        EditorCommandResult Execute() override;
+        EditorCommandResult Undo() override;
+        EditorCommandResult Redo() override;
+
+    private:
+        bool ResolveEntities(const EditorCommandHistory& history) override;
+
+        const GameRuntimeAPI& m_api;
+        void* m_runtime;
+        EntityHandle m_entity;
+        AssetGuid m_script;
+        std::optional<SerializedScript> m_removed;
     };
 }
 

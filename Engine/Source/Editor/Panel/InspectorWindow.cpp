@@ -323,14 +323,40 @@ namespace Hestia
                 continue;
 
             ImGui::PushID(static_cast<int>(process.m_index));
-            if (ImGui::CollapsingHeader(inspector->m_name.c_str(), ImGuiTreeNodeFlags_DefaultOpen))
+            const bool expanded = ImGui::CollapsingHeader(inspector->m_name.c_str(), ImGuiTreeNodeFlags_DefaultOpen);
+            if (sceneEditing && ImGui::BeginPopupContextItem("##ProcessActions"))
+            {
+                // 見出しの開閉にかかわらず、現在の共有関係から削除可否を表示する
+                using Status = EditorProcessRemoval::Status;
+                const char* reason = nullptr;
+                switch (ECSSystem::GetEditorProcessRemoval(entity, process).m_status)
+                {
+                case Status::Available:
+                    break;
+                case Status::RequiredOrShared:
+                    reason = "Required components are permanent or used by another process.";
+                    break;
+                case Status::CannotCapture:
+                    reason = "A component cannot be copied for Undo.";
+                    break;
+                case Status::Unavailable:
+                    reason = "This process is no longer available on the entity.";
+                    break;
+                }
+                if (ImGui::MenuItem("Remove", nullptr, false, reason == nullptr))
+                    commands.EnqueueSceneEdit(std::make_unique<RemoveProcessCmd>(entity, process), "Remove Process");
+                if (reason && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                    ImGui::SetTooltip("%s", reason);
+                ImGui::EndPopup();
+            }
+            if (expanded)
                 inspector->m_layout.DrawUI(entity, commands);
             ImGui::PopID();
         }
 
         if (scriptAPI)
         {
-            DrawScripts(editor, entity, commands, *scriptAPI, scriptRuntime);
+            DrawScripts(editor, entity, commands, *scriptAPI, scriptRuntime, sceneEditing);
             if (sceneEditing)
                 DrawAddActions(entity, commands, *scriptAPI, scriptRuntime);
         }
@@ -339,7 +365,7 @@ namespace Hestia
     }
 
     void InspectorWindow::DrawScripts(Editor& editor, EntityHandle entity, EditorCommandHistory& commands,
-        const GameRuntimeAPI& api, void* runtime)
+        const GameRuntimeAPI& api, void* runtime, bool sceneEditing)
     {
         // 選択中の Entity だけを照会し、DLL が借用する値は変更コマンドにコピーする
         struct DrawContext
@@ -348,7 +374,8 @@ namespace Hestia
             EditorCommandHistory& m_commands;
             const GameRuntimeAPI& m_api;
             void* m_runtime;
-        } context{ editor, commands, api, runtime };
+            bool m_sceneEditing;
+        } context{ editor, commands, api, runtime, sceneEditing };
         api.QueryAttachedScripts(runtime, &entity, 1, ScriptQueryMode::All, &context,
             [](void* context, EntityHandle entity, AssetGuid guid, std::string_view className,
                 const ScriptFieldValue* fields, std::size_t count)
@@ -357,7 +384,17 @@ namespace Hestia
                 const auto id = AssetMetadata::FormatGuid(guid);
                 const std::string label = className.empty() ? id : std::string(className);
                 ImGui::PushID(id.c_str());
-                if (ImGui::CollapsingHeader(label.c_str(), ImGuiTreeNodeFlags_DefaultOpen))
+                const bool expanded = ImGui::CollapsingHeader(label.c_str(), ImGuiTreeNodeFlags_DefaultOpen);
+                if (draw.m_sceneEditing && ImGui::BeginPopupContextItem("##ScriptActions"))
+                {
+                    if (ImGui::MenuItem("Remove"))
+                    {
+                        draw.m_commands.EnqueueSceneEdit(std::make_unique<RemoveScriptCmd>(
+                            draw.m_api, draw.m_runtime, entity, guid), "Remove Script");
+                    }
+                    ImGui::EndPopup();
+                }
+                if (expanded)
                 {
                     for (std::size_t index = 0; index < count; ++index)
                     {
