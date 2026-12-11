@@ -57,6 +57,7 @@
     <ClCompile Include="Source\Asset\AssetLoader.cpp" />
     <ClCompile Include="Source\Asset\MeshLoader.cpp" />
     <ClInclude Include="Include\Editor\Command\EntityEditCommands.h" />
+    <ClInclude Include="Include\Editor\Command\SetComponentPropertyCmd.h" />
     <ClInclude Include="Include\Editor\Command\EntityHierarchyCommands.h" />
     <ClInclude Include="Include\Editor\Command\AssetBrowserCommands.h" />
     <ClInclude Include="Include\Editor\Command\EditorCommandHistory.h" />
@@ -241,6 +242,10 @@
   <PropertyGroup Label="UserMacros" />
   <ItemGroup Condition="'$(Configuration)'=='Editor'">
     <ClInclude Include="Include\Editor\ImGuiUtil.h" />
+    <ClInclude Include="Include\Editor\InspectorBuilder.h" />
+    <ClInclude Include="Include\Editor\InspectorLayout.h" />
+    <ClInclude Include="Include\Editor\InspectorProperty.h" />
+    <ClInclude Include="Include\Editor\InspectorUI.h" />
     <ClInclude Include="Include\Editor\Panel\AssetBrowser.h" />
     <ClInclude Include="Include\Editor\Panel\AssetReferenceField.h" />
     <ClInclude Include="Include\Editor\Panel\EditorWindow.h" />
@@ -252,6 +257,9 @@
     <ClInclude Include="Include\Editor\Panel\SceneWindow.h" />
     <ClInclude Include="Include\Editor\Panel\SettingsWindow.h" />
     <ClCompile Include="Source\Editor\ImGuiUtil.cpp" />
+    <ClCompile Include="Source\Editor\InspectorBuilder.cpp" />
+    <ClCompile Include="Source\Editor\InspectorLayout.cpp" />
+    <ClCompile Include="Source\Editor\InspectorUI.cpp" />
     <ClCompile Include="Source\Editor\Panel\AssetBrowser.cpp" />
     <ClCompile Include="Source\Editor\Panel\AssetReferenceField.cpp" />
     <ClCompile Include="Source\Editor\Panel\EditorWindow.cpp" />

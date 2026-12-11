@@ -13,7 +13,6 @@
 #include "pch.h"
 #include "Editor/Command/EditorCommandHistory.h"
 
-#include "Editor/Command/EntityEditCommands.h"
 #include "Editor/Command/MaterialCommands.h"
 #include <utility>
 #include "ECS/ECSSystem.h"
@@ -30,29 +29,6 @@ namespace Hestia
     {
         if (command)
             m_pending.emplace_back(Entry{ std::move(command), 0, std::move(name), AssetGuid{} });
-    }
-
-    template<class Command>
-    void EditorCommandHistory::EnqueueDrag(std::unique_ptr<Command> command, std::size_t dragId,
-        AssetGuid target, std::string name)
-    {
-        if (!command)
-            return;
-
-        // 継続関数が同じ履歴だけを結合し、投入時に確定した具象型で処理する
-        m_pending.emplace_back(Entry{ std::move(command), dragId, std::move(name), target,
-            [](IEditorCommand& previous, const IEditorCommand& next, bool& hasChange)
-            {
-                auto& edit = static_cast<Command&>(previous);
-                const auto result = edit.Continue(static_cast<const Command&>(next));
-                hasChange = edit.HasChange();
-                return result;
-            } });
-    }
-
-    void EditorCommandHistory::EnqueueFieldEdit(std::unique_ptr<SetComponentFieldCmd> command, std::size_t dragId)
-    {
-        EnqueueDrag(std::move(command), dragId, {}, {});
     }
 
     void EditorCommandHistory::EnqueueMaterialEdit(std::unique_ptr<SetMaterialPropertyCmd> command, std::size_t dragId)
@@ -104,8 +80,8 @@ namespace Hestia
         m_undo.clear();
         m_redo.clear();
         m_nextEntities.clear();
-        m_dragId = 0;
-        m_interruptedDragId = 0;
+        m_drag = {};
+        m_interruptedDrag = {};
         m_status.clear();
     }
 
@@ -142,17 +118,18 @@ namespace Hestia
 
     void EditorCommandHistory::Execute(Entry entry, const std::function<void(AssetGuid)>& onChange)
     {
-        // ドラッグ中の競合後は残りの入力で同じフィールドを上書きしない
-        if (entry.m_dragId != 0 && entry.m_dragId == m_interruptedDragId)
+        // パネルごとの連番はコマンド種別と組にして、競合後に止めるドラッグを区別する
+        const DragOperation drag{ entry.m_dragId, entry.m_continue };
+        if (drag.m_id != 0 && drag == m_interruptedDrag)
             return;
-        if (entry.m_dragId != 0 && entry.m_dragId == m_dragId && !m_undo.empty() &&
-            m_undo.back().m_dragId == m_dragId && m_undo.back().m_continue == entry.m_continue)
+        if (drag.m_id != 0 && drag == m_drag && !m_undo.empty() &&
+            m_undo.back().m_dragId == drag.m_id && m_undo.back().m_continue == drag.m_continue)
         {
             auto& previousEntry = m_undo.back();
             bool hasChange = false;
             const auto result = entry.m_continue(*previousEntry.m_command, *entry.m_command, hasChange);
             if (result == EditorCommandResult::Expired)
-                m_interruptedDragId = m_dragId;
+                m_interruptedDrag = drag;
             ShowResult(result, previousEntry.m_name);
             if (result == EditorCommandResult::Applied)
             {
@@ -165,7 +142,7 @@ namespace Hestia
         }
 
         // 初回の適用に成功した操作だけを履歴に積む
-        m_dragId = entry.m_dragId;
+        m_drag = drag;
         const auto result = entry.m_command->Execute();
         ShowResult(result, entry.m_name);
         if (result == EditorCommandResult::Applied && onChange && entry.m_saveTarget)
@@ -176,15 +153,15 @@ namespace Hestia
             m_undo.push_back(std::move(entry));
         }
         else if (result == EditorCommandResult::Expired)
-            m_interruptedDragId = m_dragId;
+            m_interruptedDrag = drag;
     }
 
     void EditorCommandHistory::MoveHistory(bool undo, const std::function<void(AssetGuid)>& onChange)
     {
         // 履歴操作によって適用先が変わるため、進行中のドラッグを終了する
-        if (m_dragId != 0)
-            m_interruptedDragId = m_dragId;
-        m_dragId = 0;
+        if (m_drag.m_id != 0)
+            m_interruptedDrag = m_drag;
+        m_drag = {};
 
         auto& from = undo ? m_undo : m_redo;
         auto& to = undo ? m_redo : m_undo;

@@ -21,6 +21,7 @@
 #include <span>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <variant>
 #include <vector>
 #include "API/AssetTypes.h"
@@ -28,7 +29,6 @@
 
 namespace Hestia
 {
-    class SetComponentFieldCmd;
     class SetMaterialPropertyCmd;
     class SetMaterialShaderCmd;
 
@@ -42,8 +42,12 @@ namespace Hestia
         void Enqueue(std::unique_ptr<IEditorCommand> command, std::string name = {});
         /// @brief Scene の永続化対象を変更するコマンドを予約する
         void EnqueueSceneEdit(std::unique_ptr<IEditorCommand> command, std::string name = {});
-        /// @brief フィールド変更を積む。非 0 の dragId は同一ドラッグ内で共通
-        void EnqueueFieldEdit(std::unique_ptr<SetComponentFieldCmd> command, std::size_t dragId);
+        /// @brief 型付きの Scene 編集を予約し、同じドラッグ操作の変更を一件にまとめる
+        template<class Command>
+        void EnqueueSceneEdit(std::unique_ptr<Command> command, std::size_t dragId, std::string name)
+        {
+            EnqueueDrag(std::move(command), dragId, {}, std::move(name));
+        }
         /// @brief Material の Property 編集を予約し、ドラッグ中は履歴をまとめる
         void EnqueueMaterialEdit(std::unique_ptr<SetMaterialPropertyCmd> command, std::size_t dragId);
         /// @brief Material の Shader 差し替えを予約する
@@ -79,12 +83,33 @@ namespace Hestia
             EditorCommandResult (*m_continue)(IEditorCommand&, const IEditorCommand&, bool&) = nullptr;
         };
 
+        struct DragOperation
+        {
+            std::size_t m_id = 0;
+            decltype(Entry::m_continue) m_continue = nullptr;
+            bool operator==(const DragOperation&) const noexcept = default;
+        };
+
         struct UndoRequest {};
         struct RedoRequest {};
         using Request = std::variant<Entry, UndoRequest, RedoRequest>;
 
         template<class Command>
-        void EnqueueDrag(std::unique_ptr<Command> command, std::size_t dragId, AssetGuid target, std::string name);
+        void EnqueueDrag(std::unique_ptr<Command> command, std::size_t dragId, AssetGuid target, std::string name)
+        {
+            if (!command)
+                return;
+
+            // 継続関数が同じ履歴だけを結合し、投入時に確定した具象型で処理する
+            m_pending.emplace_back(Entry{ std::move(command), dragId, std::move(name), target,
+                [](IEditorCommand& previous, const IEditorCommand& next, bool& hasChange)
+                {
+                    auto& edit = static_cast<Command&>(previous);
+                    const auto result = edit.Continue(static_cast<const Command&>(next));
+                    hasChange = edit.HasChange();
+                    return result;
+                } });
+        }
         void Execute(Entry entry, const std::function<void(AssetGuid)>& onChange);
         void MoveHistory(bool undo, const std::function<void(AssetGuid)>& onChange);
         void ShowResult(EditorCommandResult result, const std::string& name);
@@ -93,8 +118,8 @@ namespace Hestia
         std::vector<Entry> m_undo;
         std::vector<Entry> m_redo;
         std::unordered_map<EntityHandle, EntityHandle, EntityHandleHash> m_nextEntities;
-        std::size_t m_dragId = 0;
-        std::size_t m_interruptedDragId = 0;
+        DragOperation m_drag;
+        DragOperation m_interruptedDrag;
         std::string m_status;
     };
 }

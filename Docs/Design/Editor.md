@@ -145,7 +145,7 @@ Hierarchy は選択した Entity の `EntityHandle` を保持し、Inspector は
 Hierarchy の右クリックメニュー、Delete と Copy／Paste のショートカット、階層を取得・構築する関数は [Hierarchy の Entity 操作](Editor/Hierarchy.md) に定める。
 
 - **Hierarchy** は現在の Scene 名と親子ツリーを表示する。`TransformHierarchy` の Archetype クエリでルートを収集し、ルートは Handle のインデックス順、展開した子は `m_children` の順に表示する。非 Active は薄く表示し、破棄予約済みは表示対象から除く。行クリックで単一選択、余白クリックで解除し、展開矢印は開閉を担当する。行の ImGui ID は表示名から独立させ、Handle のインデックスと世代を使う。 [Transform の親子関係](Transform.md#transformhierarchy) ・ [Dear ImGui の ID Stack](https://github.com/ocornut/imgui/blob/v1.93.1-docking/docs/FAQ.md)
-- **Inspector** は選択中の Entity の Active と、その Entity が持つ Component を表示する。Component は `ArchetypeSignature::m_types` の順、フィールドは `ComponentInfo::serializeFields` の配列順とする。将来、表示順を設定できるようにする段階で、Editor 側が `ComponentTypeId` と登録時のフィールドインデックスを持って並べ替える。
+- **Inspector** は選択中の Entity の共通項目、Archetype に一致する Process のセクション、Script を表示する。項目の定義、描画、編集の契約は [Process 単位の Inspector](Editor/Inspector.md) に定める。
 
 Component と Script の Material 参照欄では、設定済みの参照を開く操作を `Editor::OpenMaterial(AssetGuid)` に渡す。参照の差し替えは従来どおり Inspector のフィールド操作で行う。 [Material Editor の開き方](Editor/MaterialEditor.md#開き方とフォーカス)
 
@@ -166,41 +166,22 @@ Asset Browser から `.prefab` をドロップすると、Hierarchy はペイロ
 
 | 操作 | 候補と発行するコマンド |
 | --- | --- |
-| Add Process | 既存の Process 登録に表示名を持たせる。Inspector は登録済みの表示名と `ProcessHandle` を取得し、選択すると `AddProcessCmd(entity, processHandle)` を発行する |
+| Add Process | 名前付きで登録した Process を候補とする。Inspector は表示名と `ProcessHandle` を取得し、選択すると `AddProcessCmd(entity, processHandle)` を発行する |
 | Add Script | GameRuntime に登録されたクラス名と GUID を照会する。候補の選択と、Asset Browser から `Add Script` 欄への Script のドロップは、同じ `AddScriptCmd(entity, scriptGuid)` を発行する |
 
 `AddProcessCmd` は既存の `AddProcess` で、不足している要求 Component を追加する。要求が揃っていれば変更なしとする。Undo はこの操作で追加した Component だけを取り除き、Redo は再追加する。既存 Component の値は維持し、保存は Scene の Component 構成に従う。 [Process と構造変更](ECS.md#process-と構造変更)
 
+追加の可否は適用時の ECS の契約に従う。例えば 3D Entity に `UITransform` を追加する要求は座標系の制約で拒否される。用途に合う Process の組み合わせは利用者が選ぶ。UI 用 Entity を所定の構成で作る場合は `CreateCanvas()` などの専用の生成経路を使う。 [UI Entity の生成と構成](UI/README.md#entity-の生成と-component)
+
 `AddScriptCmd` は既存の `AttachSceneScript` で Script の実体を追加する。同じ Entity への同じ Script の重複を防ぐ。Undo は GUID で Script を個別に解除し、Redo は再アタッチする。GameRuntime 側には登録候補の照会と、既存の個別解除を GUID で呼ぶ入口を用意する。Edit 中は Script のライフサイクルコールバックを呼ばない。 [Script の設計](GameRuntime/Script.md) ・ [Script の保存](Serialize/ScriptSerialization.md)
 
+### Process と Script の削除
+
+Edit 中は Process と Script の見出しを右クリックして `Remove` を選べる。折りたたんだ見出しも対象にする。Process は必須 Component と現在一致する他の Process の要求を残す。削除できる Component がなく対象 Process に一致し続ける場合は、項目を無効にして理由を表示する。変更は描画後に適用し、削除する Component をコピーして Undo で元の値を復元する。コピーできない Component の削除も理由を表示して無効にする。
+
+Script は選択 Entity へのアタッチを解除する。Undo は同じ GUID で再度アタッチし、削除前に取得した全フィールドを追加確定前に書き戻す。
+
 両方のコマンドを Editor の共通履歴に積む。Edit 中の適用・Undo・Redo で Scene に変更があった場合は、未保存状態を更新する。 [未保存の変更と保存](#未保存の変更と保存)
-
-### 選択から表示・編集まで
-
-1. Hierarchy で行を選択し、自身が保持する `EntityHandle` を更新する。
-2. Inspector は選択 Handle を ECS に渡す。ECS は現在の Slot から Archetype と Chunk 内の行を引く。`ArchetypeSignature::m_types` が、その Entity に付いている `ComponentTypeId` の一覧になる。
-3. Inspector は表示対象のフィールドがある Component を表示し、`serializeFields` をインデックス順に走査する。`HideInspector` の項目を省き、`field.ReadForInspector(componentData, entity)` で現在値を取得する。`field.valueType` に対応する ImGui の項目で表示し、`Editable` の項目を編集できるようにする。
-4. 入力欄で編集が確定したら、走査中の `ComponentTypeId` と `fieldIndex` を、Entity と新しい値とともに `SetComponentFieldCmd` へ渡す。入力中の値は Inspector が保持し、選択を変えたら作業値を破棄する。コマンドは描画後に適用され、その結果は次の描画で読み直す。 [Archetype の列](../../Engine/Include/ECS/Archetype.h) ・ [SerializeFieldDescriptor](../../Engine/Include/Serialize/SerializeFields.h)
-
-### 名前を変更する例
-
-既存の `Name` は `SERIALIZE_FIELDS` に `("value", &Name::m_value)` を登録している。Entity を選んで `Name` の列に到達したとき、Inspector はその記述子から現在の名前を読む。以下は文字列の入力欄に絞った利用イメージ。`GetTextEditBuffer` は現在値から初期化し、入力中は編集中の文字列を保持する Inspector のバッファを指す。 [Name の宣言](../../Engine/Include/ECS/Component.h#L23)
-
-```cpp
-// componentType は Name の型 ID、fieldIndex は serializeFields 内の 0
-const auto& field = componentInfo.serializeFields[fieldIndex];
-const auto current = field.ReadForInspector(componentData, entity);
-auto& buffer = GetTextEditBuffer(entity, componentType, fieldIndex,
-    std::get<std::string>(current.m_value));
-
-if (ImGui::InputText("Name", buffer.data(), buffer.size(), ImGuiInputTextFlags_EnterReturnsTrue))
-{
-    Enqueue(std::make_unique<SetComponentFieldCmd>(entity, componentType, fieldIndex,
-        SerializedValue{ std::string(buffer.data()) }));
-}
-```
-
-Transform は World 位置・回転・スケールを編集する。`SERIALIZE_FIELDS` で各フィールドの `InspectorAccess` に既存の World Getter と Setter を指定する。回転は入力欄では度数の Euler 角で表示し、コマンドには Quaternion の値を渡す。 [Transform の操作](Transform.md#hestiagametransform)
 
 ## SettingsWindow
 
@@ -216,11 +197,9 @@ World や Asset を変更する各コマンドは `IEditorCommand` を継承す�
 
 ### Component フィールド設定
 
-Component のフィールド設定は `SetComponentFieldCmd(EntityHandle entity, ComponentTypeId componentType, std::size_t fieldIndex, SerializedValue value)` に統一する。`fieldIndex` は `ComponentInfo::serializeFields` 内の添字で、Component の登録時に宣言順で確定する。`SerializedValue` は文字列、真偽値、数値、配列、Asset 参照などを所有する既存の値型として使う。 [ComponentRegistry](../../Engine/Include/ECS/ComponentRegistry.h) ・ [SerializedValue](../../Engine/Include/Serialize/SerializedEntity.h)
+Component のフィールド設定は、Inspector のプロパティに登録したアクセス操作を使う共通コマンドで行う。読み書きするフィールドは Editor の項目定義で決まり、変更前後の値を型付きで保持する。Hierarchy の改名も Inspector の共通欄と同じ `Name` の編集を使う。 [Inspector の編集と履歴](Editor/Inspector.md#編集と履歴)
 
-コマンドは実行時に Entity と `componentType` の Component を引き直し、`fieldIndex` の範囲と編集可否を確認する。編集値は `WriteForInspector` で適用し、変更前後の実値は保存用の `read` で取る。Undo／Redo は保存用の `write` で記録した値を復元する。World 値の変換結果もこの経路で Local 値として履歴に残る。履歴には Handle、Component 型 ID、フィールドインデックス、変更前後の値を持つ。履歴が参照するインデックスは登録情報の生存中に有効とする。 [Component の直列化フィールド](Serialize/ComponentSerialization.md#保存フィールドの宣言)
-
-初版の編集対象は `Name.value` と `Tag.value` の文字列、`Layer.value` の 32 ビットのビットマスク、`Transform` の World 位置・回転・スケールとする。タグ名は自由入力とし、空文字列で解除する。編集対象を増やすときは Component のフィールド宣言で公開方法を指定する。 [タグの契約](GameRuntime/World.md#world-の操作)
+共通欄の `Name` と `Tag` は文字列、`Layer` は 32 ビットのビットマスクとして扱う。タグ名は自由入力とし、空文字列で解除する。 [タグの契約](GameRuntime/World.md#world-の操作)
 
 ### Entity の Active 設定
 
@@ -234,7 +213,7 @@ Active は `SetEntityActiveCmd(EntityHandle entity, bool active)` で扱う。�
 
 - `Execute` が適用を返し、`CanUndo()` が `true` のコマンドを Undo 履歴に追加し、Redo 履歴を消去する。Undo／Redo が成功したときは、実行した 1 件を反対側の履歴に移す。
 - 数値ドラッグは変更があったフレームごとに適用し、同じ入力操作・対象 Handle・フィールドの連続更新を履歴 1 件にまとめる。最初の成功で変更前の値を保存し、以降は同じコマンドの変更後の値だけを更新する。入力の終了、選択の変更、別の履歴操作でこのまとまりを確定する。
-- Undo では現在値がコマンドの変更後、Redo では変更前と一致するときに適用する。値の一致判定は `SerializedValue` の比較を基本とし、回転など独自の等価性が必要なフィールドは登録した判定を使う。回転は Quaternion の符号違いと正規化による丸めを考慮する。再展開後の Handle 解決を含めても対象の Entity や Component を取得できない場合や、Script が同じフィールドを書き換えた場合は、その 1 件を失効として取り除き、理由を表示する。同じ要求で次の履歴は実行しない。ドラッグ中に競合した場合も、その入力操作の追加更新を止める。
+- Undo では現在値がコマンドの変更後、Redo では変更前と一致するときに適用する。値の一致判定は編集対象の値型に従い、回転は Quaternion の符号違いと正規化による丸めを考慮する。再展開後の Handle 解決を含めても対象の Entity や Component を取得できない場合や、Script が同じフィールドを書き換えた場合は、その 1 件を失効として取り除き、理由を表示する。同じ要求で次の履歴は実行しない。ドラッグ中に競合した場合も、その入力操作の追加更新を止める。
 - Active の Undo／Redo は通常の `OnEnable`／`OnDisable` 通知を伴う。履歴が復元するのは Active の値で、通知先の Script がすでに行った処理の巻き戻しは含まない。 [Script のコールバック](GameRuntime/Script.md#コールバック)
 - Scene の再構築が完了したときに、Engine は同じパスの再ロードも含めて Editor の選択・入力途中の値・実行キュー・履歴をリセットする。解除の基準はパスの変化ではなく World の再構築完了とする。 [Scene の切り替え](SceneSystem.md#切り替え)
 - Editor が実行キューと Undo／Redo 履歴を一組所有する。各パネルのボタンと Editor 全体のショートカットは、同じキューに Undo／Redo の要求を積む。操作対象はアクティブパネルの選択にかかわらず、共通履歴の先頭から決まる。
@@ -275,9 +254,9 @@ Material を改名・移動した場合は同じ GUID で追跡する。Asset �
 - Development／Shipping はモニター全体を使い、SceneColor から BackBuffer への既存のコピー経路で表示できる。
 - 同名の Entity を区別し、非 Active の Entity も選択できる。対象の破棄予約と同じ Scene の再ロードで選択が解除される。
 - Asset Browser または Hierarchy から Inspector に移ると、選択元は `SemiSelect` で対象を保持する。次に別の選択元へ移ると、前回の準選択とハイライトを解除する。対象を持たないアクティブ Window も `Select` になり、対象操作は発行しない。
-- Entity を選ぶと、その Entity が持つ Component が Archetype の列順で表示される。Entity を切り替えると一覧と値が切り替わる。
-- 名前と World 位置・回転・スケールを `SetComponentFieldCmd` で、Active を `SetEntityActiveCmd` で変更し、同じ履歴で順に Undo／Redo できる。Transform の保存と履歴には Local 値が記録される。数値ドラッグの複数フレーム分が履歴 1 件になる。Undo 後に新しい編集を Undo 履歴へ積むと、Redo 履歴が消える。
-- 別の Component のフィールドを登録し、同じコマンドで変更と Undo／Redo ができる。登録されていないフィールドや値型の不一致は適用拒否となる。履歴の対象 Component を外した場合はその履歴が失効する。
+- Entity を切り替えると、Inspector の Process セクションと値が切り替わる。詳細は [Inspector の実装時の確認項目](Editor/Inspector.md#実装時の確認項目) に定める。
+- 名前と Transform の Local TRS、Active を同じ履歴で順に Undo／Redo できる。数値ドラッグの複数フレーム分が履歴 1 件になる。Undo 後に新しい編集を Undo 履歴へ積むと、Redo 履歴が消える。
+- 履歴の対象 Component を外した場合は、その履歴が失効する。
 - Script が書き換えた値や、再利用された Entity Slot の値を古いコマンドが上書きしない。失効は 1 回につき履歴 1 件を処理する。
 - ラムダを使ったコマンドを同じキューから実行し、Undo／Redo できる。編集・Undo・Redo と同一フレームの保存に、それぞれの結果が含まれる。
 - Inspector や Asset Browser で編集した後に別のパネルへ移っても、Editor 全体の Undo／Redo は共通履歴を操作する。文字入力中は入力欄の Undo／Redo を優先する。

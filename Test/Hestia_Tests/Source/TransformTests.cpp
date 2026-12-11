@@ -23,6 +23,8 @@
 
 #include "ECS/ECSSystem.h"
 #include "ECS/Component.h"
+#include "Editor/Command/SetComponentPropertyCmd.h"
+#include "Engine/Include/API/ECSProcess/TransformAPI.h"
 #include "Engine/Include/API/GameEngineAPI.h"
 #include "Engine/Include/API/GameRuntimeAPI.h"
 #include "Engine/Include/API/TimeAPI.h"
@@ -250,7 +252,7 @@ namespace
         ExpectFinite(child.GetWorldMatrix());
     }
 
-    TEST_F(TransformTests, InspectorPositionUsesWorldAndPersistsLocal)
+    TEST_F(TransformTests, ParentedPositionUsesLocalValuesForSerializationAndEditHistory)
     {
         Transform parent = Create();
         const auto handle = ECSSystem::CreateEntity();
@@ -265,15 +267,21 @@ namespace
         const auto& info = *registry.GetInfo(*type);
         const auto field = std::ranges::find(info.serializeFields, "position", &Hestia::SerializeFieldDescriptor::name);
         ASSERT_NE(field, info.serializeFields.end());
-        EXPECT_EQ(field->inspectorMode, Hestia::InspectorFieldMode::Editable);
         auto* component = ECSSystem::GetComponent<Hestia::Transform>(handle);
         ASSERT_NE(component, nullptr);
         const auto localBefore = field->read(component, handle);
-        EXPECT_EQ(field->ReadForInspector(component, handle),
-            Hestia::SerializeDetail::ToSerializedValue(Vector3{ 12, 0, 0 }));
+        EXPECT_EQ(localBefore,
+            Hestia::SerializeDetail::ToSerializedValue(Vector3{ 2, 0, 0 }));
 
-        ASSERT_TRUE(field->WriteForInspector(component, handle,
-            Hestia::SerializeDetail::ToSerializedValue(Vector3{ 26, 0, 0 })));
+        using Position = Hestia::InspectorDetail::MemberBinding<&Hestia::Transform::m_localPosition>;
+        const Hestia::InspectorDetail::PropertyAccess<Vector3> access{
+            .m_resolveMember = &Position::Resolve,
+            .m_setter = &Hestia::TransformAPIImpl::SetLocalPosition
+        };
+        Hestia::EditorCommandHistory history;
+        history.EnqueueSceneEdit(
+            std::make_unique<Hestia::SetComponentPropertyCmd<Vector3>>(handle, access, Vector3{ 16, 0, 0 }));
+        history.ApplyPending();
         ExpectVector(child.GetWorldPosition(), { 26, 0, 0 });
         const auto saved = ECSSystem::SaveEntity(handle);
         ASSERT_TRUE(saved);
@@ -282,10 +290,18 @@ namespace
         ASSERT_TRUE(entry->m_fields.contains("position"));
         EXPECT_EQ(entry->m_fields.at("position"), Hestia::SerializeDetail::ToSerializedValue(Vector3{ 16, 0, 0 }));
 
-        // 親が移動した後も、履歴は記録した Local 値をそのまま適用できる
+        // 親が移動した後も、履歴の Local 値を現在の親基準で適用する
         ASSERT_TRUE(parent.SetLocalPosition({ 20, 0, 0 }));
-        ASSERT_TRUE(field->write(component, handle, localBefore));
+        history.RequestUndo();
+        history.ApplyPending();
         ExpectVector(child.GetWorldPosition(), { 22, 0, 0 });
+        history.RequestRedo();
+        history.ApplyPending();
+        ExpectVector(child.GetWorldPosition(), { 36, 0, 0 });
+
+        // 保存値を復元する場合も、Local Setter が World を無効化する
+        ASSERT_TRUE(child.SetLocalPosition({ 0, 0, 0 }));
+        ExpectVector(child.GetWorldPosition(), { 20, 0, 0 });
         ASSERT_TRUE(field->write(component, handle, entry->m_fields.at("position")));
         ExpectVector(child.GetWorldPosition(), { 36, 0, 0 });
     }

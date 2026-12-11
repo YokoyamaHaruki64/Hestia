@@ -24,6 +24,10 @@ namespace Hestia
     class Material;
     struct Mesh;
     struct TransformCache;
+#if HESTIA_EDITOR
+    class InspectorBuilder;
+    class InspectorLayout;
+#endif
 
     /// @brief Renderer種別で共有する設定の格納先
     struct RendererSettings
@@ -41,14 +45,17 @@ namespace Hestia
         Vector4 m_instanceColor{ 1.0f, 1.0f, 1.0f, 1.0f };
 
         SERIALIZE_FIELDS(
-            ("mesh", &MeshRenderer::m_mesh, &MeshRenderer::GetMeshReference, &MeshRenderer::SetMeshReference)
-            ("materials", &MeshRenderer::m_materials, &MeshRenderer::GetMaterialReferences, &MeshRenderer::SetMaterialReferences)
+            ("mesh", &MeshRenderer::GetMeshReference, &MeshRenderer::SetMeshReference)
+            ("materials", &MeshRenderer::GetMaterialReferences, &MeshRenderer::SetMaterialReferences)
         )
 
-    private:
+        /// @brief 現在の Mesh を保存・編集用の GUID で取得する
         static AssetGuid GetMeshReference(EntityHandle entity);
+        /// @brief Mesh を GUID から解決する。空参照で解除する
         static bool SetMeshReference(EntityHandle entity, const AssetGuid& ref);
+        /// @brief 登録済みの Material 参照を空スロットも含めて順番に取得する
         static std::vector<AssetGuid> GetMaterialReferences(EntityHandle entity);
+        /// @brief 同じ添字のスロットに Material 参照を設定する
         static bool SetMaterialReferences(EntityHandle entity, const std::vector<AssetGuid>& refs);
     };
 
@@ -63,6 +70,14 @@ namespace Hestia
         /// @note PreRenderでTransformProcessの後に実行する
         static void Run(std::size_t count, const Entity* entities,
             const TransformCache* caches, const MeshRenderer* renderers);
+
+#if HESTIA_EDITOR
+        /// @brief Mesh と Material スロットを編集する Inspector を定義する
+        static InspectorLayout BuildInspector(InspectorBuilder builder);
+
+    private:
+        static std::vector<AssetGuid> GetInspectorMaterials(EntityHandle entity);
+#endif
     };
 }
 

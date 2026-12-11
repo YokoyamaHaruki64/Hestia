@@ -27,6 +27,10 @@ namespace Hestia
 {
     class Entity;
     struct TransformCache;
+#if HESTIA_EDITOR
+    class InspectorBuilder;
+    class InspectorLayout;
+#endif
 
     /// @brief ビューのクリア色にSceneの空を重ねるか指定する
     enum class CameraClearMode : std::uint8_t
@@ -87,17 +91,18 @@ namespace Hestia
         CameraClearMode m_clearMode = CameraClearMode::ClearColor;
 
         SERIALIZE_FIELDS(
-            ("clearMode", &CameraComponent::GetClearMode, &CameraComponent::SetClearMode, InspectorFieldMode::Editable)
-            ("fov", &CameraComponent::m_fov, InspectorFieldMode::Editable)
-            ("nearZ", &CameraComponent::m_nearZ, InspectorFieldMode::Editable)
-            ("farZ", &CameraComponent::m_farZ, InspectorFieldMode::Editable)
-            ("shadowDistance", &CameraComponent::m_shadowDistance, InspectorFieldMode::Editable)
-            ("cascadeCount", &CameraComponent::m_cascadeCount, InspectorFieldMode::Editable)
-            ("cascadeSplits", &CameraComponent::m_cascadeSplits, InspectorFieldMode::Editable)
+            ("clearMode", &CameraComponent::GetClearMode, &CameraComponent::SetClearMode)
+            ("fov", &CameraComponent::m_fov)
+            ("nearZ", &CameraComponent::m_nearZ)
+            ("farZ", &CameraComponent::m_farZ)
+            ("shadowDistance", &CameraComponent::m_shadowDistance)
+            ("cascadeCount", &CameraComponent::m_cascadeCount)
+            ("cascadeSplits", &CameraComponent::m_cascadeSplits)
         )
 
-    private:
+        /// @brief 背景モードを保存・編集用の整数で取得する
         static std::int32_t GetClearMode(EntityHandle entity);
+        /// @brief 有効な背景モードを設定する
         static bool SetClearMode(EntityHandle entity, const std::int32_t& mode);
     };
 
@@ -107,6 +112,11 @@ namespace Hestia
         /// @brief Transform 更新後に有効な Camera の視点とクリアモードを Graphics へ渡す
         static void Run(std::size_t count, const Entity* entities,
             const TransformCache* transforms, CameraComponent* cameras);
+
+#if HESTIA_EDITOR
+        /// @brief 投影、背景、影の設定を編集する Inspector を定義する
+        static InspectorLayout BuildInspector(InspectorBuilder builder);
+#endif
     };
 }
 

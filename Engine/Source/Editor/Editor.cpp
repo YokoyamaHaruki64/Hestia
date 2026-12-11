@@ -27,6 +27,7 @@
 #include "backends/imgui_impl_win32.h"
 #include "implot.h"
 #include "Editor/Command/EntityHierarchyCommands.h"
+#include "Editor/InspectorBuilder.h"
 #include "Editor/Panel/AssetReferenceField.h"
 #include "Application/Include/ApplicationAPI.h"
 #include "API/EngineAPI.h"
@@ -60,11 +61,13 @@ namespace Hestia
             std::optional<EditorWindowKind> m_from;
             std::optional<EditorWindowKind> m_to;
             EditorWindowState m_sourceState;
+            bool m_clearHierarchySelection = false;
         };
 
         constexpr auto ANY_WINDOW = std::nullopt;
         constexpr WindowTransition WINDOW_TRANSITIONS[] = {
             { ANY_WINDOW, EditorWindowKind::Inspector, EditorWindowState::SemiSelect },
+            { ANY_WINDOW, EditorWindowKind::AssetBrowser, EditorWindowState::None, true },
             { ANY_WINDOW, ANY_WINDOW, EditorWindowState::None },
         };
 
@@ -383,6 +386,28 @@ namespace Hestia
                 return false;
         }
         return SceneSystem::LoadScene(open);
+    }
+
+    void Editor::InitializeProcessInspectors(std::span<const EditorProcess> processes)
+    {
+        // ECS が発行した Handle を使い、定義がある Process の Layout を一度構築する
+        for (const auto& process : processes)
+        {
+            if (process.m_buildInspector)
+                m_processInspectors.try_emplace(process.m_handle.m_index,
+                    ProcessInspector{ std::string{ process.m_name }, process.m_buildInspector(InspectorBuilder{ *this }) });
+        }
+    }
+
+    ProcessInspector* Editor::FindProcessInspector(ProcessHandle process) noexcept
+    {
+        const auto entry = m_processInspectors.find(process.m_index);
+        return entry == m_processInspectors.end() ? nullptr : &entry->second;
+    }
+
+    void Editor::ClearProcessInspectors() noexcept
+    {
+        m_processInspectors.clear();
     }
 
     void Editor::Finalize()
@@ -848,21 +873,25 @@ namespace Hestia
         if (next == m_activeWindow)
             return;
 
+        // 遷移元と先から、表示状態と選択解除の方針をまとめて得る
+        const auto rule = std::ranges::find_if(WINDOW_TRANSITIONS, [&](const auto& entry)
+        {
+            return (!entry.m_from || (m_activeWindow && entry.m_from == m_activeWindow->m_kind)) &&
+                (!entry.m_to || (next && entry.m_to == next->m_kind));
+        });
+
         // Inspector から準選択中のパネルに戻るときは、その対象を保ったまま Select に戻す
         auto* previousSemi = std::exchange(m_semiSelectedWindow, nullptr);
         if (previousSemi && previousSemi != next)
             previousSemi->SetState(EditorWindowState::None);
         if (m_activeWindow)
         {
-            const auto rule = std::ranges::find_if(WINDOW_TRANSITIONS, [&](const auto& entry)
-            {
-                return (!entry.m_from || entry.m_from == m_activeWindow->m_kind) &&
-                    (!entry.m_to || (next && entry.m_to == next->m_kind));
-            });
             m_activeWindow->SetState(rule->m_sourceState);
             if (rule->m_sourceState == EditorWindowState::SemiSelect)
                 m_semiSelectedWindow = m_activeWindow;
         }
+        if (rule->m_clearHierarchySelection)
+            m_hierarchy.ResetSelection();
         if (next)
             next->SetState(EditorWindowState::Select);
         m_activeWindow = next;

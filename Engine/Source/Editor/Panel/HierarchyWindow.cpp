@@ -20,7 +20,7 @@
 #include <utility>
 #include "Editor/Command/EditorCommandHistory.h"
 #include "Editor/Command/EntityHierarchyCommands.h"
-#include "Editor/Command/EntityEditCommands.h"
+#include "Editor/Command/SetComponentPropertyCmd.h"
 #include "Editor/Editor.h"
 #include "Editor/ImGuiUtil.h"
 #include "Editor/Panel/AssetReferenceField.h"
@@ -41,7 +41,7 @@ namespace Hestia
     void HierarchyWindow::OnStateChanged(EditorWindowState state)
     {
         if (state == EditorWindowState::None)
-            ResetSelection();
+            m_rename.reset();
     }
 
     void HierarchyWindow::ResetSelection() noexcept
@@ -183,8 +183,9 @@ namespace Hestia
             ImGuiTreeNodeFlags_NoTreePushOnOpen;
         if (EntityHierarchy::GetChildren(handle).empty())
             flags |= ImGuiTreeNodeFlags_Leaf;
-        const bool selected = handle == m_selected && GetState() != EditorWindowState::None;
-        const bool semiSelected = selected && GetState() == EditorWindowState::SemiSelect;
+        const auto state = GetState();
+        const bool selected = handle == m_selected;
+        const bool semiSelected = selected && state != EditorWindowState::Select;
         if (selected)
             flags |= ImGuiTreeNodeFlags_Selected;
         const float indent = row.m_depth * ImGui::GetStyle().IndentSpacing;
@@ -314,9 +315,8 @@ namespace Hestia
         // Inspector と同じ Name フィールドの変更を履歴へ送る
         if (entered)
         {
-            const auto nameType = *ECSSystem::GetRegistry()->GetId<Name>();
-            commands.EnqueueSceneEdit(std::make_unique<SetComponentFieldCmd>(edit.m_entity, nameType, 0,
-                SerializedValue{ std::move(edit.m_name) }), "Rename Entity");
+            commands.EnqueueSceneEdit(
+                MakeComponentPropertyEdit<&Name::m_value>(edit.m_entity, std::move(edit.m_name)), "Rename Entity");
             m_rename.reset();
         }
         else if (ImGui::IsItemDeactivated())

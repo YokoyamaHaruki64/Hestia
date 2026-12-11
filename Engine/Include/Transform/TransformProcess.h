@@ -23,6 +23,10 @@ namespace Hestia
     class ECSWorld;
     class ECSSystem;
     class TransformAPIImpl;
+#if HESTIA_EDITOR
+    class InspectorBuilder;
+    class InspectorLayout;
+#endif
 
     /// @brief 単一ECSSystemのTransformを処理する非所有の操作群
     class TransformProcess
@@ -34,6 +38,11 @@ namespace Hestia
         /// @brief PreRenderでdirtyな行を更新する。inactiveも対象
         static void Run(size_t count, const Entity* entities, Transform* transforms,
             TransformCache* caches, const TransformHierarchy* hierarchies);
+
+#if HESTIA_EDITOR
+        /// @brief 親基準の Local TRS を編集する Inspector を定義する
+        static InspectorLayout BuildInspector(InspectorBuilder builder);
+#endif
 
         /// @brief Processが借用した列へTRSを書き込み、子孫へdirtyを伝播する
         /// @param transform 単一ECSSystemから現在借用中のTransform

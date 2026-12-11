@@ -19,9 +19,86 @@
 #include "Utility/Include/Math/H_SIMDMath.h"
 #include <algorithm>
 #include <cmath>
+#include <span>
+
+#if HESTIA_EDITOR
+#include "Editor/InspectorBuilder.h"
+#endif
 
 namespace Hestia
 {
+    namespace
+    {
+        // 描画と Inspector で有効区間の重みと無効値の扱いを揃える
+        float NormalizeCascadeWeights(std::span<float> weights)
+        {
+            float total = 0.0f;
+            for (const float weight : weights)
+            {
+                if (!std::isfinite(weight) || weight <= 0.0f)
+                {
+                    total = 0.0f;
+                    break;
+                }
+                total += weight;
+            }
+
+            if (!std::isfinite(total) || total == 0.0f)
+            {
+                std::ranges::fill(weights, 1.0f / static_cast<float>(weights.size()));
+                return 0.0f;
+            }
+
+            for (auto& weight : weights)
+                weight /= total;
+            return total;
+        }
+
+#if HESTIA_EDITOR
+        struct CascadeSplitContext
+        {
+            std::uint32_t m_count = 1;
+            float m_minimum = 0.0f;
+            float m_maximum = 0.0f;
+        };
+
+        void UpdateCascadeSplitContext(EntityHandle entity, void* ctx)
+        {
+            // 全項目を現在の Camera から読み、距離の目盛りを Shadow Map の深度範囲に合わせる
+            const auto& camera = *ECSSystem::GetComponent<const CameraComponent>(entity);
+            auto& context = *static_cast<CascadeSplitContext*>(ctx);
+            context.m_count = std::clamp(camera.m_cascadeCount, 1u, 4u);
+            context.m_minimum = camera.m_nearZ;
+            context.m_maximum = std::isfinite(camera.m_shadowDistance) && camera.m_shadowDistance > 0.0f
+                ? std::min(camera.m_farZ, camera.m_shadowDistance) : camera.m_nearZ;
+        }
+
+        InspectorEditState DrawCascadeSplits(const char* name, Vector4& value, void* ctx, InspectorItemFlags flags)
+        {
+            // 有効な区間のコピーを正規化し、共通の Split に渡す
+            const auto& context = *static_cast<const CascadeSplitContext*>(ctx);
+            std::array weights{ value.x, value.y, value.z, value.w };
+            auto activeWeights = std::span{ weights }.first(context.m_count);
+            const float total = NormalizeCascadeWeights(activeWeights);
+            const auto before = weights;
+            const auto edit = InspectorUI::Split(name, activeWeights, context.m_minimum, context.m_maximum, "m", flags, "Cascade");
+            if (!edit.m_changed)
+                return edit;
+
+            // 元の合計に戻し、非表示の成分や動かしていない有効区間の保存値を保つ
+            const std::array members{ &value.x, &value.y, &value.z, &value.w };
+            for (std::size_t index = 0; index < activeWeights.size(); ++index)
+            {
+                if (total == 0.0f)
+                    *members[index] = weights[index];
+                else if (weights[index] != before[index])
+                    *members[index] = weights[index] * total;
+            }
+            return edit;
+        }
+#endif
+    }
+
     bool CameraProjection::IsValid() const
     {
         if (!std::isfinite(m_aspect) || m_aspect <= 0.0f ||
@@ -57,25 +134,16 @@ namespace Hestia
 
         // カスケード数と重みを境界で制限し、設定した数を超える値は描画に使わない
         constants.m_cascadeCount = std::clamp(cascadeCount, 1u, 4u);
-        const std::array<float, 4> weights{ cascadeSplits.x, cascadeSplits.y, cascadeSplits.z, cascadeSplits.w };
-        float total = 0.0f;
-        bool validWeights = true;
-        for (std::size_t index = 0; index < constants.m_cascadeCount; ++index)
-        {
-            validWeights &= std::isfinite(weights[index]) && weights[index] > 0.0f;
-            total += weights[index];
-        }
-        validWeights &= std::isfinite(total);
-        if (!validWeights)
-            total = static_cast<float>(constants.m_cascadeCount);
+        std::array weights{ cascadeSplits.x, cascadeSplits.y, cascadeSplits.z, cascadeSplits.w };
+        const auto activeWeights = std::span{ weights }.first(constants.m_cascadeCount);
+        NormalizeCascadeWeights(activeWeights);
 
         // 別の視錐台にも同じ分割を適用できるよう、区間長の累積比を保持する
         float cumulative = 0.0f;
-        for (std::size_t index = 0; index < constants.m_cascadeCount; ++index)
+        for (std::size_t index = 0; index < activeWeights.size(); ++index)
         {
-            const float weight = validWeights ? weights[index] : 1.0f;
-            cumulative += total > 0.0f ? weight / total : 1.0f / constants.m_cascadeCount;
-            constants.m_cascadeEndFractions[index] = index + 1 == constants.m_cascadeCount ? 1.0f : cumulative;
+            cumulative += activeWeights[index];
+            constants.m_cascadeEndFractions[index] = index + 1 == activeWeights.size() ? 1.0f : cumulative;
         }
         return constants;
     }
@@ -98,6 +166,30 @@ namespace Hestia
         camera->m_clearMode = static_cast<CameraClearMode>(mode);
         return true;
     }
+
+#if HESTIA_EDITOR
+    InspectorLayout CameraProcess::BuildInspector(InspectorBuilder builder)
+    {
+        static constexpr const char* clearModes[]{ "Clear Color", "Sky" };
+
+        builder
+            .Property<std::int32_t>("Clear Mode")
+                .Getter(&CameraComponent::GetClearMode)
+                .Setter(&CameraComponent::SetClearMode)
+                .Custom(&InspectorUI::ComboInt32, InspectorUI::ComboContext{ clearModes })
+            .Property<&CameraComponent::m_fov>("Field of View")
+            .Property<&CameraComponent::m_nearZ>("Near Clip")
+            .Property<&CameraComponent::m_farZ>("Far Clip")
+            .Header("Shadow")
+            .Property<&CameraComponent::m_cascadeCount>("Cascade Count")
+                .Slider(1u, 4u)
+            .Property<&CameraComponent::m_shadowDistance>("Shadow Distance")
+                .DragSpeed(0.1f)
+            .Property<&CameraComponent::m_cascadeSplits>("Cascade Splits")
+                .Custom(&DrawCascadeSplits, CascadeSplitContext{}, &UpdateCascadeSplitContext);
+        return builder.Build();
+    }
+#endif
 
     void CameraProcess::Run(std::size_t count, const Entity* entities,
         const TransformCache* transforms, CameraComponent* cameras)

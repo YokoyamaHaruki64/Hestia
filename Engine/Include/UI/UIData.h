@@ -42,7 +42,7 @@ namespace Hestia
         static bool SetReferenceSize(EntityHandle entity, const Vector2& size);
 
         SERIALIZE_FIELDS(
-            ("referenceSize", &Canvas::GetReferenceSize, &Canvas::SetReferenceSize, InspectorFieldMode::Editable)
+            ("referenceSize", &Canvas::GetReferenceSize, &Canvas::SetReferenceSize)
         )
     };
 
@@ -60,30 +60,20 @@ namespace Hestia
 
         SERIALIZE_FIELDS(
             ("anchor", &UITransform::GetAlignment<&UITransform::m_anchor>,
-                &UITransform::SetAlignment<&UITransform::m_anchor>, InspectorFieldMode::Editable)
+                &UITransform::SetAlignment<&UITransform::m_anchor>)
             ("pivot", &UITransform::GetAlignment<&UITransform::m_pivot>,
-                &UITransform::SetAlignment<&UITransform::m_pivot>, InspectorFieldMode::Editable)
+                &UITransform::SetAlignment<&UITransform::m_pivot>)
             ("position", &UITransform::GetValue<Vector2, &UITransform::m_position>,
-                &UITransform::SetValue<Vector2, &UITransform::m_position>, InspectorFieldMode::Editable)
+                &UITransform::SetValue<Vector2, &UITransform::m_position>)
             ("size", &UITransform::GetValue<Vector2, &UITransform::m_size>,
-                &UITransform::SetValue<Vector2, &UITransform::m_size>, InspectorFieldMode::Editable)
+                &UITransform::SetValue<Vector2, &UITransform::m_size>)
             ("rotation", &UITransform::GetValue<float, &UITransform::m_rotation>,
-                &UITransform::SetValue<float, &UITransform::m_rotation>, InspectorFieldMode::Editable)
+                &UITransform::SetValue<float, &UITransform::m_rotation>)
             ("scale", &UITransform::GetValue<Vector2, &UITransform::m_scale>,
-                &UITransform::SetValue<Vector2, &UITransform::m_scale>, InspectorFieldMode::Editable)
+                &UITransform::SetValue<Vector2, &UITransform::m_scale>)
         )
 
-    private:
-        static UITransform* Resolve(EntityHandle entity);
-        static void Invalidate(EntityHandle entity);
-
-        template<class T, T UITransform::*Member>
-        static T GetValue(EntityHandle entity)
-        {
-            const auto* transform = Resolve(entity);
-            return transform != nullptr ? transform->*Member : T{};
-        }
-
+        /// @brief Local 値を検証して書き込み、子孫の配置を無効化する
         template<class T, T UITransform::*Member>
         static bool SetValue(EntityHandle entity, const T& value)
         {
@@ -105,12 +95,14 @@ namespace Hestia
             return true;
         }
 
+        /// @brief 9 点の Anchor または Pivot を整数で取得する
         template<UIAlignment UITransform::*Member>
         static std::int32_t GetAlignment(EntityHandle entity)
         {
             return static_cast<std::int32_t>(GetValue<UIAlignment, Member>(entity));
         }
 
+        /// @brief 有効な Anchor または Pivot を設定し、子孫の配置を無効化する
         template<UIAlignment UITransform::*Member>
         static bool SetAlignment(EntityHandle entity, const std::int32_t& value)
         {
@@ -124,6 +116,17 @@ namespace Hestia
             Invalidate(entity);
             return true;
         }
+
+    private:
+        static UITransform* Resolve(EntityHandle entity);
+        static void Invalidate(EntityHandle entity);
+
+        template<class T, T UITransform::*Member>
+        static T GetValue(EntityHandle entity)
+        {
+            const auto* transform = Resolve(entity);
+            return transform != nullptr ? transform->*Member : T{};
+        }
     };
 
     /// @brief 画像ごとのテクスチャ、Material、色、同じCanvas内の描画順
@@ -135,16 +138,19 @@ namespace Hestia
         std::int32_t m_priority = 0;
 
         SERIALIZE_FIELDS(
-            ("mainImage", &UIImage::m_mainImage, &UIImage::GetMainImage, &UIImage::SetMainImage)
-            ("material", &UIImage::m_material, &UIImage::GetMaterial, &UIImage::SetMaterial)
-            ("color", &UIImage::m_color, InspectorFieldMode::Editable)
-            ("priority", &UIImage::m_priority, InspectorFieldMode::Editable)
+            ("mainImage", &UIImage::GetMainImage, &UIImage::SetMainImage)
+            ("material", &UIImage::GetMaterial, &UIImage::SetMaterial)
+            ("color", &UIImage::m_color)
+            ("priority", &UIImage::m_priority)
         )
 
-    private:
+        /// @brief 画像テクスチャを保存・編集用の GUID で取得する
         static AssetGuid GetMainImage(EntityHandle entity);
+        /// @brief 画像テクスチャを GUID から解決する。空参照で解除する
         static bool SetMainImage(EntityHandle entity, const AssetGuid& ref);
+        /// @brief 画像の Material を保存・編集用の GUID で取得する
         static AssetGuid GetMaterial(EntityHandle entity);
+        /// @brief Material を GUID から解決する。空参照で標準 Material を使用する
         static bool SetMaterial(EntityHandle entity, const AssetGuid& ref);
     };
 }

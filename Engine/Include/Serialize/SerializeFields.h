@@ -18,7 +18,6 @@
 #include <optional>
 #include <string_view>
 #include <tuple>
-#include <typeindex>
 #include <type_traits>
 #include <utility>
 
@@ -27,22 +26,10 @@
 #include "Utility/Include/Math/Vector3.h"
 #include "Utility/Include/Math/Vector4.h"
 #include "Utility/Include/Color.h"
-#include "Engine/Include/API/ScriptFieldValue.h"
+#include "Engine/Include/Serialize/SerializedEntity.h"
 
 namespace Hestia
 {
-    /// @brief Script の具象フィールド型から DLL 境界で使う表示種別を得る。
-    template<class T>
-    constexpr InspectorFieldKind InspectorFieldKindOf()
-    {
-        if constexpr (std::is_same_v<T, Vector2>) return InspectorFieldKind::Vector2;
-        if constexpr (std::is_same_v<T, Vector3>) return InspectorFieldKind::Vector3;
-        if constexpr (std::is_same_v<T, Vector4>) return InspectorFieldKind::Vector4;
-        if constexpr (std::is_same_v<T, Quaternion>) return InspectorFieldKind::Quaternion;
-        if constexpr (std::is_same_v<T, Color>) return InspectorFieldKind::Color;
-        return InspectorFieldKind::Default;
-    }
-
     namespace SerializeDetail
     {
         template<class T>
@@ -142,7 +129,8 @@ namespace Hestia
                 if (const auto* item = std::get_if<uint64_t>(&value.m_value))
                     return static_cast<T>(*item);
             }
-            else if constexpr (InspectorFieldKindOf<T>() != InspectorFieldKind::Default || IsVector<T>)
+            else if constexpr (IsVector<T> || std::is_same_v<T, Vector2> || std::is_same_v<T, Vector3> ||
+                std::is_same_v<T, Vector4> || std::is_same_v<T, Quaternion> || std::is_same_v<T, Color>)
             {
                 const auto* items = std::get_if<SerializedValue::Array>(&value.m_value);
                 if (!items)
@@ -186,21 +174,7 @@ namespace Hestia
         }
     }
 
-    /// @brief 保存フィールドを Inspector でどう扱うかを指定する
-    enum class InspectorFieldMode { ReadOnly, Editable, HideInspector };
-
-    /// @brief 保存用の操作とは別に Inspector から使う Getter と Setter
-    template<class Value>
-    struct InspectorAccess
-    {
-        Value (*get)(EntityHandle) = nullptr;
-        bool (*set)(EntityHandle, const Value&) = nullptr;
-    };
-
-    template<class Value>
-    InspectorAccess(Value (*)(EntityHandle), bool (*)(EntityHandle, const Value&)) -> InspectorAccess<Value>;
-
-    /// @brief 保存フィールドのキー・値型・読み書き操作と Inspector 設定
+    /// @brief 保存フィールドのキーと保存・復元の操作
     /// @note 呼び出し中だけ、同じ生存Entityの登録済みComponentとHandleを借用する
     struct SerializeFieldDescriptor
     {
@@ -208,26 +182,9 @@ namespace Hestia
         using Writer = std::function<bool(void*, EntityHandle, const SerializedValue&)>;
 
         std::string_view name;
-        std::type_index valueType;
         Reader read;
         bool (*accepts)(const SerializedValue&);
         Writer write;
-        InspectorFieldMode inspectorMode = InspectorFieldMode::ReadOnly;
-        Reader inspectorRead{};
-        Writer inspectorWrite{};
-        AssetType assetType = AssetType::None;
-
-        /// @brief Inspector の専用 Getter があれば、表示する値をそこから取得する
-        SerializedValue ReadForInspector(const void* component, EntityHandle entity) const
-        {
-            return (inspectorRead ? inspectorRead : read)(component, entity);
-        }
-
-        /// @brief Inspector の専用 Setter があれば、入力値をそこへ渡す
-        bool WriteForInspector(void* component, EntityHandle entity, const SerializedValue& value) const
-        {
-            return (inspectorWrite ? inspectorWrite : write)(component, entity, value);
-        }
     };
 
     /// @brief SerializeFieldDescriptorを1個作るラムダをフィールドごとに保持する
@@ -240,13 +197,12 @@ namespace Hestia
 
         /// @brief メンバポインタから読み書き操作を作る
         template<class Component, class Value>
-        constexpr auto operator()(std::string_view name, Value Component::* member,
-            InspectorFieldMode mode = InspectorFieldMode::ReadOnly) const
+        constexpr auto operator()(std::string_view name, Value Component::* member) const
         {
-            return Append([name, member, mode]
+            return Append([name, member]
             {
                 return SerializeFieldDescriptor{
-                    name, typeid(Value),
+                    name,
                     [member](const void* component, EntityHandle)
                     {
                         return SerializeDetail::ToSerializedValue(static_cast<const Component*>(component)->*member);
@@ -260,8 +216,7 @@ namespace Hestia
 
                         static_cast<Component*>(component)->*member = std::move(*typed);
                         return true;
-                    },
-                    mode
+                    }
                 };
             });
         }
@@ -269,63 +224,16 @@ namespace Hestia
         /// @brief EntityHandleを取る既存のGetterとSetterを読み書きに使う
         template<class Value>
         constexpr auto operator()(std::string_view name, Value (*get)(EntityHandle),
-            bool (*set)(EntityHandle, const Value&), InspectorFieldMode mode = InspectorFieldMode::ReadOnly,
-            InspectorAccess<Value> inspector = {}, AssetType assetType = AssetType::None) const
-        {
-            return Append([name, get, set, mode, inspector, assetType]
-            {
-                // 保存と Inspector で同じ値変換を行い、アクセス先だけを切り替える
-                auto field = SerializeFieldDescriptor{
-                    name, typeid(Value), MakeReader(get),
-                    [](const SerializedValue& value) { return SerializeDetail::FromSerializedValue<Value>(value).has_value(); },
-                    MakeWriter(set), mode, {}, {}, assetType
-                };
-                if (inspector.get != nullptr && inspector.set != nullptr)
-                {
-                    field.inspectorRead = MakeReader(inspector.get);
-                    field.inspectorWrite = MakeWriter(inspector.set);
-                }
-                return field;
-            });
-        }
-
-        /// @brief 型付きAsset HandleをGUIDで保存し、InspectorへAsset種別を渡す
-        template<class Component, class Asset, class Value>
-        constexpr auto operator()(std::string_view name, AssetHandle<Asset> Component::*, Value (*get)(EntityHandle),
-            bool (*set)(EntityHandle, const Value&)) const
-        {
-            return (*this)(name, get, set, InspectorFieldMode::Editable, {}, AssetTypeOf<Asset>());
-        }
-
-        /// @brief 型付き参照のメンバーから期待型を得て、保存・編集には GUID アクセスを使う。
-        template<class Component, class Member, class Value>
-        constexpr auto operator()(std::string_view name, Member Component::*, Value (*get)(EntityHandle),
             bool (*set)(EntityHandle, const Value&)) const
         {
             return Append([name, get, set]
             {
-                constexpr auto assetType = []
-                {
-                    if constexpr (SerializeDetail::IsVector<Member>)
-                        return AssetTypeOf<std::remove_pointer_t<typename Member::value_type>>();
-                    else
-                        return AssetTypeOf<std::remove_pointer_t<Member>>();
-                }();
-                static_assert(assetType != AssetType::None);
                 return SerializeFieldDescriptor{
-                    name, typeid(Value), MakeReader(get),
+                    name, MakeReader(get),
                     [](const SerializedValue& value) { return SerializeDetail::FromSerializedValue<Value>(value).has_value(); },
-                    MakeWriter(set), InspectorFieldMode::Editable, {}, {}, assetType
+                    MakeWriter(set)
                 };
             });
-        }
-
-        /// @brief Inspector 専用の読み書きでフィールドの編集を許可する
-        template<class Value>
-        constexpr auto operator()(std::string_view name, Value (*get)(EntityHandle),
-            bool (*set)(EntityHandle, const Value&), InspectorAccess<Value> inspector) const
-        {
-            return (*this)(name, get, set, InspectorFieldMode::Editable, inspector);
         }
 
     private:

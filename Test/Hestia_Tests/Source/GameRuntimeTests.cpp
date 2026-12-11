@@ -24,6 +24,7 @@
 #include "Engine/Include/Editor/Command/EntityHierarchyCommands.h"
 #include "Engine/Include/Editor/Command/AssetBrowserCommands.h"
 #include "Engine/Include/Editor/Command/EntityEditCommands.h"
+#include "Engine/Include/Editor/Command/SetComponentPropertyCmd.h"
 #include "Engine/Include/API/SceneAPI.h"
 #include "Engine/Include/Asset/AssetMetadata.h"
 #include "Engine/Include/Asset/AssetSystem.h"
@@ -707,11 +708,8 @@ namespace
         const auto child = World::CreateEntity();
         ASSERT_TRUE(TransformAPIImpl::SetParent(child, parent, ParentMode::KeepLocal));
         ECSSystem::GetComponent<Name>(child)->m_value = "Before";
-        const auto nameType = *ECSSystem::GetRegistry()->GetId<Name>();
-
         EditorCommandHistory history;
-        history.EnqueueSceneEdit(std::make_unique<SetComponentFieldCmd>(child, nameType, 0,
-            SerializedValue{ std::string("After") }));
+        history.EnqueueSceneEdit(MakeComponentPropertyEdit<&Name::m_value>(child, "After"), "Rename Entity");
         history.EnqueueSceneEdit(std::make_unique<DeleteEntitiesCmd>(std::vector{ child }, history,
             *m_runtimeAPI, m_runtime));
         history.ApplyPending();

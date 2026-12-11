@@ -550,6 +550,9 @@
     <ClInclude Include="Include\Editor\Command\EntityEditCommands.h">
       <Filter>_Include\Editor\Command</Filter>
     </ClInclude>
+    <ClInclude Include="Include\Editor\Command\SetComponentPropertyCmd.h">
+      <Filter>_Include\Editor\Command</Filter>
+    </ClInclude>
     <ClInclude Include="Include\Editor\Command\EntityHierarchyCommands.h">
       <Filter>_Include\Editor\Command</Filter>
     </ClInclude>
@@ -589,6 +592,18 @@
     <ClInclude Include="Include\Editor\ImGuiUtil.h">
       <Filter>_Include\Editor</Filter>
     </ClInclude>
+    <ClInclude Include="Include\Editor\InspectorBuilder.h">
+      <Filter>_Include\Editor</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\Editor\InspectorLayout.h">
+      <Filter>_Include\Editor</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\Editor\InspectorProperty.h">
+      <Filter>_Include\Editor</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\Editor\InspectorUI.h">
+      <Filter>_Include\Editor</Filter>
+    </ClInclude>
     <ClInclude Include="Include\Editor\Panel\AssetBrowser.h">
       <Filter>_Include\Editor\Panel</Filter>
     </ClInclude>
@@ -620,6 +635,15 @@
       <Filter>_Include\Editor\Panel</Filter>
     </ClInclude>
     <ClCompile Include="Source\Editor\ImGuiUtil.cpp">
+      <Filter>_Source\Editor</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Editor\InspectorBuilder.cpp">
+      <Filter>_Source\Editor</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Editor\InspectorLayout.cpp">
+      <Filter>_Source\Editor</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Editor\InspectorUI.cpp">
       <Filter>_Source\Editor</Filter>
     </ClCompile>
     <ClCompile Include="Source\Editor\Panel\AssetBrowser.cpp">

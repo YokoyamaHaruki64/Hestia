@@ -13,7 +13,8 @@
 #include "pch.h"
 #include "Editor/Command/EntityEditCommands.h"
 
-#include <cmath>
+#include <algorithm>
+#include <functional>
 #include <utility>
 
 #include "ECS/ECSSystem.h"
@@ -24,137 +25,6 @@
 
 namespace Hestia
 {
-    namespace
-    {
-        bool EqualFieldValue(const SerializeFieldDescriptor& field,
-            const SerializedValue& lhs, const SerializedValue& rhs)
-        {
-            if (lhs == rhs)
-                return true;
-            if (field.valueType != typeid(Quaternion))
-                return false;
-
-            // 保存表現には回転の符号違いと、Setter の正規化による丸めが現れる
-            const auto a = SerializeDetail::FromSerializedValue<Quaternion>(lhs);
-            const auto b = SerializeDetail::FromSerializedValue<Quaternion>(rhs);
-            if (!a || !b)
-                return false;
-
-            const float dot = a->x * b->x + a->y * b->y + a->z * b->z + a->w * b->w;
-            const float sign = dot < 0.0f ? -1.0f : 1.0f;
-            constexpr float tolerance = 1.0e-6f;
-            return std::abs(a->x - sign * b->x) <= tolerance &&
-                std::abs(a->y - sign * b->y) <= tolerance &&
-                std::abs(a->z - sign * b->z) <= tolerance &&
-                std::abs(a->w - sign * b->w) <= tolerance;
-        }
-    }
-
-    SetComponentFieldCmd::SetComponentFieldCmd(EntityHandle entity, ComponentTypeId componentType,
-        std::size_t fieldIndex, SerializedValue value)
-        : m_entity(entity), m_componentType(componentType), m_fieldIndex(fieldIndex), m_after(std::move(value))
-    {
-    }
-
-    EditorCommandResult SetComponentFieldCmd::Execute()
-    {
-        return ApplyValue(m_after, nullptr, FieldChange::FirstEdit);
-    }
-
-    EditorCommandResult SetComponentFieldCmd::Undo()
-    {
-        if (!m_before)
-            return EditorCommandResult::Rejected;
-        return ApplyValue(*m_before, &m_after, FieldChange::Undo);
-    }
-
-    EditorCommandResult SetComponentFieldCmd::Redo()
-    {
-        if (!m_before)
-            return EditorCommandResult::Rejected;
-        return ApplyValue(m_after, &*m_before, FieldChange::Redo);
-    }
-
-    bool SetComponentFieldCmd::ResolveEntities(const EditorCommandHistory& history)
-    {
-        return history.ResolveEntity(m_entity);
-    }
-
-    EditorCommandResult SetComponentFieldCmd::Continue(const SetComponentFieldCmd& next)
-    {
-        // 一つの履歴で更新できるのは同じ Entity の同じフィールド
-        if (!m_before || m_entity != next.m_entity || m_componentType != next.m_componentType ||
-            m_fieldIndex != next.m_fieldIndex)
-            return EditorCommandResult::Rejected;
-        return ApplyValue(next.m_after, &m_after, FieldChange::ContinueEdit);
-    }
-
-    bool SetComponentFieldCmd::HasChange() const
-    {
-        return m_before && *m_before != m_after;
-    }
-
-    EditorCommandResult SetComponentFieldCmd::ApplyValue(const SerializedValue& value,
-        const SerializedValue* expected, FieldChange change)
-    {
-        // Archetype 移行に備え、Handle から現在の列と行を解決する
-        const auto* slot = ECSSystem::GetLiveEntitySlot(m_entity);
-        if (slot == nullptr)
-            return EditorCommandResult::Expired;
-        const auto column = slot->m_archetype->FindColumn(m_componentType);
-        const auto& components = slot->m_archetype->GetLayout().m_components;
-        if (column >= components.size())
-            return EditorCommandResult::Expired;
-
-        const auto& component = *components[column].m_info;
-        if (m_fieldIndex >= component.serializeFields.size())
-            return EditorCommandResult::Rejected;
-        const auto& field = component.serializeFields[m_fieldIndex];
-        if (field.inspectorMode != InspectorFieldMode::Editable)
-            return EditorCommandResult::Rejected;
-
-        // 同じ値をゲーム側が変更した後は、過去の編集値で上書きしない
-        auto* data = slot->m_chunk->GetElement(column, slot->m_row);
-        auto current = field.read(data, m_entity);
-        if (expected != nullptr && !EqualFieldValue(field, current, *expected))
-            return EditorCommandResult::Expired;
-
-        // 入力値は Inspector の座標系、履歴の値は保存フィールドの座標系で扱う
-        const bool fromInspector = change == FieldChange::FirstEdit || change == FieldChange::ContinueEdit;
-        if (fromInspector && field.inspectorRead)
-        {
-            if (EqualFieldValue(field, field.ReadForInspector(data, m_entity), value))
-                return EditorCommandResult::NoChange;
-        }
-        else if (EqualFieldValue(field, current, value))
-            return EditorCommandResult::NoChange;
-
-        const bool applied = fromInspector ? field.WriteForInspector(data, m_entity, value) :
-            field.write(data, m_entity, value);
-        if (!applied)
-            return EditorCommandResult::Rejected;
-
-        // Setter が構成を変えた場合も、適用結果は現在の行から読み取る
-        slot = ECSSystem::GetLiveEntitySlot(m_entity);
-        if (slot == nullptr)
-            return EditorCommandResult::Expired;
-        const auto currentColumn = slot->m_archetype->FindColumn(m_componentType);
-        if (currentColumn >= slot->m_archetype->GetLayout().m_components.size())
-            return EditorCommandResult::Expired;
-        auto actual = field.read(slot->m_chunk->GetElement(currentColumn, slot->m_row), m_entity);
-        if (EqualFieldValue(field, current, actual))
-            return EditorCommandResult::NoChange;
-
-        // Undo 後の値も Setter が決めるため、次の Redo に実値を使う
-        if (change == FieldChange::FirstEdit)
-            m_before = std::move(current);
-        if (change == FieldChange::Undo)
-            m_before = std::move(actual);
-        else
-            m_after = std::move(actual);
-        return EditorCommandResult::Applied;
-    }
-
     SetScriptFieldCmd::SetScriptFieldCmd(const GameRuntimeAPI& api, void* runtime, EntityHandle entity,
         AssetGuid script, std::string name, SerializedValue value)
         : m_api(api), m_runtime(runtime), m_entity(entity), m_script(script), m_name(std::move(name)),
@@ -318,6 +188,51 @@ namespace Hestia
         return history.ResolveEntity(m_entity);
     }
 
+    RemoveProcessCmd::RemoveProcessCmd(EntityHandle entity, ProcessHandle process)
+        : m_entity(entity), m_process(process)
+    {
+    }
+
+    EditorCommandResult RemoveProcessCmd::Execute()
+    {
+        return Remove(false);
+    }
+
+    EditorCommandResult RemoveProcessCmd::Undo()
+    {
+        return ECSSystem::RestoreEditorComponents(m_entity, m_removed) ?
+            EditorCommandResult::Applied : EditorCommandResult::Expired;
+    }
+
+    EditorCommandResult RemoveProcessCmd::Redo()
+    {
+        return Remove(true);
+    }
+
+    bool RemoveProcessCmd::ResolveEntities(const EditorCommandHistory& history)
+    {
+        return history.ResolveEntity(m_entity);
+    }
+
+    EditorCommandResult RemoveProcessCmd::Remove(bool redo)
+    {
+        // 描画後に共有関係が変わっていても、他の Process が使う Component は取り除かない
+        const auto plan = ECSSystem::GetEditorProcessRemoval(m_entity, m_process);
+        if (plan.m_status == EditorProcessRemoval::Status::Unavailable)
+            return EditorCommandResult::Expired;
+        if (plan.m_status != EditorProcessRemoval::Status::Available)
+            return redo ? EditorCommandResult::Expired : EditorCommandResult::Rejected;
+        if (redo && !std::ranges::equal(plan.m_types, m_removed, {}, std::identity{}, &ComponentSnapshot::m_type))
+            return EditorCommandResult::Expired;
+
+        // Component のコピーを揃えてから削除し、成功時だけ次の Undo 用に保存する
+        auto snapshots = ECSSystem::CaptureEditorComponents(m_entity, plan.m_types);
+        if (!snapshots || !ECSSystem::RemoveEditorComponents(m_entity, plan.m_types))
+            return EditorCommandResult::Rejected;
+        m_removed = std::move(*snapshots);
+        return EditorCommandResult::Applied;
+    }
+
     AddScriptCmd::AddScriptCmd(const GameRuntimeAPI& api, void* runtime, EntityHandle entity, AssetGuid script)
         : m_api(api), m_runtime(runtime), m_entity(entity), m_script(script)
     {
@@ -345,6 +260,86 @@ namespace Hestia
     }
 
     bool AddScriptCmd::ResolveEntities(const EditorCommandHistory& history)
+    {
+        return history.ResolveEntity(m_entity);
+    }
+
+    RemoveScriptCmd::RemoveScriptCmd(const GameRuntimeAPI& api, void* runtime, EntityHandle entity, AssetGuid script)
+        : m_api(api), m_runtime(runtime), m_entity(entity), m_script(script)
+    {
+    }
+
+    EditorCommandResult RemoveScriptCmd::Execute()
+    {
+        if (!ECSSystem::GetLiveEntitySlot(m_entity))
+            return EditorCommandResult::Expired;
+
+        // 非表示のフィールドも含めて値をコピーし、visitor の借用期間外へ持ち出す
+        struct Capture
+        {
+            AssetGuid m_guid;
+            std::optional<SerializedScript> m_result;
+        } capture{ m_script, std::nullopt };
+        const auto collect = [](void* context, EntityHandle, AssetGuid guid, std::string_view,
+            const ScriptFieldValue* fields, std::size_t count)
+        {
+            auto& state = *static_cast<Capture*>(context);
+            if (guid != state.m_guid)
+                return;
+
+            auto& saved = state.m_result.emplace(guid);
+            for (std::size_t index = 0; index < count; ++index)
+                saved.m_fields.emplace(fields[index].m_name, fields[index].m_value);
+        };
+        if (!m_api.QueryAttachedScripts(m_runtime, &m_entity, 1, ScriptQueryMode::All, &capture, collect))
+            return EditorCommandResult::Rejected;
+        if (!capture.m_result || !m_api.DetachSceneScript(m_runtime, m_entity, m_script))
+            return EditorCommandResult::Expired;
+
+        m_removed = std::move(capture.m_result);
+        return EditorCommandResult::Applied;
+    }
+
+    EditorCommandResult RemoveScriptCmd::Undo()
+    {
+        if (!m_removed || !ECSSystem::GetLiveEntitySlot(m_entity))
+            return EditorCommandResult::Expired;
+        if (m_api.AttachSceneScript(m_runtime, m_entity, m_script) != SceneScriptResult::Attached)
+            return EditorCommandResult::Rejected;
+
+        // 追加待ちの Script へ書き込み、復元できない場合は追加予約を取り消す
+        for (const auto& [name, value] : m_removed->m_fields)
+        {
+            if (!m_api.WriteScriptField(m_runtime, m_entity, m_script, name, value))
+            {
+                m_api.DetachSceneScript(m_runtime, m_entity, m_script);
+                return EditorCommandResult::Rejected;
+            }
+        }
+        return EditorCommandResult::Applied;
+    }
+
+    EditorCommandResult RemoveScriptCmd::Redo()
+    {
+        if (!m_removed || !ECSSystem::GetLiveEntitySlot(m_entity))
+            return EditorCommandResult::Expired;
+
+        // 同じフレームの Undo で追加待ちになった Script も名前で照会する
+        const auto collect = [](void* context, const ScriptFieldValue& field)
+        {
+            *static_cast<SerializedValue*>(context) = field.m_value;
+        };
+        for (const auto& [name, value] : m_removed->m_fields)
+        {
+            SerializedValue current;
+            if (!m_api.ReadScriptField(m_runtime, m_entity, m_script, name, &current, collect) || current != value)
+                return EditorCommandResult::Expired;
+        }
+        return m_api.DetachSceneScript(m_runtime, m_entity, m_script) ?
+            EditorCommandResult::Applied : EditorCommandResult::Expired;
+    }
+
+    bool RemoveScriptCmd::ResolveEntities(const EditorCommandHistory& history)
     {
         return history.ResolveEntity(m_entity);
     }

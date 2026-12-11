@@ -228,11 +228,14 @@ namespace Hestia
             bool add);
 
         bool IsPermanentComponent(ComponentTypeId type) const;
+        std::vector<ComponentTypeId> GetRemovableProcessComponents(const Archetype& archetype,
+            const ECSProcess& process) const;
 
 #if HESTIA_EDITOR || HESTIA_TEST
         bool RemoveEditorComponents(EntityHandle entity, std::span<const ComponentTypeId> types);
+        bool RestoreEditorComponents(EntityHandle entity, std::span<const ComponentSnapshot> snapshots);
 #endif
-        bool MoveEntity(EntitySlot& slot, Archetype& destination);
+        bool MoveEntity(EntitySlot& slot, Archetype& destination, std::span<const ComponentSnapshot> snapshots = {});
         void RemoveRow(Archetype& archetype, Chunk& chunk, size_t row) noexcept;
         void FlushChanges();
         void FlushDestroy();

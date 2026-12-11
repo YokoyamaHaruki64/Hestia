@@ -25,6 +25,12 @@ Process は phase と関数を初期化時に登録する。関数は `count`、
 
 Process 実行中は生成と Component 構成変更を予約し、その Process が全 Chunk の走査を終えてから反映する。Archetype を移すときは新規 Component を先に構築し、成功したら既存値を移して Slot を切り替える。失敗時は元の行と Slot を維持する。
 
+### Inspector の Process 一覧
+
+Editor 構成では、一致する `ProcessHandle` の一覧を Archetype ごとに持つ。Process 登録時と Archetype 作成時に、実行用の列対応を作る既存の照合結果から一覧も更新する。構成が変わった Entity は、移動先の Archetype の一覧を使う。
+
+Editor は選択 Entity の生存を確認し、現在の Archetype の一覧を読み取り専用で借用する。一覧が表すのは Component 構成に一致する Process で、非 Active の Entity でも取得できる。表示対象と表示順は Editor の登録から決める。 [Process 単位の Inspector](Editor/Inspector.md#定義と登録)
+
 ## 破棄と Game との受け渡し
 
 生成待ちの Entity に対する破棄は生成を取り消す。生成済みの Entity では `ECSSystem` が Transform に子孫の列挙を依頼し、`ECSWorld` が渡された Handle をまとめて破棄予約する。`IsActive()` はすぐに `false` を返す。

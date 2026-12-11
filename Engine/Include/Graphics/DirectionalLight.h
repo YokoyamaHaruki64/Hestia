@@ -20,6 +20,10 @@ namespace Hestia
 {
     class Entity;
     struct TransformCache;
+#if HESTIA_EDITOR
+    class InspectorBuilder;
+    class InspectorLayout;
+#endif
 
     /// @brief World Rotation のローカル +Z へ光を当てる平行光
     struct DirectionalLight
@@ -28,8 +32,8 @@ namespace Hestia
         float m_intensity = 2.5f;
 
         SERIALIZE_FIELDS(
-            ("color", &DirectionalLight::m_color, InspectorFieldMode::Editable)
-            ("intensity", &DirectionalLight::m_intensity, InspectorFieldMode::Editable)
+            ("color", &DirectionalLight::m_color)
+            ("intensity", &DirectionalLight::m_intensity)
         )
     };
 
@@ -39,6 +43,11 @@ namespace Hestia
         /// @brief Transform 更新後の有効な平行光を Graphics へ提出する
         static void Run(std::size_t count, const Entity* entities,
             const TransformCache* transforms, const DirectionalLight* lights);
+
+#if HESTIA_EDITOR
+        /// @brief 光の色と強度を編集する Inspector を定義する
+        static InspectorLayout BuildInspector(InspectorBuilder builder);
+#endif
     };
 }
 

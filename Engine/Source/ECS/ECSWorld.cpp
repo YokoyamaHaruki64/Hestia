@@ -169,11 +169,20 @@ namespace Hestia
         ECSProcessInvoke key,
         std::unique_ptr<ECSProcess> process)
     {
-        // 登録完了までProcessをWorldのProcess一覧へ追加しない
+        // 登録完了まで Process の検索表と Archetype の一覧を更新しない
+#if HESTIA_EDITOR
+        std::vector<Archetype*> matches;
+#endif
         for (const auto& [signature, archetype] : m_archetypes)
         {
-            if (process->MatchesArchetype(*archetype))
-                process->RegisterArchetype(*archetype);
+            if (!process->MatchesArchetype(*archetype))
+                continue;
+
+            process->RegisterArchetype(*archetype);
+#if HESTIA_EDITOR
+            archetype->m_matchingProcesses.reserve(archetype->m_matchingProcesses.size() + 1);
+            matches.push_back(archetype.get());
+#endif
         }
 
         // Map登録後のProcess追加で再確保しないよう、両コンテナを先に準備する
@@ -187,6 +196,11 @@ namespace Hestia
         }
 
         m_processes.push_back(std::move(process));
+#if HESTIA_EDITOR
+        // Process の登録が成功してから、同じ照合結果を Archetype からも引けるようにする
+        for (auto* archetype : matches)
+            archetype->m_matchingProcesses.push_back({ index });
+#endif
         return true;
     }
 
@@ -749,13 +763,19 @@ namespace Hestia
 
         Archetype* result = archetype.get();
 
-        // Processに新しいArchetypeを登録する
+        // 実行用の列対応と Inspector 用の一覧に、同じ照合結果を使う
         try
         {
-            for (const auto& process : m_processes)
+            for (std::size_t index = 0; index < m_processes.size(); ++index)
             {
-                if (process->MatchesArchetype(*result))
-                    process->RegisterArchetype(*result);
+                auto& process = *m_processes[index];
+                if (!process.MatchesArchetype(*result))
+                    continue;
+
+                process.RegisterArchetype(*result);
+#if HESTIA_EDITOR
+                result->m_matchingProcesses.push_back({ index });
+#endif
             }
 
             // 構築済みArchetypeをMapに登録する。例外が発生した場合はProcess登録を巻き戻す
@@ -855,36 +875,9 @@ namespace Hestia
         }
         else
         {
-            // 現在のArchetypeに一致する他Processの要求Componentを集める
-            std::unordered_set<ComponentTypeId> protectedTypes;
-            for (const auto& other : m_processes)
-            {
-                if (other.get() == &process || !other->MatchesArchetype(*slot.m_archetype))
-                    continue;
-
-                for( const ECSProcessComponent& component : other->GetComponents())
-                {
-                    const ComponentTypeId type = component.m_type;
-                    if (IsPermanentComponent(type))
-                        continue;
-
-                    protectedTypes.insert(type);
-                }            
-            }
-
             // 保護されないComponentは移行先から削除する
-            for (const auto& component : requirements)
-            {
-                const ComponentTypeId type = component.m_type;
-                if (IsPermanentComponent(type))
-                    continue;
-
-                if (protectedTypes.contains(type))
-                    continue;
-
-                destination.m_types.erase(std::remove(destination.m_types.begin(),
-                    destination.m_types.end(), type), destination.m_types.end());
-            }
+            for (const auto type : GetRemovableProcessComponents(*slot.m_archetype, process))
+                std::erase(destination.m_types, type);
         }
 
         std::sort(destination.m_types.begin(), destination.m_types.end());
@@ -907,6 +900,32 @@ namespace Hestia
         return std::ranges::binary_search(m_requiredTypes, type) ||
             (m_spatialTypes && (type == m_spatialTypes->m_transform ||
                 type == m_spatialTypes->m_uiTransform || type == m_spatialTypes->m_cache));
+    }
+
+    std::vector<ComponentTypeId> ECSWorld::GetRemovableProcessComponents(const Archetype& archetype,
+        const ECSProcess& process) const
+    {
+        // 現在一致している他の Process の要求を集める
+        std::unordered_set<ComponentTypeId> shared;
+        for (const auto& other : m_processes)
+        {
+            if (other.get() == &process || !other->MatchesArchetype(archetype))
+                continue;
+
+            for (const auto& component : other->GetComponents())
+                shared.insert(component.m_type);
+        }
+
+        // 現在の構成にある Component のうち、必須でも共有でもない要求だけを返す
+        const auto& types = archetype.GetSignature().m_types;
+        std::vector<ComponentTypeId> removable;
+        for (const auto& component : process.GetComponents())
+        {
+            const auto type = component.m_type;
+            if (!IsPermanentComponent(type) && !shared.contains(type) && std::ranges::binary_search(types, type))
+                removable.push_back(type);
+        }
+        return removable;
     }
 
 #if HESTIA_EDITOR || HESTIA_TEST
@@ -932,9 +951,32 @@ namespace Hestia
         auto* destination = GetOrCreateArchetype(std::move(signature));
         return destination && MoveEntity(*slot, *destination);
     }
+
+    bool ECSWorld::RestoreEditorComponents(EntityHandle entity, std::span<const ComponentSnapshot> snapshots)
+    {
+        if (!m_isInitialized || m_isRunningProcess || m_isApplyingChanges || m_isEndingFrame || snapshots.empty())
+            return false;
+        auto* slot = FindAliveSlot(entity);
+        if (!slot || slot->m_chunk->GetEntity(slot->m_row)->IsDestroy())
+            return false;
+
+        // 既存 Component を上書きせず、復元する全列を一度の移行で追加する
+        auto signature = slot->m_archetype->GetSignature();
+        for (const auto& snapshot : snapshots)
+        {
+            const auto found = std::ranges::lower_bound(signature.m_types, snapshot.m_type);
+            if (found != signature.m_types.end() && *found == snapshot.m_type)
+                return false;
+            signature.m_types.insert(found, snapshot.m_type);
+        }
+
+        ScopedFlag applyingChanges(m_isApplyingChanges);
+        auto* destination = GetOrCreateArchetype(std::move(signature));
+        return destination && MoveEntity(*slot, *destination, snapshots);
+    }
 #endif
 
-    bool ECSWorld::MoveEntity(EntitySlot& slot, Archetype& destination)
+    bool ECSWorld::MoveEntity(EntitySlot& slot, Archetype& destination, std::span<const ComponentSnapshot> snapshots)
     {
         // 移行元のArchetype、Chunk、rowを保持する
         Archetype* const sourceArchetype = slot.m_archetype;
@@ -958,11 +1000,17 @@ namespace Hestia
         {
             for (; processedColumns < destinationColumns.size(); ++processedColumns)
             {
-                const ComponentTypeId destType = destinationColumns[processedColumns].m_type;
+                const auto& column = destinationColumns[processedColumns];
+                if (sourceArchetype->FindColumn(column.m_type) < sourceColumns.size())
+                    continue;
 
-                // 移行元に存在しないComponentはデフォルト構築する
-                if (sourceArchetype->FindColumn(destType) >= sourceColumns.size())
+                // 履歴から復元する列を先にコピーし、成功するまで移行元は保持する
+                const auto snapshot = std::ranges::find(snapshots, column.m_type, &ComponentSnapshot::m_type);
+                if (snapshot == snapshots.end())
                     destinationChunk.ConstructDefault(processedColumns, destinationRow);
+                else
+                    column.m_info->copyConstruct(destinationChunk.GetElement(processedColumns, destinationRow),
+                        snapshot->m_value.get());
             }
         }
         catch (...)

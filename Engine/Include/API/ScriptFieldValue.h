@@ -9,8 +9,15 @@
 #define _SCRIPT_FIELD_VALUE_H_
 
 #include <string_view>
+#include <type_traits>
 
 #include "Engine/Include/Serialize/SerializedEntity.h"
+
+struct Vector2;
+struct Vector3;
+struct Vector4;
+struct Quaternion;
+struct Color;
 
 namespace Hestia
 {
@@ -19,6 +26,18 @@ namespace Hestia
     {
         Default = 0, Vector2 = 1, Vector3 = 2, Vector4 = 3, Quaternion = 4, Color = 5
     };
+
+    /// @brief Script の具象フィールド型から DLL 境界で使う表示種別を得る
+    template<class T>
+    constexpr InspectorFieldKind InspectorFieldKindOf()
+    {
+        if constexpr (std::is_same_v<T, Vector2>) return InspectorFieldKind::Vector2;
+        if constexpr (std::is_same_v<T, Vector3>) return InspectorFieldKind::Vector3;
+        if constexpr (std::is_same_v<T, Vector4>) return InspectorFieldKind::Vector4;
+        if constexpr (std::is_same_v<T, Quaternion>) return InspectorFieldKind::Quaternion;
+        if constexpr (std::is_same_v<T, Color>) return InspectorFieldKind::Color;
+        return InspectorFieldKind::Default;
+    }
 
     /// @brief 保存フィールドの Inspector への公開範囲。
     enum class InspectorMode : std::uint8_t { Editable = 0, ReadOnly = 1, Hide = 2 };

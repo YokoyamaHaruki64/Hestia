@@ -112,15 +112,15 @@ namespace Hestia
         return false; \
     }
 
-#define REGISTER_PROCESS(Func, Phase, Name) \
-    if (!RegisterProcess<Func>(Phase, Name)) { \
-        Logger::Error("ECS: Failed to Process Register: " #Func); \
+#define REGISTER_PROCESS(Type, Phase, Name) \
+    if (!RegisterProcess<Type>(Phase, Name)) { \
+        Logger::Error("ECS: Failed to Process Register: " #Type); \
         return false; \
     }
 
-#define REGISTER_GAME_PROCESS(API, Func, Phase, Name) \
-    if (!RegisterGameProcess<API, Func>(Phase, Name)) { \
-        Logger::Error("ECS: Failed to Game Process Register: " #Func); \
+#define REGISTER_GAME_PROCESS(API, Type, Phase, Name) \
+    if (!RegisterGameProcess<API, Type>(Phase, Name)) { \
+        Logger::Error("ECS: Failed to Game Process Register: " #Type); \
         return false; \
     }
 
@@ -139,16 +139,15 @@ namespace Hestia
         REGISTER_COMPONENT(UIImage, "Hestia::UIImage");
 
         // World 行列を確定し、視点を更新してから描画を収集する
-        REGISTER_GAME_PROCESS(TransformAPI, &TransformProcess::Run, PreRender, "Transform");
-        REGISTER_PROCESS(&CameraProcess::Run, PreRender, "Camera");
-        REGISTER_PROCESS(&DirectionalLightProcess::Run, PreRender, "Directional Light");
-        REGISTER_GAME_PROCESS(MeshRendererAPI, &MeshRendererProcess::Run, PreRender, "Mesh Renderer");
+        REGISTER_GAME_PROCESS(TransformAPI, TransformProcess, PreRender, "Transform");
+        REGISTER_PROCESS(CameraProcess, PreRender, "Camera");
+        REGISTER_PROCESS(DirectionalLightProcess, PreRender, "Directional Light");
+        REGISTER_GAME_PROCESS(MeshRendererAPI, MeshRendererProcess, PreRender, "Mesh Renderer");
 
-        // CanvasとUI行列を画像の提出前に確定する。座標系のProcessは生成入口で構成する
-        if (!m_world.RegisterProcess<&CanvasProcess::Run>(PreRender) ||
-            !m_world.RegisterProcess<&UITransformProcess::Run>(PreRender))
-            return false;
-        REGISTER_PROCESS(&UIImageProcess::Run, PreRender, "UI Image");
+        // Canvas と UI 行列を画像の提出前に確定する
+        REGISTER_PROCESS(CanvasProcess, PreRender, "Canvas");
+        REGISTER_PROCESS(UITransformProcess, PreRender, "UI Transform");
+        REGISTER_PROCESS(UIImageProcess, PreRender, "UI Image");
 
         // マクロ解除
 #undef REGISTER_COMPONENT
@@ -414,9 +413,68 @@ namespace Hestia
         return added;
     }
 
+    EditorProcessRemoval ECSSystem::GetEditorProcessRemoval(EntityHandle entity, ProcessHandle process)
+    {
+        using Status = EditorProcessRemoval::Status;
+        const auto* slot = GetLiveEntitySlot(entity);
+        if (!slot || process.m_index >= s_instance->m_world.m_processes.size())
+            return {};
+
+        // 対象 Process に一致する場合だけ、実行時と同じ規則で削除できる型を求める
+        const auto& world = s_instance->m_world;
+        const auto& registered = *world.m_processes[process.m_index];
+        if (!registered.MatchesArchetype(*slot->m_archetype))
+            return {};
+        auto types = world.GetRemovableProcessComponents(*slot->m_archetype, registered);
+        if (types.empty())
+            return { Status::RequiredOrShared, {} };
+
+        for (const auto type : types)
+        {
+            const auto column = slot->m_archetype->FindColumn(type);
+            if (!slot->m_archetype->GetLayout().m_components[column].m_info->capture)
+                return { Status::CannotCapture, {} };
+        }
+        return { Status::Available, std::move(types) };
+    }
+
+    std::optional<std::vector<ComponentSnapshot>> ECSSystem::CaptureEditorComponents(EntityHandle entity,
+        std::span<const ComponentTypeId> types)
+    {
+        const auto* slot = GetLiveEntitySlot(entity);
+        if (!slot)
+            return std::nullopt;
+
+        // 全列のコピーが揃ってから呼び出し元が削除できるようにする
+        try
+        {
+            std::vector<ComponentSnapshot> snapshots;
+            snapshots.reserve(types.size());
+            for (const auto type : types)
+            {
+                const auto column = slot->m_archetype->FindColumn(type);
+                const auto& columns = slot->m_archetype->GetLayout().m_components;
+                if (column >= columns.size() || !columns[column].m_info->capture)
+                    return std::nullopt;
+                snapshots.push_back({ type, columns[column].m_info->capture(slot->m_chunk->GetElement(column, slot->m_row)) });
+            }
+            return snapshots;
+        }
+        catch (...)
+        {
+            Logger::Error("Could not copy Component values for Editor history");
+            return std::nullopt;
+        }
+    }
+
     bool ECSSystem::RemoveEditorComponents(EntityHandle entity, std::span<const ComponentTypeId> types)
     {
         return s_instance && s_instance->m_world.RemoveEditorComponents(entity, types);
+    }
+
+    bool ECSSystem::RestoreEditorComponents(EntityHandle entity, std::span<const ComponentSnapshot> snapshots)
+    {
+        return s_instance && s_instance->m_world.RestoreEditorComponents(entity, snapshots);
     }
 #endif
 
