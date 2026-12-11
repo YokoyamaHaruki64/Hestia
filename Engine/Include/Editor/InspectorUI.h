@@ -176,8 +176,8 @@ namespace Hestia
         template<class T, DrawUIFn<T> DrawElement>
         InspectorEditState Vector(const char* name, std::vector<T>& value, void* ctx, InspectorItemFlags flags)
         {
-            BeginPropertyRow(name);
-            EndPropertyRow();
+            // 見出しは値欄を持たず、各要素が自身の入力行を描く
+            ImGui::TextUnformatted(name);
 
             // 型付きの編集値を要素ごとに渡し、変更のあった添字だけを書き戻す
             InspectorEditState state;
