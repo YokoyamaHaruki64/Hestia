@@ -132,6 +132,8 @@ namespace Hestia
         EditorState GetEditorState() const noexcept { return m_state; }
         /// @brief Engine が確定したモードとビルド状態を反映する。
         void SetStatus(EditorState state, bool building) noexcept;
+        /// @brief 起動時に確定した Game プロジェクトのビルド可否を反映する。
+        void SetCanBuildGame(bool canBuildGame) noexcept;
         /// @brief ツールバーに直近の処理結果を表示する。
         void SetActionMessage(std::string message);
 
@@ -197,6 +199,7 @@ namespace Hestia
         std::optional<EditorRequest> m_request;
         std::string m_actionMessage;
         bool m_building = false;
+        bool m_canBuildGame = false;
     };
 }
 

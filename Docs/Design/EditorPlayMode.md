@@ -30,7 +30,7 @@ Editor はメインウィンドウのクライアント領域上端に ImGui の
 | `Ⅱ` Pause | Play | `RequestAction(EditorState::Pause)` |
 | `Ⅱ` Resume | Pause | `RequestAction(EditorState::Play)` |
 | `▏▶` Step | Pause | `RequestAction(EditorAction::Step)` |
-| `Compile` | Edit | `RequestAction(EditorAction::Compile)` |
+| `Compile` | Edit かつ起動時に Game プロジェクトがある | `RequestAction(EditorAction::Compile)` |
 
 `▶` と `■` は同じ位置で切り替える。一時停止中は `Ⅱ` を押下状態で表示する。`Compile` は再生操作のグループと離して配置する。ビルド中は進行状態を表示し、ボタン入力を止める。GameWindow は自身の内容領域に 16:9 の映像を表示する。 [GameWindow の描画](Editor.md#gamewindow)
 
@@ -53,7 +53,7 @@ Engine はフレーム末尾に `TakeAction()` を呼ぶ。この関数は `std:
 
 | 遷移 | 処理 |
 | --- | --- |
-| `Edit` → `Play` | Editor の `Save`、ビルド、DLL の読み直しと Scene 復元を行う。完了時に `Play` を確定する |
+| `Edit` → `Play` | Editor の `Save`、開発環境でのビルド、DLL の読み直しと Scene 復元を行う。完了時に `Play` を確定する |
 | `Play` ↔ `Pause` | 現在の Play セッションを保持したまま、次のフレームから更新の有無を切り替える |
 | `Play`／`Pause` → `Edit` | Stop で Scene を復元し、成功時に `Edit` を確定する |
 
@@ -69,6 +69,8 @@ Engine はフレーム末尾に `TakeAction()` を呼ぶ。この関数は `std:
 4. Compile では保存した `.scene` を Edit として、Play では Play として復元する。
 
 ビルド対象は、Engine が保持するゲームリポジトリルートを使って `GameRepositoryRoot/Game/Game.vcxproj` と決める。Sandbox の Game プロジェクトもこの配置に揃える。ビルドは既存の MSBuild と GameCodeGenerator の経路を使う。 [SDK のビルド構成](SDK/Specification.md#sdk-参照とビルド) ・ [既存のビルド経路](GameRuntime/CppScript.md#ビルド時のデータフロー)
+
+Engine は起動時にビルド対象が通常ファイルとして存在するかを確認し、その結果を Editor に渡す。ファイルが存在しない配布環境では `Compile` を無効化し、Engine も Compile 要求を受け付けない。Play は通常と同じ保存を行い、ビルドの確認と `Game_raw.dll` の差し替えを省いて、同梱された `Game.dll` をアンロード・再ロードする。これにより DLL の static 状態を初期化してから保存済みの Scene を復元する。ロードや復元に失敗した場合はログとツールバーに失敗を表示し、Edit に留まる。
 
 ## Game.dll の差し替え
 

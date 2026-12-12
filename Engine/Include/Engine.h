@@ -70,9 +70,10 @@ namespace Hestia
 
 #if HESTIA_EDITOR
         bool ProcessEditorRequests();
-        bool StartGameBuild(EditorState target);
+        bool PrepareEditorSession(EditorState target);
         void PollGameBuild();
         void CompleteGameBuild(EditorState target);
+        void ReloadEditorGame(EditorState target, bool replaceDll);
         bool RestoreEditorScene(EditorState state);
 #endif
 
@@ -90,6 +91,7 @@ namespace Hestia
         EditorState m_gameBuildTarget = EditorState::Edit;
         AssetGuid m_editSceneGuid;
         std::filesystem::path m_editorExecutableDirectory;
+        bool m_canBuildGame = false;
 #endif
         GraphicsSystem m_graphics;
         AssetSystem m_assets;

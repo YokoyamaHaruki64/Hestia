@@ -236,6 +236,11 @@ namespace Hestia
         }
         m_editor.SetLayoutPath(m_gameProjectRoot / "ProjectSettings" / "EditorLayout.ini");
         m_editorExecutableDirectory = executableDirectory;
+
+        // 配布版では Game プロジェクトを同梱せず、配置済みの DLL で再生する
+        std::error_code projectError;
+        m_canBuildGame = std::filesystem::is_regular_file(m_gameProjectRoot / L"Game/Game.vcxproj", projectError);
+        m_editor.SetCanBuildGame(m_canBuildGame);
 #endif
 
         if (!m_assets.Initialize(&m_graphics, m_gameProjectRoot / "Assets", m_sdkRoot / "BuiltinAssets"))
@@ -351,7 +356,7 @@ namespace Hestia
             if (*target == state)
                 return false;
             if (state == EditorState::Edit)
-                return *target == EditorState::Play && StartGameBuild(EditorState::Play);
+                return *target == EditorState::Play && PrepareEditorSession(EditorState::Play);
             if (*target == EditorState::Edit)
             {
                 // Stop は同フレームにゲームが予約した切り替えより先に扱う
@@ -370,14 +375,14 @@ namespace Hestia
         }
 
         const auto action = std::get<EditorAction>(*request);
-        if (action == EditorAction::Compile && state == EditorState::Edit)
-            return StartGameBuild(EditorState::Edit);
+        if (action == EditorAction::Compile && state == EditorState::Edit && m_canBuildGame)
+            return PrepareEditorSession(EditorState::Edit);
         if (action == EditorAction::Step && state == EditorState::Pause)
             m_editorStep.Request();
         return false;
     }
 
-    bool Engine::StartGameBuild(EditorState target)
+    bool Engine::PrepareEditorSession(EditorState target)
     {
         // DLL の再接続に失敗したあとは、Script の実体がない World で元の保存を上書きしない
         AssetGuid savedGuid = m_editSceneGuid;
@@ -393,6 +398,14 @@ namespace Hestia
             else if (!m_editor.SaveScene())
                 return false;
             savedGuid = SceneSystem::GetLastSavedSceneGuid();
+        }
+
+        // 配布版は保存後に同梱 DLL を読み直し、ビルド成果物の確認を省く
+        if (!m_canBuildGame)
+        {
+            m_editSceneGuid = savedGuid;
+            ReloadEditorGame(target, false);
+            return true;
         }
 
         // 最新の DLL が揃っていれば、Play は MSBuild を起動せずシーンを復元する
@@ -472,6 +485,7 @@ namespace Hestia
 
     void Engine::CompleteGameBuild(EditorState target)
     {
+        // 比較に失敗した場合は、使用中の DLL をアンロードせずに Edit に留まる
         const auto raw = m_editorExecutableDirectory / L"Game_raw.dll";
         const auto active = m_editorExecutableDirectory / L"Game.dll";
         const auto changed = HasDllChanges(raw, active);
@@ -484,10 +498,17 @@ namespace Hestia
             return;
         }
 
+        ReloadEditorGame(target, *changed);
+    }
+
+    void Engine::ReloadEditorGame(EditorState target, bool replaceDll)
+    {
         // 差分なしでも実体と DLL の static を作り直す。書き換えはアンロード後だけ行う
         UnloadGame();
-        if (*changed)
+        if (replaceDll)
         {
+            const auto raw = m_editorExecutableDirectory / L"Game_raw.dll";
+            const auto active = m_editorExecutableDirectory / L"Game.dll";
             if (!CopyFileW(raw.c_str(), active.c_str(), FALSE))
             {
                 const auto code = GetLastError();
@@ -506,8 +527,11 @@ namespace Hestia
                     Logger::Warning("Could not update Game.pdb (Win32 " + std::to_string(code) + ")");
             }
         }
+
+        // 保存した Scene を再ロードできた時点でモードを確定する
         if (!LoadGame(m_editorExecutableDirectory) || !RestoreEditorScene(target))
         {
+            Logger::Error("Could not reload Game.dll and restore the saved editor scene");
             UnloadGame();
             m_editor.SetActionMessage("Game reload failed. See Engine log.");
             return;

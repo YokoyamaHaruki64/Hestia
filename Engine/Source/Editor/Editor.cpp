@@ -591,6 +591,11 @@ namespace Hestia
         m_actionMessage = std::move(message);
     }
 
+    void Editor::SetCanBuildGame(bool canBuildGame) noexcept
+    {
+        m_canBuildGame = canBuildGame;
+    }
+
     void Editor::DrawToolbar()
     {
         const auto& style = ImGui::GetStyle();
@@ -603,7 +608,7 @@ namespace Hestia
             // CompileとSettingsは左、再生ボタンは同じ幅で中央に並べる
             const bool editing = m_state == EditorState::Edit;
             const bool paused = m_state == EditorState::Pause;
-            ImGui::BeginDisabled(!editing || m_building);
+            ImGui::BeginDisabled(!editing || m_building || !m_canBuildGame);
             if (ImGui::Button("Compile"))
                 RequestAction(EditorAction::Compile);
             ImGui::EndDisabled();

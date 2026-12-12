@@ -11,10 +11,10 @@ entities:
       "Hestia::Tag":
         "value": ""
       "Hestia::CameraComponent":
-        "clearMode": 1
+        "clearMode": 0
         "fov": 4.583662414550781e+01
         "nearZ": 2.0000000298023224e-01
-        "farZ": 1e+03
+        "farZ": 2e+03
         "shadowDistance": 5e+01
         "cascadeCount": 1
         "cascadeSplits": [2.5e-01,2.5e-01,2.5e-01,2.5e-01]
