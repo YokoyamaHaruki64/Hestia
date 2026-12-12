@@ -42,4 +42,4 @@ System ごとに必要な初期化・終了処理を持つ。Game に公開す�
 4. 描画後、GameRuntime の EndFrame で破棄予約 Entity の Script を除き、保留 Script 変更を反映する。ECS が Entity 実体を破棄した後、SceneSystem は保存要求、切り替え要求の順に処理する。
 5. Engine は Script の終了処理、Facade の切断、GameRuntime 破棄、Game.dll アンロードを済ませてから各 System を終了する。Graphics が借りる CPU Asset は Graphics の終了後に解放する。Application は Engine.dll をアンロードし、Window を終了する。
 
-現行の挙動は [実装仕様書](Implementation/README.md)、未決事項は [OpenDecisions](OpenDecisions.md) を参照する。
+設計方針と判断基準は[DesignPrinciples](DesignPrinciples.md)、最低デバイス要件は[SystemRequirements](Design/SystemRequirements.md)、現行の挙動は[実装仕様書](Implementation/README.md)、未決事項は[OpenDecisions](OpenDecisions.md)を参照する。
