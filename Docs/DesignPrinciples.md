@@ -44,6 +44,7 @@
 - [未決事項](OpenDecisions.md)
 - [最低デバイス要件](Design/SystemRequirements.md)
 - [レンダースレッドの設計](Design/Graphics/RenderThread.md)
+- [Bindless移行の設計](Design/Graphics/Bindless.md)
 - [ECSの設計](Design/ECS.md)
 - [AssetSystemの設計](Design/AssetSystem.md)
 - [Editorの設計](Design/Editor.md)
