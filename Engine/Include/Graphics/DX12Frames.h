@@ -27,6 +27,7 @@ namespace Hestia
     class DX12Descriptors;
     class DX12Pipelines;
     class DX12Resources;
+    struct DXRenderTarget;
     class Editor;
     enum class PrimitiveTopologyType;
 
@@ -43,14 +44,16 @@ namespace Hestia
         /// @brief 現在のビューの LightConstants を ShadowCaster と Forward へ接続する
         void BindLight(D3D12_GPU_VIRTUAL_ADDRESS address);
         /// @brief ビュー専用の SRV 枠に Shadow Map を設定する。UINT32_MAX で影無効
-        void BindShadowMap(ID3D12Device* device, const DX12Descriptors& descriptors, DX12View view, UINT srvIndex);
+        void BindShadowMap(ID3D12Device* device, const DX12Descriptors& descriptors, std::size_t viewIndex, UINT srvIndex);
 
         /// @brief フレーム内で共有する System Texture テーブルを一度だけバインドする
         /// @return 成功: true / System Texture の Descriptor を取得できない場合: false
         bool BindSystemTexture(ID3D12Device* device, const DX12Resources& resources,
             const DX12Descriptors& descriptors, AssetHandle<Texture> handle);
         bool EndDraw(DX12Device& device, DX12Presentation& presentation, const DX12Descriptors& descriptors,
-            bool presentMain, Editor* editor = nullptr, const DX12ViewTextures& viewTextures = {});
+            bool presentMain, DXRenderTarget* presentTarget,
+            Editor* editor = nullptr, std::span<DXRenderTarget* const> drawnTargets = {},
+            D3D12_GPU_DESCRIPTOR_HANDLE gameSrv = {}, D3D12_GPU_DESCRIPTOR_HANDLE sceneSrv = {});
         D3D12_GPU_VIRTUAL_ADDRESS UploadDrawData(ID3D12Device* device, std::span<const std::byte> bytes);
         void Finalize();
 

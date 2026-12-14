@@ -176,12 +176,16 @@ void DX12Frames::BindLight(D3D12_GPU_VIRTUAL_ADDRESS address)
     GetCommandList()->SetGraphicsRootConstantBufferView(static_cast<UINT>(DX12RootParameterIndex::LightCBV), address);
 }
 
-void DX12Frames::BindShadowMap(ID3D12Device* device, const DX12Descriptors& descriptors, DX12View view, UINT srvIndex)
+void DX12Frames::BindShadowMap(ID3D12Device* device, const DX12Descriptors& descriptors,
+    std::size_t viewIndex, UINT srvIndex)
 {
+    if (viewIndex >= DX12_MAX_VIEW_SHADOW_SRV_COUNT)
+        return;
+
     // 同じフレーム内で他のビューが記録済みの Descriptor を上書きしない
     auto& frame = Current();
     const UINT slot = DX12_SYSTEM_TEXTURE_COUNT + DX12_MAX_MATERIAL_COUNT * MAX_MATERIAL_TEXTURE +
-        DX12_MAX_UI_TEXTURE_COUNT + static_cast<UINT>(view);
+        DX12_MAX_UI_TEXTURE_COUNT + static_cast<UINT>(viewIndex);
     const auto offset = static_cast<SIZE_T>(descriptors.GetSRVIncrementSize()) * slot;
     auto destination = frame.srvVisibleHeap->GetCPUDescriptorHandleForHeapStart();
     destination.ptr += offset;
@@ -262,8 +266,9 @@ bool DX12Frames::BindSystemTexture(ID3D12Device* device, const DX12Resources& re
 }
 
 bool DX12Frames::EndDraw(DX12Device& device, DX12Presentation& presentation,
-    [[maybe_unused]] const DX12Descriptors& descriptors, bool presentMain,
-    [[maybe_unused]] Editor* editor, [[maybe_unused]] const DX12ViewTextures& viewTextures)
+    [[maybe_unused]] const DX12Descriptors& descriptors, bool presentMain, DXRenderTarget* presentTarget,
+    [[maybe_unused]] Editor* editor, [[maybe_unused]] std::span<DXRenderTarget* const> drawnTargets,
+    [[maybe_unused]] D3D12_GPU_DESCRIPTOR_HANDLE gameSrv, [[maybe_unused]] D3D12_GPU_DESCRIPTOR_HANDLE sceneSrv)
 {
     ID3D12GraphicsCommandList* commandList = m_FrameContexts[m_frameIndex].commandList.Get();
 
@@ -272,15 +277,15 @@ bool DX12Frames::EndDraw(DX12Device& device, DX12Presentation& presentation,
     if (editor)
     {
         HESTIA_PROFILE_SCOPE(Profiler::Section::EditorUI);
-        presentation.BeginEditorDraw(commandList, descriptors, viewTextures, presentMain);
-        editor->Render(presentMain ? commandList : nullptr, viewTextures[static_cast<std::size_t>(DX12View::Game)],
-            viewTextures[static_cast<std::size_t>(DX12View::Scene)]);
+        presentation.BeginEditorDraw(commandList, descriptors, drawnTargets, presentMain);
+        editor->Render(presentMain ? commandList : nullptr, gameSrv, sceneSrv);
         if (presentMain)
             presentation.EndEditorDraw(commandList);
     }
     else
 #endif
-        presentation.RecordBackBufferCopy(commandList);
+    if (presentMain && presentTarget)
+        presentation.RecordBackBufferCopy(commandList, *presentTarget);
 
     // 失敗したコマンドリストを送らず、次フレームの記録も停止する
     if (!CheckDX12Result(commandList->Close(), L"Failed to close frame command list."))

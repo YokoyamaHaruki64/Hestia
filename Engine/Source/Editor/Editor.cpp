@@ -133,8 +133,8 @@ namespace Hestia
         }
         m_srvStride = device->GetDescriptorHandleIncrementSize(heapDesc.Type);
         // ヒープの先頭は Game と Scene の各 SRV に予約する
-        m_srvUsed[static_cast<std::size_t>(DX12View::Game)] = true;
-        m_srvUsed[static_cast<std::size_t>(DX12View::Scene)] = true;
+        m_srvUsed[0] = true;
+        m_srvUsed[1] = true;
 
         // メインの HWND に Win32 バックエンドを結び、外部ウィンドウの管理も委ねる
         IMGUI_CHECKVERSION();
@@ -491,7 +491,7 @@ namespace Hestia
         return { result != 0, result };
     }
 
-    D3D12_GPU_DESCRIPTOR_HANDLE Editor::SetViewTexture(ID3D12Device* device, DX12View kind, ID3D12Resource* color)
+    D3D12_GPU_DESCRIPTOR_HANDLE Editor::SetViewTexture(ID3D12Device* device, std::size_t slot, ID3D12Resource* color)
     {
         // 描画済み Color は ImGui 上で不透明な映像として表示する
         D3D12_SHADER_RESOURCE_VIEW_DESC view{};
@@ -503,7 +503,7 @@ namespace Hestia
             D3D12_SHADER_COMPONENT_MAPPING_FROM_MEMORY_COMPONENT_2,
             D3D12_SHADER_COMPONENT_MAPPING_FORCE_VALUE_1);
         view.Texture2D.MipLevels = 1;
-        const auto offset = static_cast<SIZE_T>(kind) * m_srvStride;
+        const auto offset = static_cast<SIZE_T>(slot) * m_srvStride;
         auto cpu = m_srvHeap->GetCPUDescriptorHandleForHeapStart();
         auto gpu = m_srvHeap->GetGPUDescriptorHandleForHeapStart();
         cpu.ptr += offset;

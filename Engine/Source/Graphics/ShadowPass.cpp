@@ -25,8 +25,6 @@
 #include <cmath>
 #include <functional>
 
-#include "Log/Logger.h"
-
 namespace Hestia
 {
     bool ShadowPass::FitViewProjection(
@@ -160,19 +158,14 @@ namespace Hestia
 
     void ShadowPass::Record(std::span<const DrawCommand> commands, const RenderPassRecordContext& context)
     {
-        auto start = std::chrono::high_resolution_clock::now();
-
-        if (!context.m_shadowMap)
+        auto* shadowMap = context.m_targets.m_shadowMap;
+        if (!shadowMap || shadowMap->m_dsvs.size() < context.m_camera.m_cascadeCount)
             return;
 
         // ビューの深度配列を DSV に切り替え、カラーなしで記録する
         auto& frames = context.m_frames;
         auto* commandList = frames.GetCommandList();
-        const auto& map = *context.m_shadowMap;
-        auto* texture = map.m_texture.m_resource.Get();
-        const auto write = CD3DX12_RESOURCE_BARRIER::Transition(texture,
-            D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_DEPTH_WRITE);
-        commandList->ResourceBarrier(1, &write);
+        shadowMap->TransitionDepth(commandList, D3D12_RESOURCE_STATE_DEPTH_WRITE);
         const CD3DX12_VIEWPORT viewport(0.0f, 0.0f, DX12_SHADOW_MAP_SIZE, DX12_SHADOW_MAP_SIZE);
         const CD3DX12_RECT scissor(0, 0, DX12_SHADOW_MAP_SIZE, DX12_SHADOW_MAP_SIZE);
         commandList->RSSetViewports(1, &viewport);
@@ -181,7 +174,7 @@ namespace Hestia
         // 同じバッチを各カスケードの DSV と Light 定数で記録する
         for (std::size_t cascade = 0; cascade < context.m_camera.m_cascadeCount; ++cascade)
         {
-            const auto dsv = context.m_descriptors.GetDSVHandle(map.m_dsv[cascade]);
+            const auto dsv = context.m_descriptors.GetDSVHandle(shadowMap->m_dsvs[cascade]);
             commandList->OMSetRenderTargets(0, nullptr, FALSE, &dsv);
             commandList->ClearDepthStencilView(dsv, D3D12_CLEAR_FLAG_DEPTH, 1.0f, 0, 0, nullptr);
             frames.BindLight(context.m_shadowLightAddresses[cascade]);
@@ -233,12 +226,6 @@ namespace Hestia
 
         // 同じビューの Forward が読み、次フレームもこの状態から書き込みを始める
         commandList->OMSetRenderTargets(0, nullptr, FALSE, nullptr);
-        const auto read = CD3DX12_RESOURCE_BARRIER::Transition(texture,
-            D3D12_RESOURCE_STATE_DEPTH_WRITE, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-        commandList->ResourceBarrier(1, &read);
-
-        auto end = std::chrono::high_resolution_clock::now();
-        const auto duration = std::chrono::duration_cast<std::chrono::microseconds>(end - start).count();
-        Logger::Log("ShadowPass::Record took " + std::to_string(duration) + " microseconds");
+        shadowMap->TransitionDepth(commandList, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     }
 }

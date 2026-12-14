@@ -57,7 +57,7 @@ namespace Hestia
     void UIRenderPass::Record(std::span<const DrawCommand> commands,
         const RenderPassRecordContext& context)
     {
-        if (context.m_view != DX12View::Game)
+        if (!context.m_renderUI)
             return;
 
         auto& frames = context.m_frames;

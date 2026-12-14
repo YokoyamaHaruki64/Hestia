@@ -13,12 +13,32 @@
 #include "pch.h"
 #include "Graphics/DX12Presentation.h"
 
-#include "Graphics/DX12Support.h"
-
 #include "Graphics/DX12Descriptors.h"
+#include "Graphics/DX12Support.h"
+#include "Graphics/RenderTarget.h"
 #include "D3DX12/d3dx12.h"
 
 using namespace Hestia;
+
+void DXRenderTarget::TransitionColor(ID3D12GraphicsCommandList* cmd, D3D12_RESOURCE_STATES state)
+{
+    if (!m_color || m_colorState == state)
+        return;
+
+    const auto barrier = CD3DX12_RESOURCE_BARRIER::Transition(m_color.Get(), m_colorState, state);
+    cmd->ResourceBarrier(1, &barrier);
+    m_colorState = state;
+}
+
+void DXRenderTarget::TransitionDepth(ID3D12GraphicsCommandList* cmd, D3D12_RESOURCE_STATES state)
+{
+    if (!m_depth || m_depthState == state)
+        return;
+
+    const auto barrier = CD3DX12_RESOURCE_BARRIER::Transition(m_depth.Get(), m_depthState, state);
+    cmd->ResourceBarrier(1, &barrier);
+    m_depthState = state;
+}
 
 bool DX12Presentation::CreateSwapChain(IDXGIFactory7* dxgiFactory, ID3D12CommandQueue* queue, HWND hWnd,
     int width, int height)
@@ -79,38 +99,71 @@ bool DX12Presentation::GetBackBuffers()
     return true;
 }
 
-bool DX12Presentation::CreateTargets(ID3D12Device* device, DX12Descriptors& descriptors, DX12ViewTarget& target,
-    int width, int height)
+bool DX12Presentation::HasTargetWithSize(const RenderTarget* key, int width, int height) const
 {
+    const auto* target = FindTarget(key);
+    return target && target->m_color &&
+        target->m_viewport.Width == static_cast<float>(width) &&
+        target->m_viewport.Height == static_cast<float>(height);
+}
+
+DXRenderTarget* DX12Presentation::EnsureColorTarget(ID3D12Device* device, DX12Descriptors& descriptors,
+    const RenderTarget* key, int width, int height)
+{
+    if (!key || width <= 0 || height <= 0)
+        return nullptr;
+
+    auto& entry = m_targets[key];
+    if (!entry)
+        entry = std::make_unique<DXRenderTarget>();
+
+    DXRenderTarget& target = *entry;
+    if (target.m_color &&
+        target.m_viewport.Width == static_cast<float>(width) &&
+        target.m_viewport.Height == static_cast<float>(height))
+        return &target;
+
+    const DXGI_FORMAT colorFormat = key->GetColorFormat() != DXGI_FORMAT_UNKNOWN
+        ? key->GetColorFormat() : DXGI_FORMAT_R8G8B8A8_UNORM;
+    const DXGI_FORMAT depthFormat = key->GetDepthFormat() != DXGI_FORMAT_UNKNOWN
+        ? key->GetDepthFormat() : DXGI_FORMAT_D24_UNORM_S8_UINT;
+
     // 確保に失敗したときに以前の描画先を使えるよう、資源を先に揃える
     const CD3DX12_HEAP_PROPERTIES heap(D3D12_HEAP_TYPE_DEFAULT);
-    const auto colorDesc = CD3DX12_RESOURCE_DESC::Tex2D(DXGI_FORMAT_R8G8B8A8_UNORM, width, height,
+    const auto colorDesc = CD3DX12_RESOURCE_DESC::Tex2D(colorFormat, width, height,
         1, 1, 1, 0, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET);
     const CD3DX12_CLEAR_VALUE colorClear(colorDesc.Format, CLEAR_COLOR);
     ComPtr<ID3D12Resource> color;
     const auto colorResult = device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &colorDesc,
         D3D12_RESOURCE_STATE_RENDER_TARGET, &colorClear, IID_PPV_ARGS(color.GetAddressOf()));
     if (!CheckDX12Result(colorResult, L"Failed to create render target."))
-        return false;
+        return nullptr;
 
-    const auto depthDesc = CD3DX12_RESOURCE_DESC::Tex2D(DXGI_FORMAT_D24_UNORM_S8_UINT, width, height,
+    const auto depthDesc = CD3DX12_RESOURCE_DESC::Tex2D(depthFormat, width, height,
         1, 1, 1, 0, D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL);
     const CD3DX12_CLEAR_VALUE depthClear(depthDesc.Format, 1.0f, 0);
     ComPtr<ID3D12Resource> depth;
     const auto depthResult = device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &depthDesc,
         D3D12_RESOURCE_STATE_DEPTH_WRITE, &depthClear, IID_PPV_ARGS(depth.GetAddressOf()));
     if (!CheckDX12Result(depthResult, L"Failed to create depth stencil."))
-        return false;
+        return nullptr;
 
     // 既存のスロットに新しい資源を結び付ける
     if (target.m_rtv >= 0)
         device->CreateRenderTargetView(color.Get(), nullptr, descriptors.GetRTVHandle(target.m_rtv));
     else if (!descriptors.CreateRenderTargetView(device, color.Get(), target.m_rtv))
-        return false;
-    if (target.m_dsv >= 0)
-        device->CreateDepthStencilView(depth.Get(), nullptr, descriptors.GetDSVHandle(target.m_dsv));
-    else if (!descriptors.CreateDepthStencilView(device, depth.Get(), target.m_dsv))
-        return false;
+        return nullptr;
+
+    int dsvIndex = target.m_dsvs.empty() ? -1 : target.m_dsvs[0];
+    if (dsvIndex >= 0)
+        device->CreateDepthStencilView(depth.Get(), nullptr, descriptors.GetDSVHandle(dsvIndex));
+    else
+    {
+        if (!descriptors.CreateDepthStencilView(device, depth.Get(), dsvIndex))
+            return nullptr;
+        target.m_dsvs.push_back(dsvIndex);
+    }
+
     target.m_color = std::move(color);
     target.m_depth = std::move(depth);
 
@@ -118,30 +171,32 @@ bool DX12Presentation::CreateTargets(ID3D12Device* device, DX12Descriptors& desc
     target.m_viewport = { 0.0f, 0.0f, static_cast<float>(width), static_cast<float>(height), 0.0f, 1.0f };
     target.m_scissor = { 0, 0, width, height };
     target.m_colorState = D3D12_RESOURCE_STATE_RENDER_TARGET;
-    return true;
+    target.m_depthState = D3D12_RESOURCE_STATE_DEPTH_WRITE;
+    return &target;
 }
 
-DX12ViewTarget& DX12Presentation::GetTarget(DX12View view)
+DXRenderTarget* DX12Presentation::EnsureShadowMap(ID3D12Device* device, DX12Descriptors& descriptors,
+    const RenderTarget* ownerKey)
 {
-    return m_viewTargets[static_cast<std::size_t>(view)];
-}
+    if (!ownerKey)
+        return nullptr;
 
-bool DX12Presentation::CreateShadowMap(ID3D12Device* device, DX12Descriptors& descriptors, DX12ShadowMap& shadowMap)
-{
+    auto& entry = m_shadowMaps[ownerKey];
+    if (entry && entry->m_depth)
+        return entry.get();
+
     // Color の寸法変更とは独立して同じ深度配列を使う
-    if (shadowMap.m_texture.m_resource)
-        return true;
     const auto heap = CD3DX12_HEAP_PROPERTIES(D3D12_HEAP_TYPE_DEFAULT);
     const auto desc = CD3DX12_RESOURCE_DESC::Tex2D(DXGI_FORMAT_R32_TYPELESS, DX12_SHADOW_MAP_SIZE,
         DX12_SHADOW_MAP_SIZE, 4, 1, 1, 0, D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL);
     const CD3DX12_CLEAR_VALUE clear(DX12_SHADOW_DEPTH_FORMAT, 1.0f, 0);
-    DX12ShadowMap map;
+    auto shadow = std::make_unique<DXRenderTarget>();
     if (!CheckDX12Result(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc,
-        D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, &clear, IID_PPV_ARGS(map.m_texture.m_resource.GetAddressOf())),
+        D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, &clear, IID_PPV_ARGS(shadow->m_depth.GetAddressOf())),
         L"Failed to create shadow map."))
-        return false;
+        return nullptr;
 
-    // カスケードごとのDSVと全スライスを読むSRVを作る
+    // カスケードごとの DSV と全スライスを読む SRV を作る
     D3D12_DEPTH_STENCIL_VIEW_DESC dsv{};
     dsv.Format = DX12_SHADOW_DEPTH_FORMAT;
     dsv.ViewDimension = D3D12_DSV_DIMENSION_TEXTURE2DARRAY;
@@ -152,18 +207,36 @@ bool DX12Presentation::CreateShadowMap(ID3D12Device* device, DX12Descriptors& de
     srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
     srv.Texture2DArray.MipLevels = 1;
     srv.Texture2DArray.ArraySize = 4;
-    auto* resource = map.m_texture.m_resource.Get();
+
+    auto* resource = shadow->m_depth.Get();
+    shadow->m_dsvs.resize(4, -1);
     for (UINT slice = 0; slice < 4; ++slice)
     {
         dsv.Texture2DArray.FirstArraySlice = slice;
-        if (!descriptors.CreateDepthStencilView(device, resource, map.m_dsv[slice], &dsv))
-            return false;
+        if (!descriptors.CreateDepthStencilView(device, resource, shadow->m_dsvs[slice], &dsv))
+            return nullptr;
     }
-    if (!descriptors.CreateShaderResourceView(device, resource, map.m_texture.m_masterSRVIndex, &srv))
-        return false;
+    if (!descriptors.CreateShaderResourceView(device, resource, shadow->m_depthSrvIndex, &srv))
+        return nullptr;
 
-    shadowMap = std::move(map);
-    return true;
+    shadow->m_viewport = { 0.0f, 0.0f, static_cast<float>(DX12_SHADOW_MAP_SIZE), static_cast<float>(DX12_SHADOW_MAP_SIZE), 0.0f, 1.0f };
+    shadow->m_scissor = { 0, 0, static_cast<LONG>(DX12_SHADOW_MAP_SIZE), static_cast<LONG>(DX12_SHADOW_MAP_SIZE) };
+    shadow->m_depthState = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+
+    entry = std::move(shadow);
+    return entry.get();
+}
+
+DXRenderTarget* DX12Presentation::FindTarget(const RenderTarget* key)
+{
+    const auto found = m_targets.find(key);
+    return found != m_targets.end() ? found->second.get() : nullptr;
+}
+
+const DXRenderTarget* DX12Presentation::FindTarget(const RenderTarget* key) const
+{
+    const auto found = m_targets.find(key);
+    return found != m_targets.end() ? found->second.get() : nullptr;
 }
 
 bool DX12Presentation::ResizeBackBuffers([[maybe_unused]] ID3D12Device* device,
@@ -185,42 +258,28 @@ bool DX12Presentation::ResizeBackBuffers([[maybe_unused]] ID3D12Device* device,
     return true;
 }
 
-void DX12Presentation::TransitionColor(ID3D12GraphicsCommandList* cmd, DX12ViewTarget& target,
-    D3D12_RESOURCE_STATES state)
+void DX12Presentation::BeginDraw(ID3D12GraphicsCommandList* cmd, const DX12Descriptors& descriptors,
+    DXRenderTarget& target)
 {
-    if (target.m_colorState == state)
+    if (!target.m_color || !target.m_depth || target.m_rtv < 0 || target.m_dsvs.empty())
         return;
 
-    const auto barrier = CD3DX12_RESOURCE_BARRIER::Transition(target.m_color.Get(), target.m_colorState, state);
-    cmd->ResourceBarrier(1, &barrier);
-    target.m_colorState = state;
-}
+    // 直前の参照が終わった後に、同じ Queue 上で描画先へ戻す
+    target.TransitionColor(cmd, D3D12_RESOURCE_STATE_RENDER_TARGET);
+    target.TransitionDepth(cmd, D3D12_RESOURCE_STATE_DEPTH_WRITE);
 
-void DX12Presentation::BeginDraw(ID3D12GraphicsCommandList* cmd, const DX12Descriptors& descriptors,
-    DX12ViewTarget& target)
-{
-    // 直前の UI の参照が終わった後に、同じ Queue 上で描画先へ戻す
-    TransitionColor(cmd, target, D3D12_RESOURCE_STATE_RENDER_TARGET);
-
-    // ViewportとScissorRectの設定
+    // Viewport と ScissorRect の設定
     cmd->RSSetViewports(1, &target.m_viewport);
     cmd->RSSetScissorRects(1, &target.m_scissor);
 
-    // RenderTargetとDepthStencilの設定
+    // RenderTarget と DepthStencil の設定
     const auto rtvHandle = descriptors.GetRTVHandle(target.m_rtv);
-    const auto dsvHandle = descriptors.GetDSVHandle(target.m_dsv);
-    cmd->OMSetRenderTargets(
-        1, 
-        &rtvHandle,
-        FALSE, 
-        &dsvHandle);
+    const auto dsvHandle = descriptors.GetDSVHandle(target.m_dsvs[0]);
+    cmd->OMSetRenderTargets(1, &rtvHandle, FALSE, &dsvHandle);
 
     // このビューの Color と Depth をクリアする
     cmd->ClearRenderTargetView(rtvHandle, CLEAR_COLOR, 0, nullptr);
-    cmd->ClearDepthStencilView(
-        dsvHandle,
-        D3D12_CLEAR_FLAG_DEPTH,
-        1.0f, 0, 0, nullptr);
+    cmd->ClearDepthStencilView(dsvHandle, D3D12_CLEAR_FLAG_DEPTH, 1.0f, 0, 0, nullptr);
 }
 
 #if HESTIA_EDITOR
@@ -239,13 +298,13 @@ bool DX12Presentation::CreateBackBufferViews(ID3D12Device* device, DX12Descripto
 }
 
 void DX12Presentation::BeginEditorDraw(ID3D12GraphicsCommandList* cmd, const DX12Descriptors& descriptors,
-    const DX12ViewTextures& viewTextures, bool presentMain)
+    std::span<DXRenderTarget* const> drawnTargets, bool presentMain)
 {
     // 描画済みの Color をメインと切り離し先から参照できるようにする
-    for (std::size_t index = 0; index < viewTextures.size(); ++index)
+    for (auto* target : drawnTargets)
     {
-        if (viewTextures[index].ptr != 0)
-            TransitionColor(cmd, m_viewTargets[index], D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        if (target)
+            target->TransitionColor(cmd, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     }
     if (!presentMain)
         return;
@@ -270,51 +329,40 @@ void DX12Presentation::EndEditorDraw(ID3D12GraphicsCommandList* cmd)
 }
 #endif
 
-void DX12Presentation::RecordBackBufferCopy(ID3D12GraphicsCommandList* commandList)
+void DX12Presentation::RecordBackBufferCopy(ID3D12GraphicsCommandList* commandList, DXRenderTarget& source)
 {
-    // ランタイムの Game 出力を BackBuffer へコピーする
-    auto* color = GetTarget(DX12View::Game).m_color.Get();
-    size_t backBufferIndex = m_SwapChain->GetCurrentBackBufferIndex();
+    if (!source.m_color)
+        return;
 
-    // 描画先から転送できる状態へ移し、コピー後は次の描画と Present に備えて戻す。
-    std::array<D3D12_RESOURCE_BARRIER, 2> barriers{};
-    barriers[0] = CD3DX12_RESOURCE_BARRIER::Transition(
-        color,
-        D3D12_RESOURCE_STATE_RENDER_TARGET,
-        D3D12_RESOURCE_STATE_COPY_SOURCE);
-    // BackBufferの状態をCOPY_DESTに変更
-    barriers[1] = CD3DX12_RESOURCE_BARRIER::Transition(
+    // ランタイムの描画出力を BackBuffer へコピーする
+    auto* color = source.m_color.Get();
+    const size_t backBufferIndex = m_SwapChain->GetCurrentBackBufferIndex();
+
+    // 描画先から転送できる状態へ移し、コピー後は次の描画と Present に備えて戻す
+    source.TransitionColor(commandList, D3D12_RESOURCE_STATE_COPY_SOURCE);
+    const auto toDest = CD3DX12_RESOURCE_BARRIER::Transition(
         m_BackBuffers[backBufferIndex].Get(),
         D3D12_RESOURCE_STATE_PRESENT,
         D3D12_RESOURCE_STATE_COPY_DEST);
-
-    commandList->ResourceBarrier(barriers.size(), barriers.data());
+    commandList->ResourceBarrier(1, &toDest);
 
     commandList->CopyResource(
         m_BackBuffers[backBufferIndex].Get(),
         color);
 
-    // RTVの状態をRENDER_TARGETに戻す
-    barriers[0] = CD3DX12_RESOURCE_BARRIER::Transition(
-        color,
-        D3D12_RESOURCE_STATE_COPY_SOURCE,
-        D3D12_RESOURCE_STATE_RENDER_TARGET);
-
-    // BackBufferの状態をPRESENTに戻す
-    barriers[1] = CD3DX12_RESOURCE_BARRIER::Transition(
+    source.TransitionColor(commandList, D3D12_RESOURCE_STATE_RENDER_TARGET);
+    const auto toPresent = CD3DX12_RESOURCE_BARRIER::Transition(
         m_BackBuffers[backBufferIndex].Get(),
         D3D12_RESOURCE_STATE_COPY_DEST,
         D3D12_RESOURCE_STATE_PRESENT);
-
-    commandList->ResourceBarrier(barriers.size(), barriers.data());
+    commandList->ResourceBarrier(1, &toPresent);
 }
 
 void DX12Presentation::Present()
 {
     // Present
-
     UINT presentFlags = 0;
-    if(m_AllowTearing)
+    if (m_AllowTearing)
         presentFlags |= DXGI_PRESENT_ALLOW_TEARING;
 
     m_SwapChain->Present(0, presentFlags);
@@ -322,8 +370,9 @@ void DX12Presentation::Present()
 
 void DX12Presentation::Finalize()
 {
-    // GPU 完了後に描画先を解放する。
-    m_viewTargets = {};
+    // GPU 完了後に描画先を解放する
+    m_targets.clear();
+    m_shadowMaps.clear();
     for (auto& backBuffer : m_BackBuffers)
         backBuffer.Reset();
     m_SwapChain.Reset();

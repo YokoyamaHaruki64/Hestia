@@ -39,6 +39,7 @@
 #include "Editor/Panel/SceneWindow.h"
 #include "Editor/Panel/SettingsWindow.h"
 #include "Editor/Profiler.h"
+#include "Graphics/RenderTarget.h"
 
 struct ImGuiContext;
 struct ImPlotContext;
@@ -46,7 +47,6 @@ struct ImGui_ImplDX12_InitInfo;
 
 namespace Hestia
 {
-    enum class DX12View;
     enum class EditorEntityKind;
 
     struct ApplicationAPI;
@@ -105,7 +105,8 @@ namespace Hestia
         WindowMessageResult ProcessMessage(HWND window, UINT message, WPARAM wParam, LPARAM lParam);
         /// @brief ビューの Color を UI 用ヒープに予約したスロットへ設定する
         /// @pre 書き換え時は Direct Queue が既存の SRV を使い終わっていること
-        D3D12_GPU_DESCRIPTOR_HANDLE SetViewTexture(ID3D12Device* device, DX12View view, ID3D12Resource* color);
+        D3D12_GPU_DESCRIPTOR_HANDLE SetViewTexture(ID3D12Device* device, std::size_t slot, ID3D12Resource* color);
+        const RenderTarget* GetSceneRenderTarget() const { return &m_sceneTarget; }
         /// @brief パネルを構築し、コマンドリストがあればメインの DrawData を記録する
         void Render(ID3D12GraphicsCommandList* commandList, D3D12_GPU_DESCRIPTOR_HANDLE gameSrv,
             D3D12_GPU_DESCRIPTOR_HANDLE sceneSrv);
@@ -181,6 +182,7 @@ namespace Hestia
         std::unordered_map<std::size_t, ProcessInspector> m_processInspectors;
         GameWindow m_gameWindow;
         SceneWindow m_sceneWindow;
+        RenderTarget m_sceneTarget;
         PerformanceWindow m_performance;
         ImTextureData m_assetBrowserIcons;
         AssetBrowser m_assetBrowser;

@@ -35,9 +35,6 @@ namespace Hestia
             return false;
 
         auto backend = std::make_unique<DX12Backend>();
-        if (!backend->Initialize(hWnd, width, height, editor))
-            return false;
-
         // Backend が作成した描画先の寸法を初期値にする
         m_screenSize = { static_cast<float>(width), static_cast<float>(height) };
         m_cameraClearMode = CameraClearMode::ClearColor;
@@ -45,6 +42,10 @@ namespace Hestia
         if (editor)
             m_screenSize = editor->GetGameScreenSize();
 #endif
+        m_gameTarget.SetInitialSize(static_cast<int>(m_screenSize.x), static_cast<int>(m_screenSize.y));
+        backend->SetGameTarget(&m_gameTarget);
+        if (!backend->Initialize(hWnd, width, height, editor))
+            return false;
 
         // ゲームカメラが提出される前の正射影を用意する
         const CameraProjection projection{ .m_type = CameraProjection::Type::Orthographic,
@@ -126,10 +127,20 @@ namespace Hestia
             return true;
 
         // 再作成が成功してから投影と呼び出し側に新しい寸法を公開する
-        if (!s_instance->m_DX12Backend->ResizeScreen(static_cast<int>(size.x), static_cast<int>(size.y)))
+        if (!s_instance->m_gameTarget.Resize(static_cast<int>(size.x), static_cast<int>(size.y)))
             return false;
         screenSize = size;
         return true;
+    }
+
+    bool GraphicsSystem::NotifyRenderTargetResized(const RenderTarget* target, int width, int height)
+    {
+        if (!s_instance || !s_instance->m_DX12Backend || !target)
+            return false;
+
+        if (target == &s_instance->m_gameTarget)
+            return s_instance->m_DX12Backend->ResizeScreen(width, height);
+        return s_instance->m_DX12Backend->ResizeRenderTarget(target, width, height);
     }
 
     bool GraphicsSystem::UploadMesh(AssetHandle<Mesh> handle, const Mesh& mesh)

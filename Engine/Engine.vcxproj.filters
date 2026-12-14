@@ -203,6 +203,9 @@
     <ClCompile Include="Source\Graphics\GraphicsSystem.cpp">
       <Filter>_Source\Graphics</Filter>
     </ClCompile>
+    <ClCompile Include="Source\Graphics\RenderTarget.cpp">
+      <Filter>_Source\Graphics</Filter>
+    </ClCompile>
     <ClCompile Include="Source\Graphics\MeshRenderer.cpp">
       <Filter>_Source\Graphics</Filter>
     </ClCompile>
@@ -413,6 +416,9 @@
       <Filter>_Include\API</Filter>
     </ClInclude>
     <ClInclude Include="Include\Graphics\DX12Support.h">
+      <Filter>_Include\Graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\Graphics\RenderTarget.h">
       <Filter>_Include\Graphics</Filter>
     </ClInclude>
     <ClInclude Include="Include\Graphics\DX12Device.h">

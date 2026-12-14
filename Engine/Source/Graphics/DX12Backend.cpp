@@ -47,12 +47,15 @@ bool DX12Backend::Initialize(HWND hWnd, int width, int height, [[maybe_unused]] 
 
     // Device と Queue を先に作り、描画先と Descriptor が同じ Device を使う
     ComPtr<IDXGIFactory7> factory;
-    auto& gameTarget = m_presentation.GetTarget(DX12View::Game);
+    DXRenderTarget* gameTarget = nullptr;
     if (!m_device.CreateDevice(factory) || !m_device.CreateQueue() ||
         !m_presentation.CreateSwapChain(factory.Get(), m_device.GetQueue(), hWnd, width, height) ||
         !m_descriptors.Initialize(m_device.GetDevice()) ||
-        !m_frames.CreateVisibleHeaps(m_device.GetDevice(), m_descriptors) ||
-        !m_presentation.CreateTargets(m_device.GetDevice(), m_descriptors, gameTarget, screenSize.cx, screenSize.cy))
+        !m_frames.CreateVisibleHeaps(m_device.GetDevice(), m_descriptors))
+        return false;
+    gameTarget = m_presentation.EnsureColorTarget(m_device.GetDevice(), m_descriptors, m_gameTarget,
+        screenSize.cx, screenSize.cy);
+    if (!gameTarget)
         return false;
 
     // 転送と描画でフェンスを共用し、Material と System の既定 Texture を先に用意する
@@ -83,11 +86,11 @@ bool DX12Backend::Initialize(HWND hWnd, int width, int height, [[maybe_unused]] 
                 DXGI_FORMAT_R8G8B8A8_UNORM, DX12_FRAME_COUNT))
             return false;
         m_editor = editor;
-        gameTarget.m_editorSrv = m_editor->SetViewTexture(m_device.GetDevice(), DX12View::Game, gameTarget.m_color.Get());
+        gameTarget->m_editorSrv = m_editor->SetViewTexture(m_device.GetDevice(), 0, gameTarget->m_color.Get());
     }
 #endif
 
-    m_views.reserve(static_cast<std::size_t>(DX12View::Count));
+    m_views.reserve(DX12_MAX_VIEW_SHADOW_SRV_COUNT);
     m_window = hWnd;
     m_clientSize = { width, height };
     m_IsInitialized = true;
@@ -134,15 +137,16 @@ bool DX12Backend::ResizeScreen(int width, int height)
 {
     // メインと切り離し先の両方が、既存の描画先と Descriptor を使い終わるまで待つ
     auto* device = m_device.GetDevice();
-    auto& target = m_presentation.GetTarget(DX12View::Game);
-    if (!m_IsInitialized || !m_device.WaitForGPU() ||
-        !m_presentation.CreateTargets(device, m_descriptors, target, width, height))
+    if (!m_IsInitialized || !m_device.WaitForGPU())
+        return false;
+    auto* target = m_presentation.EnsureColorTarget(device, m_descriptors, m_gameTarget, width, height);
+    if (!target)
         return false;
 
 #if HESTIA_EDITOR
     if (m_editor)
     {
-        target.m_editorSrv = m_editor->SetViewTexture(device, DX12View::Game, target.m_color.Get());
+        target->m_editorSrv = m_editor->SetViewTexture(device, 0, target->m_color.Get());
         return true;
     }
 #endif
@@ -155,6 +159,17 @@ bool DX12Backend::ResizeScreen(int width, int height)
     }
     m_clientSize = { width, height };
     return true;
+}
+
+bool DX12Backend::ResizeRenderTarget(const RenderTarget* target, int width, int height)
+{
+    if (!m_IsInitialized || !target)
+        return false;
+    if (m_presentation.HasTargetWithSize(target, width, height))
+        return true;
+    if (m_presentation.FindTarget(target) && !m_device.WaitForGPU())
+        return false;
+    return m_presentation.EnsureColorTarget(m_device.GetDevice(), m_descriptors, target, width, height) != nullptr;
 }
 
 bool DX12Backend::BeginDraw(std::vector<RenderData>& renderData,
@@ -173,7 +188,10 @@ bool DX12Backend::BeginDraw(std::vector<RenderData>& renderData,
     if (m_editor)
     {
         if (m_editor->IsGameDisplayed(m_presentMain))
-            m_views.push_back({ DX12View::Game, gameCamera, clearMode });
+        {
+            if (auto* gameTarget = m_presentation.FindTarget(m_gameTarget))
+                m_views.push_back({ m_gameTarget, gameTarget, nullptr, gameCamera, clearMode, true, m_views.size() });
+        }
         const auto* scene = m_editor->GetSceneView(m_presentMain);
         if (!m_presentMain && m_views.empty() && !scene && !m_editor->HasVisiblePlatformWindow())
             return false;
@@ -193,25 +211,30 @@ bool DX12Backend::BeginDraw(std::vector<RenderData>& renderData,
         if (scene)
         {
             // Scene の投影と描画先は同じ要求寸法を使う
-            auto& target = m_presentation.GetTarget(DX12View::Scene);
-            if (target.m_viewport.Width != scene->m_size.x || target.m_viewport.Height != scene->m_size.y)
+            const auto* sceneKey = m_editor->GetSceneRenderTarget();
+            const int sceneWidth = static_cast<int>(scene->m_size.x);
+            const int sceneHeight = static_cast<int>(scene->m_size.y);
+            DXRenderTarget* target = m_presentation.FindTarget(sceneKey);
+            if (!m_presentation.HasTargetWithSize(sceneKey, sceneWidth, sceneHeight))
             {
                 auto* device = m_device.GetDevice();
-                if ((!target.m_color || m_device.WaitForGPU()) &&
-                    m_presentation.CreateTargets(device, m_descriptors, target,
-                        static_cast<int>(scene->m_size.x), static_cast<int>(scene->m_size.y)))
-                    target.m_editorSrv = m_editor->SetViewTexture(device, DX12View::Scene, target.m_color.Get());
+                if ((!target || m_device.WaitForGPU()))
+                {
+                    target = m_presentation.EnsureColorTarget(device, m_descriptors, sceneKey, sceneWidth, sceneHeight);
+                    if (target)
+                        target->m_editorSrv = m_editor->SetViewTexture(device, 1, target->m_color.Get());
+                }
             }
 
             // リサイズに失敗した場合は、ほかの描画を続けて次のフレームで再試行する
-            if (target.m_viewport.Width == scene->m_size.x && target.m_viewport.Height == scene->m_size.y)
+            if (m_presentation.HasTargetWithSize(sceneKey, sceneWidth, sceneHeight) && target)
             {
                 // Scene の視点と投影に、Game Camera の影設定と背景モードを適用する
                 auto sceneCamera = scene->m_camera;
                 sceneCamera.m_shadowDistance = gameCamera.m_shadowDistance;
                 sceneCamera.m_cascadeCount = gameCamera.m_cascadeCount;
                 sceneCamera.m_cascadeEndFractions = gameCamera.m_cascadeEndFractions;
-                m_views.push_back({ DX12View::Scene, sceneCamera, clearMode });
+                m_views.push_back({ sceneKey, target, nullptr, sceneCamera, clearMode, false, m_views.size() });
             }
         }
     }
@@ -220,7 +243,8 @@ bool DX12Backend::BeginDraw(std::vector<RenderData>& renderData,
     {
         if (!m_presentMain)
             return false;
-        m_views.push_back({ DX12View::Game, gameCamera, clearMode });
+        if (auto* gameTarget = m_presentation.FindTarget(m_gameTarget))
+            m_views.push_back({ m_gameTarget, gameTarget, nullptr, gameCamera, clearMode, true, m_views.size() });
     }
 
     // Fence 完了済みのフレーム資源に切り替えてからビューごとの定数を配置する
@@ -259,9 +283,8 @@ bool DX12Backend::BeginDraw(std::vector<RenderData>& renderData,
         }
         if (validCascades)
         {
-            auto& map = m_presentation.GetTarget(view.m_view).m_shadowMap;
-            if (m_presentation.CreateShadowMap(device, m_descriptors, map))
-                view.m_shadowMap = &map;
+            if (auto* map = m_presentation.EnsureShadowMap(device, m_descriptors, view.m_target))
+                view.m_shadowMap = map;
             else
                 constants.m_cascadeCount = 0;
         }
@@ -396,20 +419,23 @@ void DX12Backend::Draw()
 
 void DX12Backend::RecordView(const FrameView& view)
 {
+    if (!view.m_colorTarget)
+        return;
+
     // 同じ Camera と Light を使い、メインの描画先より先に Shadow Map を記録する
     m_frames.BindCamera(view.m_cameraAddress);
     m_frames.BindLight(view.m_lightAddress);
     const RenderPassRecordContext context{
         m_device.GetDevice(), m_frames, m_resources, m_descriptors, m_pipelines,
-        view.m_view, view.m_camera, view.m_clearMode, m_renderObjects, m_renderItems,
-        view.m_shadowMap, view.m_shadowLightAddresses };
+        { view.m_colorTarget, view.m_shadowMap }, view.m_camera, view.m_clearMode, view.m_renderUI,
+        m_renderObjects, m_renderItems, view.m_shadowLightAddresses };
     m_passes[PassIndex::ShadowCaster]->Record(m_passCommands[PassIndex::ShadowCaster], context);
 
     // Color と Depth の描画先を設定してから Forward と UI を記録する
-    m_presentation.BeginDraw(m_frames.GetCommandList(), m_descriptors, m_presentation.GetTarget(view.m_view));
+    m_presentation.BeginDraw(m_frames.GetCommandList(), m_descriptors, *view.m_colorTarget);
     m_frames.BindLight(view.m_lightAddress);
-    m_frames.BindShadowMap(context.m_device, m_descriptors, view.m_view,
-        view.m_shadowMap ? view.m_shadowMap->m_texture.m_masterSRVIndex : UINT32_MAX);
+    m_frames.BindShadowMap(context.m_device, m_descriptors, view.m_viewIndex,
+        view.m_shadowMap ? view.m_shadowMap->m_depthSrvIndex : UINT32_MAX);
     for (std::size_t index = PassIndex::Forward; index < m_passes.size(); ++index)
         if (const auto& pass = m_passes[index])
             pass->Record(m_passCommands[index], context);
@@ -422,18 +448,29 @@ void DX12Backend::EndDraw()
     m_renderItems.clear();
     m_renderObjects.clear();
 
+    auto* presentTarget = m_presentation.FindTarget(m_gameTarget);
 #if HESTIA_EDITOR
     // このフレームに描画したビューの Color だけを Editor に渡す
-    DX12ViewTextures viewTextures{};
+    std::vector<DXRenderTarget*> drawnTargets;
+    drawnTargets.reserve(m_views.size());
+    D3D12_GPU_DESCRIPTOR_HANDLE gameSrv{};
+    D3D12_GPU_DESCRIPTOR_HANDLE sceneSrv{};
     if (m_editor)
     {
         for (const auto& view : m_views)
-            viewTextures[static_cast<std::size_t>(view.m_view)] = m_presentation.GetTarget(view.m_view).m_editorSrv;
+        {
+            drawnTargets.push_back(view.m_colorTarget);
+            if (view.m_target == m_gameTarget && view.m_colorTarget)
+                gameSrv = view.m_colorTarget->m_editorSrv;
+            else if (view.m_target == m_editor->GetSceneRenderTarget() && view.m_colorTarget)
+                sceneSrv = view.m_colorTarget->m_editorSrv;
+        }
     }
     const bool submitted = m_frames.EndDraw(m_device, m_presentation, m_descriptors,
-        m_presentMain, m_editor, viewTextures);
+        m_presentMain, presentTarget, m_editor, drawnTargets, gameSrv, sceneSrv);
 #else
-    const bool submitted = m_frames.EndDraw(m_device, m_presentation, m_descriptors, m_presentMain);
+    const bool submitted = m_frames.EndDraw(m_device, m_presentation, m_descriptors,
+        m_presentMain, presentTarget);
 #endif
     m_views.clear();
     if (!submitted)

@@ -22,6 +22,7 @@
 #include "Graphics/DX12Frames.h"
 #include "Graphics/IRenderPass.h"
 #include "Graphics/Camera.h"
+#include "Graphics/RenderTarget.h"
 #include <optional>
 
 #pragma comment(lib, "d3d12.lib")
@@ -45,19 +46,24 @@ namespace Hestia
 
         struct FrameView
         {
-            DX12View m_view;
+            const RenderTarget* m_target = nullptr;
+            DXRenderTarget* m_colorTarget = nullptr;
+            DXRenderTarget* m_shadowMap = nullptr;
             CameraConstants m_camera;
             CameraClearMode m_clearMode;
+            bool m_renderUI = false;
+            std::size_t m_viewIndex = 0;
             D3D12_GPU_VIRTUAL_ADDRESS m_cameraAddress = 0;
             D3D12_GPU_VIRTUAL_ADDRESS m_lightAddress = 0;
             std::array<D3D12_GPU_VIRTUAL_ADDRESS, 4> m_shadowLightAddresses{};
-            const DX12ShadowMap* m_shadowMap = nullptr;
         };
 
         bool m_IsInitialized = false;
         HWND m_window = nullptr;
         SIZE m_clientSize{};
         bool m_presentMain = false;
+        RenderTarget m_fallbackTarget{ 1600, 900 };
+        const RenderTarget* m_gameTarget = &m_fallbackTarget;
         DX12Device m_device;
         DX12Descriptors m_descriptors;
         DX12Presentation m_presentation;
@@ -82,10 +88,12 @@ namespace Hestia
             Finalize();
         };
 
+        void SetGameTarget(const RenderTarget* target) { m_gameTarget = target ? target : &m_fallbackTarget; }
         bool Initialize(HWND hWnd, int width, int height, Editor* editor = nullptr);
         void Finalize();
         void Update();
         bool ResizeScreen(int width, int height);
+        bool ResizeRenderTarget(const RenderTarget* target, int width, int height);
 
         /// @brief 描画先の表示状態とカメラ定数を確定してフレームの記録を開始する
         bool BeginDraw(std::vector<RenderData>& renderData, const CameraConstants& gameCamera,

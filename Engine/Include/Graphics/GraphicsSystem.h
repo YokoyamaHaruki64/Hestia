@@ -15,6 +15,7 @@
 
 #include "Graphics/DX12Object.h"
 #include "Graphics/Camera.h"
+#include "Graphics/RenderTarget.h"
 #include <cstddef>
 #include <deque>
 #include <optional>
@@ -53,6 +54,11 @@ namespace Hestia
         /// @brief 描画記録の開始前に、正の整数ピクセルでゲーム描画先をリサイズする
         /// @return 成功または変更なし: true / 未初期化・無効な寸法・再作成失敗: false
         static bool ResizeScreen(Vector2 size);
+
+        /// @brief RenderTarget::Resize から描画先のリサイズを通知する
+        static bool NotifyRenderTargetResized(const RenderTarget* target, int width, int height);
+
+        const RenderTarget* GetGameRenderTarget() const { return &m_gameTarget; }
 
         /// @brief Mesh の頂点 Stream と Index を GPU へ登録
         /// @param handle CPU Mesh と共有する Handle
@@ -100,6 +106,7 @@ namespace Hestia
         CameraConstants m_gameCamera;
         std::optional<DirectionalLightData> m_directionalLight;
         CameraClearMode m_cameraClearMode = CameraClearMode::ClearColor;
+        RenderTarget m_gameTarget;
         Vector2 m_screenSize;
 
         std::unique_ptr<DX12Backend> m_DX12Backend;

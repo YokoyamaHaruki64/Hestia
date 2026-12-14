@@ -25,6 +25,7 @@
 #include <cstddef>
 
 #include "Asset/AssetData.h"
+#include "Graphics/Camera.h"
 #include "Utility/Include/Math/Matrix4x4_SIMD.h"
 #include "Utility/Include/Math/Vector3.h"
 #include "Utility/Include/Math/Vector4.h"
@@ -35,6 +36,7 @@ namespace Hestia
 {
     class Material;
     class MaterialShader;
+    class RenderTarget;
 
     static constexpr uint32_t MATERIAL_CONSTANT_BUFFER_REGISTER = 2;
     static constexpr uint32_t MATERIAL_TEXTURE_REGISTER_SPACE = 1;
@@ -52,9 +54,14 @@ namespace Hestia
         float m_time;
     };
 
-    enum class DX12View { Game, Scene, Count };
-
-    using DX12ViewTextures = std::array<D3D12_GPU_DESCRIPTOR_HANDLE, static_cast<std::size_t>(DX12View::Count)>;
+    /// @brief カメラの描画先と設定をフレームへ提出するデータ
+    struct CameraSubmission
+    {
+        const RenderTarget* m_target = nullptr;
+        CameraConstants m_camera;
+        CameraClearMode m_clearMode = CameraClearMode::ClearColor;
+        bool m_renderUI = false;
+    };
 
     /// @brief b3 で GPU に渡す行列とワールド位置
     struct CameraShaderConstants
