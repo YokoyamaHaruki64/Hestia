@@ -2,47 +2,41 @@
 
 ## 目的
 
-CPU 側で継続的に時間がかかる区間と、一時的なフレーム時間の増加に対応する区間を見つける。直近のフレームを横に並べ、区間ごとの時間を同じグラフで比較する。
-
-初版は `Editor|x64` のメインスレッドを対象にする。表示先は既存の Performance パネルとする。 [Editor の設計](Editor.md)
+`Editor|x64`構成のメインスレッドとレンダースレッドで継続的に時間がかかる区間と一時的なスパイクを見つけ、同じフレーム番号を基準にPerformanceパネルへ並べて比較する。[Editorの設計](Editor.md) ・ [レンダースレッドの設計](Graphics/RenderThread.md)
 
 ## 計測区間
 
-単調増加するクロックで開始と終了の差を取り、ミリ秒で表示する。ここでの時間は CPU スレッド上で観測した経過時間で、計測区間内の処理と待ちを含む。DX12 の待ち時間を別系列にして、描画準備と見分けられるようにする。
+単調増加クロックで開始と終了の差を取り、ミリ秒で記録する。メイン律速・レンダー律速・GPU律速を切り分けられるよう、待機時間（Render Wait・GPU Wait）を独立した系列として扱う。
 
-| 系列 | 色（sRGB） | 何を計測するか |
-| --- | --- | --- |
-| Fixed Update | ピンク `#DA80B1` | `Engine::FixedUpdate` で実行する ECS と Script。フレーム内の複数回分は合算する |
-| ECS | 水色 `#56B4E9` | `FrameBegin`、`Update`、`LateUpdate`、`PreRender` の ECS 処理 |
-| Script | 橙 `#F59E42` | 通常フレームの GameRuntime の `Update` と `LateUpdate` |
-| Draw CPU | 緑 `#52C88E` | Forward Pass の `Build`、`Sort`、`Record` とメインのコマンドリスト送信 |
-| Editor UI | 紫 `#B7A0F5` | メイン画面の ImGui／ImPlot の構築とコマンド記録、外部ウィンドウの更新・描画 |
-| GPU Wait | 赤 `#FF6B6B` | `DX12Frames::BeginDraw` で CPU がフレーム資源を再利用するために GPU フェンスの完了を待つ区間。待たなかったフレームは 0 |
-| Frame End | 黄 `#E8DE68` | Script・ECS の終了処理、Scene の保存・切り替え、入力のフレーム終了処理 |
+| スレッド | 系列 | 色（sRGB） | 何を計測するか |
+| --- | --- | --- | --- |
+| メイン | Fixed Update | ピンク `#DA80B1` | `Engine::FixedUpdate`で実行するECSとScript（フレーム内の複数回分は合算） |
+| メイン | ECS | 水色 `#56B4E9` | `FrameBegin`、`Update`、`LateUpdate`、`PreRender`のECS処理 |
+| メイン | Script | 橙 `#F59E42` | 通常フレームのGameRuntimeの`Update`と`LateUpdate` |
+| メイン | Editor UI | 紫 `#B7A0F5` | メインスレッドでのImGui / ImPlot構築、`UpdatePlatformWindows`、`ImDrawData`スナップショット作成 |
+| メイン | Render Wait | ティール `#2DD4BF` | `GraphicsSystem::Render()`で2枠満杯（`m_writeIndex == m_readIndex`）によりレンダースレッドの空き枠を待った時間 |
+| メイン | Frame End | 黄 `#E8DE68` | Editorコマンド反映、Script・ECS終了処理、Scene保存・切り替え、入力フレーム終了処理 |
+| レンダー | Draw CPU | 緑 `#52C88E` | コマンド消化、`Resolve`、`Build`、`Sort`、`Record`、メインCommandList送信 |
+| レンダー | Overlay Render | ライム `#A3E635` | レンダースレッドでの`IOverlayHook::RecordMain`と`PostExecute`（切り離しウィンドウ送信・`Present`） |
+| レンダー | GPU Wait | 赤 `#FF6B6B` | `DX12Frames::BeginDraw`でフレーム資源を再利用するためにGPU Fence完了を待つ区間 |
 
-系列は表の単位で表示する。たとえば `Draw CPU` に含めた `Build`、`Sort`、`Record` は、その系列の内訳として扱う。外部ウィンドウの同期や Present にかかった時間は `Editor UI` に含める。
+## フレームの確定と2スレッド合流
 
-## フレームの確定と履歴
-
-1. App は固定更新を 0 回以上実行してから `Engine::FrameExecute` を呼ぶ。Profiler は固定更新の計測値を、続く通常更新と同じフレームに集約する。
-2. 通常更新、描画、フレーム末尾までの計測を終えたら、そのフレームの区間値を確定する。
-3. 次に `FrameExecute` が呼ばれた時点で、App から渡された FrameTime を前フレームの確定済み区間値に付け、同じフレーム番号で履歴に公開する。UI は公開済みの履歴を参照する。
-
-履歴は現在の Performance パネルと同じく直近 240 フレーム分を固定長で保持する。フレーム番号と各系列の値を同じレコードに置き、系列の表示を切り替えてもフレーム番号を揃える。計測点の処理は時計の読み取りと固定長配列への時刻差の加算に絞る。
-
-メインスレッドの静的な計測状態は `Profiler` クラスの private メンバーとして `Profiler.cpp` 内に保持する。呼び出し側はクラスの静的関数を使う。各計測箇所では `HESTIA_PROFILE_SCOPE(区間)` で開始と終了を記録し、非 Editor 構成ではマクロを空にする。Engine はフレームの確定と履歴の公開を担当し、Editor が履歴参照関数で読み出した確定済みフレームを ImPlot に渡す。Game.dll 向けの公開 API は現行のものを使う。
+1. **メインスレッド**：Appが固定更新を0回以上実行してから`Engine::FrameExecute`を呼び、固定更新〜フレーム末尾の区間値を加算してフレーム番号を付与し、次回呼び出し時に渡されたFrameTimeを対にして保留する。`HESTIA_PROFILE_SCOPE`は非Editor構成では空マクロとする。
+2. **レンダースレッド**：`DX12Backend`内で自スレッドの3区間（Draw CPU・Overlay Render・GPU Wait）をローカル記録し、現在処理中の`FrameSlot`の`RenderTimings`へ対応するフレーム番号と共に書き込む。GraphicsはProfilerへ直接依存しない。
+3. **追加ロックなしの合流**：その`FrameSlot`が`GraphicsSystem`のリングバッファ同期によりメインスレッド側へ戻ったタイミングで、メインスレッドが`RenderTimings`を読み取って`Profiler`へ渡す（追加の`mutex`・`atomic`は使わない）。`Profiler`は同一フレーム番号のメイン計測とレンダー計測が揃った記録を直近240フレームの固定長履歴へ公開する。
 
 ## 表示
 
-- パネル上部に最新の確定フレームの FPS と FrameTime を数値で表示する。FrameTime は FPS 制限による待機も含むフレーム間の経過時間で、単位は ms。FPS は `1000 / FrameTime` で求める。
-- グラフの横軸はフレーム番号、縦軸はミリ秒。計測区間を色別の線で同じ軸に重ね、各線の値はゼロを基準とする。
-- グラフに対応する `Script ☑`、`ECS ☑` のようなチェックボックスを置く。線と区間名の文字に表の同じ色を使い、チェックの入った系列だけを表示する。
-- グラフは最新の確定フレームまで常時更新する。操作はチェックボックスによる系列の表示切り替えに絞る。非表示中も計測と履歴の更新は続ける。
+- パネル上部に実効値（FPS・FrameTime、待機込みのフレーム間経過時間）に加え、待機を除いた純粋な処理時間（Main・Render）を数値表示し、VSyncや上限FPS固定中でも負荷とボトルネックを確認できるようにする。
+- グラフの横軸はフレーム番号（1フレーム＝1点の直近240フレーム）、縦軸はミリ秒とし、全系列をゼロ基準で重ねて表示する。
+- 各系列のチェックボックスは同じ色を使い、非表示中も計測と履歴更新は継続する。
+- 一時停止（Pause）ボタンを備え、スパイク発生時にグラフ表示を止めて確認できるようにする（停止中も計測は継続し、再開時に最新履歴を反映する）。
 
-## 初版の成立条件
+## 成立条件
 
-- 平常時の区間ごとの負荷と、一時的に時間が伸びた区間を同じ履歴で読み取れる。
-- 固定更新が複数回のフレームで区間値が合算され、`GPU Wait` が描画準備と別の線に出る。
-- チェックボックスを切り替えても他の系列は継続して更新され、表示し直した系列は同じフレーム番号に揃う。
+- 2スレッドの計測が同一フレーム番号で揃い、Render WaitとGPU Waitからメイン律速・レンダー律速・GPU律速を切り分けられること。
+- 固定更新の複数回分が合算され、チェックボックス切り替え後もフレーム番号が一致すること。
+- Pause操作でグラフの更新を一時停止・再開でき、VSyncやFPS制限中でもMain・Renderの純粋な処理時間を読めること。
 
-個別の ECS Process／Script、ワーカースレッド、GPU 実行時間、App のメッセージ処理や FPS 制限待ちの個別計測は後続候補とする。FrameTime だけが伸びる場合は、メインウィンドウの `Present` 呼び出し時間も調査候補とする。
+個別のECS Process / Script、GPU実行時間、Appのメッセージ処理やFPS制限待ちの個別計測は後続候補とする。

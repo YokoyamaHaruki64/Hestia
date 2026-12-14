@@ -26,6 +26,7 @@
 ## Graphics
 
 - **依存の向き**：GraphicsはEditor・ImGui・ゲーム固有概念を知らない。Editor側が`GraphicsSystem`の汎用口（オフスクリーンビュー管理・Presentコマンド投入）を使う。
+- **入力と出力の分離**：用途名（Editor / Game）ではなく、カメラの入力と出力先（RenderTarget / 将来のRenderTexture）、および`SetPresentTarget`と`IOverlayHook`の組み合わせで描画を組み立てる。
 - **参照解決の境界**：メインスレッドはGUID・名前・Scene設定等の参照をCPU Asset（不変ポインタ）まで解決して渡し、GPUオブジェクト（`DXMesh`・`DXTexture`・`DXMaterial`・Bindless移行後はSRVインデックス）への最終解決はレンダースレッドで行う。
 - **スレッド境界と出力系統**：スレッド境界は`GraphicsSystem`（メインスレッド窓口）と`DX12Backend`（レンダースレッド専有）の間に置く。Direct QueueとメインSwapChainは1系統に統一し、RenderDoc / PIXでの1フレーム計測とフレームペーシングの単純さを優先する（別Queueの追加はCopy Queueなどハードウェアエンジンが異なる用途に限る）。
 - **可変データと同期（`Flush()`）**：描画中に変わり得るデータ（Material等）はレンダースレッド専有のスナップショットで同期し、メイン側の可変実体を直接読まない。`Flush()`はリサイズ・終了・ウィンドウ構造変更などの低頻度イベント専用とし、通常フレームでは呼ばない。

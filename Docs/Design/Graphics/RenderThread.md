@@ -1,141 +1,84 @@
 # レンダースレッド分離と描画境界の設計
 
-## 目的とロードマップの位置づけ
+## 目的と段階方針
 
-描画CPU負荷の削減と並列化を進めるため、Hestiaの描画アーキテクチャを以下の4段階で刷新する。本ドキュメントは**Phase 1（依存の逆転＋レンダースレッド分離）**の契約を定める。
+描画CPU負荷の削減と並列化を4段階で進める。本ドキュメントは**Phase 1**の契約を定める。
 
-| フェーズ | 内容 | 狙い |
+1. **Phase 1（本設計）**：Editor依存の逆転＋レンダースレッド分離（現行描画・既存テスト維持）
+2. **Phase 2**：[最低デバイス要件](../SystemRequirements.md)（SM 6.6 / Tier 3）前提のBindless移行（単一Shader-Visible Heap化）
+3. **Phase 3**：レンダースレッド専有の`RenderScene`（SoA・Static / Dynamic 2列）＋フラスタムカリング
+4. **Phase 4**：必要時のCopy Queue導入（`DX12Resources`内部で完結）
+
+## スレッド境界・ライフサイクル・公開制限
+
+境界は`GraphicsSystem`（メインスレッド窓口）と`DX12Backend`（レンダースレッド専有）の間に置き、Direct QueueとメインSwapChainはレンダースレッド上の1系統に統一する。
+
+| スレッド | 所有・実行対象 | 主な責務 |
 | --- | --- | --- |
-| **Phase 1（本設計）** | **Editor依存の逆転 ＋ レンダースレッド分離** | GraphicsとEditorの結合を断ち、メイン／レンダーの2スレッドパイプラインを現行描画・既存テストのまま成立させる |
-| Phase 2 | Bindless移行 | [最低デバイス要件](../SystemRequirements.md)（SM 6.6 / Tier 3）を前提に単一Shader-Visible Heap化し、毎フレームの`CopyDescriptorsSimple`を廃止する |
-| Phase 3 | `RenderScene`（SoA・Static / Dynamic 2列）＋ フラスタムカリング | レンダースレッド専有のSoA構造で静止物の再提出をなくし、ビュー・カスケード単位のカリングを行う |
-| Phase 4 | Copy Queue導入（必要時） | `DX12Resources`内部に閉じたまま、非同期転送が必要な段階で対応する |
+| **メインスレッド** | `Engine`、ECS、`GameRuntime`、`AssetSystem`、`SceneSystem`、`Editor`、`GraphicsSystem` | ゲーム更新、UI構築、CPU Asset参照解決、スロットへの投入 |
+| **レンダースレッド** | `DX12Backend`（Queue、SwapChain、Fence、`FrameContext`、`DX12Resources`、`DX12Pipelines`、`IRenderPass`群） | 常駐消化、Upload、GPUオブジェクト最終解決、描画記録、`Present` |
 
-先にPhase 1でスレッド境界とコマンド受け渡しを固定しておくことで、Phase 2・3の機能追加を最初からレンダースレッド専有として実装でき、二重変更を防ぐ。
+- **起動と終了**：メインスレッドで`DX12Backend::Initialize`とMissingMaterialの事前設定を完了し、初期化中限定で`ID3D12Device*`・`ID3D12CommandQueue*`を外部初期化へ渡してから常駐レンダースレッドを起動する。終了時は`Flush(true)`→外部ツール終了→停止通知・`join()`→メインスレッドで`DX12Backend::Finalize`の順に閉じる。
+- **DX12公開境界**：`GraphicsSystem`に非スレッドセーフな生Getter（`GetCommandQueue()`、`GetCommandList()`等）は置かず、初期化中の限定貸与と`OverlayContext`での一時貸与に絞る（`DX12Backend`のテスト用Getterは維持）。
 
-## 依存の逆転（Editor → `GraphicsSystem`）
+## 入出力モデル（Editor依存の撤去）
 
-`GraphicsSystem`、`DX12Backend`、`DX12Frames`、`DX12Presentation`から`Editor*`および`HESTIA_EDITOR`によるEditor固有の分岐を撤去する。`GraphicsSystem`はEditor・ImGui・UI専用抽象（`IOverlay`等）を一切知らず、以下の汎用機能だけを提供する。
+`GraphicsSystem`・`DX12Backend`・`DX12Frames`・`DX12Presentation`から`Editor*`・`HESTIA_EDITOR`・`Editor/Profiler.h`・`DX12View`・`DX12ShadowMap`を撤去し、カメラの入力と出力先（`RenderTarget`）で組み立てる。
 
-- **オフスクリーンビュー管理**：Game / Scene等の描画ビューについて、登録・リサイズ・カメラ定数と描画要求の受け付け・描画済み色テクスチャのSRV取得を行う。
-- **Present前の汎用カスタム描画コマンド投入**（UEの`ENQUEUE_RENDER_COMMAND`型）：メインスレッドからレンダースレッド実行用のコマンドを2つのフック点へ積めるようにする。
-  1. **メインCommandList記録フック**：`PresentContext`（`ID3D12GraphicsCommandList*`、確定済みBackBuffer RTV、各ビューの`D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE`遷移済みテクスチャ情報）を受け取り、BackBuffer等へのカスタム記録を行う。
-  2. **メイン送信後・フレームFence Signal前フック**：メインCommandListの`ExecuteCommandLists`後、フレームFenceの`Signal`前に実行される。追加CommandListの送信や外部ウィンドウのPresentに使う。
-- **同期バリア`Flush()`**：レンダースレッドの未処理コマンドをすべて消化し、待機状態に入るまでメインスレッドを止める。
+- **初期化**：`Initialize(HWND hWnd, int width, int height, Vector2 initialGameSize = {})`とし、BackBuffer RTVを常に作成する。
+- **`RenderTarget`の2層管理**：メイン側`RenderTarget`は論理設定（寸法・フォーマット・ArraySize）を持ち、`Resize(width, height)`時のみ`ResizeRenderTargetCommand`を送る。レンダー側`DXRenderTarget`は`const RenderTarget*`をキーにColor・Depth・RTV・DSV・Viewport・Scissor・現在状態を保持し、`TransitionColor` / `TransitionDepth`で必要時のみバリアを発行する。ShadowMapはColorなし・Depth 4スライスの独立した`DXRenderTarget`とする。再生成はレンダースレッド側で`WaitForGPU()`後に行う。
+- **カメラ入力とPass受け渡し**：`CameraSubmission`（出力先`const RenderTarget*`、`CameraConstants`、`CameraClearMode`、`bool renderUI`）で提出し、未提出の出力先は描かない。Pass間は固定構造体`PassTargets`（`m_color`、`m_shadowMap`）を`RenderPassRecordContext`に載せて受け渡す。
+- **最終出力（`SetPresentTarget`×`AddOverlayHook`）**：BackBufferコピー指定とカスタム描画フック（複数登録可・追加順実行）を独立して組み合わせる。
 
-カスタム描画コマンドが投入されないフレーム（Development / Shipping / Test構成）では、従来どおりGameビューのColorをBackBufferへコピーして`Present`する。
-
-## スレッド所有と境界（`GraphicsSystem` ↔ `DX12Backend`）
-
-スレッドの境界は`GraphicsSystem`（メインスレッド窓口）と`DX12Backend`（レンダースレッド専有）の間に置く。
-
-| スレッド | 所有・実行対象 | 責務 |
-| --- | --- | --- |
-| **メインスレッド** | `Engine`、ECS、`GameRuntime`、`AssetSystem`、`SceneSystem`、`Editor`（UI構築・Win32）、`GraphicsSystem` | ゲーム更新、UI構築、描画要求とフレームパケットの組み立て、コマンド投入 |
-| **レンダースレッド** | `DX12Backend`（単一のDirect `ID3D12CommandQueue`、メインSwapChain、共有Fence、`FrameContext`、`DX12Resources`、`DX12Pipelines`、`IRenderPass`群） | リソースUpload、パス解決・記録、カスタムPresentコマンド実行、Queue送信・`Signal`・`Present` |
-
-Direct QueueとメインSwapChainはレンダースレッド上の1系統に統一する。これによりRenderDoc / PIXでの1フレームキャプチャとフレームペーシングの整合性を保つ。
-
-## フレーム同期とフレームパケット
-
-### 1フレーム先行パイプライン
-
-メインスレッド（Frame N+1の更新）とレンダースレッド（Frame Nの描画）を最大1フレーム差で並列実行する。
-
-- CPU側のフレームパケット（および`FrameContext`）は`DX12_FRAME_COUNT`（2枠）のダブルバッファで管理する。
-- メインスレッドはフレーム提出時、次のパケット枠がまだレンダースレッドで消費中であればその完了のみ待つ（通常は1フレーム分並走した後にのみ同期点に当たる）。
-
-### メインスレッド参照の完全値化
-
-描画中にレンダースレッドがメイン側のグローバル状態やポインタを直接読まないよう、フレーム提出時に必要な情報をフレームパケットへ値で詰める。
-
-- `totalTime`（`TimeSystem::TotalTime()`）
-- `skyTexture`（`SceneSystem::GetSettings().m_skyTexture`を解決した`const Texture*`、未設定時は`nullptr`）
-- メインウィンドウの可視判定・クライアント寸法（`IsIconic` / `GetClientRect`の結果）
-- 表示対象ビュー一覧（Game / Scene等の識別子、`CameraConstants`、`CameraClearMode`、要求寸法）
-- `DirectionalLightData`、描画提出列（`RenderData`および`UIRenderContext`）、Present用カスタムコマンド
-
-### `Flush()`の契約
-
-`GraphicsSystem::Flush()`はコマンドキュー末尾に同期コマンドを積み、未処理のフレーム描画やUploadをすべて消化してレンダースレッドが待機状態に入るまでメインスレッドをブロックする。リソースの破棄や再作成を伴う操作前にはGPU完了待ち（`WaitForGPU`）も含める。
-
-`Flush()`は画面リサイズ、システム終了、ImGuiマルチビューポートのウィンドウ構造変更などの低頻度イベント専用とし、通常フレームでは呼び出さない。
-
-## リソース同期（Mesh / Texture / Material / MaterialShader）
-
-既存の寿命契約（CPU Assetは`AssetSystem::Finalize()`まで、`GPUResourceStorage`上のGPU資源は`std::unique_ptr`で保持され`DX12Resources::Finalize()`までアドレスが不変で、終了順は`GraphicsSystem::Finalize()` → `AssetSystem::Finalize()`）を前提とする。そのためフレームパケットや`DXMaterial`内では都度Handle検索を行わず、解決済みポインタをそのまま扱う（将来、個別アンロードを導入する際は状態管理とGPU完了待ちの遅延破棄で対応する）。
-
-| リソース | メイン側 | レンダー側 | 同期方針 |
+| `SetPresentTarget` | `AddOverlayHook` | 動作 | 主な用途 |
 | --- | --- | --- | --- |
-| Mesh | `AssetStorage<Mesh>` | `DX12Resources::m_gpuMeshes` | `UploadMesh`でコマンド投入し、CPU側記録の完了と戻り値`bool`を待つ |
-| Texture | `AssetStorage<Texture>` | `DX12Resources::m_gpuTextures` | `UploadTexture`でコマンド投入し、CPU側記録の完了と戻り値`bool`を待つ |
-| Material | `AssetStorage<Material>` | **`DXMaterial`（新設）** | 登録時・Property/Shader変更時にスナップショットを非同期コマンドで同期 |
-| MaterialShader | `AssetStorage<MaterialShader>` | `DX12Pipelines` | ロード後不変のため読み取りのみ安全 |
+| 指定あり | なし（空） | 出力先をBackBufferへコピー→`Present` | 通常のGame構成 |
+| 指定あり | あり | BackBufferへコピー→`D3D12_RESOURCE_STATE_RENDER_TARGET`へ遷移→登録順に`RecordMain`→`Present` | Game画面＋オーバーレイ |
+| なし（`nullptr`） | あり | BackBufferをクリア→登録順に`RecordMain`→`Present` | Editor構成（ImGui） |
+| なし（`nullptr`） | なし（空） | オフスクリーン描画のみ（`Present`なし） | ヘッドレス検証等 |
 
-### Mesh / Textureのアップロード
+`IOverlayHook`は、BackBuffer RTV確定後（`Close`前）に`OverlayContext`（`m_device`、`m_commandList`、`m_backBufferRtv`、`GetColor(const RenderTarget*)`）を受ける`RecordMain`と、メイン`ExecuteCommandLists`直後（`Signal`前）に走る`PostExecute`の2フックを持つ。
 
-- `AssetLoader<Texture>`は入力画素を一時バッファで渡し、復帰後に即解放する。また`UploadMesh` / `UploadTexture`は成否`bool`を返す契約を持つ。
-- そのためPhase 1では、レンダースレッドのキューへ投入して**CPU側の記録と`ExecuteCommandLists`が終わるまで待つ**（`WaitForGPU`によるGPU転送完了までは待たない）。余分な画素コピーを増やさず、既存契約とテストを維持する。
-- 将来非同期ストリーミングやCopy Queueへ移行する際も、`DX12Resources`内部の実装差し替えとして閉じる。
+## 2枠リングバッファとフレームパケット
 
-### Materialスナップショット（`DXMaterial`）
+コマンド列（`m_commands`）、フレームパケット（`m_packet`）、計測結果（`m_timings`）を`DX12_FRAME_COUNT`（2枠）の`FrameSlot`配列`m_slots`にまとめ、`m_writeIndex`（初期`0`）と`m_readIndex`（初期`DX12_FRAME_COUNT`＝空）の2変数で同期する。
 
-- 現行では描画記録中にCPU側`Material`の定数バッファやTexture名を直接参照しているため、Material EditorやScriptからの変更と競合し得る。
-- レンダースレッド専有の`DXMaterial`（`const MaterialShader*`、定数バッファのバイト列コピー、同期時に解決済みのスロット番号ごとの`const DXTexture*`配列（未解決時は白Textureへフォールバック））を`DX12Resources`に持つ。
-- Materialの登録時および変更時（dirty時）にスナップショットをレンダースレッドへ同期し、レンダースレッドはCPU側`Material`に直接触れない。これによりデータ競合をなくしつつ、毎フレームのProperty名検索を省き、Phase 2（Bindless）への移行も手戻りなく行える。
+- **コマンド（`IRenderCommand`）**：処理本体は`DX12Backend`に置き、コマンドは引数運搬とメソッド呼び出しの薄い通知とする。フレーム中、メインは`m_slots[m_writeIndex]`へロックなしで書き込む。
+- **引き渡しと消化**：`Render()`はロック下で`submitted = m_writeIndex`を確定して`m_writeIndex`を進め、休止中（`m_readIndex == DX12_FRAME_COUNT`）なら`m_readIndex = submitted`として`notify_one()`し、満杯（`m_writeIndex == m_readIndex`）のときだけ待機する。レンダースレッドは起床後に`DX12Backend::Update()`→`m_commands`順次実行（直後に`reset()`）→`RenderFrame`→`Clear()`（失敗・スキップ時も必須）を行い、`nextRead == m_writeIndex`なら`m_readIndex = DX12_FRAME_COUNT`へ戻して寝る。
 
-### MissingMaterialの事前ロード
+| 状況 | indexの状態 | 起きること | ボトルネック |
+| --- | --- | --- | --- |
+| **レンダーが追いつく**（未処理0） | `nextRead == m_writeIndex`→`m_readIndex = DX12_FRAME_COUNT` | レンダーが休止し、メインの次フレーム提出で即起床 | メイン律速 |
+| **通常並走中**（未処理1） | `m_readIndex != DX12_FRAME_COUNT`かつ`m_writeIndex != m_readIndex` | 互いのスロットに触れずロックなしで完全並走 | 待ちなし |
+| **メインが追いつく**（未処理2） | `m_writeIndex == m_readIndex` | 2枠目提出後にメインが待機。レンダーは休まず次枠へ直行 | レンダー／GPU律速 |
+| **`Flush(waitForGpu)`** | `m_readIndex == DX12_FRAME_COUNT`まで待機 | 提出済み枠の全消化を待つ（`waitForGpu`時は`WaitForGPU()`も実行） | 低頻度イベントのみ |
 
-- 描画中の遅延`AssetSystem::Load`を廃止し、初期化時にメインスレッドでMissingMaterialを事前ロードして解決済みの`const Material*`（および対応する`DXMaterial`）を`DX12Backend`へ渡す。
+- **イベント駆動コマンド（変化時のみ投入）**：`WM_SIZE`（最小化は`0, 0`）→`ResizeBackBufferCommand`、`RenderTarget::Resize`→`ResizeRenderTargetCommand`、空テクスチャ変更→`SetSkyTextureCommand`、Material変更→`SyncMaterialCommand`、Upload→`UploadMeshCommand` / `UploadTextureCommand`。
+- **`RenderFramePacket`（毎フレーム値のみ・コピー0回）**：`m_frameNumber`、`m_totalTime`、`m_cameras`、`m_light`、`m_renderQueue`・`m_rendererContexts`（UI刷新はPhase 2以降）、`m_overlayHooks`。
 
-## EditorとImGuiマルチビューポートの接続
+## リソース同期
 
-`ThirdParty/Source/ImGui/`は無改造のまま維持し、Editor側でマルチビューポートのコールバックをラップして接続する。
+CPU Asset（`AssetSystem::Finalize()`まで）と`GPUResourceStorage`（`std::unique_ptr`で`Finalize()`まで）のアドレス不変を前提に、**メインでCPU Assetポインタまで解決し、レンダーでGPUオブジェクトへ最終解決する**（将来のアンロードは状態管理＋遅延破棄で対応）。
 
-### 1. 低頻度3コールバックの`Flush()`ラップ
+| リソース | 同期方針 |
+| --- | --- |
+| Mesh | `UploadMesh`で`const Mesh*`を`m_commands`へ投入（解放不要・失敗ログはレンダー側） |
+| Texture | `UploadTexture`で画素所有者（`DirectX::ScratchImage`等）ごと投入し、Upload Heapコピー完了直後の`reset()`で即解放 |
+| Material | `Material`の`m_dirty`と`static std::vector<Material*> s_dirtyMaterials`（`~Material()`で解除）で変更を集約し、`GraphicsSystem::Render()`先頭で`SyncMaterial`を積んでレンダー専有の`DXMaterial`（`m_shader`・定数バイト列・解決済み`const DXTexture*`配列）へ同期（`Material`は`GraphicsSystem`へ依存しない） |
+| MaterialShader | ロード後不変のため読み取りのみ安全（MissingMaterialは初期化時に`DX12Backend`へ直接設定） |
 
-`Editor::Initialize`内で`ImGui_ImplDX12_Init`を呼んだ直後、`ImGui::GetPlatformIO()`の以下5関数を保存し、ウィンドウ構造が変わる3つを`GraphicsSystem::Flush()`付きラッパーへ差し替える。
+## EditorとImGuiマルチビューポート
 
-- `Renderer_CreateWindow`：`GraphicsSystem::Flush()`後に元の関数を呼ぶ
-- `Renderer_SetWindowSize`：`GraphicsSystem::Flush()`後に元の関数を呼ぶ
-- `Renderer_DestroyWindow`：`GraphicsSystem::Flush()`後に元の関数を呼ぶ
-- `Renderer_RenderWindow` / `Renderer_SwapBuffers`：元の関数ポインタを保存し、レンダースレッド側のフックで呼ぶ
+`ThirdParty/Source/ImGui/`は無改造とし、Editor側に`EditorOverlayHook`を実装する。
 
-ウィンドウを新規分離・リサイズ・閉鎖するフレーム以外では発火しないため、通常フレームの並列性には影響しない。
-
-### 2. 動的テクスチャ更新の先行確定
-
-フォントアトラス生成やAssetBrowserアイコン登録等で`ImGui::GetPlatformIO().Textures`に`Status != ImTextureStatus_OK`の項目があるフレームのみ、スナップショット作成前に`GraphicsSystem::Flush()`を行って`ImGui_ImplDX12_UpdateTexture`を完了させる。通常フレームは全項目が`OK`のため素通りする。
-
-### 3. `ImDrawData`スナップショットと`proxyViewport`
-
-- メインスレッドでは`ImGui::Render()`と`ImGui::UpdatePlatformWindows()`までを実行し、`ImGui::RenderPlatformWindowsDefault()`は呼ばない。
-- メインビューポートおよび全サブビューポートの`ImDrawData`（頂点・インデックス・DrawCmd等）をディープコピーする。コピー時に`ImDrawCmd::TexRef`を確定済みのGPU SRVハンドル値（`ImTextureRef(pcmd->GetTexID())`）へ解決し、スナップショットの`Textures`は`nullptr`とする。
-- サブビューポート描画時に元の`ImGuiViewport*`へ書き込むと次フレームのメインスレッドと競合するため、レンダースレッドのスタック上にローカルな`ImGuiViewport proxy{}`を構築し、`imgui_impl_dx12`が参照する**`Flags`・`RendererUserData`・`DrawData`**の3項目のみ設定して保存済みの`Renderer_RenderWindow` / `Renderer_SwapBuffers`を呼ぶ。
-
-### 4. フレーム末尾の実行順序とビューSRV
-
-レンダースレッド上のフレーム末尾は、現行と等価な次の順序で実行する。
-
-1. 3Dビュー（Game / Scene等）を描画し、Colorを`D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE`へ遷移させ、メインBackBuffer RTVを確定する。
-2. フック1（メインCommandList記録）を実行し、メインビューポートの`ImDrawData`スナップショットを記録する。
-3. メインCommandListを`Close` → `ExecuteCommandLists`する。
-4. フック2（メイン送信後・Signal前）を実行し、サブビューポートの`ImDrawData`スナップショットを`proxyViewport`経由で描画・`Present`する。
-5. フレームFenceを`Signal`し、メインSwapChainを`Present`する。
-
-Game / SceneビューのEditor用SRVは既存の固定予約スロット（0 / 1）を維持し、リサイズ時はレンダースレッド側で固定スロットへ`CreateShaderResourceView`を張り替える。
+- **低頻度`Flush()`ラップ**：`Renderer_CreateWindow` / `Renderer_SetWindowSize` / `Renderer_DestroyWindow`は`GraphicsSystem::Flush()`後に元の関数を呼ぶ。`ImGui::GetPlatformIO().Textures`に`Status != ImTextureStatus_OK`があるフレームもスナップショット前に`Flush()`して更新を完了する。
+- **スナップショット描画**：メインで`ImGui::Render()`＋`UpdatePlatformWindows()`を実行し、全ビューポートの`ImDrawData`をディープコピーする（`TexRef`はGPU SRV値へ解決し`Textures = nullptr`）。サブビューポートはスタック上の`ImGuiViewport proxy{}`（`Flags`・`RendererUserData`・`DrawData`のみ設定）経由で保存済み`Renderer_RenderWindow` / `Renderer_SwapBuffers`を呼ぶ。
+- **フレーム末尾の順序**：①各カメラ描画→`D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE`遷移・BackBuffer準備 → ②`RecordMain`で`OverlayContext::GetColor`の差分時のみ固定SRVスロット（0 / 1）を張り替え、`m_commandList != nullptr`ならメイン記録 → ③BackBufferを`D3D12_RESOURCE_STATE_PRESENT`へ遷移→`Close`・`ExecuteCommandLists` → ④`PostExecute`でサブビューポート描画・`Present` → ⑤`Signal`・メイン`Present`。
 
 ## Profilerと成立条件
 
-### Profiler
-
-- レンダースレッド上で計測する`DrawCPU`や`GPUWait`の区間時間は、対応するフレーム番号に紐付けて[Profiler](../Profiler.md)の履歴へ集約する方針とする（集計・表示の細部は実装時に`Profiler.md`へ反映する）。
-
-### Phase 1の成立条件
-
-- Editor、Development、Shippingの各構成および既存自動テストで描画結果と挙動が一致すること。
-- Editorのドッキング・マルチビューポート（切り離し・リサイズ・閉鎖）・Material編集・Play / Stop / Compileでクラッシュや表示崩れがないこと。
-- D3D12 Debug Layerで警告・エラーが出ず、データ競合が発生しないこと。
+- レンダースレッドが`DX12Backend`内で記録した`RenderTimings`（`m_frameNumber`・`m_drawCpuMs`・`m_overlayRenderMs`・`m_gpuWaitMs`）を`FrameSlot`経由で持ち帰り、枠再利用時にメインスレッドが追加ロックなしで読み取って[Profiler](../Profiler.md)履歴へ集約する（非Editor構成では計測しない）。
+- **成立条件**：Editor（ドッキング・マルチビューポート・リサイズ・Material編集・Play/Stop/Compile）・Development・Shipping・自動テストで挙動と描画結果が一致し、D3D12 Debug Layerのエラー・警告およびデータ競合がないこと。
 
 ## 関連リンク
 
