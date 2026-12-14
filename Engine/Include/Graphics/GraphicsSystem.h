@@ -92,6 +92,7 @@ namespace Hestia
         void Render();
 
         void SetPresentTarget(const RenderTarget* target);
+        void SetMissingMaterial(const Material* material);
         void AddOverlayHook(std::unique_ptr<IOverlayHook> hook);
         void ClearOverlayHooks();
         void SetAutoSubmitGameCamera(bool enabled) { m_autoSubmitGameCamera = enabled; }
@@ -115,6 +116,7 @@ namespace Hestia
         CameraClearMode m_cameraClearMode = CameraClearMode::ClearColor;
         bool m_autoSubmitGameCamera = true;
         bool m_collectTimings = false;
+        AssetHandle<Texture> m_lastSkyTexture;
         std::deque<RenderTimings> m_completedTimings;
         RenderTarget m_gameTarget;
         Vector2 m_screenSize;

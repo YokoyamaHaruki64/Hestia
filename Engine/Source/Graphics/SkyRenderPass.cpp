@@ -13,13 +13,10 @@
 #include "pch.h"
 #include "Graphics/SkyRenderPass.h"
 
-#include "Asset/AssetSystem.h"
-#include "Asset/Material.h"
 #include "Asset/MaterialShader.h"
 #include "Graphics/DX12Frames.h"
 #include "Graphics/DX12Pipelines.h"
 #include "Graphics/IRenderPass.h"
-#include "Scene/SceneSystem.h"
 
 namespace Hestia
 {
@@ -29,9 +26,9 @@ namespace Hestia
         if (context.m_cameraClearMode != CameraClearMode::Sky)
             return;
 
-        // Scene がロードした Material を現在の設定から取得する
-        const auto* material = AssetSystem::GetLoaded<Material>(SceneSystem::GetSettings().m_skyMaterial);
-        const auto* shader = material ? material->GetShader() : nullptr;
+        // 同期済みの Sky Material を使う
+        const auto* material = context.m_skyMaterial;
+        const auto* shader = material ? material->m_shader : nullptr;
         if (!shader || shader->GetPasses().empty() || shader->IsInstancing())
             return;
 

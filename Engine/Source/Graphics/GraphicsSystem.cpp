@@ -13,7 +13,10 @@
 #include "pch.h"
 #include "Graphics/GraphicsSystem.h"
 
+#include "Asset/AssetSystem.h"
+#include "Asset/Material.h"
 #include "Graphics/DX12Backend.h"
+#include "Scene/SceneSystem.h"
 #include "Time/TimeSystem.h"
 #include <utility>
 
@@ -74,6 +77,15 @@ namespace Hestia
     {
         if (m_DX12Backend)
             m_DX12Backend->SetPresentTarget(target);
+    }
+
+    void GraphicsSystem::SetMissingMaterial(const Material* material)
+    {
+        if (!m_DX12Backend || !material)
+            return;
+
+        m_DX12Backend->SetMissingMaterial(material);
+        m_DX12Backend->SyncMaterial(DX12Resources::BuildMaterialSyncData(*material));
     }
 
     void GraphicsSystem::AddOverlayHook(std::unique_ptr<IOverlayHook> hook)
@@ -216,6 +228,24 @@ namespace Hestia
         if (!m_DX12Backend)
             return;
 
+        // dirty な Material を同期し、Scene の Sky 設定を解決する
+        for (Material* dirty : Material::ConsumeDirtyMaterials())
+        {
+            if (dirty)
+                m_DX12Backend->SyncMaterial(DX12Resources::BuildMaterialSyncData(*dirty));
+        }
+
+        const auto& settings = SceneSystem::GetSettings();
+        const auto* skyTexture = AssetSystem::GetLoaded<Texture>(settings.m_skyTexture);
+        const auto skyHandle = skyTexture ? skyTexture->m_handle : AssetHandle<Texture>{};
+        if (skyHandle.m_index != m_lastSkyTexture.m_index ||
+            skyHandle.m_generation != m_lastSkyTexture.m_generation)
+        {
+            m_lastSkyTexture = skyHandle;
+            m_DX12Backend->SetSkyTexture(skyHandle);
+        }
+        const auto* skyMaterial = AssetSystem::GetLoaded<Material>(settings.m_skyMaterial);
+
         // 視点は保持し、背景モードと平行光は今回の Render で消費する
         const auto clearMode = std::exchange(m_cameraClearMode, CameraClearMode::ClearColor);
         const auto light = std::exchange(m_directionalLight, std::nullopt);
@@ -230,7 +260,7 @@ namespace Hestia
         RenderTimings timings{};
         RenderTimings* timingsPtr = m_collectTimings ? &timings : nullptr;
         m_DX12Backend->Update();
-        m_DX12Backend->RenderFrame(m_cameras, m_renderQueue, light, TimeSystem::TotalTime(), 0, timingsPtr);
+        m_DX12Backend->RenderFrame(m_cameras, m_renderQueue, light, TimeSystem::TotalTime(), skyMaterial, 0, timingsPtr);
         if (m_collectTimings)
             m_completedTimings.push_back(timings);
 

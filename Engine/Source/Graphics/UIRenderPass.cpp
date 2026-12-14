@@ -16,7 +16,6 @@
 #include <algorithm>
 #include <cstring>
 
-#include "Asset/Material.h"
 #include "Asset/MaterialShader.h"
 #include "Graphics/DX12Frames.h"
 #include "Graphics/DX12Pipelines.h"

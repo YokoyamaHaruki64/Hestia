@@ -649,6 +649,8 @@ namespace Hestia
 
         if constexpr (std::is_same_v<T, Mesh>)
             OnRegistered(handle, registered);
+        else if constexpr (std::is_same_v<T, Material>)
+            registered.MarkDirty();
         return handle;
     }
 
@@ -662,6 +664,11 @@ namespace Hestia
         {
             if (handle.IsValid())
                 s_instance->OnRegistered(handle, registered);
+        }
+        else if constexpr (std::is_same_v<T, Material>)
+        {
+            if (handle.IsValid())
+                registered.MarkDirty();
         }
         return handle;
     }

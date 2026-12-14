@@ -16,7 +16,9 @@
 #include "Graphics/DX12Object.h"
 #include "Graphics/GPUResourceStorage.h"
 #include <array>
+#include <memory>
 #include <queue>
+#include <unordered_map>
 #include <vector>
 
 namespace Hestia
@@ -38,6 +40,9 @@ namespace Hestia
             const TextureDesc& desc, const void* pixels, size_t rowPitch, size_t slicePitch);
         const DXMesh* GetMesh(AssetHandle<Mesh> handle) const { return m_gpuMeshes.Get(handle); }
         const DXTexture* GetTexture(AssetHandle<Texture> handle) const { return m_gpuTextures.Get(handle); }
+        void SyncMaterial(const MaterialSyncData& data);
+        const DXMaterial* GetMaterial(const Material* key) const;
+        static MaterialSyncData BuildMaterialSyncData(const Material& material);
         const DXTexture& WhiteTexture() const { return m_whiteTexture; }
         const DXTexture& BlackTexture() const { return m_blackTexture; }
         const DXVertexBuffer& GetVertexBuffer(const DXMesh& mesh, VertexStream stream) const;
@@ -82,6 +87,7 @@ namespace Hestia
         DXTexture m_blackTexture; // System Texture が未設定の場合に使う黒 Texture
         GPUResourceStorage<Mesh, DXMesh> m_gpuMeshes;
         GPUResourceStorage<Texture, DXTexture> m_gpuTextures;
+        std::unordered_map<const Material*, std::unique_ptr<DXMaterial>> m_gpuMaterials;
         std::array<DXVertexBuffer, static_cast<size_t>(VertexStream::Count)> m_defaultStreamBuffers;
         std::array<size_t, static_cast<size_t>(VertexStream::Count)> m_defaultStreamCapacities{};
         UploadContextPool m_UploadContextPool;

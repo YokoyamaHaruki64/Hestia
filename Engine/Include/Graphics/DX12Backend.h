@@ -67,6 +67,9 @@ namespace Hestia
         RenderTarget m_fallbackTarget{ 1600, 900 };
         const RenderTarget* m_gameTarget = &m_fallbackTarget;
         const RenderTarget* m_presentTarget = &m_fallbackTarget;
+        const Material* m_missingMaterial = nullptr;
+        AssetHandle<Texture> m_skyTexture;
+        const Material* m_skyMaterial = nullptr;
         DX12Device m_device;
         DX12Descriptors m_descriptors;
         DX12Presentation m_presentation;
@@ -96,6 +99,9 @@ namespace Hestia
             m_presentTarget = m_gameTarget;
         }
         void SetPresentTarget(const RenderTarget* target) { m_presentTarget = target; }
+        void SetMissingMaterial(const Material* material) { m_missingMaterial = material; }
+        void SyncMaterial(const MaterialSyncData& data) { m_resources.SyncMaterial(data); }
+        void SetSkyTexture(AssetHandle<Texture> handle) { m_skyTexture = handle; }
         void AddOverlayHook(std::unique_ptr<IOverlayHook> hook);
         void ClearOverlayHooks();
 
@@ -110,7 +116,7 @@ namespace Hestia
         /// @brief カメラ提出一覧を受け取り、1フレーム分の描画・オーバーレイ・Presentを実行する
         void RenderFrame(std::span<const CameraSubmission> cameras, std::vector<RenderData>& renderData,
             const std::optional<DirectionalLightData>& directionalLight, float totalTime,
-            std::size_t slotIndex, RenderTimings* timings);
+            const Material* skyMaterial, std::size_t slotIndex, RenderTimings* timings);
 
         /// @brief 描画先の表示状態とカメラ定数を確定してフレームの記録を開始する
         bool BeginDraw(std::vector<RenderData>& renderData, const CameraConstants& gameCamera,

@@ -168,8 +168,9 @@ bool DX12Backend::ResizeRenderTarget(const RenderTarget* target, int width, int 
 
 void DX12Backend::RenderFrame(std::span<const CameraSubmission> cameras, std::vector<RenderData>& renderData,
     const std::optional<DirectionalLightData>& directionalLight, float totalTime,
-    std::size_t slotIndex, RenderTimings* timings)
+    const Material* skyMaterial, std::size_t slotIndex, RenderTimings* timings)
 {
+    m_skyMaterial = skyMaterial;
     if (!BeginFrameInternal(cameras, renderData, directionalLight, totalTime, timings))
         return;
 
@@ -186,6 +187,25 @@ bool DX12Backend::BeginDraw(std::vector<RenderData>& renderData,
     if (m_window && (IsIconic(m_window) || !GetClientRect(m_window, &client) ||
         client.right <= 0 || client.bottom <= 0))
         m_clientSize = { 0, 0 };
+
+    // 互換ルートから直接呼ばれた場合も、変更済み Material・代替 Material・Sky 設定を同期する
+    for (Material* dirty : Material::ConsumeDirtyMaterials())
+    {
+        if (dirty)
+            SyncMaterial(DX12Resources::BuildMaterialSyncData(*dirty));
+    }
+    if (!m_missingMaterial)
+    {
+        if (const auto* missing = AssetSystem::Get(AssetSystem::Load<Material>("Materials/MissingMaterial.material")))
+        {
+            m_missingMaterial = missing;
+            SyncMaterial(DX12Resources::BuildMaterialSyncData(*missing));
+        }
+    }
+    const auto& sceneSettings = SceneSystem::GetSettings();
+    const auto* skyTexture = AssetSystem::GetLoaded<Texture>(sceneSettings.m_skyTexture);
+    m_skyTexture = skyTexture ? skyTexture->m_handle : AssetHandle<Texture>{};
+    m_skyMaterial = AssetSystem::GetLoaded<Material>(sceneSettings.m_skyMaterial);
 
     const CameraSubmission submission{ m_gameTarget, gameCamera, clearMode, true };
     return BeginFrameInternal(std::span(&submission, 1), renderData, directionalLight,
@@ -310,10 +330,8 @@ bool DX12Backend::BeginFrameInternal(std::span<const CameraSubmission> cameras, 
 
     if (!m_views.empty())
     {
-        // Scene の Texture を全ビュー共通のテーブルに設定し、未解決なら既定の黒を使う
-        const auto* skyTexture = AssetSystem::GetLoaded<Texture>(SceneSystem::GetSettings().m_skyTexture);
-        const auto textureHandle = skyTexture ? skyTexture->m_handle : AssetHandle<Texture>{};
-        if (!m_frames.BindSystemTexture(device, m_resources, m_descriptors, textureHandle))
+        // 設定済みの Sky Texture を全ビュー共通テーブルに設定し、未解決なら既定の黒を使う
+        if (!m_frames.BindSystemTexture(device, m_resources, m_descriptors, m_skyTexture))
         {
             m_frames.GetCommandList()->Close();
             renderData.clear();
@@ -334,7 +352,6 @@ bool DX12Backend::BeginFrameInternal(std::span<const CameraSubmission> cameras, 
 
 void DX12Backend::ResolveSubmissions(std::span<const RenderData> submissions)
 {
-    std::optional<const Material*> fallback;
     for (const auto& data : submissions)
     {
         // GPU Mesh を一度だけ解決し、この Renderer の添字を各 SubMesh で共有する
@@ -352,14 +369,9 @@ void DX12Backend::ResolveSubmissions(std::span<const RenderData> submissions)
         {
             // 提出時の Slot 配列を使い、空の Slot にはフレーム共通の代替 Material を使う
             const auto slot = mesh->m_subMeshes[subMeshIndex].m_materialSlot;
-            const auto* material = slot < data.materials.size() ? data.materials[slot] : nullptr;
-            if (!material)
-            {
-                if (!fallback)
-                    fallback = AssetSystem::Get(AssetSystem::Load<Material>("Materials/MissingMaterial.material"));
-                material = *fallback;
-            }
-            const auto* shader = material ? material->GetShader() : nullptr;
+            const auto* cpuMaterial = slot < data.materials.size() ? data.materials[slot] : nullptr;
+            const auto* material = m_resources.GetMaterial(cpuMaterial ? cpuMaterial : m_missingMaterial);
+            const auto* shader = material ? material->m_shader : nullptr;
             if (!shader)
                 continue;
 
@@ -436,7 +448,7 @@ void DX12Backend::RecordView(const FrameView& view)
     const RenderPassRecordContext context{
         m_device.GetDevice(), m_frames, m_resources, m_descriptors, m_pipelines,
         { view.m_colorTarget, view.m_shadowMap }, view.m_camera, view.m_clearMode, view.m_renderUI,
-        m_renderObjects, m_renderItems, view.m_shadowLightAddresses };
+        m_resources.GetMaterial(m_skyMaterial), m_renderObjects, m_renderItems, view.m_shadowLightAddresses };
     m_passes[PassIndex::ShadowCaster]->Record(m_passCommands[PassIndex::ShadowCaster], context);
 
     // Color と Depth の描画先を設定してから Forward と UI を記録する

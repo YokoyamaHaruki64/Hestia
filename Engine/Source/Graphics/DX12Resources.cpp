@@ -13,6 +13,8 @@
 #include "pch.h"
 #include "Graphics/DX12Resources.h"
 
+#include "Asset/Material.h"
+#include "Asset/MaterialShader.h"
 #include "Graphics/DX12Device.h"
 #include "Graphics/DX12Descriptors.h"
 #include "Graphics/DX12Support.h"
@@ -26,6 +28,53 @@ using namespace Hestia;
 bool DX12Resources::Initialize(ID3D12Device* device)
 {
     return m_UploadContextPool.Initialize(device);
+}
+
+void DX12Resources::SyncMaterial(const MaterialSyncData& data)
+{
+    if (!data.m_key)
+        return;
+
+    auto& entry = m_gpuMaterials[data.m_key];
+    if (!entry)
+        entry = std::make_unique<DXMaterial>();
+
+    entry->m_shader = data.m_shader;
+    entry->m_sortIndex = data.m_sortIndex;
+    entry->m_constantBuffer = data.m_constantBuffer;
+    for (std::size_t index = 0; index < MAX_MATERIAL_TEXTURE; ++index)
+    {
+        const auto* texture = GetTexture(data.m_textureHandles[index]);
+        entry->m_textures[index] = texture ? texture : &m_whiteTexture;
+    }
+}
+
+const DXMaterial* DX12Resources::GetMaterial(const Material* key) const
+{
+    if (!key)
+        return nullptr;
+
+    const auto found = m_gpuMaterials.find(key);
+    return found != m_gpuMaterials.end() ? found->second.get() : nullptr;
+}
+
+MaterialSyncData DX12Resources::BuildMaterialSyncData(const Material& material)
+{
+    MaterialSyncData data{};
+    data.m_key = &material;
+    data.m_shader = material.GetShader();
+    data.m_sortIndex = material.GetHandle().m_index;
+    const auto bytes = material.GetConstantBuffer();
+    data.m_constantBuffer.assign(bytes.begin(), bytes.end());
+    if (data.m_shader)
+    {
+        for (const auto& property : data.m_shader->GetProperties())
+        {
+            if (property.m_resourceSlot < MAX_MATERIAL_TEXTURE)
+                data.m_textureHandles[property.m_resourceSlot] = material.GetTexture(property.m_name);
+        }
+    }
+    return data;
 }
 
 void DX12Resources::Update(const DX12Device& device)
@@ -47,6 +96,7 @@ void DX12Resources::Finalize()
     // GPU の完了後に登録済み Asset と代替資源をまとめて解放する。
     m_gpuMeshes.Clear();
     m_gpuTextures.Clear();
+    m_gpuMaterials.clear();
     m_defaultStreamBuffers = {};
     m_defaultStreamCapacities.fill(0);
     m_whiteTexture = {};

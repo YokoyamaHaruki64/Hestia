@@ -19,7 +19,6 @@
 #include "Graphics/DX12Pipelines.h"
 #include "Graphics/DX12Resources.h"
 #include "Graphics/OverlayHook.h"
-#include "Asset/Material.h"
 #include "Asset/MaterialShader.h"
 #include "Log/Logger.h"
 #include "D3DX12/d3dx12.h"
@@ -411,7 +410,7 @@ void DX12Frames::Finalize()
 }
 
 bool DX12Frames::BindMaterial(ID3D12Device* device, const DX12Resources& resources,
-    const DX12Descriptors& descriptors, const Material& material)
+    const DX12Descriptors& descriptors, const DXMaterial& material)
 {
     // 既に記録したMaterialはHeapが満杯になった後も同じ領域を使える
     auto& frame = Current();
@@ -422,7 +421,7 @@ bool DX12Frames::BindMaterial(ID3D12Device* device, const DX12Resources& resourc
             return false;
 
         // このフレームでの初回利用時にMaterial定数を確保する
-        const auto bytes = material.GetConstantBuffer();
+        const std::span<const std::byte> bytes = material.m_constantBuffer;
         if (bytes.size() > D3D12_REQ_CONSTANT_BUFFER_ELEMENT_COUNT * 16u)
         {
             Logger::Error("Material constant buffer exceeds the DX12 limit");
@@ -432,15 +431,14 @@ bool DX12Frames::BindMaterial(ID3D12Device* device, const DX12Resources& resourc
         if (address == 0)
             return false;
 
-        // ReflectionのスロットにTextureを割り当て、空きは白Textureで埋める
+        // 同期済みの DXTexture を割り当て、未設定スロットは白 Texture で埋める
         std::array<int, MAX_MATERIAL_TEXTURE> slots;
-        slots.fill(static_cast<int>(resources.WhiteTexture().m_masterSRVIndex));
-        for (const auto& property : material.GetShader()->GetProperties())
+        const int fallbackSrv = static_cast<int>(resources.WhiteTexture().m_masterSRVIndex);
+        for (std::size_t index = 0; index < MAX_MATERIAL_TEXTURE; ++index)
         {
-            if (property.m_resourceSlot >= MAX_MATERIAL_TEXTURE)
-                continue;
-            if (const auto* texture = resources.GetTexture(material.GetTexture(property.m_name)))
-                slots[property.m_resourceSlot] = static_cast<int>(texture->m_masterSRVIndex);
+            const auto* texture = material.m_textures[index];
+            slots[index] = texture && texture->m_masterSRVIndex != UINT32_MAX
+                ? static_cast<int>(texture->m_masterSRVIndex) : fallbackSrv;
         }
         const auto textures = CopyMaterialTextures(device, descriptors, slots);
         binding = frame.m_materialBindings.emplace(&material, MaterialBinding{ address, textures }).first;

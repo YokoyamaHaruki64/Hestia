@@ -25,6 +25,7 @@ namespace Hestia
     class DX12Resources;
     class DX12Descriptors;
     class DX12Pipelines;
+    struct DXMaterial;
     struct DXRenderTarget;
     struct MaterialShaderPass;
 
@@ -64,6 +65,7 @@ namespace Hestia
         const CameraConstants& m_camera;
         CameraClearMode m_cameraClearMode;
         bool m_renderUI = false;
+        const DXMaterial* m_skyMaterial = nullptr;
         std::span<const RenderObjectData> m_renderObjects;
         std::span<const RenderItem> m_renderItems;
         std::array<D3D12_GPU_VIRTUAL_ADDRESS, 4> m_shadowLightAddresses;

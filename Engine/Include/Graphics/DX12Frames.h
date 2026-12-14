@@ -61,10 +61,9 @@ namespace Hestia
         void Finalize();
 
         /// @brief フレーム内で共有するMaterial定数とTextureテーブルをバインドする
-        /// @pre MaterialにはShaderが設定され、記録中は定数とTextureが変わらない
         /// @return 成功: true / 初回のUploadまたはDescriptor確保に失敗: false
         bool BindMaterial(ID3D12Device* device, const DX12Resources& resources,
-            const DX12Descriptors& descriptors, const Material& material);
+            const DX12Descriptors& descriptors, const DXMaterial& material);
 
         /// @brief UI Draw 用の MainImage を space3 へバインドする
         /// @return descriptor を取得できた: true / UI descriptor 容量超過: false
@@ -99,7 +98,7 @@ namespace Hestia
 
             // Material Texture のテーブル数。各テーブルは MAX_MATERIAL_TEXTURE 枠を占める。
             int visibleSRVCount = 0;
-            std::unordered_map<const Material*, MaterialBinding> m_materialBindings;
+            std::unordered_map<const DXMaterial*, MaterialBinding> m_materialBindings;
             std::unordered_map<uint32_t, D3D12_GPU_DESCRIPTOR_HANDLE> m_uiTextureBindings;
             std::vector<DrawDataPage> drawDataPages;
             std::size_t drawDataOffset = 0;

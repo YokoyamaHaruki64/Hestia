@@ -374,6 +374,12 @@ namespace Hestia
         /// @brief 登録済みの識別子。未登録なら無効。
         AssetHandle<Material> GetHandle() const { return m_handle; }
 
+        /// @brief 描画同期対象として自身を dirty 集合へ登録する
+        void MarkDirty();
+
+        /// @brief 前回回収以降の dirty Material 一覧を取り出し、dirty フラグを解除する
+        static std::vector<Material*> ConsumeDirtyMaterials();
+
     private:
         friend class MaterialShader;
         friend class AssetAPI;
@@ -410,6 +416,9 @@ namespace Hestia
         std::vector<MaterialPropertyValue> m_values;    // Property 値の配列。Shader の定義順に対応
         std::vector<std::byte> m_constantBuffer;        // GPU 転送用 CBuffer のキャッシュ
         uint64_t m_valueRevision = 0;                   // 値の更新または Shader の差し替えごとに進む世代
+        bool m_dirty = false;
+
+        static std::vector<Material*> s_dirtyMaterials;
     };
 }
 

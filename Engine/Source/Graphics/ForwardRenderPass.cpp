@@ -18,7 +18,6 @@
 #include "Graphics/DX12Pipelines.h"
 #include "Graphics/DX12Support.h"
 #include "Graphics/SkyRenderPass.h"
-#include "Asset/Material.h"
 #include "Asset/MaterialShader.h"
 #include <algorithm>
 #include <functional>
@@ -50,7 +49,7 @@ void ForwardRenderPass::Build(std::span<DrawCommand> commands, std::span<const R
         }
 
         // 不透明側は Material を優先し、Mesh・SubMesh・Pass の組をその下に並べる
-        const auto materialIndex = item.m_material->GetHandle().m_index;
+        const auto materialIndex = item.m_material->m_sortIndex;
         const auto meshAddress = reinterpret_cast<std::uintptr_t>(item.m_mesh);
         const auto meshKey = (meshAddress >> 4) ^ (meshAddress >> 23);
         const auto passAddress = reinterpret_cast<std::uintptr_t>(command.m_shaderPass);

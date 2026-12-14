@@ -49,6 +49,25 @@ namespace Hestia
         uint32_t m_masterSRVIndex = UINT32_MAX;
     };
 
+    /// @brief レンダースレッド専有の同期済み Material 表現
+    struct DXMaterial
+    {
+        const MaterialShader* m_shader = nullptr;
+        uint32_t m_sortIndex = 0;
+        std::vector<std::byte> m_constantBuffer;
+        std::array<const DXTexture*, MAX_MATERIAL_TEXTURE> m_textures{};
+    };
+
+    /// @brief メインスレッドからレンダースレッドへ送る Material 同期データ
+    struct MaterialSyncData
+    {
+        const Material* m_key = nullptr;
+        const MaterialShader* m_shader = nullptr;
+        uint32_t m_sortIndex = 0;
+        std::vector<std::byte> m_constantBuffer;
+        std::array<AssetHandle<Texture>, MAX_MATERIAL_TEXTURE> m_textureHandles{};
+    };
+
     struct PerFrameConstants
     {
         float m_time;
@@ -174,7 +193,7 @@ namespace Hestia
     struct RenderItem
     {
         const DXMesh* m_mesh;
-        const Material* m_material;
+        const DXMaterial* m_material;
         const MaterialShader* m_shader;
         std::size_t m_subMeshIndex;
         std::size_t m_objectIndex;

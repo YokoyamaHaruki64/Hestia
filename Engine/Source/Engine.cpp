@@ -260,6 +260,9 @@ namespace Hestia
         }
         m_assetsInitialized = true;
 
+        if (const auto* missing = AssetSystem::Get(AssetSystem::Load<Material>("Materials/MissingMaterial.material")))
+            m_graphics.SetMissingMaterial(missing);
+
         m_logAPI.Initialize(&m_log);
         m_timeAPI.Initialize(&m_time);
         m_timeAPIInitialized = true;
