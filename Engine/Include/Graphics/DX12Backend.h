@@ -22,8 +22,12 @@
 #include "Graphics/DX12Frames.h"
 #include "Graphics/IRenderPass.h"
 #include "Graphics/Camera.h"
+#include "Graphics/OverlayHook.h"
 #include "Graphics/RenderTarget.h"
+#include <memory>
 #include <optional>
+#include <span>
+#include <vector>
 
 #pragma comment(lib, "d3d12.lib")
 #pragma comment(lib, "dxgi.lib")
@@ -31,8 +35,6 @@
 
 namespace Hestia
 {
-    class Editor;
-
     /// @brief GraphicsSystem からの要求を受け、各機能クラスの初期化順と連携を管理する。
     class DX12Backend
     {
@@ -64,15 +66,15 @@ namespace Hestia
         bool m_presentMain = false;
         RenderTarget m_fallbackTarget{ 1600, 900 };
         const RenderTarget* m_gameTarget = &m_fallbackTarget;
+        const RenderTarget* m_presentTarget = &m_fallbackTarget;
         DX12Device m_device;
         DX12Descriptors m_descriptors;
         DX12Presentation m_presentation;
         DX12Resources m_resources;
         DX12Pipelines m_pipelines;
         DX12Frames m_frames;
-#if HESTIA_EDITOR
-        Editor* m_editor = nullptr; // Engine が所有する Editor を初期化成功から終了まで借用する
-#endif
+        std::vector<std::unique_ptr<IOverlayHook>> m_overlayHooks;
+        std::vector<IOverlayHook*> m_rawOverlayHooks;
         std::vector<std::unique_ptr<IRenderPass>> m_passes;
         std::vector<std::vector<DrawCommand>> m_passCommands; // m_passes と同じ添字で対応
         std::vector<FrameView> m_views;
@@ -88,12 +90,27 @@ namespace Hestia
             Finalize();
         };
 
-        void SetGameTarget(const RenderTarget* target) { m_gameTarget = target ? target : &m_fallbackTarget; }
-        bool Initialize(HWND hWnd, int width, int height, Editor* editor = nullptr);
+        void SetGameTarget(const RenderTarget* target)
+        {
+            m_gameTarget = target ? target : &m_fallbackTarget;
+            m_presentTarget = m_gameTarget;
+        }
+        void SetPresentTarget(const RenderTarget* target) { m_presentTarget = target; }
+        void AddOverlayHook(std::unique_ptr<IOverlayHook> hook);
+        void ClearOverlayHooks();
+
+        bool Initialize(HWND hWnd, int width, int height, Vector2 initialGameSize = {});
         void Finalize();
         void Update();
+        bool ResizeBackBuffer(int width, int height);
         bool ResizeScreen(int width, int height);
         bool ResizeRenderTarget(const RenderTarget* target, int width, int height);
+        bool WaitForGPU() { return m_device.WaitForGPU(); }
+
+        /// @brief カメラ提出一覧を受け取り、1フレーム分の描画・オーバーレイ・Presentを実行する
+        void RenderFrame(std::span<const CameraSubmission> cameras, std::vector<RenderData>& renderData,
+            const std::optional<DirectionalLightData>& directionalLight, float totalTime,
+            std::size_t slotIndex, RenderTimings* timings);
 
         /// @brief 描画先の表示状態とカメラ定数を確定してフレームの記録を開始する
         bool BeginDraw(std::vector<RenderData>& renderData, const CameraConstants& gameCamera,
@@ -104,20 +121,9 @@ namespace Hestia
         void EndDraw();
 
         /// @brief CPU Mesh の Stream と Index を Default Heap Buffer へ登録
-        /// @param handle CPU Mesh と共有する Handle
-        /// @param mesh 登録する Mesh の Stream と Index
-        /// @note Handle、Mesh 内容、重複登録を実行時に確認する
-        /// @return 成功: true / 無効または不一致 Handle・不正 Mesh・重複 Handle・GPU 作成失敗: false
         bool UploadMesh(AssetHandle<Mesh> handle, const Mesh& mesh);
 
         /// @brief RGBA8 Texture を作成して画素を同じ Direct Queue へ送信
-        /// @param handle CPU Texture と共有する Handle
-        /// @param desc 画像寸法、Format、Mip 数
-        /// @param pixels 先頭 Mip の画素データ
-        /// @param rowPitch 1 行のバイト数
-        /// @param slicePitch 画素データ全体のバイト数
-        /// @return 成功: true / 無効 Handle・不正 pitch・未初期化・重複 Handle・GPU 作成失敗: false
-        /// @note 復帰前に画素を Upload Resource へコピーし、Fence 完了まで同 Resource を保持
         bool UploadTexture(
             AssetHandle<Texture> handle,
             const TextureDesc& desc,
@@ -135,10 +141,18 @@ namespace Hestia
             return m_device.GetDevice();
         }
 
+        ID3D12CommandQueue* GetCommandQueue()
+        {
+            return m_device.GetQueue();
+        }
+
     private:
+        bool BeginFrameInternal(std::span<const CameraSubmission> cameras, std::vector<RenderData>& renderData,
+            const std::optional<DirectionalLightData>& directionalLight, float totalTime, RenderTimings* timings);
+        void RecordFrameInternal(RenderTimings* timings);
+        bool EndFrameInternal(std::size_t slotIndex, RenderTimings* timings);
         void ResolveSubmissions(std::span<const RenderData> submissions);
         void RecordView(const FrameView& view);
-
     };
 }
 

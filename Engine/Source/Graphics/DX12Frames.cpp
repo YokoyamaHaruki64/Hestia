@@ -16,17 +16,14 @@
 #include "Graphics/DX12Device.h"
 #include "Graphics/DX12Descriptors.h"
 #include "Graphics/DX12Presentation.h"
-#include "Editor/Profiler.h"
-#if HESTIA_EDITOR
-#include "Editor/Editor.h"
-#endif
 #include "Graphics/DX12Pipelines.h"
 #include "Graphics/DX12Resources.h"
+#include "Graphics/OverlayHook.h"
 #include "Asset/Material.h"
 #include "Asset/MaterialShader.h"
-#include "Time/TimeSystem.h"
 #include "Log/Logger.h"
 #include "D3DX12/d3dx12.h"
+#include <chrono>
 #include <cstring>
 
 using namespace Hestia;
@@ -112,7 +109,8 @@ bool DX12Frames::CreateConstants(ID3D12Device* device)
     return true;
 }
 
-bool DX12Frames::BeginDraw(DX12Device& device, const DX12Pipelines& pipelines, bool hasViews)
+bool DX12Frames::BeginDraw(DX12Device& device, const DX12Pipelines& pipelines, bool hasViews,
+    float totalTime, RenderTimings* timings)
 {
     m_frameIndex = (m_frameIndex + 1) % DX12_FRAME_COUNT;
     FrameContext& frame = m_FrameContexts[m_frameIndex];
@@ -121,10 +119,13 @@ bool DX12Frames::BeginDraw(DX12Device& device, const DX12Pipelines& pipelines, b
     // この Frame の前回の利用が終わるまで、Allocator や定数を書き換えない。
     if (frame.fenceValue != 0 && device.GetFence()->GetCompletedValue() < frame.fenceValue)
     {
-        HESTIA_PROFILE_SCOPE(Profiler::Section::GPUWait);
+        const auto waitStart = std::chrono::steady_clock::now();
         if (FAILED(device.GetFence()->SetEventOnCompletion(frame.fenceValue, device.GetFenceEvent())) ||
             WaitForSingleObject(device.GetFenceEvent(), INFINITE) != WAIT_OBJECT_0)
             return false;
+        if (timings)
+            timings->m_gpuWaitMs += std::chrono::duration<float, std::milli>(
+                std::chrono::steady_clock::now() - waitStart).count();
     }
 
     // PSO は描画する Pass ごとに設定するため、描画開始時は指定しない。
@@ -151,7 +152,7 @@ bool DX12Frames::BeginDraw(DX12Device& device, const DX12Pipelines& pipelines, b
         return false;
     }
 
-    const PerFrameConstants perFrame{ TimeSystem::TotalTime() };
+    const PerFrameConstants perFrame{ totalTime };
     std::memcpy(pData, &perFrame, sizeof(perFrame));
     frame.perFrameCB->Unmap(0, nullptr);
 
@@ -266,46 +267,72 @@ bool DX12Frames::BindSystemTexture(ID3D12Device* device, const DX12Resources& re
 }
 
 bool DX12Frames::EndDraw(DX12Device& device, DX12Presentation& presentation,
-    [[maybe_unused]] const DX12Descriptors& descriptors, bool presentMain, DXRenderTarget* presentTarget,
-    [[maybe_unused]] Editor* editor, [[maybe_unused]] std::span<DXRenderTarget* const> drawnTargets,
-    [[maybe_unused]] D3D12_GPU_DESCRIPTOR_HANDLE gameSrv, [[maybe_unused]] D3D12_GPU_DESCRIPTOR_HANDLE sceneSrv)
+    const DX12Descriptors& descriptors, bool presentMain, DXRenderTarget* presentTarget,
+    std::span<DXRenderTarget* const> drawnTargets, std::span<IOverlayHook* const> overlayHooks,
+    std::size_t slotIndex, RenderTimings* timings)
 {
     ID3D12GraphicsCommandList* commandList = m_FrameContexts[m_frameIndex].commandList.Get();
+    const bool hasHooks = !overlayHooks.empty();
 
-#if HESTIA_EDITOR
-    // 各ビューの Color を ImGui の入力にし、メインが表示中なら BackBuffer に UI を描く
-    if (editor)
+    // 出力先ターゲットとオーバーレイフックの組み合わせに応じて BackBuffer を準備する
+    if (hasHooks)
     {
-        HESTIA_PROFILE_SCOPE(Profiler::Section::EditorUI);
-        presentation.BeginEditorDraw(commandList, descriptors, drawnTargets, presentMain);
-        editor->Render(presentMain ? commandList : nullptr, gameSrv, sceneSrv);
+        presentation.TransitionTargetsForOverlay(commandList, drawnTargets);
+        D3D12_CPU_DESCRIPTOR_HANDLE backBufferRtv{};
         if (presentMain)
-            presentation.EndEditorDraw(commandList);
+        {
+            if (presentTarget)
+            {
+                presentation.RecordBackBufferCopy(commandList, descriptors, *presentTarget, true);
+                backBufferRtv = presentation.GetCurrentBackBufferRtv(descriptors);
+            }
+            else
+                backBufferRtv = presentation.PrepareBackBufferForOverlay(commandList, descriptors, true);
+        }
+
+        const OverlayContext context{
+            device.GetDevice(),
+            presentMain ? commandList : nullptr,
+            backBufferRtv,
+            slotIndex,
+            &presentation
+        };
+        const auto overlayStart = std::chrono::steady_clock::now();
+        for (auto* hook : overlayHooks)
+            hook->RecordMain(context);
+        if (timings)
+            timings->m_overlayRenderMs += std::chrono::duration<float, std::milli>(
+                std::chrono::steady_clock::now() - overlayStart).count();
+
+        if (presentMain)
+            presentation.EndOverlayDraw(commandList);
     }
-    else
-#endif
-    if (presentMain && presentTarget)
-        presentation.RecordBackBufferCopy(commandList, *presentTarget);
+    else if (presentMain && presentTarget)
+        presentation.RecordBackBufferCopy(commandList, descriptors, *presentTarget, false);
 
     // 失敗したコマンドリストを送らず、次フレームの記録も停止する
     if (!CheckDX12Result(commandList->Close(), L"Failed to close frame command list."))
         return false;
 
     {
-        // 送信時間は GPU フェンス待ちや Present と切り分ける
-        HESTIA_PROFILE_SCOPE(Profiler::Section::DrawCPU);
+        const auto executeStart = std::chrono::steady_clock::now();
         ID3D12CommandList* commandLists[] = { commandList };
         device.GetQueue()->ExecuteCommandLists(_countof(commandLists), commandLists);
+        if (timings)
+            timings->m_drawCpuMs += std::chrono::duration<float, std::milli>(
+                std::chrono::steady_clock::now() - executeStart).count();
     }
 
-#if HESTIA_EDITOR
-    // 同じフレームの外部 Window の描画も、完了を示す Signal より前に送る
-    if (editor)
+    // 同じフレームの外部出力処理も、完了を示す Signal より前に実行する
+    if (hasHooks)
     {
-        HESTIA_PROFILE_SCOPE(Profiler::Section::EditorUI);
-        editor->RenderPlatformWindows();
+        const auto postStart = std::chrono::steady_clock::now();
+        for (auto* hook : overlayHooks)
+            hook->PostExecute();
+        if (timings)
+            timings->m_overlayRenderMs += std::chrono::duration<float, std::milli>(
+                std::chrono::steady_clock::now() - postStart).count();
     }
-#endif
 
     // シグナルの送信
     const UINT64 fenceValue = device.NextFenceValue();
@@ -313,7 +340,7 @@ bool DX12Frames::EndDraw(DX12Device& device, DX12Presentation& presentation,
         return false;
     m_FrameContexts[m_frameIndex].fenceValue = device.LastFenceValue();
 
-    if (presentMain)
+    if (presentMain && (presentTarget || hasHooks))
         presentation.Present();
 
     return true;

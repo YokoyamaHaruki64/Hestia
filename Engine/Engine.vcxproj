@@ -176,6 +176,7 @@
     <ClInclude Include="Include\Graphics\DX12Resources.h" />
     <ClInclude Include="Include\Graphics\DX12Frames.h" />
     <ClInclude Include="Include\Graphics\IRenderPass.h" />
+    <ClInclude Include="Include\Graphics\OverlayHook.h" />
     <ClInclude Include="Include\Graphics\ForwardRenderPass.h" />
     <ClInclude Include="Include\Graphics\UIRenderPass.h" />
     <ClInclude Include="Include\Graphics\SkyRenderPass.h" />

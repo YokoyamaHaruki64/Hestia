@@ -15,10 +15,17 @@
 
 #include "Graphics/DX12Descriptors.h"
 #include "Graphics/DX12Support.h"
+#include "Graphics/OverlayHook.h"
 #include "Graphics/RenderTarget.h"
 #include "D3DX12/d3dx12.h"
 
 using namespace Hestia;
+
+ID3D12Resource* OverlayContext::GetColor(const RenderTarget* target) const
+{
+    const auto* found = m_presentation ? m_presentation->FindTarget(target) : nullptr;
+    return found ? found->m_color.Get() : nullptr;
+}
 
 void DXRenderTarget::TransitionColor(ID3D12GraphicsCommandList* cmd, D3D12_RESOURCE_STATES state)
 {
@@ -95,6 +102,20 @@ bool DX12Presentation::GetBackBuffers()
     {
         const auto hr = m_SwapChain->GetBuffer(index, IID_PPV_ARGS(m_BackBuffers[index].GetAddressOf()));
         if (!CheckDX12Result(hr, L"Failed to get back buffer.")) return false;
+    }
+    return true;
+}
+
+bool DX12Presentation::CreateBackBufferViews(ID3D12Device* device, DX12Descriptors& descriptors)
+{
+    for (size_t index = 0; index < MAX_BACKBUFFER_COUNT; ++index)
+    {
+        auto& rtvIndex = m_backBufferRtvIndices[index];
+        auto* buffer = m_BackBuffers[index].Get();
+        if (rtvIndex >= 0)
+            device->CreateRenderTargetView(buffer, nullptr, descriptors.GetRTVHandle(rtvIndex));
+        else if (!descriptors.CreateRenderTargetView(device, buffer, rtvIndex))
+            return false;
     }
     return true;
 }
@@ -239,8 +260,7 @@ const DXRenderTarget* DX12Presentation::FindTarget(const RenderTarget* key) cons
     return found != m_targets.end() ? found->second.get() : nullptr;
 }
 
-bool DX12Presentation::ResizeBackBuffers([[maybe_unused]] ID3D12Device* device,
-    [[maybe_unused]] DX12Descriptors& descriptors, int width, int height)
+bool DX12Presentation::ResizeBackBuffers(ID3D12Device* device, DX12Descriptors& descriptors, int width, int height)
 {
     // GPU 待機後に BackBuffer の参照を手放し、Flip Model のまま寸法を変更する
     for (auto& buffer : m_BackBuffers)
@@ -251,11 +271,7 @@ bool DX12Presentation::ResizeBackBuffers([[maybe_unused]] ID3D12Device* device,
     if (!CheckDX12Result(hr, L"Failed to resize swap chain.") || !GetBackBuffers())
         return false;
 
-#if HESTIA_EDITOR
-    if (m_backBufferRtvIndices[0] >= 0)
-        return CreateBackBufferViews(device, descriptors);
-#endif
-    return true;
+    return CreateBackBufferViews(device, descriptors);
 }
 
 void DX12Presentation::BeginDraw(ID3D12GraphicsCommandList* cmd, const DX12Descriptors& descriptors,
@@ -282,54 +298,36 @@ void DX12Presentation::BeginDraw(ID3D12GraphicsCommandList* cmd, const DX12Descr
     cmd->ClearDepthStencilView(dsvHandle, D3D12_CLEAR_FLAG_DEPTH, 1.0f, 0, 0, nullptr);
 }
 
-#if HESTIA_EDITOR
-bool DX12Presentation::CreateBackBufferViews(ID3D12Device* device, DX12Descriptors& descriptors)
+void DX12Presentation::TransitionTargetsForOverlay(ID3D12GraphicsCommandList* cmd,
+    std::span<DXRenderTarget* const> drawnTargets)
 {
-    for (size_t index = 0; index < MAX_BACKBUFFER_COUNT; ++index)
-    {
-        auto& rtvIndex = m_backBufferRtvIndices[index];
-        auto* buffer = m_BackBuffers[index].Get();
-        if (rtvIndex >= 0)
-            device->CreateRenderTargetView(buffer, nullptr, descriptors.GetRTVHandle(rtvIndex));
-        else if (!descriptors.CreateRenderTargetView(device, buffer, rtvIndex))
-            return false;
-    }
-    return true;
-}
-
-void DX12Presentation::BeginEditorDraw(ID3D12GraphicsCommandList* cmd, const DX12Descriptors& descriptors,
-    std::span<DXRenderTarget* const> drawnTargets, bool presentMain)
-{
-    // 描画済みの Color をメインと切り離し先から参照できるようにする
     for (auto* target : drawnTargets)
     {
         if (target)
             target->TransitionColor(cmd, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     }
-    if (!presentMain)
-        return;
+}
 
-    // UI の出力先はゲーム描画サイズと独立したメインの BackBuffer
+D3D12_CPU_DESCRIPTOR_HANDLE DX12Presentation::PrepareBackBufferForOverlay(ID3D12GraphicsCommandList* cmd,
+    const DX12Descriptors& descriptors, bool clearBackBuffer)
+{
     const auto index = m_SwapChain->GetCurrentBackBufferIndex();
     const auto barrier = CD3DX12_RESOURCE_BARRIER::Transition(m_BackBuffers[index].Get(),
         D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_RENDER_TARGET);
     cmd->ResourceBarrier(1, &barrier);
+
     const auto rtv = descriptors.GetRTVHandle(m_backBufferRtvIndices[index]);
-    constexpr float background[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
-    cmd->ClearRenderTargetView(rtv, background, 0, nullptr);
+    if (clearBackBuffer)
+    {
+        constexpr float background[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
+        cmd->ClearRenderTargetView(rtv, background, 0, nullptr);
+    }
     cmd->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
+    return rtv;
 }
 
-void DX12Presentation::EndEditorDraw(ID3D12GraphicsCommandList* cmd)
-{
-    const auto index = m_SwapChain->GetCurrentBackBufferIndex();
-    const auto barrier = CD3DX12_RESOURCE_BARRIER::Transition(m_BackBuffers[index].Get(),
-        D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PRESENT);
-    cmd->ResourceBarrier(1, &barrier);
-}
-#endif
-
-void DX12Presentation::RecordBackBufferCopy(ID3D12GraphicsCommandList* commandList, DXRenderTarget& source)
+void DX12Presentation::RecordBackBufferCopy(ID3D12GraphicsCommandList* commandList,
+    const DX12Descriptors& descriptors, DXRenderTarget& source, bool keepAsRenderTarget)
 {
     if (!source.m_color)
         return;
@@ -338,7 +336,6 @@ void DX12Presentation::RecordBackBufferCopy(ID3D12GraphicsCommandList* commandLi
     auto* color = source.m_color.Get();
     const size_t backBufferIndex = m_SwapChain->GetCurrentBackBufferIndex();
 
-    // 描画先から転送できる状態へ移し、コピー後は次の描画と Present に備えて戻す
     source.TransitionColor(commandList, D3D12_RESOURCE_STATE_COPY_SOURCE);
     const auto toDest = CD3DX12_RESOURCE_BARRIER::Transition(
         m_BackBuffers[backBufferIndex].Get(),
@@ -350,12 +347,40 @@ void DX12Presentation::RecordBackBufferCopy(ID3D12GraphicsCommandList* commandLi
         m_BackBuffers[backBufferIndex].Get(),
         color);
 
+    if (keepAsRenderTarget)
+    {
+        // 後続のオーバーレイ描画に備えて BackBuffer を RTV、コピー元を SRV 状態にする
+        source.TransitionColor(commandList, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        const auto toRenderTarget = CD3DX12_RESOURCE_BARRIER::Transition(
+            m_BackBuffers[backBufferIndex].Get(),
+            D3D12_RESOURCE_STATE_COPY_DEST,
+            D3D12_RESOURCE_STATE_RENDER_TARGET);
+        commandList->ResourceBarrier(1, &toRenderTarget);
+        const auto rtv = descriptors.GetRTVHandle(m_backBufferRtvIndices[backBufferIndex]);
+        commandList->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
+        return;
+    }
+
     source.TransitionColor(commandList, D3D12_RESOURCE_STATE_RENDER_TARGET);
     const auto toPresent = CD3DX12_RESOURCE_BARRIER::Transition(
         m_BackBuffers[backBufferIndex].Get(),
         D3D12_RESOURCE_STATE_COPY_DEST,
         D3D12_RESOURCE_STATE_PRESENT);
     commandList->ResourceBarrier(1, &toPresent);
+}
+
+void DX12Presentation::EndOverlayDraw(ID3D12GraphicsCommandList* cmd)
+{
+    const auto index = m_SwapChain->GetCurrentBackBufferIndex();
+    const auto barrier = CD3DX12_RESOURCE_BARRIER::Transition(m_BackBuffers[index].Get(),
+        D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PRESENT);
+    cmd->ResourceBarrier(1, &barrier);
+}
+
+D3D12_CPU_DESCRIPTOR_HANDLE DX12Presentation::GetCurrentBackBufferRtv(const DX12Descriptors& descriptors) const
+{
+    const auto index = m_SwapChain->GetCurrentBackBufferIndex();
+    return descriptors.GetRTVHandle(m_backBufferRtvIndices[index]);
 }
 
 void DX12Presentation::Present()
@@ -376,9 +401,7 @@ void DX12Presentation::Finalize()
     for (auto& backBuffer : m_BackBuffers)
         backBuffer.Reset();
     m_SwapChain.Reset();
-#if HESTIA_EDITOR
     for (auto& index : m_backBufferRtvIndices)
         index = -1;
-#endif
     m_AllowTearing = false;
 }

@@ -28,7 +28,8 @@ namespace Hestia
     class DX12Pipelines;
     class DX12Resources;
     struct DXRenderTarget;
-    class Editor;
+    struct RenderTimings;
+    class IOverlayHook;
     enum class PrimitiveTopologyType;
 
     /// @brief フレームのフェンスと同じ寿命を持つコマンド記録・定数・Descriptor を保持する。
@@ -38,7 +39,8 @@ namespace Hestia
         bool CreateVisibleHeaps(ID3D12Device* device, const DX12Descriptors& descriptors);
         bool CreateCommandLists(ID3D12Device* device);
         bool CreateConstants(ID3D12Device* device);
-        bool BeginDraw(DX12Device& device, const DX12Pipelines& pipelines, bool hasViews);
+        bool BeginDraw(DX12Device& device, const DX12Pipelines& pipelines, bool hasViews,
+            float totalTime, RenderTimings* timings = nullptr);
         /// @brief 指定ビューの記録前に、そのフレームへ書き込んだカメラ定数をバインドする
         void BindCamera(D3D12_GPU_VIRTUAL_ADDRESS address);
         /// @brief 現在のビューの LightConstants を ShadowCaster と Forward へ接続する
@@ -52,8 +54,9 @@ namespace Hestia
             const DX12Descriptors& descriptors, AssetHandle<Texture> handle);
         bool EndDraw(DX12Device& device, DX12Presentation& presentation, const DX12Descriptors& descriptors,
             bool presentMain, DXRenderTarget* presentTarget,
-            Editor* editor = nullptr, std::span<DXRenderTarget* const> drawnTargets = {},
-            D3D12_GPU_DESCRIPTOR_HANDLE gameSrv = {}, D3D12_GPU_DESCRIPTOR_HANDLE sceneSrv = {});
+            std::span<DXRenderTarget* const> drawnTargets = {},
+            std::span<IOverlayHook* const> overlayHooks = {},
+            std::size_t slotIndex = 0, RenderTimings* timings = nullptr);
         D3D12_GPU_VIRTUAL_ADDRESS UploadDrawData(ID3D12Device* device, std::span<const std::byte> bytes);
         void Finalize();
 

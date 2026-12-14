@@ -37,9 +37,6 @@ namespace Hestia
         D3D12_RECT m_scissor{};
         D3D12_RESOURCE_STATES m_colorState = D3D12_RESOURCE_STATE_RENDER_TARGET;
         D3D12_RESOURCE_STATES m_depthState = D3D12_RESOURCE_STATE_DEPTH_WRITE;
-#if HESTIA_EDITOR
-        D3D12_GPU_DESCRIPTOR_HANDLE m_editorSrv{};
-#endif
 
         void TransitionColor(ID3D12GraphicsCommandList* cmd, D3D12_RESOURCE_STATES state);
         void TransitionDepth(ID3D12GraphicsCommandList* cmd, D3D12_RESOURCE_STATES state);
@@ -50,6 +47,7 @@ namespace Hestia
     {
     public:
         bool CreateSwapChain(IDXGIFactory7* dxgiFactory, ID3D12CommandQueue* queue, HWND hWnd, int width, int height);
+        bool CreateBackBufferViews(ID3D12Device* device, DX12Descriptors& descriptors);
 
         /// @brief 指定キーの描画先が目標寸法と一致して利用可能か確認する
         bool HasTargetWithSize(const RenderTarget* key, int width, int height) const;
@@ -71,13 +69,14 @@ namespace Hestia
         bool ResizeBackBuffers(ID3D12Device* device, DX12Descriptors& descriptors, int width, int height);
 
         void BeginDraw(ID3D12GraphicsCommandList* cmd, const DX12Descriptors& descriptors, DXRenderTarget& target);
-        void RecordBackBufferCopy(ID3D12GraphicsCommandList* commandList, DXRenderTarget& source);
-#if HESTIA_EDITOR
-        bool CreateBackBufferViews(ID3D12Device* device, DX12Descriptors& descriptors);
-        void BeginEditorDraw(ID3D12GraphicsCommandList* cmd, const DX12Descriptors& descriptors,
-            std::span<DXRenderTarget* const> drawnTargets, bool presentMain);
-        void EndEditorDraw(ID3D12GraphicsCommandList* cmd);
-#endif
+        void TransitionTargetsForOverlay(ID3D12GraphicsCommandList* cmd, std::span<DXRenderTarget* const> drawnTargets);
+        D3D12_CPU_DESCRIPTOR_HANDLE PrepareBackBufferForOverlay(ID3D12GraphicsCommandList* cmd,
+            const DX12Descriptors& descriptors, bool clearBackBuffer);
+        void RecordBackBufferCopy(ID3D12GraphicsCommandList* commandList, const DX12Descriptors& descriptors,
+            DXRenderTarget& source, bool keepAsRenderTarget);
+        void EndOverlayDraw(ID3D12GraphicsCommandList* cmd);
+        D3D12_CPU_DESCRIPTOR_HANDLE GetCurrentBackBufferRtv(const DX12Descriptors& descriptors) const;
+
         void Present();
         void Finalize();
 
@@ -88,9 +87,7 @@ namespace Hestia
         static constexpr float CLEAR_COLOR[4] = { 0.1f, 0.4f, 0.5f, 1.0f };
         ComPtr<IDXGISwapChain4> m_SwapChain;
         ComPtr<ID3D12Resource> m_BackBuffers[MAX_BACKBUFFER_COUNT];
-#if HESTIA_EDITOR
         int m_backBufferRtvIndices[MAX_BACKBUFFER_COUNT] = { -1, -1 };
-#endif
         bool m_AllowTearing = false;
         std::unordered_map<const RenderTarget*, std::unique_ptr<DXRenderTarget>> m_targets;
         std::unordered_map<const RenderTarget*, std::unique_ptr<DXRenderTarget>> m_shadowMaps;

@@ -14,11 +14,8 @@
 #include "Graphics/GraphicsSystem.h"
 
 #include "Graphics/DX12Backend.h"
+#include "Time/TimeSystem.h"
 #include <utility>
-
-#if HESTIA_EDITOR
-#include "Editor/Editor.h"
-#endif
 
 namespace Hestia
 {
@@ -29,22 +26,19 @@ namespace Hestia
         Finalize();
     }
 
-    bool GraphicsSystem::Initialize(HWND hWnd, int width, int height, Editor* editor)
+    bool GraphicsSystem::Initialize(HWND hWnd, int width, int height, Vector2 initialGameSize)
     {
         if (s_instance)
             return false;
 
         auto backend = std::make_unique<DX12Backend>();
-        // Backend が作成した描画先の寸法を初期値にする
-        m_screenSize = { static_cast<float>(width), static_cast<float>(height) };
+        m_screenSize = initialGameSize.x >= 1.0f && initialGameSize.y >= 1.0f
+            ? initialGameSize
+            : Vector2{ static_cast<float>(width), static_cast<float>(height) };
         m_cameraClearMode = CameraClearMode::ClearColor;
-#if HESTIA_EDITOR
-        if (editor)
-            m_screenSize = editor->GetGameScreenSize();
-#endif
         m_gameTarget.SetInitialSize(static_cast<int>(m_screenSize.x), static_cast<int>(m_screenSize.y));
         backend->SetGameTarget(&m_gameTarget);
-        if (!backend->Initialize(hWnd, width, height, editor))
+        if (!backend->Initialize(hWnd, width, height, initialGameSize))
             return false;
 
         // ゲームカメラが提出される前の正射影を用意する
@@ -67,11 +61,63 @@ namespace Hestia
             m_DX12Backend.reset();
         }
 
+        m_cameras.clear();
         m_renderQueue.clear();
         m_rendererContexts.clear();
+        m_completedTimings.clear();
         m_directionalLight.reset();
         if (s_instance == this)
             s_instance = nullptr;
+    }
+
+    void GraphicsSystem::SetPresentTarget(const RenderTarget* target)
+    {
+        if (m_DX12Backend)
+            m_DX12Backend->SetPresentTarget(target);
+    }
+
+    void GraphicsSystem::AddOverlayHook(std::unique_ptr<IOverlayHook> hook)
+    {
+        if (m_DX12Backend)
+            m_DX12Backend->AddOverlayHook(std::move(hook));
+    }
+
+    void GraphicsSystem::ClearOverlayHooks()
+    {
+        if (m_DX12Backend)
+            m_DX12Backend->ClearOverlayHooks();
+    }
+
+    void GraphicsSystem::OnWindowResized(int width, int height)
+    {
+        if (m_DX12Backend)
+            m_DX12Backend->ResizeBackBuffer(width, height);
+    }
+
+    void GraphicsSystem::Flush(bool waitForGpu)
+    {
+        if (waitForGpu && m_DX12Backend)
+            m_DX12Backend->WaitForGPU();
+    }
+
+    ID3D12Device* GraphicsSystem::GetInitDevice() const
+    {
+        return m_DX12Backend ? m_DX12Backend->GetDevice() : nullptr;
+    }
+
+    ID3D12CommandQueue* GraphicsSystem::GetInitCommandQueue() const
+    {
+        return m_DX12Backend ? m_DX12Backend->GetCommandQueue() : nullptr;
+    }
+
+    bool GraphicsSystem::PopRenderTimings(RenderTimings& out)
+    {
+        if (m_completedTimings.empty())
+            return false;
+
+        out = m_completedTimings.front();
+        m_completedTimings.pop_front();
+        return true;
     }
 
     bool GraphicsSystem::Submit(RenderData renderData)
@@ -91,6 +137,12 @@ namespace Hestia
 
         s_instance->m_renderQueue.push_back(std::move(renderData));
         return true;
+    }
+
+    void GraphicsSystem::SubmitCamera(const CameraSubmission& submission)
+    {
+        if (s_instance && s_instance->m_DX12Backend)
+            s_instance->m_cameras.push_back(submission);
     }
 
     void GraphicsSystem::SetGameCamera(const CameraConstants& camera, CameraClearMode clearMode)
@@ -164,26 +216,25 @@ namespace Hestia
         if (!m_DX12Backend)
             return;
 
-        // 現在の描画サイズから、影に使う Aspect と描画用 Projection を揃える
-        auto camera = m_gameCamera;
-        camera.m_frustum.m_aspect = m_screenSize.x / m_screenSize.y;
-        camera.m_projection = camera.m_frustum.ToMatrix();
-
         // 視点は保持し、背景モードと平行光は今回の Render で消費する
         const auto clearMode = std::exchange(m_cameraClearMode, CameraClearMode::ClearColor);
         const auto light = std::exchange(m_directionalLight, std::nullopt);
-        m_DX12Backend->Update();
-        if (!m_DX12Backend->BeginDraw(m_renderQueue, camera, clearMode, light))
+        if (m_autoSubmitGameCamera)
         {
-            // 最小化などで描画を見送ったフレームの提出を持ち越さない
-            m_renderQueue.clear();
-            m_rendererContexts.clear();
-            return;
+            auto camera = m_gameCamera;
+            camera.m_frustum.m_aspect = m_screenSize.x / m_screenSize.y;
+            camera.m_projection = camera.m_frustum.ToMatrix();
+            m_cameras.push_back({ &m_gameTarget, camera, clearMode, true });
         }
 
-        // 確定した描画を記録して送信する
-        m_DX12Backend->Draw();
-        m_DX12Backend->EndDraw();
+        RenderTimings timings{};
+        RenderTimings* timingsPtr = m_collectTimings ? &timings : nullptr;
+        m_DX12Backend->Update();
+        m_DX12Backend->RenderFrame(m_cameras, m_renderQueue, light, TimeSystem::TotalTime(), 0, timingsPtr);
+        if (m_collectTimings)
+            m_completedTimings.push_back(timings);
+
+        m_cameras.clear();
         m_rendererContexts.clear();
     }
 }

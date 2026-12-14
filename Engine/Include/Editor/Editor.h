@@ -39,6 +39,7 @@
 #include "Editor/Panel/SceneWindow.h"
 #include "Editor/Panel/SettingsWindow.h"
 #include "Editor/Profiler.h"
+#include "Graphics/OverlayHook.h"
 #include "Graphics/RenderTarget.h"
 
 struct ImGuiContext;
@@ -54,6 +55,7 @@ namespace Hestia
     struct ProcessHandle;
     struct WindowMessageResult;
     class AssetDB;
+    class GraphicsSystem;
 
     /// @brief Inspector に表示する Process の名前と Layout
     struct ProcessInspector
@@ -71,7 +73,7 @@ namespace Hestia
         Editor& operator=(const Editor&) = delete;
 
         bool Initialize(HWND window, ID3D12Device* device, ID3D12CommandQueue* queue,
-            DXGI_FORMAT format, int framesInFlight);
+            DXGI_FORMAT format, int framesInFlight, GraphicsSystem* graphics);
         /// @brief SDK のアイコンアトラスを読み込み、ImGui に登録する。
         /// @pre Initialize の成功後、初回 Render の前に一度呼ぶ。
         bool LoadAssetBrowserIcons(const std::filesystem::path& path);
@@ -103,18 +105,12 @@ namespace Hestia
         void OpenMaterial(AssetGuid guid);
         void Finalize();
         WindowMessageResult ProcessMessage(HWND window, UINT message, WPARAM wParam, LPARAM lParam);
-        /// @brief ビューの Color を UI 用ヒープに予約したスロットへ設定する
-        /// @pre 書き換え時は Direct Queue が既存の SRV を使い終わっていること
-        D3D12_GPU_DESCRIPTOR_HANDLE SetViewTexture(ID3D12Device* device, std::size_t slot, ID3D12Resource* color);
-        const RenderTarget* GetSceneRenderTarget() const { return &m_sceneTarget; }
-        /// @brief パネルを構築し、コマンドリストがあればメインの DrawData を記録する
-        void Render(ID3D12GraphicsCommandList* commandList, D3D12_GPU_DESCRIPTOR_HANDLE gameSrv,
-            D3D12_GPU_DESCRIPTOR_HANDLE sceneSrv);
-        void RenderPlatformWindows();
-        bool HasVisiblePlatformWindow() const;
-        bool IsGameDisplayed(bool presentMain) const;
-        /// @brief Scene の表示先が有効なとき、前フレームの描画要求を借用する
-        const SceneViewRequest* GetSceneView(bool presentMain) const;
+        /// @brief カメラ提出と ImGui フレーム構築をメインスレッドで実行する
+        void PrepareFrame(GraphicsSystem& graphics, bool mainWindowVisible);
+        /// @brief レンダースレッドのメイン CommandList へ UI と SRV 更新を記録する
+        void RecordOverlay(const OverlayContext& context);
+        /// @brief 切り離し済みマルチビューポートを描画する
+        void PostExecuteOverlay();
         Vector2 GetGameScreenSize() const { return m_gameWindow.GetScreenSize(); }
 
         /// @brief パネルの読み取り終了後に操作を World へ反映する
@@ -151,7 +147,11 @@ namespace Hestia
             D3D12_GPU_DESCRIPTOR_HANDLE* gpu);
         static void FreeSrv(ImGui_ImplDX12_InitInfo* info, D3D12_CPU_DESCRIPTOR_HANDLE cpu,
             D3D12_GPU_DESCRIPTOR_HANDLE gpu);
+        void UpdateViewSrv(ID3D12Device* device, std::size_t slot, ID3D12Resource* resource,
+            ID3D12Resource*& lastResource, D3D12_GPU_DESCRIPTOR_HANDLE& outHandle);
         void UpdateWindowFocus();
+        bool IsGameDisplayed(bool presentMain) const;
+        const SceneViewRequest* GetSceneView(bool presentMain) const;
         bool IsViewportDisplayed(unsigned int viewportId, bool presentMain) const;
         void CheckShortcutKey();
         void DrawToolbar();
@@ -168,6 +168,11 @@ namespace Hestia
         Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> m_srvHeap;
         std::array<bool, SRV_CAPACITY> m_srvUsed{};
         unsigned int m_srvStride = 0;
+        GraphicsSystem* m_graphics = nullptr;
+        ID3D12Resource* m_lastGameResource = nullptr;
+        ID3D12Resource* m_lastSceneResource = nullptr;
+        D3D12_GPU_DESCRIPTOR_HANDLE m_gameSrv{};
+        D3D12_GPU_DESCRIPTOR_HANDLE m_sceneSrv{};
         ImGuiContext* m_imgui = nullptr;
         ImPlotContext* m_implot = nullptr;
         std::string m_layoutPath;
