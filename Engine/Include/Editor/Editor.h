@@ -152,7 +152,7 @@ namespace Hestia
         static void FreeSrv(ImGui_ImplDX12_InitInfo* info, D3D12_CPU_DESCRIPTOR_HANDLE cpu,
             D3D12_GPU_DESCRIPTOR_HANDLE gpu);
         void UpdateViewSrv(ID3D12Device* device, std::size_t slot, ID3D12Resource* resource,
-            ID3D12Resource*& lastResource, D3D12_GPU_DESCRIPTOR_HANDLE& outHandle);
+            ID3D12Resource*& lastResource);
         static void WrappedCreateWindow(ImGuiViewport* viewport);
         static void WrappedSetWindowSize(ImGuiViewport* viewport, ImVec2 size);
         static void WrappedDestroyWindow(ImGuiViewport* viewport);

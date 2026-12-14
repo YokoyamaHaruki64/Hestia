@@ -14,13 +14,18 @@
 #define _GRAPHICS_SYSTEM_H_
 
 #include "Graphics/DX12Object.h"
+#include "Graphics/DX12Support.h"
 #include "Graphics/Camera.h"
 #include "Graphics/OverlayHook.h"
 #include "Graphics/RenderTarget.h"
+#include <array>
+#include <condition_variable>
 #include <cstddef>
 #include <deque>
-#include <optional>
 #include <memory>
+#include <mutex>
+#include <optional>
+#include <thread>
 #include <vector>
 #include "Utility/Include/WindowsHeaders.h"
 #include "Utility/Include/Math/Vector2.h"
@@ -29,6 +34,7 @@
 namespace Hestia
 {
     class DX12Backend;
+    class IRenderCommand;
 
     class GraphicsSystem
     {
@@ -75,7 +81,8 @@ namespace Hestia
             const TextureDesc& desc,
             const void* pixels,
             size_t rowPitch,
-            size_t slicePitch);
+            size_t slicePitch,
+            std::shared_ptr<const void> pixelOwner = {});
 
         GraphicsSystem();
         ~GraphicsSystem();
@@ -88,6 +95,8 @@ namespace Hestia
         /// @param height ウィンドウのクライアント高さ
         /// @param initialGameSize ゲーム描画先の初期寸法（未指定時はクライアント寸法）
         bool Initialize(HWND hWnd, int width, int height, Vector2 initialGameSize = {});
+        void StartRenderThread();
+        void StopRenderThread();
         void Finalize();
         void Render();
 
@@ -104,16 +113,31 @@ namespace Hestia
 
         void SetCollectTimings(bool enabled) { m_collectTimings = enabled; }
         void SetCurrentFrameNumber(std::uint64_t frameNumber) { m_currentFrameNumber = frameNumber; }
-        std::size_t GetWriteSlotIndex() const { return 0; }
+        std::size_t GetWriteSlotIndex() const { return m_writeIndex; }
         float TakeLastRenderWaitMs() { return std::exchange(m_lastRenderWaitMs, 0.0f); }
         bool PopRenderTimings(RenderTimings& out);
 
     private:
+        struct FrameSlot
+        {
+            std::vector<std::unique_ptr<IRenderCommand>> m_commands;
+            RenderFramePacket m_packet;
+            RenderTimings m_timings;
+        };
+
+        void EnqueueCommand(std::unique_ptr<IRenderCommand> command);
+        void RenderThreadMain();
+
         inline static GraphicsSystem* s_instance = nullptr;
 
-        std::vector<CameraSubmission> m_cameras;
-        std::vector<RenderData> m_renderQueue;
-        std::deque<UIRenderContext> m_rendererContexts;
+        std::array<FrameSlot, DX12_FRAME_COUNT> m_slots;
+        std::mutex m_mutex;
+        std::condition_variable m_cv;
+        std::size_t m_writeIndex = 0;
+        std::size_t m_readIndex = DX12_FRAME_COUNT;
+        bool m_stopRequested = false;
+        std::thread m_renderThread;
+
         CameraConstants m_gameCamera;
         std::optional<DirectionalLightData> m_directionalLight;
         CameraClearMode m_cameraClearMode = CameraClearMode::ClearColor;

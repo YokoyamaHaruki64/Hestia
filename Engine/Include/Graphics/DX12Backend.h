@@ -114,9 +114,7 @@ namespace Hestia
         bool WaitForGPU() { return m_device.WaitForGPU(); }
 
         /// @brief カメラ提出一覧を受け取り、1フレーム分の描画・オーバーレイ・Presentを実行する
-        void RenderFrame(std::span<const CameraSubmission> cameras, std::vector<RenderData>& renderData,
-            const std::optional<DirectionalLightData>& directionalLight, float totalTime,
-            const Material* skyMaterial, std::size_t slotIndex, RenderTimings* timings);
+        void RenderFrame(RenderFramePacket& packet, std::size_t slotIndex, RenderTimings* timings);
 
         /// @brief 描画先の表示状態とカメラ定数を確定してフレームの記録を開始する
         bool BeginDraw(std::vector<RenderData>& renderData, const CameraConstants& gameCamera,

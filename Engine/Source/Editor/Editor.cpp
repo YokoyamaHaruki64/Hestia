@@ -240,15 +240,16 @@ namespace Hestia
             return false;
         }
         m_srvStride = device->GetDescriptorHandleIncrementSize(heapDesc.Type);
-        // ヒープの先頭は Game と Scene の各 SRV に予約し、初回用に Null SRV で初期化する
+        // ヒープの先頭は Game と Scene の各 SRV に予約し、固定ハンドル確定後に Null SRV で初期化する
         m_srvUsed[0] = true;
         m_srvUsed[1] = true;
         m_lastGameResource = nullptr;
         m_lastSceneResource = nullptr;
-        UpdateViewSrv(device, 0, nullptr, m_lastGameResource, m_gameSrv);
-        UpdateViewSrv(device, 1, nullptr, m_lastSceneResource, m_sceneSrv);
-        const auto* initGameColor = graphics->GetGameRenderTarget();
-        (void)initGameColor;
+        const auto gpuStart = m_srvHeap->GetGPUDescriptorHandleForHeapStart();
+        m_gameSrv = gpuStart;
+        m_sceneSrv = { gpuStart.ptr + m_srvStride };
+        UpdateViewSrv(device, 0, nullptr, m_lastGameResource);
+        UpdateViewSrv(device, 1, nullptr, m_lastSceneResource);
 
         // メインの HWND に Win32 バックエンドを結び、外部ウィンドウの管理も委ねる
         IMGUI_CHECKVERSION();
@@ -645,18 +646,14 @@ namespace Hestia
     }
 
     void Editor::UpdateViewSrv(ID3D12Device* device, std::size_t slot, ID3D12Resource* resource,
-        ID3D12Resource*& lastResource, D3D12_GPU_DESCRIPTOR_HANDLE& outHandle)
+        ID3D12Resource*& lastResource)
     {
-        const auto offset = static_cast<SIZE_T>(slot) * m_srvStride;
-        auto cpu = m_srvHeap->GetCPUDescriptorHandleForHeapStart();
-        auto gpu = m_srvHeap->GetGPUDescriptorHandleForHeapStart();
-        cpu.ptr += offset;
-        gpu.ptr += offset;
-        outHandle = gpu;
-
-        // 初回は Null SRV を作成し、以後はリソースポインタが変わったときだけ張り替える
         if (resource && resource == lastResource)
             return;
+
+        // 初回は Null SRV を作成し、以後はリソースポインタが変わったときだけ張り替える
+        auto cpu = m_srvHeap->GetCPUDescriptorHandleForHeapStart();
+        cpu.ptr += static_cast<SIZE_T>(slot) * m_srvStride;
 
         D3D12_SHADER_RESOURCE_VIEW_DESC view{};
         view.Format = resource ? resource->GetDesc().Format : DXGI_FORMAT_R8G8B8A8_UNORM;
@@ -836,9 +833,9 @@ namespace Hestia
 
         // リサイズ等で RenderTarget のリソースが変わったときだけ予約 SRV スロットを張り替える
         if (auto* gameColor = context.GetColor(m_graphics->GetGameRenderTarget()))
-            UpdateViewSrv(context.m_device, 0, gameColor, m_lastGameResource, m_gameSrv);
+            UpdateViewSrv(context.m_device, 0, gameColor, m_lastGameResource);
         if (auto* sceneColor = context.GetColor(&m_sceneTarget))
-            UpdateViewSrv(context.m_device, 1, sceneColor, m_lastSceneResource, m_sceneSrv);
+            UpdateViewSrv(context.m_device, 1, sceneColor, m_lastSceneResource);
 
         auto& snapshot = m_snapshots->m_frames[m_activeSlotIndex];
         if (!context.m_commandList || !snapshot.m_hasMain)

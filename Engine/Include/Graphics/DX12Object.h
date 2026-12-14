@@ -23,6 +23,8 @@
 #include <array>
 #include <cstdint>
 #include <cstddef>
+#include <deque>
+#include <optional>
 
 #include "Asset/AssetData.h"
 #include "Graphics/Camera.h"
@@ -197,6 +199,29 @@ namespace Hestia
         const MaterialShader* m_shader;
         std::size_t m_subMeshIndex;
         std::size_t m_objectIndex;
+    };
+
+    /// @brief メインスレッドからレンダースレッドへ受け渡す 1 フレーム分の値データ
+    struct RenderFramePacket
+    {
+        std::uint64_t m_frameNumber = 0;
+        float m_totalTime = 0.0f;
+        std::vector<CameraSubmission> m_cameras;
+        std::optional<DirectionalLightData> m_light;
+        const Material* m_skyMaterial = nullptr;
+        std::vector<RenderData> m_renderQueue;
+        std::deque<UIRenderContext> m_rendererContexts;
+
+        void Clear()
+        {
+            m_frameNumber = 0;
+            m_totalTime = 0.0f;
+            m_cameras.clear();
+            m_light.reset();
+            m_skyMaterial = nullptr;
+            m_renderQueue.clear();
+            m_rendererContexts.clear();
+        }
     };
 
 }

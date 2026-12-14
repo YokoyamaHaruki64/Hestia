@@ -283,6 +283,10 @@ namespace Hestia
         if (s_instance != this)
             return;
 
+        // レンダースレッドが借用中の CPU Asset を破棄前に消化させる
+        if (m_graphics != nullptr)
+            m_graphics->Flush(false);
+
         // 借用元の Material を先に破棄して Shader の逆索引を解除
         GetStorage<Material>() = {};
 

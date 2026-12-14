@@ -424,6 +424,9 @@
     <ClInclude Include="Include\Graphics\OverlayHook.h">
       <Filter>_Include\Graphics</Filter>
     </ClInclude>
+    <ClInclude Include="Include\Graphics\RenderCommand.h">
+      <Filter>_Include\Graphics</Filter>
+    </ClInclude>
     <ClInclude Include="Include\Graphics\DX12Device.h">
       <Filter>_Include\Graphics</Filter>
     </ClInclude>

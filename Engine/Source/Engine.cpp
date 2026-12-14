@@ -304,7 +304,16 @@ namespace Hestia
 
 #if HESTIA_EDITOR
         m_editor.RegisterFileMenu(m_applicationAPI, m_assets.GetDatabase(), m_editSceneGuid);
+        // 初期化中は Application から WM_SIZE が届かないため、メニュー追加後のクライアント寸法を BackBuffer へ反映する
+        if (GetClientRect(window, &client))
+        {
+            const int width = IsIconic(window) ? 0 : client.right;
+            const int height = IsIconic(window) ? 0 : client.bottom;
+            m_graphics.OnWindowResized(width, height);
+        }
 #endif
+        // 初期化と既定 Scene の登録完了後に常駐レンダースレッドを起動する
+        m_graphics.StartRenderThread();
         return true;
     }
 
@@ -699,6 +708,11 @@ namespace Hestia
             m_assetAPIInitialized = false;
         }
 
+        if (m_graphicsInitialized)
+        {
+            m_graphics.StopRenderThread();
+            m_graphics.ClearOverlayHooks();
+        }
 #if HESTIA_EDITOR
         m_editor.Finalize();
 #endif

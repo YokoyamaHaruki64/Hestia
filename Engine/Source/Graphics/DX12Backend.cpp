@@ -166,12 +166,10 @@ bool DX12Backend::ResizeRenderTarget(const RenderTarget* target, int width, int 
     return m_presentation.EnsureColorTarget(m_device.GetDevice(), m_descriptors, target, width, height) != nullptr;
 }
 
-void DX12Backend::RenderFrame(std::span<const CameraSubmission> cameras, std::vector<RenderData>& renderData,
-    const std::optional<DirectionalLightData>& directionalLight, float totalTime,
-    const Material* skyMaterial, std::size_t slotIndex, RenderTimings* timings)
+void DX12Backend::RenderFrame(RenderFramePacket& packet, std::size_t slotIndex, RenderTimings* timings)
 {
-    m_skyMaterial = skyMaterial;
-    if (!BeginFrameInternal(cameras, renderData, directionalLight, totalTime, timings))
+    m_skyMaterial = packet.m_skyMaterial;
+    if (!BeginFrameInternal(packet.m_cameras, packet.m_renderQueue, packet.m_light, packet.m_totalTime, timings))
         return;
 
     RecordFrameInternal(timings);

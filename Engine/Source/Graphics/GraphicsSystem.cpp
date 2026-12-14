@@ -16,8 +16,11 @@
 #include "Asset/AssetSystem.h"
 #include "Asset/Material.h"
 #include "Graphics/DX12Backend.h"
+#include "Graphics/RenderCommand.h"
 #include "Scene/SceneSystem.h"
 #include "Time/TimeSystem.h"
+#include <chrono>
+#include <cstring>
 #include <utility>
 
 namespace Hestia
@@ -50,33 +53,80 @@ namespace Hestia
             .m_orthographicHeight = m_screenSize.y };
         m_gameCamera = CameraConstants::FromPose({}, Quaternion::Identity(), projection);
 
-        m_renderQueue.reserve(DX12Backend::MAX_DRAW_COUNT);
+        for (auto& slot : m_slots)
+            slot.m_packet.m_renderQueue.reserve(1024);
+
+        m_writeIndex = 0;
+        m_readIndex = DX12_FRAME_COUNT;
+        m_stopRequested = false;
         m_DX12Backend = std::move(backend);
         s_instance = this;
         return true;
     }
 
+    void GraphicsSystem::StartRenderThread()
+    {
+        if (!m_DX12Backend || m_renderThread.joinable())
+            return;
+
+        m_stopRequested = false;
+        m_readIndex = DX12_FRAME_COUNT;
+        m_renderThread = std::thread(&GraphicsSystem::RenderThreadMain, this);
+    }
+
+    void GraphicsSystem::StopRenderThread()
+    {
+        if (!m_renderThread.joinable())
+            return;
+
+        Flush(true);
+        {
+            std::lock_guard lock(m_mutex);
+            m_stopRequested = true;
+        }
+        m_cv.notify_one();
+        m_renderThread.join();
+    }
+
     void GraphicsSystem::Finalize()
     {
+        StopRenderThread();
+
         if (m_DX12Backend)
         {
             m_DX12Backend->Finalize();
             m_DX12Backend.reset();
         }
 
-        m_cameras.clear();
-        m_renderQueue.clear();
-        m_rendererContexts.clear();
+        for (auto& slot : m_slots)
+        {
+            slot.m_commands.clear();
+            slot.m_packet.Clear();
+            slot.m_timings = {};
+        }
+        m_writeIndex = 0;
+        m_readIndex = DX12_FRAME_COUNT;
+        m_stopRequested = false;
         m_completedTimings.clear();
         m_directionalLight.reset();
         if (s_instance == this)
             s_instance = nullptr;
     }
 
+    void GraphicsSystem::EnqueueCommand(std::unique_ptr<IRenderCommand> command)
+    {
+        if (!m_DX12Backend || !command)
+            return;
+
+        if (m_renderThread.joinable())
+            m_slots[m_writeIndex].m_commands.push_back(std::move(command));
+        else
+            command->Execute(*m_DX12Backend);
+    }
+
     void GraphicsSystem::SetPresentTarget(const RenderTarget* target)
     {
-        if (m_DX12Backend)
-            m_DX12Backend->SetPresentTarget(target);
+        EnqueueCommand(std::make_unique<SetPresentTargetCommand>(target));
     }
 
     void GraphicsSystem::SetMissingMaterial(const Material* material)
@@ -84,6 +134,7 @@ namespace Hestia
         if (!m_DX12Backend || !material)
             return;
 
+        // 初期化中にメインスレッドで直接設定する
         m_DX12Backend->SetMissingMaterial(material);
         m_DX12Backend->SyncMaterial(DX12Resources::BuildMaterialSyncData(*material));
     }
@@ -102,23 +153,50 @@ namespace Hestia
 
     void GraphicsSystem::OnWindowResized(int width, int height)
     {
-        if (m_DX12Backend)
-            m_DX12Backend->ResizeBackBuffer(width, height);
+        EnqueueCommand(std::make_unique<ResizeBackBufferCommand>(width, height));
     }
 
     void GraphicsSystem::Flush(bool waitForGpu)
     {
-        if (waitForGpu && m_DX12Backend)
+        if (!m_DX12Backend)
+            return;
+
+        if (m_renderThread.joinable())
+        {
+            {
+                std::unique_lock lock(m_mutex);
+                m_cv.wait(lock, [&] { return m_readIndex == DX12_FRAME_COUNT; });
+            }
+
+            // 提出済み枠がすべて消化されて静止した状態で計測結果を回収する
+            if (m_collectTimings)
+            {
+                for (auto& slot : m_slots)
+                {
+                    if (slot.m_timings.m_frameNumber != 0)
+                    {
+                        m_completedTimings.push_back(slot.m_timings);
+                        slot.m_timings = {};
+                    }
+                }
+            }
+        }
+
+        if (waitForGpu)
             m_DX12Backend->WaitForGPU();
     }
 
     ID3D12Device* GraphicsSystem::GetInitDevice() const
     {
+        if (m_renderThread.joinable())
+            return nullptr;
         return m_DX12Backend ? m_DX12Backend->GetDevice() : nullptr;
     }
 
     ID3D12CommandQueue* GraphicsSystem::GetInitCommandQueue() const
     {
+        if (m_renderThread.joinable())
+            return nullptr;
         return m_DX12Backend ? m_DX12Backend->GetCommandQueue() : nullptr;
     }
 
@@ -134,27 +212,29 @@ namespace Hestia
 
     bool GraphicsSystem::Submit(RenderData renderData)
     {
-        if (!s_instance || !s_instance->m_DX12Backend ||
-            s_instance->m_renderQueue.size() >= DX12Backend::MAX_DRAW_COUNT ||
-            renderData.mesh == nullptr)
+        if (!s_instance || !s_instance->m_DX12Backend || renderData.mesh == nullptr)
+            return false;
+
+        auto& packet = s_instance->m_slots[s_instance->m_writeIndex].m_packet;
+        if (packet.m_renderQueue.size() >= DX12Backend::MAX_DRAW_COUNT)
             return false;
 
         // 型消去された Renderer Context は、提出が消費されるまでコピーして保持する
         if (renderData.rendererKind == RendererKind::UI)
         {
-            auto& context = s_instance->m_rendererContexts.emplace_back(
+            auto& context = packet.m_rendererContexts.emplace_back(
                 *static_cast<UIRenderContext*>(renderData.context));
             renderData.context = &context;
         }
 
-        s_instance->m_renderQueue.push_back(std::move(renderData));
+        packet.m_renderQueue.push_back(std::move(renderData));
         return true;
     }
 
     void GraphicsSystem::SubmitCamera(const CameraSubmission& submission)
     {
         if (s_instance && s_instance->m_DX12Backend)
-            s_instance->m_cameras.push_back(submission);
+            s_instance->m_slots[s_instance->m_writeIndex].m_packet.m_cameras.push_back(submission);
     }
 
     void GraphicsSystem::SetGameCamera(const CameraConstants& camera, CameraClearMode clearMode)
@@ -202,14 +282,28 @@ namespace Hestia
         if (!s_instance || !s_instance->m_DX12Backend || !target)
             return false;
 
-        if (target == &s_instance->m_gameTarget)
-            return s_instance->m_DX12Backend->ResizeScreen(width, height);
-        return s_instance->m_DX12Backend->ResizeRenderTarget(target, width, height);
+        if (!s_instance->m_renderThread.joinable())
+        {
+            if (target == &s_instance->m_gameTarget)
+                return s_instance->m_DX12Backend->ResizeScreen(width, height);
+            return s_instance->m_DX12Backend->ResizeRenderTarget(target, width, height);
+        }
+
+        s_instance->EnqueueCommand(std::make_unique<ResizeRenderTargetCommand>(target, width, height));
+        return true;
     }
 
     bool GraphicsSystem::UploadMesh(AssetHandle<Mesh> handle, const Mesh& mesh)
     {
-        return m_DX12Backend && m_DX12Backend->UploadMesh(handle, mesh);
+        if (!m_DX12Backend || !handle.IsValid() || !mesh.IsValid() ||
+            mesh.m_handle.m_index != handle.m_index || mesh.m_handle.m_generation != handle.m_generation)
+            return false;
+
+        if (!m_renderThread.joinable())
+            return m_DX12Backend->UploadMesh(handle, mesh);
+
+        EnqueueCommand(std::make_unique<UploadMeshCommand>(handle, &mesh));
+        return true;
     }
 
     bool GraphicsSystem::UploadTexture(
@@ -217,10 +311,28 @@ namespace Hestia
         const TextureDesc& desc,
         const void* pixels,
         size_t rowPitch,
-        size_t slicePitch)
+        size_t slicePitch,
+        std::shared_ptr<const void> pixelOwner)
     {
-        return m_DX12Backend && m_DX12Backend->UploadTexture(
-            handle, desc, pixels, rowPitch, slicePitch);
+        if (!m_DX12Backend || !handle.IsValid() || !desc.IsValid() || !pixels ||
+            rowPitch == 0 || slicePitch == 0)
+            return false;
+
+        if (!m_renderThread.joinable())
+            return m_DX12Backend->UploadTexture(handle, desc, pixels, rowPitch, slicePitch);
+
+        if (!pixelOwner)
+        {
+            auto copy = std::make_shared<std::vector<std::byte>>(
+                static_cast<const std::byte*>(pixels),
+                static_cast<const std::byte*>(pixels) + slicePitch);
+            pixels = copy->data();
+            pixelOwner = std::move(copy);
+        }
+
+        EnqueueCommand(std::make_unique<UploadTextureCommand>(
+            handle, desc, pixels, rowPitch, slicePitch, std::move(pixelOwner)));
+        return true;
     }
 
     void GraphicsSystem::Render()
@@ -228,11 +340,14 @@ namespace Hestia
         if (!m_DX12Backend)
             return;
 
-        // dirty な Material を同期し、Scene の Sky 設定を解決する
+        if (!m_renderThread.joinable())
+            StartRenderThread();
+
+        // dirty な Material を同期し、Scene の Sky 設定を解決して現在枠のコマンドへ積む
         for (Material* dirty : Material::ConsumeDirtyMaterials())
         {
             if (dirty)
-                m_DX12Backend->SyncMaterial(DX12Resources::BuildMaterialSyncData(*dirty));
+                EnqueueCommand(std::make_unique<SyncMaterialCommand>(DX12Resources::BuildMaterialSyncData(*dirty)));
         }
 
         const auto& settings = SceneSystem::GetSettings();
@@ -242,29 +357,92 @@ namespace Hestia
             skyHandle.m_generation != m_lastSkyTexture.m_generation)
         {
             m_lastSkyTexture = skyHandle;
-            m_DX12Backend->SetSkyTexture(skyHandle);
+            EnqueueCommand(std::make_unique<SetSkyTextureCommand>(skyHandle));
         }
-        const auto* skyMaterial = AssetSystem::GetLoaded<Material>(settings.m_skyMaterial);
 
-        // 視点は保持し、背景モードと平行光は今回の Render で消費する
+        auto& writeSlot = m_slots[m_writeIndex];
+        writeSlot.m_timings = {};
+        writeSlot.m_packet.m_frameNumber = m_currentFrameNumber;
+        writeSlot.m_packet.m_totalTime = TimeSystem::TotalTime();
+        writeSlot.m_packet.m_light = std::exchange(m_directionalLight, std::nullopt);
+        writeSlot.m_packet.m_skyMaterial = AssetSystem::GetLoaded<Material>(settings.m_skyMaterial);
+
         const auto clearMode = std::exchange(m_cameraClearMode, CameraClearMode::ClearColor);
-        const auto light = std::exchange(m_directionalLight, std::nullopt);
         if (m_autoSubmitGameCamera)
         {
             auto camera = m_gameCamera;
             camera.m_frustum.m_aspect = m_screenSize.x / m_screenSize.y;
             camera.m_projection = camera.m_frustum.ToMatrix();
-            m_cameras.push_back({ &m_gameTarget, camera, clearMode, true });
+            writeSlot.m_packet.m_cameras.push_back({ &m_gameTarget, camera, clearMode, true });
         }
 
-        RenderTimings timings{ .m_frameNumber = m_currentFrameNumber };
-        RenderTimings* timingsPtr = m_collectTimings ? &timings : nullptr;
-        m_DX12Backend->Update();
-        m_DX12Backend->RenderFrame(m_cameras, m_renderQueue, light, TimeSystem::TotalTime(), skyMaterial, 0, timingsPtr);
-        if (m_collectTimings)
-            m_completedTimings.push_back(timings);
+        // 現在枠を引き渡し、2枠とも満杯のときだけ空き枠ができるまで待機する
+        const auto waitStart = std::chrono::steady_clock::now();
+        bool waited = false;
+        {
+            std::unique_lock lock(m_mutex);
+            const std::size_t submitted = m_writeIndex;
+            m_writeIndex = (m_writeIndex + 1) % DX12_FRAME_COUNT;
+            if (m_readIndex == DX12_FRAME_COUNT)
+                m_readIndex = submitted;
+            m_cv.notify_one();
 
-        m_cameras.clear();
-        m_rendererContexts.clear();
+            if (m_writeIndex == m_readIndex)
+            {
+                waited = true;
+                m_cv.wait(lock, [&] { return m_writeIndex != m_readIndex; });
+            }
+        }
+        m_lastRenderWaitMs = waited
+            ? std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - waitStart).count()
+            : 0.0f;
+
+        // 空き枠になった過去フレームの計測結果を回収する
+        if (m_collectTimings && m_slots[m_writeIndex].m_timings.m_frameNumber != 0)
+        {
+            m_completedTimings.push_back(m_slots[m_writeIndex].m_timings);
+            m_slots[m_writeIndex].m_timings = {};
+        }
+    }
+
+    void GraphicsSystem::RenderThreadMain()
+    {
+        for (;;)
+        {
+            std::size_t readIndex = DX12_FRAME_COUNT;
+            {
+                std::unique_lock lock(m_mutex);
+                m_cv.wait(lock, [&] { return m_readIndex != DX12_FRAME_COUNT || m_stopRequested; });
+                if (m_readIndex == DX12_FRAME_COUNT && m_stopRequested)
+                    break;
+                readIndex = m_readIndex;
+            }
+
+            auto& slot = m_slots[readIndex];
+            m_DX12Backend->Update();
+
+            for (auto& command : slot.m_commands)
+            {
+                if (command)
+                {
+                    command->Execute(*m_DX12Backend);
+                    command.reset();
+                }
+            }
+            slot.m_commands.clear();
+
+            RenderTimings* timings = m_collectTimings ? &slot.m_timings : nullptr;
+            if (timings)
+                *timings = { .m_frameNumber = slot.m_packet.m_frameNumber };
+            m_DX12Backend->RenderFrame(slot.m_packet, readIndex, timings);
+            slot.m_packet.Clear();
+
+            {
+                std::lock_guard lock(m_mutex);
+                const std::size_t nextRead = (readIndex + 1) % DX12_FRAME_COUNT;
+                m_readIndex = (nextRead == m_writeIndex) ? DX12_FRAME_COUNT : nextRead;
+            }
+            m_cv.notify_one();
+        }
     }
 }
