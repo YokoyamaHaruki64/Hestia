@@ -103,6 +103,9 @@ namespace Hestia
         ID3D12CommandQueue* GetInitCommandQueue() const;
 
         void SetCollectTimings(bool enabled) { m_collectTimings = enabled; }
+        void SetCurrentFrameNumber(std::uint64_t frameNumber) { m_currentFrameNumber = frameNumber; }
+        std::size_t GetWriteSlotIndex() const { return 0; }
+        float TakeLastRenderWaitMs() { return std::exchange(m_lastRenderWaitMs, 0.0f); }
         bool PopRenderTimings(RenderTimings& out);
 
     private:
@@ -116,6 +119,8 @@ namespace Hestia
         CameraClearMode m_cameraClearMode = CameraClearMode::ClearColor;
         bool m_autoSubmitGameCamera = true;
         bool m_collectTimings = false;
+        std::uint64_t m_currentFrameNumber = 0;
+        float m_lastRenderWaitMs = 0.0f;
         AssetHandle<Texture> m_lastSkyTexture;
         std::deque<RenderTimings> m_completedTimings;
         RenderTarget m_gameTarget;

@@ -257,7 +257,7 @@ namespace Hestia
             m_cameras.push_back({ &m_gameTarget, camera, clearMode, true });
         }
 
-        RenderTimings timings{};
+        RenderTimings timings{ .m_frameNumber = m_currentFrameNumber };
         RenderTimings* timingsPtr = m_collectTimings ? &timings : nullptr;
         m_DX12Backend->Update();
         m_DX12Backend->RenderFrame(m_cameras, m_renderQueue, light, TimeSystem::TotalTime(), skyMaterial, 0, timingsPtr);

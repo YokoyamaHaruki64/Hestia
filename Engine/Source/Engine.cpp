@@ -836,6 +836,7 @@ namespace Hestia
 #if HESTIA_EDITOR
         // 固定更新でも使った Step は通常更新が終わってから消費する
         m_editorStep.FinishFrame();
+        m_graphics.SetCurrentFrameNumber(Profiler::GetCurrentFrameNumber());
         {
             const HWND window = m_applicationAPI.GetWindowHandle();
             RECT client{};
@@ -848,10 +849,11 @@ namespace Hestia
         // PreRenderで収集した描画提出を記録
         m_graphics.Render();
 #if HESTIA_EDITOR
+        Profiler::AddSectionMilliseconds(Profiler::Section::RenderWait, m_graphics.TakeLastRenderWaitMs());
         {
             RenderTimings timings{};
             while (m_graphics.PopRenderTimings(timings))
-                (void)timings;
+                Profiler::SubmitRenderTimings(timings);
         }
 #endif
         {

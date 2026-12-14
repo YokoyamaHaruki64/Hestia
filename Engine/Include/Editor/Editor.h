@@ -45,6 +45,8 @@
 struct ImGuiContext;
 struct ImPlotContext;
 struct ImGui_ImplDX12_InitInfo;
+struct ImGuiViewport;
+struct ImVec2;
 
 namespace Hestia
 {
@@ -52,6 +54,7 @@ namespace Hestia
 
     struct ApplicationAPI;
     struct EditorProcess;
+    struct ImGuiSnapshotStorage;
     struct ProcessHandle;
     struct WindowMessageResult;
     class AssetDB;
@@ -68,7 +71,8 @@ namespace Hestia
     class Editor
     {
     public:
-        Editor() = default;
+        Editor();
+        ~Editor();
         Editor(const Editor&) = delete;
         Editor& operator=(const Editor&) = delete;
 
@@ -149,6 +153,9 @@ namespace Hestia
             D3D12_GPU_DESCRIPTOR_HANDLE gpu);
         void UpdateViewSrv(ID3D12Device* device, std::size_t slot, ID3D12Resource* resource,
             ID3D12Resource*& lastResource, D3D12_GPU_DESCRIPTOR_HANDLE& outHandle);
+        static void WrappedCreateWindow(ImGuiViewport* viewport);
+        static void WrappedSetWindowSize(ImGuiViewport* viewport, ImVec2 size);
+        static void WrappedDestroyWindow(ImGuiViewport* viewport);
         void UpdateWindowFocus();
         bool IsGameDisplayed(bool presentMain) const;
         const SceneViewRequest* GetSceneView(bool presentMain) const;
@@ -173,6 +180,14 @@ namespace Hestia
         ID3D12Resource* m_lastSceneResource = nullptr;
         D3D12_GPU_DESCRIPTOR_HANDLE m_gameSrv{};
         D3D12_GPU_DESCRIPTOR_HANDLE m_sceneSrv{};
+        std::unique_ptr<ImGuiSnapshotStorage> m_snapshots;
+        std::size_t m_activeSlotIndex = 0;
+        void (*m_origCreateWindow)(ImGuiViewport*) = nullptr;
+        void (*m_origSetWindowSize)(ImGuiViewport*, ImVec2) = nullptr;
+        void (*m_origDestroyWindow)(ImGuiViewport*) = nullptr;
+        void (*m_origRenderWindow)(ImGuiViewport*, void*) = nullptr;
+        void (*m_origSwapBuffers)(ImGuiViewport*, void*) = nullptr;
+        inline static Editor* s_activeEditor = nullptr;
         ImGuiContext* m_imgui = nullptr;
         ImPlotContext* m_implot = nullptr;
         std::string m_layoutPath;

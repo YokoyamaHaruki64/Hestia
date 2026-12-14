@@ -1,7 +1,7 @@
 ﻿/*=============================================================================
 
  File   : Profiler.h
- Desc   : Editor の CPU 計測区間とフレーム履歴を管理する。
+ Desc   : Editor の 2 スレッド CPU 計測区間とフレーム履歴を管理する。
 
 ------------------------------------------------------------------------------
 
@@ -23,7 +23,9 @@
 
 namespace Hestia
 {
-    /// @brief Editor のメインスレッドで計測とフレーム履歴を管理する
+    struct RenderTimings;
+
+    /// @brief Editor のメイン・レンダー 2 スレッド計測とフレーム履歴を管理する
     class Profiler
     {
     public:
@@ -32,10 +34,12 @@ namespace Hestia
             FixedUpdate,
             ECS,
             Script,
-            DrawCPU,
             EditorUI,
-            GPUWait,
+            RenderWait,
             FrameEnd,
+            DrawCPU,
+            OverlayRender,
+            GPUWait,
             Count
         };
         static constexpr auto SECTION_COUNT = static_cast<std::size_t>(Section::Count);
@@ -69,6 +73,7 @@ namespace Hestia
             Clock::time_point m_start;
         };
         static State s_state;
+        static void FlushReadyFrames();
 
     public:
         /// @brief 現在のスコープの経過時間を指定区間に加算する
@@ -77,10 +82,19 @@ namespace Hestia
         /// @brief 計測履歴とフレーム番号を初期化する
         static void Reset();
 
-        /// @brief App の FrameTime が確定したところで、前フレームの計測と対にして公開する
+        /// @brief 現在計測中のフレームに割り当てられる番号を取得する
+        static std::uint64_t GetCurrentFrameNumber();
+
+        /// @brief メインスレッド側で明示した経過時間を現在フレームの指定区間へ加算する
+        static void AddSectionMilliseconds(Section section, float milliseconds);
+
+        /// @brief レンダースレッドが完了した 1 フレーム分の計測値を合流させる
+        static void SubmitRenderTimings(const RenderTimings& timings);
+
+        /// @brief App の FrameTime が確定したところで、保留中の最古フレームへ対にして公開する
         static void PublishPreviousFrame(float frameTimeSeconds);
 
-        /// @brief 固定更新からフレーム末尾までの区間を次回の公開に備えて確定する
+        /// @brief 固定更新からフレーム末尾までのメイン側区間を確定し、保留キューへ積む
         static void CompleteFrame();
 
         static std::size_t GetFrameCount();
