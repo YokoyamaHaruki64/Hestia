@@ -24,8 +24,8 @@ Phase 1（[レンダースレッド分離](RenderThread.md)）に続く**Phase 2
 ### `Logger::Fatal`の整理
 
 - `Logger::Fatal`はエンジン内部の初期化失敗等の致命異常専用とし、Game境界の`LogAPI::Fatal`および`GameLogger::Fatal`を撤去する。
-- `Logger`にFatalハンドラの登録口を設け、`Engine` / `LogSystem`側で「ログ記録＋同期フラッシュ→`MessageBoxW`によるエラー通知」を接続する。
-- 自動テスト時はハンドラを未登録または差し替えとすることでポップアップを抑止し、[LogTests](../../../Test/Hestia_Tests/Source/LogTests.cpp)を新仕様に合わせて更新する。
+- `Logger::Fatal`内で`Fatal`ログを記録し、非テスト構成（`!HESTIA_TEST`）では`MessageBoxW`によるエラー通知を表示する。終了判断は呼び出し元が担う。
+- 自動テスト（`HESTIA_TEST`）ではポップアップを抑止して記録のみを行い、[LogTests](../../../Test/Hestia_Tests/Source/LogTests.cpp)を新仕様に合わせて更新する。
 
 ## 単一Shader-Visible Descriptor Heap
 

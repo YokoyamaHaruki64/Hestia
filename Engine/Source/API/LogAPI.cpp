@@ -29,7 +29,6 @@ namespace Hestia
         Log = &Logger::Log;
         Warning = &Logger::Warning;
         Error = &Logger::Error;
-        Fatal = &Logger::Fatal;
     }
 
     void LogAPI::Finalize()
