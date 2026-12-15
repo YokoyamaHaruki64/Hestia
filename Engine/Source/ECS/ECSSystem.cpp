@@ -15,6 +15,8 @@
 
 #include <algorithm>
 #include <array>
+#include <unordered_set>
+
 #include "API/ECSProcess/TransformAPI.h"
 #include "Engine/Include/API/ScriptFieldValue.h"
 #include "Asset/AssetSystem.h"
@@ -127,6 +129,7 @@ namespace Hestia
         // Component登録
         REGISTER_COMPONENT(Name, "Hestia::Name");
         REGISTER_COMPONENT(Tag, "Hestia::Tag");
+        REGISTER_COMPONENT(StaticTag, "Hestia::StaticTag");
         REGISTER_COMPONENT(Layer, "Hestia::Layer");
         REGISTER_COMPONENT(Transform, "Hestia::Transform");
         REGISTER_COMPONENT(TransformCache, "Hestia::TransformCache");
@@ -525,15 +528,18 @@ namespace Hestia
             const EntityHandle parent = parents.empty() ? EntityHandle{} : parents[index];
             const auto root = s_instance->InstantiateNode(roots[index], parent, nullptr, nullptr, nullptr, &scripts,
                 result ? &created.m_entities : nullptr);
-            if (!root.IsValid())
+            if (root.IsValid())
             {
-                // 現在のルート内は InstantiateNode が破棄予約済みなので、構築済みのルートだけを戻す
-                for (const auto completed : created.m_roots)
-                    DestroyEntity(completed);
-                scripts.resize(firstScript);
-                return false;
+                created.m_roots.push_back(root);
+                if (s_instance->NormalizeStaticHierarchy(root))
+                    continue;
             }
-            created.m_roots.push_back(root);
+
+            // InstantiateNodeが失敗したルートは破棄予約済み。構築済みのルートとScript対応を戻す
+            for (const auto completed : created.m_roots)
+                DestroyEntity(completed);
+            scripts.resize(firstScript);
+            return false;
         }
         if (result)
             *result = std::move(created);
@@ -579,9 +585,13 @@ namespace Hestia
         }
 
         const auto root = InstantiateNode(prefab.m_root, {}, position, rotation, scale);
-        if (!root.IsValid())
-            Logger::Error("Could not instantiate Prefab: " + prefab.m_name);
-        return root;
+        if (root.IsValid() && NormalizeStaticHierarchy(root))
+            return root;
+
+        if (root.IsValid())
+            DestroyEntity(root);
+        Logger::Error("Could not instantiate Prefab: " + prefab.m_name);
+        return {};
     }
 
     EntityHandle ECSSystem::InstantiateNode(const SerializedEntity& source, EntityHandle parent,
@@ -611,8 +621,10 @@ namespace Hestia
         // 保存済みリンクとLocal設定を復元する。3DのWorldは新しい親で再計算する
         if (parent.IsValid())
         {
-            if (!EntityHierarchy::SetParent(m_world, handle, parent))
+            // 保存されたStatic構成は階層の全リンクを構築してから正規化する
+            if (!EntityHierarchy::PrepareParentChange(m_world, handle, parent))
                 return FailPrefabNode(handle, "could not attach child");
+            EntityHierarchy::LinkParent(m_world, handle, parent);
             if (auto* transform = m_world.GetComponent<Transform>(handle))
                 transform->m_worldDirty = true;
         }
@@ -693,6 +705,114 @@ namespace Hestia
     bool ECSSystem::SetActive(EntityHandle handle, bool active)
     {
         return s_instance != nullptr && s_instance->m_world.SetActive(handle, active);
+    }
+
+    bool ECSSystem::NormalizeStaticHierarchy(EntityHandle root)
+    {
+        // 親から順に確認し、Dynamicな祖先の下に残ったStaticTagを取り除く
+        for (const auto entity : EntityHierarchy::GetAllHierarchy(root))
+        {
+            const auto parent = EntityHierarchy::GetParent(m_world, entity);
+            if (parent.IsValid() && !m_world.HasTag<StaticTag>(parent) &&
+                m_world.HasTag<StaticTag>(entity) && !m_world.RemoveTag<StaticTag>(entity))
+                return false;
+        }
+        return true;
+    }
+
+    bool ECSSystem::SetStatic(EntityHandle handle, bool isStatic)
+    {
+        return s_instance && SetStatic(s_instance->m_world, handle, isStatic);
+    }
+
+    bool ECSSystem::IsStatic(EntityHandle handle)
+    {
+        return HasTag<StaticTag>(handle);
+    }
+
+    bool ECSSystem::SetStatic(ECSWorld& world, EntityHandle handle, bool isStatic,
+        std::vector<EntityHandle>* changed)
+    {
+        const Entity* entity = world.GetEntity(handle);
+        if (!entity || entity->IsDestroy())
+            return false;
+
+        auto changes = CollectStaticChanges(world, handle, isStatic);
+        if (!ApplyStaticChanges(world, changes, isStatic))
+            return false;
+
+        if (changed)
+            *changed = std::move(changes);
+        return true;
+    }
+
+    std::vector<EntityHandle> ECSSystem::CollectStaticChanges(ECSWorld& world, EntityHandle handle, bool isStatic)
+    {
+        // 対象と子孫を集め、ONなら祖先も対象に含める
+        auto entities = EntityHierarchy::GetAllHierarchy(world, std::span{ &handle, 1 });
+        if (isStatic)
+        {
+            for (auto parent = EntityHierarchy::GetParent(world, handle); parent.IsValid();
+                parent = EntityHierarchy::GetParent(world, parent))
+                entities.push_back(parent);
+        }
+
+        std::erase_if(entities, [&](EntityHandle target) { return world.HasTag<StaticTag>(target) == isStatic; });
+        return entities;
+    }
+
+    bool ECSSystem::ApplyStaticChanges(ECSWorld& world, std::span<const EntityHandle> entities, bool isStatic)
+    {
+        // 一括変更はChunk走査と同時に行わない
+        if (world.m_isRunningProcess || world.m_isApplyingChanges || world.m_isEndingFrame)
+            return false;
+        if (entities.empty())
+            return true;
+
+        // 履歴の適用時も、記録外の親子に波及せず不変条件を保てるか先に検証する
+        const std::unordered_set<EntityHandle, EntityHandleHash> changed(entities.begin(), entities.end());
+        std::vector<Archetype*> previous;
+        previous.reserve(entities.size());
+        for (const auto entity : entities)
+        {
+            const auto* slot = world.FindAliveSlot(entity);
+            if (!slot || slot->m_chunk->GetEntity(slot->m_row)->IsDestroy() ||
+                world.HasTag<StaticTag>(entity) == isStatic)
+                return false;
+
+            const auto& hierarchy = *world.GetComponent<TransformHierarchy>(entity);
+            if (isStatic)
+            {
+                const auto parent = hierarchy.m_parent;
+                if (parent.IsValid() && !changed.contains(parent) && !world.HasTag<StaticTag>(parent))
+                    return false;
+            }
+            else if (std::ranges::any_of(hierarchy.m_children, [&](EntityHandle child)
+            {
+                return !changed.contains(child) && world.HasTag<StaticTag>(child);
+            }))
+                return false;
+
+            previous.push_back(slot->m_archetype);
+        }
+
+        // 移行できなければ、空き行が残る元のArchetypeへ変更済みEntityを戻す
+        for (size_t index = 0; index < entities.size(); ++index)
+        {
+            const bool applied = isStatic ? world.AddTag<StaticTag>(entities[index]) :
+                world.RemoveTag<StaticTag>(entities[index]);
+            if (applied)
+                continue;
+
+            while (index > 0)
+            {
+                --index;
+                world.MoveEntity(*world.FindAliveSlot(entities[index]), *previous[index]);
+            }
+            return false;
+        }
+
+        return true;
     }
 
     void ECSSystem::RunImpl(ECSProcessPhase phase)

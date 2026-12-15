@@ -152,6 +152,52 @@ namespace Hestia
         return *actual == value ? EditorCommandResult::Applied : EditorCommandResult::NoChange;
     }
 
+    SetEntityStaticCmd::SetEntityStaticCmd(EntityHandle entity, bool isStatic)
+        : m_entity(entity), m_after(isStatic)
+    {
+    }
+
+    EditorCommandResult SetEntityStaticCmd::Execute()
+    {
+        if (!ECSSystem::GetLiveEntitySlot(m_entity))
+            return EditorCommandResult::Expired;
+
+        // 元から同じ値だったEntityは履歴に含めず、Undoで維持する
+        if (!ECSSystem::SetStatic(ECSSystem::s_instance->m_world, m_entity, m_after, &m_changed))
+            return EditorCommandResult::Rejected;
+        return m_changed.empty() ? EditorCommandResult::NoChange : EditorCommandResult::Applied;
+    }
+
+    EditorCommandResult SetEntityStaticCmd::Undo()
+    {
+        return Apply(!m_after);
+    }
+
+    EditorCommandResult SetEntityStaticCmd::Redo()
+    {
+        return Apply(m_after);
+    }
+
+    bool SetEntityStaticCmd::ResolveEntities(const EditorCommandHistory& history)
+    {
+        return history.ResolveEntity(m_entity) && std::ranges::all_of(m_changed, [&](EntityHandle& entity)
+        {
+            return history.ResolveEntity(entity);
+        });
+    }
+
+    EditorCommandResult SetEntityStaticCmd::Apply(bool isStatic)
+    {
+        if (m_changed.empty())
+            return EditorCommandResult::Rejected;
+        if (!ECSSystem::GetLiveEntitySlot(m_entity))
+            return EditorCommandResult::Expired;
+
+        // 記録した差分だけを再適用し、別の変更で不変条件が崩れる場合は失効する
+        return ECSSystem::ApplyStaticChanges(ECSSystem::s_instance->m_world, m_changed, isStatic) ?
+            EditorCommandResult::Applied : EditorCommandResult::Expired;
+    }
+
     AddProcessCmd::AddProcessCmd(EntityHandle entity, ProcessHandle process)
         : m_entity(entity), m_process(process)
     {

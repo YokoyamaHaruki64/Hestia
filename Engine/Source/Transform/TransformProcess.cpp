@@ -208,20 +208,28 @@ namespace Hestia
         if (hierarchy.m_parent == parent)
             return true;
 
-        // KeepWorldの逆算はリンク変更前のWorldを使い、失敗時は旧階層を保つ
+        // KeepWorldは旧階層のWorldで逆算し、Static切替に失敗した場合に戻せるようLocalを記録する
         auto& transform = *world->GetComponent<Transform>(entity);
+        Transform previous;
         if (mode == ParentMode::KeepWorld)
         {
             const auto& oldWorld = EnsureWorld(*world, entity);
+            previous = transform;
             const Vector3 position{ oldWorld[3][0], oldWorld[3][1], oldWorld[3][2] };
             if (!WriteWorld(*world, parent, transform, hierarchy, position, WorldRotation(*world, entity),
                 WorldScale(*world, entity)))
                 return false;
         }
 
-        // 検証済みのリンクを確定し、新しい親でWorldを再計算するよう無効化する
-        EntityHierarchy::CommitParentChange(*world, entity, parent);
-        MarkWorldDirty(*world, transform, hierarchy);
+        // StaticTagの移行で列が移動するため、リンク確定後はHandleから引き直す
+        if (!EntityHierarchy::CommitParentChange(*world, entity, parent))
+        {
+            if (mode == ParentMode::KeepWorld)
+                *world->GetComponent<Transform>(entity) = previous;
+            return false;
+        }
+        MarkWorldDirty(*world, *world->GetComponent<Transform>(entity),
+            *world->GetComponent<TransformHierarchy>(entity));
         return true;
     }
 

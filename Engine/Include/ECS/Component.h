@@ -38,6 +38,9 @@ namespace Hestia
         )
     };
 
+    /// @brief 静的なEntityを区別する0バイトTag
+    struct StaticTag {};
+
     struct Layer
     {
         uint32_t m_value = 0;

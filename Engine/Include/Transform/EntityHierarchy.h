@@ -27,6 +27,7 @@ namespace Hestia
     class EntityHierarchy
     {
         friend class TransformProcess;
+        friend class ECSSystem;
 
     public:
         /// @brief 生存中のEntityの直属の親を返す。ルートや無効なEntityは空
@@ -51,7 +52,9 @@ namespace Hestia
 
     private:
         static bool PrepareParentChange(ECSWorld& world, EntityHandle entity, EntityHandle parent);
-        static void CommitParentChange(ECSWorld& world, EntityHandle entity, EntityHandle parent);
+        static bool CommitParentChange(ECSWorld& world, EntityHandle entity, EntityHandle parent);
+        static void LinkParent(ECSWorld& world, EntityHandle entity, EntityHandle parent);
+        static std::vector<EntityHandle> GetAllHierarchy(ECSWorld& world, std::span<const EntityHandle> roots);
         static EntityHandle GetParent(ECSWorld& world, EntityHandle entity);
         static void UnlinkFromParent(ECSWorld& world, EntityHandle entity, EntityHandle parent);
     };

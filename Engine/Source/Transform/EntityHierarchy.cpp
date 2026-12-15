@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <array>
 
+#include "ECS/Component.h"
 #include "ECS/ECSSystem.h"
 #include "ECS/ECSWorld.h"
 
@@ -61,8 +62,11 @@ namespace Hestia
         ECSSystem* system = ECSSystem::s_instance;
         if (system == nullptr || !system->m_isInitialized)
             return {};
-        auto& world = system->m_world;
+        return GetAllHierarchy(system->m_world, roots);
+    }
 
+    std::vector<EntityHandle> EntityHierarchy::GetAllHierarchy(ECSWorld& world, std::span<const EntityHandle> roots)
+    {
         // PrefabのUndo/Redoで旧Handleと対応付けられるよう、登録順で幅優先に辿る
         std::vector<EntityHandle> entities;
         const auto appendLive = [&](EntityHandle handle)
@@ -154,11 +158,21 @@ namespace Hestia
         if (!PrepareParentChange(world, entity, parent))
             return false;
 
-        CommitParentChange(world, entity, parent);
+        return CommitParentChange(world, entity, parent);
+    }
+
+    bool EntityHierarchy::CommitParentChange(ECSWorld& world, EntityHandle entity, EntityHandle parent)
+    {
+        // Dynamicな親に接続する前に、移動する部分木のStaticTagを解除する
+        if (parent.IsValid() && world.HasTag<StaticTag>(entity) &&
+            !world.HasTag<StaticTag>(parent) && !ECSSystem::SetStatic(world, entity, false))
+            return false;
+
+        LinkParent(world, entity, parent);
         return true;
     }
 
-    void EntityHierarchy::CommitParentChange(ECSWorld& world, EntityHandle entity, EntityHandle parent)
+    void EntityHierarchy::LinkParent(ECSWorld& world, EntityHandle entity, EntityHandle parent)
     {
         auto& hierarchy = *world.GetComponent<TransformHierarchy>(entity);
         if (hierarchy.m_parent == parent)

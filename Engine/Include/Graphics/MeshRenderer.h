@@ -63,6 +63,8 @@ namespace Hestia
     class MeshRendererProcess
     {
     public:
+        using Components = ComponentList<TransformCache, MeshRenderer>;
+
         /// @brief 計算済みのWorld行列を使い、Meshの描画を提出する
         /// @param count Chunk内の行数
         /// @param entities Entity列

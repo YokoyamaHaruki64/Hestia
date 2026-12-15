@@ -19,6 +19,7 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <type_traits>
 #include <vector>
 
 #include "API/ECSProcessAPI.h"
@@ -72,6 +73,8 @@ namespace Hestia
         friend class TransformProcess;
         friend class EntityHierarchy;
         friend class UITransformProcess;
+        friend class SetEntityStaticCmd;
+        friend class ReparentEntityCmd;
 
     public:
         ECSSystem();
@@ -226,6 +229,13 @@ namespace Hestia
         /// @return 設定を受理した場合はtrue、操作できないEntityはfalse
         static bool SetActive(EntityHandle handle, bool active);
 
+        /// @brief ONは対象・祖先・子孫をStaticに、OFFは対象・子孫をDynamicにする
+        /// @return 反映成功または変更なし: true / 無効な対象や即時変更できない状態: false
+        static bool SetStatic(EntityHandle handle, bool isStatic);
+
+        /// @brief 生存中のEntityがStaticTagを持つ場合にtrue
+        static bool IsStatic(EntityHandle handle);
+
         /// @brief Handleに対応するComponentを借用する。
         /// @param handle 対象EntityのHandle
         /// @return Componentへの非所有ポインタ。Entity無効またはComponent不在ではnullptr
@@ -244,17 +254,25 @@ namespace Hestia
         }
 
         /// @brief Tagを追加する。Process内では反映を予約する
+        /// @note StaticTagの変更は階層を即時に更新できるときにSetStaticで行う
         template<class T>
         static bool AddTag(EntityHandle handle)
         {
-            return s_instance && s_instance->m_world.AddTag<T>(handle);
+            if constexpr (std::is_same_v<std::remove_cv_t<T>, StaticTag>)
+                return SetStatic(handle, true);
+            else
+                return s_instance && s_instance->m_world.AddTag<T>(handle);
         }
 
         /// @brief Tagを取り除く。Process内では反映を予約する
+        /// @note StaticTagの変更は階層を即時に更新できるときにSetStaticで行う
         template<class T>
         static bool RemoveTag(EntityHandle handle)
         {
-            return s_instance && s_instance->m_world.RemoveTag<T>(handle);
+            if constexpr (std::is_same_v<std::remove_cv_t<T>, StaticTag>)
+                return SetStatic(handle, false);
+            else
+                return s_instance && s_instance->m_world.RemoveTag<T>(handle);
         }
 
         /// @brief EntityにProcess要求Componentを追加する。
@@ -309,6 +327,12 @@ namespace Hestia
             const Vector3* position = nullptr, const Quaternion* rotation = nullptr, const Vector3* scale = nullptr,
             std::vector<SceneScriptAttachment>* sceneScripts = nullptr,
             std::vector<EntityHandle>* entities = nullptr);
+        static bool SetStatic(ECSWorld& world, EntityHandle handle, bool isStatic,
+            std::vector<EntityHandle>* changed = nullptr);
+        static std::vector<EntityHandle> CollectStaticChanges(ECSWorld& world, EntityHandle handle, bool isStatic);
+        static bool ApplyStaticChanges(ECSWorld& world, std::span<const EntityHandle> entities, bool isStatic);
+        bool NormalizeStaticHierarchy(EntityHandle root);
+
         EntityHandle FailPrefabNode(EntityHandle handle, std::string_view reason);
         /// @brief Initialize中に標準Componentを登録してWorldを初期化する
         bool RegisterECS();

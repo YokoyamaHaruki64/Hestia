@@ -44,6 +44,7 @@
 #include "Log/LogStorage.h"
 #include "GameCore/Include/API/GameAssets.h"
 #include "Serialize/EntityYamlReader.h"
+#include "Transform/EntityHierarchy.h"
 #include "Transform/TransformData.h"
 #include "Transform/TransformProcess.h"
 
@@ -876,6 +877,69 @@ MaterialShader "Tests/Alternate"
         const auto cubeRef = AssetMetadata::ParseGuid("e9bba8da-8941-4ec8-9b7a-90ff8eee3708");
         EXPECT_EQ(AssetSystem::GetReference(restoredMesh->m_handle), cubeRef);
         EXPECT_EQ(AssetSystem::Get(AssetSystem::Load<Mesh>("Cube")), restoredMesh);
+        std::filesystem::remove_all(directory);
+    }
+
+    TEST(SceneSerialization, RoundTripsStaticTagsAndNormalizesDynamicBranches)
+    {
+        using namespace Hestia;
+        const auto directory = std::filesystem::temp_directory_path() /
+            ("HestiaStaticScene-" + AssetMetadata::FormatGuid(AssetMetadata::GenerateGuid()));
+        std::filesystem::create_directories(directory);
+        GraphicsSystem graphics;
+        AssetSystem assets;
+        ASSERT_TRUE(assets.Initialize(&graphics, directory));
+        ECSSystem ecs;
+        ASSERT_TRUE(ecs.Initialize());
+
+        const auto root = ECSSystem::CreateEntity();
+        const auto child = ECSSystem::CreateEntity();
+        const auto leaf = ECSSystem::CreateEntity();
+        ASSERT_TRUE(TransformProcess::SetParent(child, root, ParentMode::KeepLocal));
+        ASSERT_TRUE(ECSSystem::SetStatic(child, true));
+        ASSERT_TRUE(TransformProcess::SetParent(leaf, child, ParentMode::KeepLocal));
+        const auto snapshot = ECSSystem::SaveEntity(root);
+        ASSERT_TRUE(snapshot);
+        const std::array roots{ *snapshot };
+        ASSERT_TRUE(AssetSystem::Save(roots, "Static.scene"));
+
+        ASSERT_TRUE(ECSSystem::ClearSceneEntities(nullptr, nullptr));
+        auto loaded = EntityYamlReader::LoadScene(directory / "Static.scene");
+        ASSERT_TRUE(loaded);
+        ASSERT_EQ(loaded->size(), 1u);
+        ASSERT_EQ(loaded->front().m_children.size(), 1u);
+        auto& savedChild = loaded->front().m_children.front();
+        const auto tag = std::ranges::find(savedChild.m_components, "Hestia::StaticTag",
+            &SerializedComponent::m_typeName);
+        ASSERT_NE(tag, savedChild.m_components.end());
+        EXPECT_TRUE(tag->m_fields.empty());
+
+        std::vector<SceneScriptAttachment> scripts;
+        InstantiatedEntityHierarchies restored;
+        ASSERT_TRUE(ECSSystem::InstantiateScene(*loaded, scripts, {}, &restored));
+        ASSERT_EQ(restored.m_entities.size(), 3u);
+        EXPECT_TRUE(ECSSystem::IsStatic(restored.m_entities[0]));
+        EXPECT_TRUE(ECSSystem::IsStatic(restored.m_entities[1]));
+        EXPECT_FALSE(ECSSystem::IsStatic(restored.m_entities[2]));
+
+        // Dynamic親の下にStaticの子孫が残る保存データも、リンク構築後に正規化される
+        std::erase_if(loaded->front().m_components,
+            [](const SerializedComponent& component) { return component.m_typeName == "Hestia::StaticTag"; });
+        ASSERT_EQ(savedChild.m_children.size(), 1u);
+        savedChild.m_children.front().m_components.emplace_back("Hestia::StaticTag");
+        ASSERT_TRUE(ECSSystem::InstantiateScene(*loaded, scripts, {}, &restored));
+        ASSERT_EQ(restored.m_entities.size(), 3u);
+        for (const auto entity : restored.m_entities)
+            EXPECT_FALSE(ECSSystem::IsStatic(entity));
+
+        const Prefab prefab{ {}, "Static", loaded->front() };
+        const auto instance = ECSSystem::Instantiate(prefab);
+        ASSERT_TRUE(instance.IsValid());
+        const auto hierarchy = EntityHierarchy::GetAllHierarchy(instance);
+        ASSERT_EQ(hierarchy.size(), 3u);
+        for (const auto entity : hierarchy)
+            EXPECT_FALSE(ECSSystem::IsStatic(entity));
+
         std::filesystem::remove_all(directory);
     }
 

@@ -23,7 +23,12 @@
 
 #include "ECS/ECSSystem.h"
 #include "ECS/Component.h"
+#include "Editor/Command/EditorCommandHistory.h"
+#include "Editor/Command/EntityEditCommands.h"
+#include "Editor/Command/EntityHierarchyCommands.h"
 #include "Editor/Command/SetComponentPropertyCmd.h"
+#include "Graphics/MeshRenderer.h"
+#include "Transform/EntityHierarchy.h"
 #include "Engine/Include/API/ECSProcess/TransformAPI.h"
 #include "Engine/Include/API/GameEngineAPI.h"
 #include "Engine/Include/API/GameRuntimeAPI.h"
@@ -657,6 +662,213 @@ namespace
         std::sort(g_renderPositions.begin(), g_renderPositions.end());
         for (size_t index = 0; index < g_renderPositions.size(); ++index)
             EXPECT_FLOAT_EQ(g_renderPositions[index], static_cast<float>(index));
+    }
+
+    TEST_F(TransformTests, StaticFollowsBothDirectionsOfTheHierarchyWithoutChangingSiblings)
+    {
+        using Hestia::TransformProcess;
+        const auto root = ECSSystem::CreateEntity();
+        const auto parent = ECSSystem::CreateEntity();
+        const auto child = ECSSystem::CreateEntity();
+        const auto grandchild = ECSSystem::CreateEntity();
+        const auto sibling = ECSSystem::CreateEntity();
+        ASSERT_TRUE(TransformProcess::SetParent(parent, root, ParentMode::KeepLocal));
+        ASSERT_TRUE(TransformProcess::SetParent(child, parent, ParentMode::KeepLocal));
+        ASSERT_TRUE(TransformProcess::SetParent(grandchild, child, ParentMode::KeepLocal));
+        ASSERT_TRUE(TransformProcess::SetParent(sibling, parent, ParentMode::KeepLocal));
+
+        ASSERT_TRUE(ECSSystem::SetStatic(child, true));
+        for (const auto entity : { root, parent, child, grandchild })
+            EXPECT_TRUE(ECSSystem::IsStatic(entity));
+        EXPECT_FALSE(ECSSystem::IsStatic(sibling));
+
+        ASSERT_TRUE(ECSSystem::SetStatic(child, false));
+        EXPECT_TRUE(ECSSystem::IsStatic(root));
+        EXPECT_TRUE(ECSSystem::IsStatic(parent));
+        EXPECT_FALSE(ECSSystem::IsStatic(child));
+        EXPECT_FALSE(ECSSystem::IsStatic(grandchild));
+        EXPECT_FALSE(ECSSystem::IsStatic(sibling));
+
+        ASSERT_TRUE(ECSSystem::AddTag<Hestia::StaticTag>(child));
+        EXPECT_TRUE(ECSSystem::IsStatic(grandchild));
+        ASSERT_TRUE(ECSSystem::RemoveTag<Hestia::StaticTag>(parent));
+        EXPECT_TRUE(ECSSystem::IsStatic(root));
+        EXPECT_FALSE(ECSSystem::IsStatic(parent));
+        EXPECT_FALSE(ECSSystem::IsStatic(child));
+        EXPECT_FALSE(ECSSystem::IsStatic(grandchild));
+    }
+
+    TEST_F(TransformTests, ReparentToDynamicClearsStaticOnlyAfterKeepWorldSucceeds)
+    {
+        using namespace Hestia;
+        const auto from = ECSSystem::CreateEntity();
+        const auto child = ECSSystem::CreateEntity();
+        const auto leaf = ECSSystem::CreateEntity();
+        const auto to = ECSSystem::CreateEntity();
+        ASSERT_TRUE(TransformProcess::SetParent(child, from, ParentMode::KeepLocal));
+        ASSERT_TRUE(TransformProcess::SetParent(leaf, child, ParentMode::KeepLocal));
+        ASSERT_TRUE(ECSSystem::SetStatic(child, true));
+
+        auto target = World::GetProcess<HestiaGame::Transform>(to);
+        ASSERT_TRUE(target.SetLocalScale(Vector3::Zero()));
+        EXPECT_FALSE(TransformProcess::SetParent(child, to, ParentMode::KeepWorld));
+        EXPECT_EQ(EntityHierarchy::GetParent(child), from);
+        EXPECT_TRUE(ECSSystem::IsStatic(child));
+        EXPECT_TRUE(ECSSystem::IsStatic(leaf));
+
+        ASSERT_TRUE(target.SetLocalScale(Vector3::One()));
+        ASSERT_TRUE(target.SetLocalPosition({ 5.0f, 0.0f, 0.0f }));
+        auto childTransform = World::GetProcess<HestiaGame::Transform>(child);
+        const auto before = childTransform.GetWorldMatrix();
+        ASSERT_TRUE(TransformProcess::SetParent(child, to, ParentMode::KeepWorld));
+        EXPECT_EQ(EntityHierarchy::GetParent(child), to);
+        EXPECT_EQ(EntityHierarchy::GetParent(leaf), child);
+        ExpectMatrix(childTransform.GetWorldMatrix(), before);
+        EXPECT_TRUE(ECSSystem::IsStatic(from));
+        EXPECT_FALSE(ECSSystem::IsStatic(child));
+        EXPECT_FALSE(ECSSystem::IsStatic(leaf));
+    }
+
+    TEST_F(TransformTests, StaticEntityCanAddAndFindMeshRendererByProcessMembership)
+    {
+        using namespace Hestia;
+        const auto entity = ECSSystem::CreateEntity();
+        ASSERT_TRUE(ECSSystem::SetStatic(entity, true));
+        ECSSystem::AddProcess<&MeshRendererProcess::Run>(entity);
+        ASSERT_NE(ECSSystem::GetComponent<MeshRenderer>(entity), nullptr);
+        EXPECT_TRUE(ECSSystem::IsStatic(entity));
+
+        const auto* registry = ECSSystem::GetRegistry();
+        const auto process = ECSProcess::Create<&MeshRendererProcess::Run, MeshRendererProcess::Components>(
+            *registry, ECSProcessPhase::PreRender);
+        ASSERT_TRUE(process);
+        ASSERT_TRUE(process->IsIncludedIn(*ECSSystem::GetLiveEntitySlot(entity)->m_archetype));
+
+        const auto processes = ECSSystem::GetEditorProcesses();
+        const auto meshRenderer = std::ranges::find(processes, "Mesh Renderer", &EditorProcess::m_name);
+        ASSERT_NE(meshRenderer, processes.end());
+        const auto found = m_entityAPI.FindEntitiesWithProcess(meshRenderer->m_handle);
+        ASSERT_EQ(found.size, 1u);
+        EXPECT_EQ(found.data[0], entity);
+    }
+
+    TEST_F(TransformTests, SetEntityStaticHistoryRestoresOnlyChangedEntitiesAndMarksSceneDirty)
+    {
+        using namespace Hestia;
+        const auto root = ECSSystem::CreateEntity();
+        ASSERT_TRUE(ECSSystem::SetStatic(root, true));
+        const auto child = ECSSystem::CreateEntity();
+        const auto leaf = ECSSystem::CreateEntity();
+        ASSERT_TRUE(TransformProcess::SetParent(child, root, ParentMode::KeepLocal));
+        ASSERT_TRUE(TransformProcess::SetParent(leaf, child, ParentMode::KeepLocal));
+
+        EditorCommandHistory history;
+        size_t changes = 0;
+        const auto changed = [&](AssetGuid target)
+        {
+            EXPECT_FALSE(target);
+            ++changes;
+        };
+
+        history.EnqueueSceneEdit(std::make_unique<SetEntityStaticCmd>(child, true));
+        history.ApplyPending(changed);
+        ASSERT_TRUE(history.CanUndo());
+        EXPECT_TRUE(ECSSystem::IsStatic(child));
+        EXPECT_TRUE(ECSSystem::IsStatic(leaf));
+
+        history.EnqueueSceneEdit(std::make_unique<SetEntityStaticCmd>(child, true));
+        history.ApplyPending(changed);
+        EXPECT_EQ(changes, 1u);
+
+        history.RequestUndo();
+        history.ApplyPending(changed);
+        EXPECT_TRUE(ECSSystem::IsStatic(root));
+        EXPECT_FALSE(ECSSystem::IsStatic(child));
+        EXPECT_FALSE(ECSSystem::IsStatic(leaf));
+
+        history.RequestRedo();
+        history.ApplyPending(changed);
+        EXPECT_TRUE(ECSSystem::IsStatic(root));
+        EXPECT_TRUE(ECSSystem::IsStatic(child));
+        EXPECT_TRUE(ECSSystem::IsStatic(leaf));
+
+        history.EnqueueSceneEdit(std::make_unique<SetEntityStaticCmd>(child, false));
+        history.ApplyPending(changed);
+        EXPECT_FALSE(ECSSystem::IsStatic(child));
+        EXPECT_FALSE(ECSSystem::IsStatic(leaf));
+
+        history.RequestUndo();
+        history.ApplyPending(changed);
+        EXPECT_TRUE(ECSSystem::IsStatic(child));
+        EXPECT_TRUE(ECSSystem::IsStatic(leaf));
+        EXPECT_EQ(changes, 5u);
+    }
+
+    TEST_F(TransformTests, StaticHistoryResolvesDescendantsAfterDeleteIsUndone)
+    {
+        using namespace Hestia;
+        const auto root = ECSSystem::CreateEntity();
+        const auto leaf = ECSSystem::CreateEntity();
+        ASSERT_TRUE(TransformProcess::SetParent(leaf, root, ParentMode::KeepLocal));
+
+        EditorCommandHistory history;
+        history.EnqueueSceneEdit(std::make_unique<SetEntityStaticCmd>(root, true));
+        history.EnqueueSceneEdit(std::make_unique<DeleteEntitiesCmd>(
+            std::vector{ root }, history, *m_runtimeAPI, m_runtime));
+        history.ApplyPending();
+        ECSSystem::EndFrame();
+
+        history.RequestUndo();
+        history.ApplyPending();
+        auto restoredRoot = root;
+        auto restoredLeaf = leaf;
+        ASSERT_TRUE(history.ResolveEntity(restoredRoot));
+        ASSERT_TRUE(history.ResolveEntity(restoredLeaf));
+        EXPECT_NE(restoredRoot, root);
+        EXPECT_NE(restoredLeaf, leaf);
+        EXPECT_TRUE(ECSSystem::IsStatic(restoredRoot));
+        EXPECT_TRUE(ECSSystem::IsStatic(restoredLeaf));
+
+        history.RequestUndo();
+        history.ApplyPending();
+        EXPECT_FALSE(ECSSystem::IsStatic(restoredRoot));
+        EXPECT_FALSE(ECSSystem::IsStatic(restoredLeaf));
+
+        history.RequestRedo();
+        history.ApplyPending();
+        EXPECT_TRUE(ECSSystem::IsStatic(restoredRoot));
+        EXPECT_TRUE(ECSSystem::IsStatic(restoredLeaf));
+    }
+
+    TEST_F(TransformTests, ReparentHistoryRestoresTheStaticTagsClearedByMoving)
+    {
+        using namespace Hestia;
+        const auto from = ECSSystem::CreateEntity();
+        const auto to = ECSSystem::CreateEntity();
+        const auto child = ECSSystem::CreateEntity();
+        const auto leaf = ECSSystem::CreateEntity();
+        ASSERT_TRUE(TransformProcess::SetParent(child, from, ParentMode::KeepLocal));
+        ASSERT_TRUE(TransformProcess::SetParent(leaf, child, ParentMode::KeepLocal));
+        ASSERT_TRUE(ECSSystem::SetStatic(child, true));
+
+        EditorCommandHistory history;
+        history.EnqueueSceneEdit(std::make_unique<ReparentEntityCmd>(child, to));
+        history.ApplyPending();
+        EXPECT_EQ(EntityHierarchy::GetParent(child), to);
+        EXPECT_FALSE(ECSSystem::IsStatic(child));
+        EXPECT_FALSE(ECSSystem::IsStatic(leaf));
+
+        history.RequestUndo();
+        history.ApplyPending();
+        EXPECT_EQ(EntityHierarchy::GetParent(child), from);
+        EXPECT_TRUE(ECSSystem::IsStatic(child));
+        EXPECT_TRUE(ECSSystem::IsStatic(leaf));
+
+        history.RequestRedo();
+        history.ApplyPending();
+        EXPECT_EQ(EntityHierarchy::GetParent(child), to);
+        EXPECT_FALSE(ECSSystem::IsStatic(child));
+        EXPECT_FALSE(ECSSystem::IsStatic(leaf));
     }
 
     TEST_F(TransformTests, FacadeDoesNotOwnItsEntity)
