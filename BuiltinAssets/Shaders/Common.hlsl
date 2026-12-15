@@ -19,16 +19,17 @@ struct PSInput_Sprite
 cbuffer PerFrameBuffer : register(b0)
 {
     float time;
+    uint skyTextureIndex;
 };
 
-cbuffer CameraBuffer : register(b3)
+cbuffer CameraBuffer : register(b1)
 {
     float4x4 view;
     float4x4 proj;
     float3 cameraPos;
 };
 
-cbuffer PerObjectBuffer : register(b1)
+cbuffer PerObjectBuffer : register(b4)
 {
     float4x4 world;
 };
@@ -39,7 +40,28 @@ SamplerState WrapPointSampler : register(s2);
 SamplerState ClampPointSampler : register(s3);
 SamplerState WrapUClampVLinearSampler : register(s4);
 
-Texture2D SkyTexture : register(t0, space0);
+template<typename T>
+T GetResource(uint index)
+{
+    return ResourceDescriptorHeap[index];
+}
+
+Texture2D GetTexture2D(uint index)
+{
+    return GetResource<Texture2D>(index);
+}
+
+Texture2DArray<float> GetTexture2DArrayFloat(uint index)
+{
+    return GetResource<Texture2DArray<float> >(index);
+}
+
+float4 Sample2D(uint index, SamplerState samplerState, float2 uv)
+{
+    return GetTexture2D(index).Sample(samplerState, uv);
+}
+
+#define SkyTexture GetTexture2D(skyTextureIndex)
 
 float4 SampleSky(float3 worldDirection)
 {

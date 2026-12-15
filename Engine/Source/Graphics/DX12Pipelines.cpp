@@ -22,93 +22,20 @@ using namespace Hestia;
 bool DX12Pipelines::Initialize(ID3D12Device* device)
 {
     HRESULT hr;
-    // すべての MaterialShader Pass で使う CBV と SRV のスロットを定義する。
-    constexpr auto rootParamCount = static_cast<int>(DX12RootParameterIndex::Count);
-    std::array<D3D12_ROOT_PARAMETER, rootParamCount> rootParams{};
-    std::array<D3D12_ROOT_PARAMETER_TYPE, rootParamCount> rootParamTypes
-    {
-        D3D12_ROOT_PARAMETER_TYPE_CBV,	// PerFrame Constant Buffer
-        D3D12_ROOT_PARAMETER_TYPE_CBV,	// PerObject Constant Buffer
-        D3D12_ROOT_PARAMETER_TYPE_CBV,	// PerMaterial Constant Buffer
-        D3D12_ROOT_PARAMETER_TYPE_CBV,   // Camera Constant Buffer
-        D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE,	// System Texture SRV
-        D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE,	// Material Texture SRV
-        D3D12_ROOT_PARAMETER_TYPE_SRV,                // インスタンスデータ
-        D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE,   // UI MainImage
-        D3D12_ROOT_PARAMETER_TYPE_CBV,                // Light Constants
-        D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE    // Shadow Map
-    };
+    // 全 Pass で共通の Root CBV を b0〜b4 に配置する
+    constexpr auto rootParamCount = static_cast<UINT>(DX12RootParameterIndex::Count);
+    std::array<CD3DX12_ROOT_PARAMETER, rootParamCount> rootParams{};
+    rootParams[static_cast<UINT>(DX12RootParameterIndex::PerFrameCBV)].InitAsConstantBufferView(0);
+    rootParams[static_cast<UINT>(DX12RootParameterIndex::CameraCBV)].InitAsConstantBufferView(1);
+    rootParams[static_cast<UINT>(DX12RootParameterIndex::LightCBV)].InitAsConstantBufferView(2);
+    rootParams[static_cast<UINT>(DX12RootParameterIndex::PerMaterialCBV)].InitAsConstantBufferView(
+        MATERIAL_CONSTANT_BUFFER_REGISTER);
+    rootParams[static_cast<UINT>(DX12RootParameterIndex::PerObjectCBV)].InitAsConstantBufferView(
+        OBJECT_CONSTANT_BUFFER_REGISTER);
 
-    std::array<D3D12_DESCRIPTOR_RANGE, 4> descriptorRanges
-    {
-        // System Texture SRV
-        D3D12_DESCRIPTOR_RANGE
-        {
-            D3D12_DESCRIPTOR_RANGE_TYPE_SRV,		// Range Type
-            16,										// Descriptor数
-            0,										// Registerの開始位置
-            0,										// Register Space
-            D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND	// Offset (APPEND:自動で割り当て = m_SRVIncementSizeと同一サイズ？)
-        },
-        // Material Texture SRV
-        D3D12_DESCRIPTOR_RANGE
-        {
-            D3D12_DESCRIPTOR_RANGE_TYPE_SRV,
-            MAX_MATERIAL_TEXTURE,
-            0,
-            MATERIAL_TEXTURE_REGISTER_SPACE,
-            D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND
-        },
-        // UI の MainImage は画像ごとに指定する
-        D3D12_DESCRIPTOR_RANGE
-        {
-            D3D12_DESCRIPTOR_RANGE_TYPE_SRV,
-            1,
-            0,
-            3,
-            D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND
-        },
-        // 現在のビューの Shadow Map を配列 SRV 一つで読む
-        D3D12_DESCRIPTOR_RANGE
-        {
-            D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 0, 4, D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND
-        }
-    };
-
-    int tableCount = 0;
-    for(int i = 0; i < rootParamCount; ++i)
-    {
-        rootParams[i].ParameterType = rootParamTypes[i];
-        rootParams[i].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
-
-        switch (rootParamTypes[i])
-        {
-        case D3D12_ROOT_PARAMETER_TYPE_CBV:
-            rootParams[i].Descriptor.ShaderRegister =
-                i == static_cast<int>(DX12RootParameterIndex::LightCBV) ? 4 : i;
-            rootParams[i].Descriptor.RegisterSpace = 0;
-            break;
-        case D3D12_ROOT_PARAMETER_TYPE_SRV:
-            rootParams[i].Descriptor.ShaderRegister = 0;
-            rootParams[i].Descriptor.RegisterSpace = INSTANCE_BUFFER_REGISTER_SPACE;
-            break;
-		
-        case D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE:
-            rootParams[i].DescriptorTable.NumDescriptorRanges = 1;
-            rootParams[i].DescriptorTable.pDescriptorRanges = &descriptorRanges[tableCount];
-            tableCount++;
-            break;
-
-        case D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS:
-            rootParams[i].Constants.ShaderRegister = i;
-            rootParams[i].Constants.RegisterSpace = 0;
-            rootParams[i].Constants.Num32BitValues = 4;
-            break;
-
-        default:
-            break;
-        }
-    }
+    // UI の画像インデックスは b5、インスタンスの StructuredBuffer は t0 に渡す
+    rootParams[static_cast<UINT>(DX12RootParameterIndex::DrawConstants)].InitAsConstants(4, 5);
+    rootParams[static_cast<UINT>(DX12RootParameterIndex::InstancesSRV)].InitAsShaderResourceView(0);
 
     // Static Samplerの設定
     std::array<D3D12_STATIC_SAMPLER_DESC, 6> staticSamplers{};
@@ -160,7 +87,8 @@ bool DX12Pipelines::Initialize(ID3D12Device* device)
     rootSignatureDesc.pParameters = rootParams.data();
     rootSignatureDesc.NumStaticSamplers = static_cast<UINT>(staticSamplers.size());
     rootSignatureDesc.pStaticSamplers = staticSamplers.data();
-    rootSignatureDesc.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
+    rootSignatureDesc.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT |
+        D3D12_ROOT_SIGNATURE_FLAG_CBV_SRV_UAV_HEAP_DIRECTLY_INDEXED;
 
     ComPtr<ID3DBlob> signatureBlob;
     ComPtr<ID3DBlob> errorBlob;

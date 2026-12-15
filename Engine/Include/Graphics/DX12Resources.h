@@ -40,6 +40,8 @@ namespace Hestia
             const TextureDesc& desc, const void* pixels, size_t rowPitch, size_t slicePitch);
         const DXMesh* GetMesh(AssetHandle<Mesh> handle) const { return m_gpuMeshes.Get(handle); }
         const DXTexture* GetTexture(AssetHandle<Texture> handle) const { return m_gpuTextures.Get(handle); }
+        /// @brief 解決済み Texture の SRV インデックスを取得し、未解決時は fallback を使用する
+        uint32_t ResolveTextureIndex(AssetHandle<Texture> handle, const DXTexture& fallback) const;
         void SyncMaterial(const MaterialSyncData& data);
         const DXMaterial* GetMaterial(const Material* key) const;
         static MaterialSyncData BuildMaterialSyncData(const Material& material);

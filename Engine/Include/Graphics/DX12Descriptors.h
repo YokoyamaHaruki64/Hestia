@@ -14,18 +14,18 @@
 #define _DX12_DESCRIPTORS_H_
 
 #include "Graphics/DX12Object.h"
-#include "Graphics/DX12Support.h"
 
 
 namespace Hestia
 {
-    /// @brief CPU 側の Descriptor を割り当て、フレーム専用の Visible Heap を作る。
+    /// @brief Backend 全体で使う RTV・DSV と Shader-Visible SRV ヒープを所有する
     class DX12Descriptors
     {
     public:
         bool Initialize(ID3D12Device* device);
         void Finalize();
-        bool CreateVisibleHeap(ID3D12Device* device, ComPtr<ID3D12DescriptorHeap>& heap) const;
+        /// @brief Backend の終了まで有効な SRV インデックスを割り当てる
+        /// @pre resource が null の場合、desc に SRV の型を指定する
         bool CreateShaderResourceView(ID3D12Device* device, ID3D12Resource* resource, uint32_t& index,
             D3D12_SHADER_RESOURCE_VIEW_DESC* desc = nullptr);
         bool CreateRenderTargetView(ID3D12Device* device, ID3D12Resource* resource, int& index,
@@ -45,23 +45,19 @@ namespace Hestia
             handle.ptr += m_DSVIncrementSize * dsvHeapIndex;
             return handle;
         }
-        D3D12_CPU_DESCRIPTOR_HANDLE GetSRVHandle(uint32_t srvHeapIndex) const
-        {
-            D3D12_CPU_DESCRIPTOR_HANDLE handle = m_SRVMasterHeapStart;
-            handle.ptr += m_SRVIncrementSize * srvHeapIndex;
-            return handle;
-        }
+        /// @brief フレームの記録時にバインドする共通ヒープを取得する
+        ID3D12DescriptorHeap* GetShaderVisibleHeap() const { return m_srvHeap.Get(); }
 
-        UINT GetSRVIncrementSize() const { return m_SRVIncrementSize; }
+        /// @brief 影が無効なビューで使う共用 null SRV のインデックスを取得する
+        uint32_t GetNullShadowMapIndex() const { return m_nullShadowMapIndex; }
 
     private:
         static constexpr int MAX_RTV_COUNT = 64;
         static constexpr int MAX_DSV_COUNT = 64;
-        static constexpr int MAX_MASTER_SRV_COUNT = 2048;
-        static constexpr int MAX_SYSTEM_TEXTURE = 16;
+        static constexpr uint32_t MAX_SRV_COUNT = 65'536;
         ComPtr<ID3D12DescriptorHeap> m_RTVHeap;
         ComPtr<ID3D12DescriptorHeap> m_DSVHeap;
-        ComPtr<ID3D12DescriptorHeap> m_SRVMasterHeap;
+        ComPtr<ID3D12DescriptorHeap> m_srvHeap;
 
         // RTVヒープの管理
         D3D12_CPU_DESCRIPTOR_HANDLE m_RTVHeapStart{};	// 先頭ハンドル
@@ -74,9 +70,10 @@ namespace Hestia
         int m_DSVHeapIndex = 0;
 
         // SRVヒープの管理
-        D3D12_CPU_DESCRIPTOR_HANDLE m_SRVMasterHeapStart{};
+        D3D12_CPU_DESCRIPTOR_HANDLE m_srvHeapStart{};
         UINT m_SRVIncrementSize = 0;
-        int m_SRVMasterHeapIndex = 0;
+        uint32_t m_nextSrvIndex = 0;
+        uint32_t m_nullShadowMapIndex = UINT32_MAX;
     };
 }
 

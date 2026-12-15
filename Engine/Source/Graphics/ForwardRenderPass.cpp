@@ -125,7 +125,7 @@ void ForwardRenderPass::RecordBatches(std::span<const DrawCommand> commands, std
         const auto& item = context.m_renderItems[draw.m_renderItemIndex];
         const auto& pass = *draw.m_shaderPass;
         auto* pipeline = context.m_pipelines.GetMaterialPipeline(context.m_device, pass);
-        if (!pipeline || !frames.BindMaterial(context.m_device, resources, context.m_descriptors, *item.m_material))
+        if (!pipeline || !frames.BindMaterial(context.m_device, *item.m_material))
             continue;
 
         // 各InstanceのWorld行列と色を、SV_InstanceIDで参照する順に配置

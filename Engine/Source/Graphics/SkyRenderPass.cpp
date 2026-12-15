@@ -40,8 +40,7 @@ namespace Hestia
             return;
 
         auto* pipeline = context.m_pipelines.GetMaterialPipeline(context.m_device, pass);
-        if (!pipeline || !context.m_frames.BindMaterial(
-                context.m_device, context.m_resources, context.m_descriptors, *material))
+        if (!pipeline || !context.m_frames.BindMaterial(context.m_device, *material))
             return;
 
         // Full-screen triangle は SV_VertexID で生成し、最遠深度で不透明物の後ろへ置く

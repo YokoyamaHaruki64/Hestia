@@ -85,10 +85,14 @@ namespace Hestia
                     static_cast<UINT>(DX12RootParameterIndex::CameraCBV), cameraAddress);
             }
 
-            // Material と画像単位の MainImage をそれぞれの Descriptor へ設定する
-            if (!frames.BindMaterial(context.m_device, context.m_resources, context.m_descriptors, *item.m_material) ||
-                !frames.BindMainImage(context.m_device, context.m_resources, context.m_descriptors, ui.mainImage))
+            // Material 定数と Draw 固有の MainImage インデックスを渡す
+            if (!frames.BindMaterial(context.m_device, *item.m_material))
                 continue;
+
+            const auto mainImageIndex = context.m_resources.ResolveTextureIndex(
+                ui.mainImage, context.m_resources.WhiteTexture());
+            commandList->SetGraphicsRoot32BitConstant(
+                static_cast<UINT>(DX12RootParameterIndex::DrawConstants), mainImageIndex, 0);
 
             // World 行列と色を通常の PerObject と Color Stream に接続する
             ImageConstants constants{ object.m_worldMatrix, {} };

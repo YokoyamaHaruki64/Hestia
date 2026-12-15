@@ -12,12 +12,13 @@
 
 #include "pch.h"
 #include "Graphics/DX12Descriptors.h"
+#include "Graphics/DX12Support.h"
 
 using namespace Hestia;
 
 bool DX12Descriptors::Initialize(ID3D12Device* device)
 {
-    // CPU 側のスロット番号は作成順に割り当て、Backend の終了まで維持する。
+    // Descriptor のスロット番号は作成順に割り当て、Backend の終了まで維持する。
     HRESULT hr;
     // 各DescriptorHeapのインクリメントサイズを取得
     m_RTVIncrementSize = device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
@@ -39,7 +40,7 @@ bool DX12Descriptors::Initialize(ID3D12Device* device)
 
 
     // DSVHeapの作成
-    heapDesc.NumDescriptors = 64;
+    heapDesc.NumDescriptors = MAX_DSV_COUNT;
     heapDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_DSV;
     heapDesc.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_NONE;
 
@@ -51,72 +52,55 @@ bool DX12Descriptors::Initialize(ID3D12Device* device)
     m_DSVHeapStart = m_DSVHeap->GetCPUDescriptorHandleForHeapStart();
 
 
-    // SRVMasterHeapの作成
-    heapDesc.NumDescriptors = MAX_MASTER_SRV_COUNT;
+    // 常駐ヒープの各スロットへ直接 SRV を作成する
+    heapDesc.NumDescriptors = MAX_SRV_COUNT;
     heapDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
-    heapDesc.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_NONE;
+    heapDesc.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
 
-    hr = device->CreateDescriptorHeap(
-        &heapDesc, IID_PPV_ARGS(m_SRVMasterHeap.GetAddressOf()));
-    if (!CheckDX12Result(hr, L"Failed to create SRV master descriptor heap.")) return false;
-	
-    // SRVMasterHeapの先頭ハンドルを取得
-    m_SRVMasterHeapStart = m_SRVMasterHeap->GetCPUDescriptorHandleForHeapStart();
+    hr = device->CreateDescriptorHeap(&heapDesc, IID_PPV_ARGS(m_srvHeap.GetAddressOf()));
+    if (!CheckDX12Result(hr, L"Failed to create shader-visible descriptor heap."))
+        return false;
 
+    m_srvHeapStart = m_srvHeap->GetCPUDescriptorHandleForHeapStart();
 
-    return true;
-}
-
-bool DX12Descriptors::CreateVisibleHeap(ID3D12Device* device, ComPtr<ID3D12DescriptorHeap>& heap) const
-{
-    // Material Texture の連続スロットを Draw ごとに使用する。
-    D3D12_DESCRIPTOR_HEAP_DESC desc{};
-    desc.NumDescriptors = MAX_SYSTEM_TEXTURE + MAX_MATERIAL_TEXTURE * DX12_MAX_MATERIAL_COUNT +
-        DX12_MAX_UI_TEXTURE_COUNT + DX12_MAX_VIEW_SHADOW_SRV_COUNT;
-    desc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
-    desc.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
-    return CheckDX12Result(device->CreateDescriptorHeap(&desc, IID_PPV_ARGS(heap.GetAddressOf())),
-        L"Failed to create SRV visible descriptor heap.");
+    // 影が無効な全ビューで同じ Texture2DArray<float> の null SRV を共有する
+    D3D12_SHADER_RESOURCE_VIEW_DESC nullShadowMap{};
+    nullShadowMap.Format = DX12_SHADOW_SRV_FORMAT;
+    nullShadowMap.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2DARRAY;
+    nullShadowMap.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+    nullShadowMap.Texture2DArray.MipLevels = 1;
+    nullShadowMap.Texture2DArray.ArraySize = 4;
+    return CreateShaderResourceView(device, nullptr, m_nullShadowMapIndex, &nullShadowMap);
 }
 
 void DX12Descriptors::Finalize()
 {
     m_RTVHeap.Reset();
     m_DSVHeap.Reset();
-    m_SRVMasterHeap.Reset();
-    m_RTVHeapIndex = m_DSVHeapIndex = m_SRVMasterHeapIndex = 0;
+    m_srvHeap.Reset();
+    m_RTVHeapIndex = m_DSVHeapIndex = 0;
+    m_nextSrvIndex = 0;
+    m_nullShadowMapIndex = UINT32_MAX;
     m_RTVIncrementSize = m_DSVIncrementSize = m_SRVIncrementSize = 0;
 }
 
-bool DX12Descriptors::CreateShaderResourceView(ID3D12Device* device,
-    ID3D12Resource * resource,
-    uint32_t& srvHeapIndex,
-    D3D12_SHADER_RESOURCE_VIEW_DESC* srvDesc)
+bool DX12Descriptors::CreateShaderResourceView(ID3D12Device* device, ID3D12Resource* resource,
+    uint32_t& srvHeapIndex, D3D12_SHADER_RESOURCE_VIEW_DESC* srvDesc)
 {
-    if (!device || !resource || !m_SRVMasterHeap)
+    if (!device || (!resource && !srvDesc) || !m_srvHeap)
         return false;
 
-    if (m_SRVMasterHeapIndex >= MAX_MASTER_SRV_COUNT)
+    if (m_nextSrvIndex >= MAX_SRV_COUNT)
     {
         MessageBox(nullptr, L"Exceeded maximum SRV count.", L"Error", MB_OK);
         return false;
     }
 
-    // SRVの作成
-    D3D12_CPU_DESCRIPTOR_HANDLE handle = m_SRVMasterHeapStart;
-    handle.ptr += m_SRVIncrementSize * m_SRVMasterHeapIndex;
-
-    device->CreateShaderResourceView(
-        resource,
-        srvDesc,
-        handle);
-
-    // SRVヒープのインデックスを返す
-    srvHeapIndex = static_cast<uint32_t>(m_SRVMasterHeapIndex);
-
-    // SRVヒープのインデックスを更新
-    m_SRVMasterHeapIndex++;
-
+    // 未使用のスロットへ書き込み、GPU が参照する既存の Descriptor を保持する
+    auto handle = m_srvHeapStart;
+    handle.ptr += static_cast<SIZE_T>(m_SRVIncrementSize) * m_nextSrvIndex;
+    device->CreateShaderResourceView(resource, srvDesc, handle);
+    srvHeapIndex = m_nextSrvIndex++;
     return true;
 }
 

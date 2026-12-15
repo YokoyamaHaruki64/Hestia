@@ -56,8 +56,7 @@ bool DX12Backend::Initialize(HWND hWnd, int width, int height, Vector2 initialGa
     if (!m_device.CreateDevice(factory) || !m_device.CreateQueue() ||
         !m_presentation.CreateSwapChain(factory.Get(), m_device.GetQueue(), hWnd, width, height) ||
         !m_descriptors.Initialize(m_device.GetDevice()) ||
-        !m_presentation.CreateBackBufferViews(m_device.GetDevice(), m_descriptors) ||
-        !m_frames.CreateVisibleHeaps(m_device.GetDevice(), m_descriptors))
+        !m_presentation.CreateBackBufferViews(m_device.GetDevice(), m_descriptors))
         return false;
 
     if (!m_presentation.EnsureColorTarget(m_device.GetDevice(), m_descriptors, m_gameTarget,
@@ -83,7 +82,6 @@ bool DX12Backend::Initialize(HWND hWnd, int width, int height, Vector2 initialGa
     m_passes[PassIndex::Forward] = std::make_unique<ForwardRenderPass>();
     m_passes[PassIndex::UI] = std::make_unique<UIRenderPass>();
 
-    m_views.reserve(DX12_MAX_VIEW_SHADOW_SRV_COUNT);
     m_window = hWnd;
     m_clientSize = { width, height };
     m_IsInitialized = true;
@@ -255,12 +253,14 @@ bool DX12Backend::BeginFrameInternal(std::span<const CameraSubmission> cameras, 
 
         m_views.push_back({
             submission.m_target, colorTarget, nullptr,
-            submission.m_camera, submission.m_clearMode, submission.m_renderUI, m_views.size()
+            submission.m_camera, submission.m_clearMode, submission.m_renderUI
         });
     }
 
-    // Fence 完了済みのフレーム資源に切り替えてからビューごとの定数を配置する
-    if (!m_frames.BeginDraw(m_device, m_pipelines, !m_views.empty(), totalTime, timings))
+    // 全ビューで参照する Sky Texture を解決し、未設定なら黒を渡す
+    const PerFrameConstants frameConstants{
+        totalTime, m_resources.ResolveTextureIndex(m_skyTexture, m_resources.BlackTexture()) };
+    if (!m_frames.BeginDraw(m_device, m_pipelines, m_descriptors, !m_views.empty(), frameConstants, timings))
     {
         renderData.clear();
         return false;
@@ -297,7 +297,7 @@ bool DX12Backend::BeginFrameInternal(std::span<const CameraSubmission> cameras, 
             constants.m_cascadeBlendStarts[cascade] = cascadeFar - (cascadeFar - cascadeNear) * 0.1f;
             cascadeNear = cascadeFar;
         }
-        if (validCascades)
+        if (validCascades && constants.m_cascadeCount != 0)
         {
             if (auto* map = m_presentation.EnsureShadowMap(device, m_descriptors, view.m_target))
                 view.m_shadowMap = map;
@@ -307,6 +307,9 @@ bool DX12Backend::BeginFrameInternal(std::span<const CameraSubmission> cameras, 
         else
             constants.m_cascadeCount = 0;
 
+        // 影を描かないビューには共用 null SRV を渡す
+        constants.m_shadowMapIndex = view.m_shadowMap
+            ? view.m_shadowMap->m_depthSrvIndex : m_descriptors.GetNullShadowMapIndex();
         const CameraShaderConstants camera{ view.m_camera.m_view, view.m_camera.m_projection, view.m_camera.m_position };
         view.m_cameraAddress = m_frames.UploadDrawData(device, std::as_bytes(std::span(&camera, 1)));
         view.m_lightAddress = m_frames.UploadDrawData(device, std::as_bytes(std::span(&constants, 1)));
@@ -326,19 +329,9 @@ bool DX12Backend::BeginFrameInternal(std::span<const CameraSubmission> cameras, 
         }
     }
 
+    // 提出の解決結果を全ビューで共有する
     if (!m_views.empty())
-    {
-        // 設定済みの Sky Texture を全ビュー共通テーブルに設定し、未解決なら既定の黒を使う
-        if (!m_frames.BindSystemTexture(device, m_resources, m_descriptors, m_skyTexture))
-        {
-            m_frames.GetCommandList()->Close();
-            renderData.clear();
-            return false;
-        }
-
-        // 提出の解決結果を全ビューで共有する
         ResolveSubmissions(renderData);
-    }
 
     if (timings)
         timings->m_drawCpuMs += std::chrono::duration<float, std::milli>(
@@ -452,8 +445,6 @@ void DX12Backend::RecordView(const FrameView& view)
     // Color と Depth の描画先を設定してから Forward と UI を記録する
     m_presentation.BeginDraw(m_frames.GetCommandList(), m_descriptors, *view.m_colorTarget);
     m_frames.BindLight(view.m_lightAddress);
-    m_frames.BindShadowMap(context.m_device, m_descriptors, view.m_viewIndex,
-        view.m_shadowMap ? view.m_shadowMap->m_depthSrvIndex : UINT32_MAX);
     for (std::size_t index = PassIndex::Forward; index < m_passes.size(); ++index)
         if (const auto& pass = m_passes[index])
             pass->Record(m_passCommands[index], context);

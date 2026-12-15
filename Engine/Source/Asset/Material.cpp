@@ -180,7 +180,8 @@ namespace Hestia
                 }
 
                 values.push_back(*value);
-                if (property.m_offset != UINT32_MAX)
+                // Texture の SRV インデックスは GPU 側の同期処理で解決する
+                if (property.m_offset != UINT32_MAX && !std::holds_alternative<AssetHandle<Texture>>(*value))
                 {
                     const PackedConstant packed = PackConstant(*value, property.m_rowMajor);
                     std::memcpy(constants.data() + property.m_offset, packed.m_bytes.data(), packed.m_size);

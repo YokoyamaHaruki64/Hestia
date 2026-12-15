@@ -1327,7 +1327,7 @@ MaterialShader "Tests/Alternate"
         EXPECT_EQ(std::ranges::count(streams, Hestia::VertexStream::Position), 1);
         EXPECT_EQ(std::ranges::count(streams, Hestia::VertexStream::PrimaryTexCoord), 1);
 
-        // PS と VS で使う値の配置、未使用の値、SRV スロットを一つのスキーマから取得
+        // PS と VS で使う値の配置、未使用の値、SRV インデックスの配置を一つのスキーマから取得
         const auto* tint = shader->FindProperty("_Tint");
         ASSERT_NE(tint, nullptr);
         const auto* color = std::get_if<Color>(&tint->m_defaultValue);
@@ -1358,7 +1358,75 @@ MaterialShader "Tests/Alternate"
         const auto* baseMap = shader->FindProperty("_BaseMap");
         ASSERT_NE(baseMap, nullptr);
         EXPECT_TRUE(std::holds_alternative<Hestia::AssetHandle<Hestia::Texture>>(baseMap->m_defaultValue));
-        EXPECT_EQ(baseMap->m_resourceSlot, 0u);
+        EXPECT_EQ(baseMap->m_offset, 24u);
+        EXPECT_EQ(baseMap->m_size, 4u);
+    }
+
+    TEST_F(MaterialShaderLoaderTest, ReflectsMoreThanSixteenTextureProperties)
+    {
+        // 旧上限を超える全 Texture を参照し、未使用として最適化されないようにする
+        constexpr uint32_t textureCount = 17;
+        std::string source = R"(
+MaterialShader "Test/BindlessTextures"
+{
+    RenderType = Forward;
+    Properties
+    {
+)";
+        for (uint32_t index = 0; index < textureCount; ++index)
+            source += "        _Map" + std::to_string(index) + " (\"Map\", Texture2D) = \"white\"\n";
+
+        // Common.hlsl を読み込まない Shader でも Texture Property が使えることを確認する
+        source += R"(
+    }
+    Pass "Forward"
+    {
+        HLSL_BEGIN
+        #pragma vertex VSMain
+        #pragma pixel PSMain
+        SamplerState TestSampler : register(s0);
+
+        float4 VSMain(float3 position : POSITION) : SV_Position
+        {
+            return float4(position, 1.0f);
+        }
+
+        float4 PSMain(float4 position : SV_Position) : SV_Target0
+        {
+            float4 color = 0.0f;
+)";
+        for (uint32_t index = 0; index < textureCount; ++index)
+            source += "            color += _Map" + std::to_string(index) + ".Sample(TestSampler, position.xy);\n";
+
+        source += R"(
+            return color;
+        }
+        HLSL_END
+    }
+}
+)";
+
+        std::string sourcePath;
+        ASSERT_NO_FATAL_FAILURE(WriteShaderSource(source, sourcePath));
+        const auto handle = Hestia::AssetLoader<Hestia::MaterialShader>{}.Load(
+            Hestia::AssetMetadata::ParseGuid("18f898be-8721-4ee2-a30e-7386a2bb9c2b"), sourcePath);
+        ASSERT_TRUE(handle.IsValid());
+        const auto* shader = Hestia::AssetSystem::Get(handle);
+        ASSERT_NE(shader, nullptr);
+        ASSERT_EQ(shader->GetProperties().size(), textureCount);
+
+        // すべてのインデックスが PerMaterial 内の独立した 4 バイト領域に配置される
+        EXPECT_GE(shader->GetConstantBufferSize(), 4u * textureCount);
+        for (uint32_t index = 0; index < textureCount; ++index)
+        {
+            const auto name = "_Map" + std::to_string(index);
+            SCOPED_TRACE(name);
+            const auto* property = shader->FindProperty(name);
+            ASSERT_NE(property, nullptr);
+            EXPECT_TRUE(std::holds_alternative<Hestia::AssetHandle<Hestia::Texture>>(property->m_defaultValue));
+            EXPECT_EQ(property->m_offset, 4u * index);
+            EXPECT_EQ(property->m_size, 4u);
+        }
     }
 
     TEST_F(MaterialShaderLoaderTest, RequiresOneNormalTangentStreamForEitherOrBothInputs)

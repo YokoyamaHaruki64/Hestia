@@ -40,15 +40,13 @@ namespace Hestia
     class MaterialShader;
     class RenderTarget;
 
-    static constexpr uint32_t MATERIAL_CONSTANT_BUFFER_REGISTER = 2;
-    static constexpr uint32_t MATERIAL_TEXTURE_REGISTER_SPACE = 1;
-    static constexpr uint32_t INSTANCE_BUFFER_REGISTER_SPACE = 2;
-    static constexpr int MAX_MATERIAL_TEXTURE = 16;
+    inline constexpr uint32_t MATERIAL_CONSTANT_BUFFER_REGISTER = 3;
+    inline constexpr uint32_t OBJECT_CONSTANT_BUFFER_REGISTER = 4;
 
     struct DXTexture
     {
         ComPtr<ID3D12Resource> m_resource;
-        uint32_t m_masterSRVIndex = UINT32_MAX;
+        uint32_t m_srvIndex = UINT32_MAX;
     };
 
     /// @brief レンダースレッド専有の同期済み Material 表現
@@ -57,7 +55,12 @@ namespace Hestia
         const MaterialShader* m_shader = nullptr;
         uint32_t m_sortIndex = 0;
         std::vector<std::byte> m_constantBuffer;
-        std::array<const DXTexture*, MAX_MATERIAL_TEXTURE> m_textures{};
+    };
+
+    struct MaterialTextureSync
+    {
+        uint32_t m_offset;
+        AssetHandle<Texture> m_handle;
     };
 
     /// @brief メインスレッドからレンダースレッドへ送る Material 同期データ
@@ -67,13 +70,15 @@ namespace Hestia
         const MaterialShader* m_shader = nullptr;
         uint32_t m_sortIndex = 0;
         std::vector<std::byte> m_constantBuffer;
-        std::array<AssetHandle<Texture>, MAX_MATERIAL_TEXTURE> m_textureHandles{};
+        std::vector<MaterialTextureSync> m_textures;
     };
 
     struct PerFrameConstants
     {
         float m_time;
+        uint32_t m_skyTextureIndex;
     };
+    static_assert(sizeof(PerFrameConstants) == 8 && offsetof(PerFrameConstants, m_skyTextureIndex) == 4);
 
     /// @brief カメラの描画先と設定をフレームへ提出するデータ
     struct CameraSubmission
@@ -84,7 +89,7 @@ namespace Hestia
         bool m_renderUI = false;
     };
 
-    /// @brief b3 で GPU に渡す行列とワールド位置
+    /// @brief b1 で GPU に渡す行列とワールド位置
     struct CameraShaderConstants
     {
         Matrix4x4_SIMD m_view = Matrix4x4_SIMD::Identity();
@@ -116,13 +121,15 @@ namespace Hestia
         std::array<float, 4> m_cascadeWorldTexelSizes{};
         std::uint32_t m_cascadeCount = 0;
         std::uint32_t m_cascadeIndex = 0;
+        std::uint32_t m_shadowMapIndex = UINT32_MAX;
     };
     static_assert(sizeof(LightConstants) == 352 && offsetof(LightConstants, m_direction) == 256 &&
         offsetof(LightConstants, m_color) == 272 && offsetof(LightConstants, m_lightPadding) == 284 &&
         offsetof(LightConstants, m_cascadeFarDistances) == 288 &&
         offsetof(LightConstants, m_cascadeBlendStarts) == 304 &&
         offsetof(LightConstants, m_cascadeWorldTexelSizes) == 320 &&
-        offsetof(LightConstants, m_cascadeCount) == 336 && offsetof(LightConstants, m_cascadeIndex) == 340);
+        offsetof(LightConstants, m_cascadeCount) == 336 && offsetof(LightConstants, m_cascadeIndex) == 340 &&
+        offsetof(LightConstants, m_shadowMapIndex) == 344);
 
     struct PerObjectConstants
     {

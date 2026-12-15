@@ -186,7 +186,7 @@ namespace Hestia
                 const auto& item = context.m_renderItems[draw.m_renderItemIndex];
                 const auto& pass = *draw.m_shaderPass;
                 auto* pipeline = context.m_pipelines.GetMaterialPipeline(context.m_device, pass);
-                if (!pipeline || !frames.BindMaterial(context.m_device, context.m_resources, context.m_descriptors, *item.m_material))
+                if (!pipeline || !frames.BindMaterial(context.m_device, *item.m_material))
                     continue;
 
                 // InstancedStruct を使う Shader にはバッチ分の Object データを渡す

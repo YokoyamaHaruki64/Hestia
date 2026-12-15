@@ -30,6 +30,12 @@ bool DX12Resources::Initialize(ID3D12Device* device)
     return m_UploadContextPool.Initialize(device);
 }
 
+uint32_t DX12Resources::ResolveTextureIndex(AssetHandle<Texture> handle, const DXTexture& fallback) const
+{
+    const auto* texture = GetTexture(handle);
+    return texture ? texture->m_srvIndex : fallback.m_srvIndex;
+}
+
 void DX12Resources::SyncMaterial(const MaterialSyncData& data)
 {
     if (!data.m_key)
@@ -42,10 +48,12 @@ void DX12Resources::SyncMaterial(const MaterialSyncData& data)
     entry->m_shader = data.m_shader;
     entry->m_sortIndex = data.m_sortIndex;
     entry->m_constantBuffer = data.m_constantBuffer;
-    for (std::size_t index = 0; index < MAX_MATERIAL_TEXTURE; ++index)
+
+    // MaterialShader が検証済みの配置へ永続 SRV インデックスを書き込む
+    for (const auto& texture : data.m_textures)
     {
-        const auto* texture = GetTexture(data.m_textureHandles[index]);
-        entry->m_textures[index] = texture ? texture : &m_whiteTexture;
+        const auto srvIndex = ResolveTextureIndex(texture.m_handle, m_whiteTexture);
+        std::memcpy(entry->m_constantBuffer.data() + texture.m_offset, &srvIndex, sizeof(srvIndex));
     }
 }
 
@@ -64,14 +72,16 @@ MaterialSyncData DX12Resources::BuildMaterialSyncData(const Material& material)
     data.m_key = &material;
     data.m_shader = material.GetShader();
     data.m_sortIndex = material.GetHandle().m_index;
+    // 数値のパック済みデータと、Shader が実際に参照する Texture の Handle を転送する
     const auto bytes = material.GetConstantBuffer();
     data.m_constantBuffer.assign(bytes.begin(), bytes.end());
     if (data.m_shader)
     {
         for (const auto& property : data.m_shader->GetProperties())
         {
-            if (property.m_resourceSlot < MAX_MATERIAL_TEXTURE)
-                data.m_textureHandles[property.m_resourceSlot] = material.GetTexture(property.m_name);
+            if (property.m_offset != UINT32_MAX &&
+                std::holds_alternative<AssetHandle<Texture>>(property.m_defaultValue))
+                data.m_textures.push_back({ property.m_offset, material.GetTexture(property.m_name) });
         }
     }
     return data;
@@ -466,7 +476,7 @@ bool DX12Resources::UploadTextureResource(
     srvDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
     srvDesc.Texture2D.MostDetailedMip = 0;
     srvDesc.Texture2D.MipLevels = desc.m_mipLevels;
-    return descriptors.CreateShaderResourceView(device.GetDevice(), texture.m_resource.Get(), texture.m_masterSRVIndex, &srvDesc);
+    return descriptors.CreateShaderResourceView(device.GetDevice(), texture.m_resource.Get(), texture.m_srvIndex, &srvDesc);
 }
 
 bool DX12Resources::CreateWhiteTexture(DX12Device& device, DX12Descriptors& descriptors)

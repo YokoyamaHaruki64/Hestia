@@ -33,16 +33,6 @@ namespace
     constexpr UINT FRAME_CONSTANTS_SIZE = Align256(sizeof(PerFrameConstants));
 }
 
-bool DX12Frames::CreateVisibleHeaps(ID3D12Device* device, const DX12Descriptors& descriptors)
-{
-    for (auto& frame : m_FrameContexts)
-    {
-        if (!descriptors.CreateVisibleHeap(device, frame.srvVisibleHeap))
-            return false;
-    }
-    return true;
-}
-
 bool DX12Frames::CreateCommandLists(ID3D12Device* device)
 {
     HRESULT hr;
@@ -108,8 +98,8 @@ bool DX12Frames::CreateConstants(ID3D12Device* device)
     return true;
 }
 
-bool DX12Frames::BeginDraw(DX12Device& device, const DX12Pipelines& pipelines, bool hasViews,
-    float totalTime, RenderTimings* timings)
+bool DX12Frames::BeginDraw(DX12Device& device, const DX12Pipelines& pipelines,
+    const DX12Descriptors& descriptors, bool hasViews, const PerFrameConstants& constants, RenderTimings* timings)
 {
     m_frameIndex = (m_frameIndex + 1) % DX12_FRAME_COUNT;
     FrameContext& frame = m_FrameContexts[m_frameIndex];
@@ -132,18 +122,16 @@ bool DX12Frames::BeginDraw(DX12Device& device, const DX12Pipelines& pipelines, b
         FAILED(frame.commandList->Reset(frame.commandAllocator.Get(), nullptr)))
         return false;
 
-    // 3D ビューがなければ UI だけを記録する
+    // ビューがなければ Present とオーバーレイだけを記録する
     if (!hasViews)
         return true;
 
-    // VisibleSRVHeapの設定
-    ID3D12DescriptorHeap* heaps[] = { frame.srvVisibleHeap.Get() };
+    // Bindless の Root Signature を設定する前に共通ヒープをバインドする
+    ID3D12DescriptorHeap* heaps[] = { descriptors.GetShaderVisibleHeap() };
     cmd->SetDescriptorHeaps(1, heaps);
-
-    // RootSignatureの設定
     cmd->SetGraphicsRootSignature(pipelines.GetRootSignature());
 
-    // Fence が完了した領域へ全ビュー共通の時刻を書き込む
+    // Fence が完了した領域へ全ビュー共通の定数を書き込む
     void* pData;
     if (FAILED(frame.perFrameCB->Map(0, nullptr, &pData)))
     {
@@ -151,17 +139,14 @@ bool DX12Frames::BeginDraw(DX12Device& device, const DX12Pipelines& pipelines, b
         return false;
     }
 
-    const PerFrameConstants perFrame{ totalTime };
-    std::memcpy(pData, &perFrame, sizeof(perFrame));
+    std::memcpy(pData, &constants, sizeof(constants));
     frame.perFrameCB->Unmap(0, nullptr);
 
     cmd->SetGraphicsRootConstantBufferView(static_cast<UINT>(DX12RootParameterIndex::PerFrameCBV),
         frame.perFrameCB->GetGPUVirtualAddress());
 
-    // Fence完了済みのHeapとUpload領域を再利用し、今フレームのMaterialを再取得する
+    // 今フレームの Material 定数を転送するため Upload 領域を再利用する
     frame.m_materialBindings.clear();
-    frame.m_uiTextureBindings.clear();
-    frame.visibleSRVCount = 0;
     frame.drawDataOffset = 0;
     return true;
 }
@@ -174,42 +159,6 @@ void DX12Frames::BindCamera(D3D12_GPU_VIRTUAL_ADDRESS address)
 void DX12Frames::BindLight(D3D12_GPU_VIRTUAL_ADDRESS address)
 {
     GetCommandList()->SetGraphicsRootConstantBufferView(static_cast<UINT>(DX12RootParameterIndex::LightCBV), address);
-}
-
-void DX12Frames::BindShadowMap(ID3D12Device* device, const DX12Descriptors& descriptors,
-    std::size_t viewIndex, UINT srvIndex)
-{
-    if (viewIndex >= DX12_MAX_VIEW_SHADOW_SRV_COUNT)
-        return;
-
-    // 同じフレーム内で他のビューが記録済みの Descriptor を上書きしない
-    auto& frame = Current();
-    const UINT slot = DX12_SYSTEM_TEXTURE_COUNT + DX12_MAX_MATERIAL_COUNT * MAX_MATERIAL_TEXTURE +
-        DX12_MAX_UI_TEXTURE_COUNT + static_cast<UINT>(viewIndex);
-    const auto offset = static_cast<SIZE_T>(descriptors.GetSRVIncrementSize()) * slot;
-    auto destination = frame.srvVisibleHeap->GetCPUDescriptorHandleForHeapStart();
-    destination.ptr += offset;
-
-    // 影が無効なビューも Shader と同じ型の null SRV をバインドする
-    if (srvIndex != UINT32_MAX)
-    {
-        device->CopyDescriptorsSimple(1, destination, descriptors.GetSRVHandle(srvIndex),
-            D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-    }
-    else
-    {
-        D3D12_SHADER_RESOURCE_VIEW_DESC srv{};
-        srv.Format = DX12_SHADOW_SRV_FORMAT;
-        srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2DARRAY;
-        srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-        srv.Texture2DArray.MipLevels = 1;
-        srv.Texture2DArray.ArraySize = 4;
-        device->CreateShaderResourceView(nullptr, &srv, destination);
-    }
-
-    auto gpuHandle = frame.srvVisibleHeap->GetGPUDescriptorHandleForHeapStart();
-    gpuHandle.ptr += offset;
-    GetCommandList()->SetGraphicsRootDescriptorTable(static_cast<UINT>(DX12RootParameterIndex::ShadowMapSRV), gpuHandle);
 }
 
 void DX12Frames::DrawMesh(const DX12Resources& resources, const DXMesh& mesh, const SubMesh& range,
@@ -232,37 +181,6 @@ void DX12Frames::DrawMesh(const DX12Resources& resources, const DXMesh& mesh, co
     commandList->IASetVertexBuffers(0, static_cast<UINT>(views.size()), views.data());
     commandList->IASetIndexBuffer(&mesh.m_indexView);
     commandList->DrawIndexedInstanced(range.m_indexCount, instanceCount, range.m_firstIndex, 0, 0);
-}
-
-bool DX12Frames::BindSystemTexture(ID3D12Device* device, const DX12Resources& resources,
-    const DX12Descriptors& descriptors, AssetHandle<Texture> handle)
-{
-    auto& frame = Current();
-    const auto& fallback = resources.BlackTexture();
-    if (!device || !frame.srvVisibleHeap || !fallback.m_resource ||
-        fallback.m_masterSRVIndex == UINT32_MAX)
-        return false;
-
-    // 解決に失敗した Texture は黒へ置き換え、同じ固定長の System table を使う
-    const auto* texture = resources.GetTexture(handle);
-    const UINT textureIndex = texture ? texture->m_masterSRVIndex : fallback.m_masterSRVIndex;
-    if (textureIndex == UINT32_MAX)
-        return false;
-
-    const UINT increment = descriptors.GetSRVIncrementSize();
-    auto destination = frame.srvVisibleHeap->GetCPUDescriptorHandleForHeapStart();
-    for (UINT slot = 0; slot < DX12_SYSTEM_TEXTURE_COUNT; ++slot)
-    {
-        const UINT sourceIndex = slot == 0 ? textureIndex : fallback.m_masterSRVIndex;
-        device->CopyDescriptorsSimple(1, destination, descriptors.GetSRVHandle(sourceIndex),
-            D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-        destination.ptr += increment;
-    }
-
-    auto gpuHandle = frame.srvVisibleHeap->GetGPUDescriptorHandleForHeapStart();
-    frame.commandList->SetGraphicsRootDescriptorTable(
-        static_cast<UINT>(DX12RootParameterIndex::PerSystemSRV), gpuHandle);
-    return true;
 }
 
 bool DX12Frames::EndDraw(DX12Device& device, DX12Presentation& presentation,
@@ -396,11 +314,8 @@ void DX12Frames::Finalize()
         frame.commandList.Reset();
         frame.commandAllocator.Reset();
         frame.perFrameCB.Reset();
-        frame.srvVisibleHeap.Reset();
         frame.fenceValue = 0;
-        frame.visibleSRVCount = 0;
         frame.m_materialBindings.clear();
-        frame.m_uiTextureBindings.clear();
         for (auto& page : frame.drawDataPages)
             page.resource->Unmap(0, nullptr);
         frame.drawDataPages.clear();
@@ -409,102 +324,30 @@ void DX12Frames::Finalize()
     m_frameIndex = 0;
 }
 
-bool DX12Frames::BindMaterial(ID3D12Device* device, const DX12Resources& resources,
-    const DX12Descriptors& descriptors, const DXMaterial& material)
+bool DX12Frames::BindMaterial(ID3D12Device* device, const DXMaterial& material)
 {
-    // 既に記録したMaterialはHeapが満杯になった後も同じ領域を使える
+    // このフレームでの初回利用時に Material 定数を確保する
     auto& frame = Current();
     auto binding = frame.m_materialBindings.find(&material);
     if (binding == frame.m_materialBindings.end())
     {
-        if (frame.visibleSRVCount >= DX12_MAX_MATERIAL_COUNT)
-            return false;
-
-        // このフレームでの初回利用時にMaterial定数を確保する
         const std::span<const std::byte> bytes = material.m_constantBuffer;
         if (bytes.size() > D3D12_REQ_CONSTANT_BUFFER_ELEMENT_COUNT * 16u)
         {
             Logger::Error("Material constant buffer exceeds the DX12 limit");
             return false;
         }
+
         const auto address = UploadDrawData(device, bytes);
         if (address == 0)
             return false;
 
-        // 同期済みの DXTexture を割り当て、未設定スロットは白 Texture で埋める
-        std::array<int, MAX_MATERIAL_TEXTURE> slots;
-        const int fallbackSrv = static_cast<int>(resources.WhiteTexture().m_masterSRVIndex);
-        for (std::size_t index = 0; index < MAX_MATERIAL_TEXTURE; ++index)
-        {
-            const auto* texture = material.m_textures[index];
-            slots[index] = texture && texture->m_masterSRVIndex != UINT32_MAX
-                ? static_cast<int>(texture->m_masterSRVIndex) : fallbackSrv;
-        }
-        const auto textures = CopyMaterialTextures(device, descriptors, slots);
-        binding = frame.m_materialBindings.emplace(&material, MaterialBinding{ address, textures }).first;
+        binding = frame.m_materialBindings.emplace(&material, address).first;
     }
 
-    // System Textureは専用領域を用意するまで同じテーブルを参照する
-    const auto& data = binding->second;
+    // SRV インデックスを含む定数を全 Pass で同じ Root CBV から読む
     frame.commandList->SetGraphicsRootConstantBufferView(
-        static_cast<UINT>(DX12RootParameterIndex::PerMaterialCBV), data.m_constants);
-    frame.commandList->SetGraphicsRootDescriptorTable(
-        static_cast<UINT>(DX12RootParameterIndex::PerMaterialSRV), data.m_textures);
+        static_cast<UINT>(DX12RootParameterIndex::PerMaterialCBV), binding->second);
     return true;
 }
 
-bool DX12Frames::BindMainImage(ID3D12Device* device, const DX12Resources& resources,
-    const DX12Descriptors& descriptors, AssetHandle<Texture> handle)
-{
-    auto& frame = Current();
-    const auto* texture = resources.GetTexture(handle);
-    const uint32_t srvIndex = texture ? texture->m_masterSRVIndex : resources.WhiteTexture().m_masterSRVIndex;
-    auto binding = frame.m_uiTextureBindings.find(srvIndex);
-    if (binding == frame.m_uiTextureBindings.end())
-    {
-        // Material 用固定領域の後ろへ、SRV ごとに一度だけ UI descriptor を複製
-        if (frame.m_uiTextureBindings.size() >= DX12_MAX_UI_TEXTURE_COUNT)
-            return false;
-
-        const UINT increment = descriptors.GetSRVIncrementSize();
-        const UINT slot = DX12_SYSTEM_TEXTURE_COUNT + DX12_MAX_MATERIAL_COUNT * MAX_MATERIAL_TEXTURE +
-            static_cast<UINT>(frame.m_uiTextureBindings.size());
-        auto destination = frame.srvVisibleHeap->GetCPUDescriptorHandleForHeapStart();
-        destination.ptr += static_cast<SIZE_T>(increment) * slot;
-        device->CopyDescriptorsSimple(1, destination, descriptors.GetSRVHandle(srvIndex),
-            D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-
-        auto gpuHandle = frame.srvVisibleHeap->GetGPUDescriptorHandleForHeapStart();
-        gpuHandle.ptr += static_cast<UINT64>(increment) * slot;
-        binding = frame.m_uiTextureBindings.emplace(srvIndex, gpuHandle).first;
-    }
-
-    frame.commandList->SetGraphicsRootDescriptorTable(
-        static_cast<UINT>(DX12RootParameterIndex::UITextureSRV), binding->second);
-    return true;
-}
-
-D3D12_GPU_DESCRIPTOR_HANDLE DX12Frames::CopyMaterialTextures(ID3D12Device* device, const DX12Descriptors& descriptors,
-    const std::array<int, MAX_MATERIAL_TEXTURE>& slots)
-{
-    // 前の Draw が読むテーブルを残し、現在の Frame の空き範囲へコピーする。
-    auto& frame = Current();
-    const UINT increment = descriptors.GetSRVIncrementSize();
-    const UINT offset = increment * (DX12_SYSTEM_TEXTURE_COUNT +
-        frame.visibleSRVCount * MAX_MATERIAL_TEXTURE);
-    auto destination = frame.srvVisibleHeap->GetCPUDescriptorHandleForHeapStart();
-    destination.ptr += offset;
-
-    for (const auto slot : slots)
-    {
-        device->CopyDescriptorsSimple(1, destination, descriptors.GetSRVHandle(slot),
-            D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-        destination.ptr += increment;
-    }
-
-    // 後続のDrawからも参照できるようテーブルの先頭を返す
-    auto gpuHandle = frame.srvVisibleHeap->GetGPUDescriptorHandleForHeapStart();
-    gpuHandle.ptr += offset;
-    ++frame.visibleSRVCount;
-    return gpuHandle;
-}

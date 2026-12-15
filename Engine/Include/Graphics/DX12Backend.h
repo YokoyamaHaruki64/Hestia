@@ -54,7 +54,6 @@ namespace Hestia
             CameraConstants m_camera;
             CameraClearMode m_clearMode;
             bool m_renderUI = false;
-            std::size_t m_viewIndex = 0;
             D3D12_GPU_VIRTUAL_ADDRESS m_cameraAddress = 0;
             D3D12_GPU_VIRTUAL_ADDRESS m_lightAddress = 0;
             std::array<D3D12_GPU_VIRTUAL_ADDRESS, 4> m_shadowLightAddresses{};
