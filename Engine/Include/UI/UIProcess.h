@@ -13,6 +13,7 @@
 #ifndef _UI_PROCESS_H_
 #define _UI_PROCESS_H_
 
+#include "ECS/ECSProcessExecution.h"
 #include <cstddef>
 #include "API/EntityHandle.h"
 
@@ -32,7 +33,7 @@ namespace Hestia
     {
     public:
         /// @brief Game描画サイズに合わせてCanvasの論理解像度と投影を更新
-        static void Run(std::size_t count, const Entity* entities, Canvas* canvases);
+        static void Run(std::size_t count, const Entity* entities, Write<Canvas> canvases);
 
 #if HESTIA_EDITOR
         /// @brief 基準解像度を編集する Inspector を定義する
@@ -44,7 +45,7 @@ namespace Hestia
     {
     public:
         /// @brief 親の更新を先に済ませてUIのCacheを有効化
-        static void Run(std::size_t count, const Entity* entities, UITransform* transforms, TransformCache* caches);
+        static void Run(std::size_t count, const Entity* entities, Write<UITransform> transforms, Write<TransformCache> caches);
 
 #if HESTIA_EDITOR
         /// @brief 親を基準とする UI の配置を編集する Inspector を定義する
@@ -69,7 +70,7 @@ namespace Hestia
     public:
         /// @brief 更新済みCanvasと行列を使って画像をフレームの描画キューへ提出
         static void Run(std::size_t count, const Entity* entities,
-            const UITransform* transforms, const TransformCache* caches, const UIImage* images);
+            Read<UITransform> transforms, Read<TransformCache> caches, Read<UIImage> images);
 
 #if HESTIA_EDITOR
         /// @brief 画像の Asset、色、描画順を編集する Inspector を定義する

@@ -236,6 +236,27 @@ namespace Hestia
             return s_instance == nullptr ? nullptr : s_instance->m_world.GetComponent<T>(handle);
         }
 
+        /// @brief 生存中のEntityに指定Tagがあればtrue
+        template<class T>
+        static bool HasTag(EntityHandle handle)
+        {
+            return s_instance && s_instance->m_world.HasTag<T>(handle);
+        }
+
+        /// @brief Tagを追加する。Process内では反映を予約する
+        template<class T>
+        static bool AddTag(EntityHandle handle)
+        {
+            return s_instance && s_instance->m_world.AddTag<T>(handle);
+        }
+
+        /// @brief Tagを取り除く。Process内では反映を予約する
+        template<class T>
+        static bool RemoveTag(EntityHandle handle)
+        {
+            return s_instance && s_instance->m_world.RemoveTag<T>(handle);
+        }
+
         /// @brief EntityにProcess要求Componentを追加する。
         template<auto Function>
         static void AddProcess(EntityHandle handle)
@@ -295,12 +316,12 @@ namespace Hestia
         template<class Process>
             requires requires(const ComponentRegistry& registry)
             {
-                ECSProcessFunctionTraits<decltype(&Process::Run)>::BuildComponents(registry);
+                ECSProcessFunctionTraits<decltype(&Process::Run)>::BuildRequirements(registry);
             }
         bool RegisterProcess(ECSProcessPhase phase, [[maybe_unused]] std::string_view name)
         {
             // 型付きの Run を既存の Chunk 単位の実行経路へ登録する
-            if (!m_world.RegisterProcess<&Process::Run>(phase))
+            if (!m_world.RegisterProcess<&Process::Run, typename ECSDetail::ProcessComponents<Process>::Type>(phase))
                 return false;
 
 #if HESTIA_EDITOR || HESTIA_TEST

@@ -399,16 +399,16 @@ namespace Hestia
         const auto& registered = *world.m_processes[process.m_index];
         const auto& signature = slot->m_archetype->GetSignature().m_types;
         std::vector<ComponentTypeId> added;
-        for (const auto& component : registered.GetComponents())
+        for (const auto type : registered.GetComponents())
         {
-            if (!std::ranges::binary_search(signature, component.m_type))
-                added.push_back(component.m_type);
+            if (!std::ranges::binary_search(signature, type))
+                added.push_back(type);
         }
         if (added.empty())
             return added;
 
         // AddProcess の戻り値は受理を示すため、移行後の構成も確認する
-        if (!world.AddProcess(entity, registered.GetInvoke()) || !registered.MatchesArchetype(*slot->m_archetype))
+        if (!world.AddProcess(entity, registered.GetInvoke()) || !registered.IsIncludedIn(*slot->m_archetype))
             return std::nullopt;
         return added;
     }
@@ -423,7 +423,7 @@ namespace Hestia
         // 対象 Process に一致する場合だけ、実行時と同じ規則で削除できる型を求める
         const auto& world = s_instance->m_world;
         const auto& registered = *world.m_processes[process.m_index];
-        if (!registered.MatchesArchetype(*slot->m_archetype))
+        if (!registered.IsIncludedIn(*slot->m_archetype))
             return {};
         auto types = world.GetRemovableProcessComponents(*slot->m_archetype, registered);
         if (types.empty())
@@ -431,8 +431,8 @@ namespace Hestia
 
         for (const auto type : types)
         {
-            const auto column = slot->m_archetype->FindColumn(type);
-            if (!slot->m_archetype->GetLayout().m_components[column].m_info->capture)
+            const auto& info = *world.m_registry->GetInfo(type);
+            if (info.size != 0 && !info.capture)
                 return { Status::CannotCapture, {} };
         }
         return { Status::Available, std::move(types) };
@@ -452,11 +452,21 @@ namespace Hestia
             snapshots.reserve(types.size());
             for (const auto type : types)
             {
-                const auto column = slot->m_archetype->FindColumn(type);
-                const auto& columns = slot->m_archetype->GetLayout().m_components;
-                if (column >= columns.size() || !columns[column].m_info->capture)
+                if (!std::ranges::binary_search(slot->m_archetype->GetSignature().m_types, type))
                     return std::nullopt;
-                snapshots.push_back({ type, columns[column].m_info->capture(slot->m_chunk->GetElement(column, slot->m_row)) });
+
+                // Tagの履歴は型だけで復元できる
+                const auto& info = *s_instance->m_registry.GetInfo(type);
+                if (info.size == 0)
+                {
+                    snapshots.push_back({ type, {} });
+                    continue;
+                }
+
+                if (!info.capture)
+                    return std::nullopt;
+                const auto column = slot->m_archetype->FindColumn(type);
+                snapshots.push_back({ type, info.capture(slot->m_chunk->GetElement(column, slot->m_row)) });
             }
             return snapshots;
         }
@@ -612,9 +622,16 @@ namespace Hestia
         for (size_t index = 0; index < infos.size(); ++index)
         {
             const auto& info = *infos[index];
+            const auto& fields = source.m_components[index].m_fields;
+            if (info.size == 0)
+            {
+                if (!fields.empty())
+                    return FailPrefabNode(handle, "unregistered fields in " + info.name);
+                continue;
+            }
+
             const auto column = slot->m_archetype->FindColumn(info.id);
             auto* destination = slot->m_chunk->GetElement(column, slot->m_row);
-            const auto& fields = source.m_components[index].m_fields;
 
             size_t applied = 0;
             for (const auto& field : info.serializeFields)

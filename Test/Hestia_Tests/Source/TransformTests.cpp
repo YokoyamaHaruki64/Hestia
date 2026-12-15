@@ -76,7 +76,7 @@ namespace
 
     std::vector<float> g_renderPositions;
 
-    void CollectWorldMatrices(size_t count, const Hestia::Entity*, const Hestia::TransformCache* caches)
+    void CollectWorldMatrices(size_t count, const Hestia::Entity*, Hestia::Read<Hestia::TransformCache> caches)
     {
         for (size_t index = 0; index < count; ++index)
             g_renderPositions.push_back(caches[index].m_worldMatrix[3][0]);
@@ -186,7 +186,7 @@ namespace
         ASSERT_EQ(reinterpret_cast<uintptr_t>(second) - reinterpret_cast<uintptr_t>(first),
             sizeof(Hestia::TransformCache));
         g_renderPositions.clear();
-        CollectWorldMatrices(2, nullptr, first);
+        CollectWorldMatrices(2, nullptr, Hestia::Read<Hestia::TransformCache>(first));
         ASSERT_EQ(g_renderPositions.size(), 2u);
         EXPECT_FLOAT_EQ(g_renderPositions[0], 4.0f);
         EXPECT_FLOAT_EQ(g_renderPositions[1], 7.0f);

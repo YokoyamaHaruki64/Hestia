@@ -34,7 +34,7 @@ namespace Hestia
 
     Chunk::~Chunk()
     {
-        // Commit済みrowだけを逆順に破棄し、最後にEntity列自体の寿命を終える
+        // 実体を持つ列だけを逆順に破棄する。TagはLayout列に含まれない
         while (m_entityCount > 0)
         {
             const size_t row = m_entityCount - 1;

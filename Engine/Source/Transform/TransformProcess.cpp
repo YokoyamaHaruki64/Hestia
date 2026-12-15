@@ -294,8 +294,8 @@ namespace Hestia
         return cache.m_worldMatrix;
     }
 
-    void TransformProcess::Run(size_t count, const Entity* entities, Transform* transforms,
-        TransformCache* caches, const TransformHierarchy* hierarchies)
+    void TransformProcess::Run(size_t count, const Entity* entities, Write<Transform> transforms,
+        Write<TransformCache> caches, Read<TransformHierarchy> hierarchies)
     {
         // activeにかかわらず列を走査し、破棄予約済みの行だけを除く
         ECSWorld& world = ECSSystem::s_instance->m_world;
@@ -516,7 +516,7 @@ namespace Hestia
         scale = SignedLengths(matrix, orthogonal);
         return true;
     }
-    void MoveTransform(size_t count, const Entity* entities, Transform* transforms)
+    void MoveTransform(size_t count, const Entity* entities, Write<Transform> transforms)
     {
         for (size_t index = 0; index < count; ++index)
         {

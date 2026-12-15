@@ -62,7 +62,7 @@ namespace Hestia
 #endif
 
     void MeshRendererProcess::Run(std::size_t count, const Entity* entities,
-        const TransformCache* caches, const MeshRenderer* renderers)
+        Read<TransformCache> caches, Read<MeshRenderer> renderers)
     {
         for (std::size_t index = 0; index < count; ++index)
         {

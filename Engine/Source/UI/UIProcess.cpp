@@ -197,7 +197,7 @@ namespace Hestia
     }
 #endif
 
-    void CanvasProcess::Run(std::size_t count, const Entity* entities, Canvas* canvases)
+    void CanvasProcess::Run(std::size_t count, const Entity* entities, Write<Canvas> canvases)
     {
         // 非表示または未初期化の描画先では投影の更新を見送る
         const auto screen = GraphicsSystem::GetScreenSize();
@@ -303,8 +303,8 @@ namespace Hestia
         transform.m_canvas = parentTransform->m_canvas;
     }
 
-    void UITransformProcess::Run(std::size_t count, const Entity* entities, UITransform* transforms,
-        TransformCache* caches)
+    void UITransformProcess::Run(std::size_t count, const Entity* entities, Write<UITransform> transforms,
+        Write<TransformCache> caches)
     {
         for (std::size_t index = 0; index < count; ++index)
         {
@@ -314,7 +314,7 @@ namespace Hestia
     }
 
     void UIImageProcess::Run(std::size_t count, const Entity* entities,
-        const UITransform* transforms, const TransformCache* caches, const UIImage* images)
+        Read<UITransform> transforms, Read<TransformCache> caches, Read<UIImage> images)
     {
         if (count == 0)
             return;

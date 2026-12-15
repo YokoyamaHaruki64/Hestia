@@ -37,7 +37,7 @@ namespace Hestia
 #endif
 
     void DirectionalLightProcess::Run(std::size_t count, const Entity* entities,
-        const TransformCache*, const DirectionalLight* lights)
+        Read<TransformCache>, Read<DirectionalLight> lights)
     {
         for (std::size_t index = 0; index < count; ++index)
         {

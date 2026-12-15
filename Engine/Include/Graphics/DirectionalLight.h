@@ -13,6 +13,7 @@
 #ifndef _DIRECTIONAL_LIGHT_H_
 #define _DIRECTIONAL_LIGHT_H_
 
+#include "ECS/ECSProcessExecution.h"
 #include "Serialize/SerializeFields.h"
 #include "Utility/Include/Math/Vector3.h"
 
@@ -42,7 +43,7 @@ namespace Hestia
     public:
         /// @brief Transform 更新後の有効な平行光を Graphics へ提出する
         static void Run(std::size_t count, const Entity* entities,
-            const TransformCache* transforms, const DirectionalLight* lights);
+            Read<TransformCache> transforms, Read<DirectionalLight> lights);
 
 #if HESTIA_EDITOR
         /// @brief 光の色と強度を編集する Inspector を定義する

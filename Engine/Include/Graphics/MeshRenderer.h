@@ -13,6 +13,7 @@
 #ifndef _MESH_RENDERER_H_
 #define _MESH_RENDERER_H_
 
+#include "ECS/ECSProcessExecution.h"
 #include <cstddef>
 #include <vector>
 #include "Utility/Include/Math/Vector4.h"
@@ -69,7 +70,7 @@ namespace Hestia
         /// @param renderers MeshRenderer列
         /// @note PreRenderでTransformProcessの後に実行する
         static void Run(std::size_t count, const Entity* entities,
-            const TransformCache* caches, const MeshRenderer* renderers);
+            Read<TransformCache> caches, Read<MeshRenderer> renderers);
 
 #if HESTIA_EDITOR
         /// @brief Mesh と Material スロットを編集する Inspector を定義する

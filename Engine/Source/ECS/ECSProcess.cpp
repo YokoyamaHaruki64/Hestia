@@ -20,33 +20,42 @@
 
 namespace Hestia
 {
-    bool ECSProcess::MatchesArchetype(const Archetype& archetype) const noexcept
+    bool ECSProcess::CanExecute(const Archetype& archetype) const noexcept
     {
-        const ArchetypeSignature& signature = archetype.GetSignature();
-
-        // 要求ComponentがArchetypeのComponent集合にすべて含まれるか確認する
-        for (const ECSProcessComponent& component : m_components)
+        const auto& types = archetype.GetSignature().m_types;
+        return std::ranges::all_of(m_requirements, [&types](const ECSProcessComponent& requirement)
         {
-            if (!std::binary_search(signature.m_types.begin(),
-                signature.m_types.end(), component.m_type))
-                return false;
-        }
+            const bool contains = std::ranges::binary_search(types, requirement.m_type);
+            return requirement.m_access == ECSComponentAccess::Without ? !contains : contains;
+        });
+    }
 
-        return true;
+    bool ECSProcess::IsIncludedIn(const Archetype& archetype) const noexcept
+    {
+        const auto& types = archetype.GetSignature().m_types;
+        return std::ranges::all_of(m_components, [&types](ComponentTypeId type)
+        {
+            return std::ranges::binary_search(types, type);
+        });
     }
 
     void ECSProcess::RegisterArchetype(Archetype& archetype)
     {
-        // Processが所有しないArchetype参照と、関数引数順の列対応をキャッシュする
+        // 列を借用する引数だけに列番号を解決し、フィルタを含むRun引数順で保持する
         ECSProcessArchetype target;
         target.m_archetype = &archetype;
-        target.m_columnIndices.reserve(m_components.size());
-
-        // 関数引数の順序に合わせて、Archetype内の列番号を保持する
-        for (const ECSProcessComponent& component : m_components)
+        target.m_columnIndices.reserve(m_requirements.size());
+        for (const auto& requirement : m_requirements)
         {
-            const size_t column = archetype.FindColumn(component.m_type);
-            assert(column < archetype.GetSignature().m_types.size());
+            if (requirement.m_access == ECSComponentAccess::With ||
+                requirement.m_access == ECSComponentAccess::Without)
+            {
+                target.m_columnIndices.push_back(0);
+                continue;
+            }
+
+            const size_t column = archetype.FindColumn(requirement.m_type);
+            assert(column < archetype.GetLayout().m_components.size());
             target.m_columnIndices.push_back(column);
         }
 
