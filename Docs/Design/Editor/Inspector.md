@@ -10,7 +10,7 @@ Component はデータと保存対象を宣言する。Process は `Run` を定�
 
 `InspectorLayout` は `std::vector<std::unique_ptr<IInspectorItem>>` を宣言順に所有する。`Property<T>` と `HeaderItem` が `IInspectorItem` を実装する。`T` は値型で、項目ごとに表示名、アクセス操作、属性、描画関数とコンテキストを持つ。ひとつの Layout から複数の Component を参照できる。同じメンバーを複数の Process に表示する場合も、各項目が独立した UI 設定を持ち、現在値は同じ Component から取得する。
 
-Inspector は Entity の共通項目を先頭に置く。次に選択 Entity の現在の Archetype から一致する Process 一覧を取得し、Layout が登録されている Process をセクションとして表示する。セクション順には Editor の表示登録順を使う。`Add Process` には名前付きで登録した Process を並べ、Canvas や UITransform も同じ登録経路を使う。Script と Missing Script の欄は GameRuntime の照会経路を使う。 [Archetype の Process 一覧](../ECS.md#inspector-の-process-一覧) ・ [Process と Script の追加](../Editor.md#process-と-script-の追加)
+InspectorはEntityの共通項目（Active・Static〔`StaticTag`、`SetEntityStaticCmd`による親子不変条件の反映と一括Undo / Redo・未保存判定に対応〕・`Name`・`Tag`・`Layer`）をProcessを介さず先頭に置く。次に選択Entityの現在のArchetypeから各Processの所属構成（`IsIncludedIn`判定）に一致する一覧を取得し、Layoutが登録されているProcessをセクションとして表示する（`StaticTag`を付与しても対象Processのセクションは維持される）。セクション順には Editor の表示登録順を使う。`Add Process` には名前付きで登録した Process を並べ、Canvas や UITransform も同じ登録経路を使う。Script と Missing Script の欄は GameRuntime の照会経路を使う。 [Archetype の Process 一覧](../ECS.md#inspector-の-process-一覧) ・ [Process と Script の追加](../Editor.md#process-と-script-の追加)
 
 ## Builder の宣言
 

@@ -6,7 +6,7 @@
 
 1. **Phase 1（本設計）**：Editor依存の逆転＋レンダースレッド分離（現行描画・既存テスト維持）
 2. **Phase 2**：[最低デバイス要件](../SystemRequirements.md)（SM 6.6 / Tier 3）前提の[Bindless移行](Bindless.md)（単一Shader-Visible Heap化）
-3. **Phase 3**：レンダースレッド専有の`RenderScene`（SoA・Static / Dynamic 2列）＋フラスタムカリング
+3. **Phase 3**：レンダースレッド専有の[`RenderScene`](RenderScene.md)（SoA・Static / Dynamic 2列）＋フラスタムカリング
 4. **Phase 4**：必要時のCopy Queue導入（`DX12Resources`内部で完結）
 
 ## スレッド境界・ライフサイクル・公開制限
@@ -86,6 +86,7 @@ CPU Asset（`AssetSystem::Finalize()`まで）と`GPUResourceStorage`（`std::un
 - [全体設計](../../Architecture.md)
 - [最低デバイス要件](../SystemRequirements.md)
 - [Bindless移行の設計](Bindless.md)
+- [RenderSceneとカリングの設計](RenderScene.md)
 - [RenderPass](../RenderPass.md)
 - [MaterialShader](../MaterialShader.md)
 - [Editorの設計](../Editor.md)

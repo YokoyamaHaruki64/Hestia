@@ -10,6 +10,7 @@ UI 導入時の Entity の初期構成と座標系の扱いは [UI システム]
 - Archetype は同じ Component 型の集合を持つ Entity をまとめる。Chunk 内で Entity と型ごとの Component をそれぞれ連続した列に置き、同じ行番号で対応させる。Component のアドレスを借用できるのは構造変更まで。長期保持には Handle を使う。
 - `ECSSystem` は `Name`、`Tag`、`Layer` と [Transform を構成する三つの Component](Transform.md) の型 ID を必須構成として `ECSWorld` の初期化時に渡す。生成に成功すると Entity は Active になり、移行時も必須 Component と既存値を保持する。
 - `CreateEntity()` は必須 Component の構成を使う。`CreateEntity(componentTypes)` は必須型を含む全 Component の型 ID を受け取り、欠けている必須型または未登録の型があれば生成を拒否する。どちらも構成に対応する Archetype の Chunk に直接生成する。Prefab や Scene を復元するときは、保存された型名を Registry で ID に解決してから渡す。初期値と親子関係は生成後に復元する。 [Componentのシリアライズ](Serialize/ComponentSerialization.md)
+- **0バイトTag Componentと`StaticTag`**：`std::is_empty_v<T>`を満たすComponentは0バイトTagとして扱い、`ArchetypeSignature`のみに保持してChunk領域は0バイト（列確保なし）とする。単一Tagの付与・剥奪・有無確認は`AddTag<T>`・`RemoveTag<T>`・`HasTag<T>`で行い、`StaticTag`により静的EntityをArchetype単位で分離する（Scene / Prefabシリアライズ対応）。親子不変条件としてStaticなEntityの親は必ずStaticとし、Dynamicな親の下にStaticな子を置かない。`SetStatic(entity, true)`は対象・ルートまでの全祖先・対象の全子孫へ`StaticTag`を付与し、`SetStatic(entity, false)`は対象とその全子孫から`StaticTag`を剥奪する（Staticな親は維持するため、Staticな親の下にDynamicな子を配置できる）。`SetParent`でDynamicな親の下へ移動する場合は、移動する部分木から`StaticTag`を剥奪して不変条件を維持する。`TransformProcess`はEditor操作や親の移動に追従するため当面`Without<StaticTag>`を付けず`m_worldDirty`判定を維持し、`Without<StaticTag>`はまず`MeshRendererProcess`へ適用する。 [RenderSceneとカリングの設計](Graphics/RenderScene.md)
 
 ### Archetypeクエリ
 
@@ -19,17 +20,19 @@ ArchetypeとChunkはWorldが所有する。呼び出し側は構造変更のな�
 
 ## Process と構造変更
 
-Process は phase と関数を初期化時に登録する。関数は `count`、Entity 列、要求する Component 列を受け取る。要求 Component をすべて含む Archetype が対象になり、同じ phase では登録順に Chunk 単位で呼ぶ。Active な Entity だけを処理する Process は、各行の `IsActive()` を確認する。
+Processは実行phaseと関数を初期化時に登録する。OOPの「機能の集合」としての所属Component構成を`using Components = ComponentList<...>;`で宣言し（`With`・`Without`を使わない単純なProcessやフリー関数では省略可とし、`Run`の`Read`・`Write`を既定の所属構成とする）、実行関数`Run`は`count`、`const Entity*`に加えて`Read<T>`・`Write<T>`（1ポインタを保持する軽量ラッパーで`operator[]`と`Data()`を持ち、最適化構成では生ポインタと同速）・`With<T>`・`Without<T>`（空の型タグ）を引数に取る（生ポインタ引数の互換は持たず、既存Processとテストも新仕様へ合わせる）。
 
-`AddProcess` は不足する要求 Component を補う。ECS は Component 構成から実行対象を決めるため、構成が同じならどの入口で追加したかにかかわらず対象になる。Engine 内部の `RemoveProcess` では必須 Component と、変更前の構成で一致する他の Process が使う Component を維持する。構成が変わらなければ削除対象の Process にも一致し続ける。
+`ECSProcess`のArchetype判定は`MatchesArchetype`を廃止して2軸に分離する。実行軸の`CanExecute(const Archetype&)`は`Run`の`Read`・`Write`・`With`をすべて含み`Without`を含まない場合に`true`を返し、`RegisterArchetype`（毎フレーム実行対象の登録）のみで使用する。構成包含軸の`IsIncludedIn(const Archetype&)`は所属定義（`Components`）をすべて含む場合に`true`を返し、`m_matchingProcesses`・`AddProcess`・`RemoveProcess`・共有Component判定・Process指定のEntity検索で使用する。同じphaseでは`CanExecute`で一致したArchetypeを登録順にChunk単位で呼び、ActiveなEntityだけを処理するProcessは各行の`IsActive()`を確認する。
+
+`AddProcess`は所属定義（`Components`）のうち不足するComponentを補う。ECSはComponent構成から機能所属と実行対象を決めるため、構成が同じならどの入口で追加したかにかかわらず対象になる。Engine内部の`RemoveProcess`では必須Componentと、変更前の構成で`IsIncludedIn`に一致する他のProcessの所属定義に含まれるComponentを維持する。構成が変わらなければ削除対象のProcessにも一致し続ける。
 
 Process 実行中は生成と Component 構成変更を予約し、その Process が全 Chunk の走査を終えてから反映する。Archetype を移すときは新規 Component を先に構築し、成功したら既存値を移して Slot を切り替える。失敗時は元の行と Slot を維持する。
 
 ### Inspector の Process 一覧
 
-Editor 構成では、一致する `ProcessHandle` の一覧を Archetype ごとに持つ。Process 登録時と Archetype 作成時に、実行用の列対応を作る既存の照合結果から一覧も更新する。構成が変わった Entity は、移動先の Archetype の一覧を使う。
+Editor構成では、`IsIncludedIn`で一致する`ProcessHandle`の一覧をArchetypeごとに持つため、`StaticTag`を付与してもInspector項目が消えない。Process登録時とArchetype作成時に一覧を更新し、構成が変わったEntityは移動先のArchetypeの一覧を使う。
 
-Editor は選択 Entity の生存を確認し、現在の Archetype の一覧を読み取り専用で借用する。一覧が表すのは Component 構成に一致する Process で、非 Active の Entity でも取得できる。表示対象と表示順は Editor の登録から決める。 [Process 単位の Inspector](Editor/Inspector.md#定義と登録)
+Editorは選択Entityの生存を確認し、現在のArchetypeの一覧を読み取り専用で借用する（非ActiveのEntityでも取得できる）。`Active`・`Static`（`StaticTag`、親子不変条件に従い関連Entity群へ波及し、専用コマンドで一括Undo / Redo）・`Name`・`Tag`・`Layer`のEntity基本情報はProcessを介さずInspector先頭へ直接構築する。 [Process 単位の Inspector](Editor/Inspector.md#定義と登録)
 
 ## 破棄と Game との受け渡し
 
