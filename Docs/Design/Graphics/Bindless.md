@@ -9,7 +9,7 @@ Phase 1（[レンダースレッド分離](RenderThread.md)）に続く**Phase 2
 - **Agility SDKの同梱**：開発環境ではOS同梱のD3D12および既存DXC 1.9で動作させ、他環境への配布対応時に同梱を検討する。
 - **SRVスロットの再利用と拡張**：FreeListによるスロット再利用は個別アンロード実装時に導入し、ヒープ容量の動的拡張はさらに後続で検討する。
 - **Material定数のGPU常駐化**：`PerMaterial`定数バッファのGPU常駐化または`ByteAddressBuffer`化は、GPU Driven描画への移行と合わせて検討する。
-- **UI・インスタンシングの整理**：UI描画の見直し、および通常描画（`PerObjectBuffer` `b4`）とインスタンシング（`Instances` `t0`）のグローバルBuffer＋Bindless SRV＋`DrawConstants`（`b5`）への統合整理は、Phase 3の`RenderScene`導入時に行う。
+- **UI・インスタンシングの整理**：UI描画の見直し、および通常描画（`PerObjectBuffer` `b4`）とインスタンシング（`Instances` `t0`）のグローバルBuffer＋Bindless SRV＋`DrawConstants`（`b5`）への統合整理は、Phase 3の`RenderWorld`導入時に行う。
 - **稼働中ランタイムエラーの終了方針**：初期化失敗以外の稼働中致命異常に対する強制終了ポリシーは別途整理する。
 
 ## デバイス要件検査と`Logger::Fatal`の整理
@@ -114,7 +114,7 @@ cbuffer PerMaterial : register(b3)
 - [全体設計](../../Architecture.md)
 - [最低デバイス要件](../SystemRequirements.md)
 - [レンダースレッド分離の設計](RenderThread.md)
-- [RenderSceneとカリングの設計](RenderScene.md)
+- [RenderWorldとカリングの設計](RenderWorld.md)
 - [MaterialShaderの設計](../MaterialShader.md)
 - [RenderPass](../RenderPass.md)
 - [DX12Device](../../../Engine/Source/Graphics/DX12Device.cpp)
