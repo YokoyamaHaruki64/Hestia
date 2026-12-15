@@ -18,6 +18,9 @@
 #include "Graphics/OverlayHook.h"
 #include "Graphics/RenderTarget.h"
 #include "D3DX12/d3dx12.h"
+#include "Log/Logger.h"
+
+#include <format>
 
 using namespace Hestia;
 
@@ -75,7 +78,7 @@ bool DX12Presentation::CreateSwapChain(IDXGIFactory7* dxgiFactory, ID3D12Command
 
     desc.Scaling = DXGI_SCALING_STRETCH;
     desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
-    desc.AlphaMode = DXGI_ALPHA_MODE_UNSPECIFIED;
+    desc.AlphaMode = DXGI_ALPHA_MODE_IGNORE;
     desc.Flags = m_AllowTearing ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0;
 
     ComPtr<IDXGISwapChain1> swapChain;
@@ -383,14 +386,16 @@ D3D12_CPU_DESCRIPTOR_HANDLE DX12Presentation::GetCurrentBackBufferRtv(const DX12
     return descriptors.GetRTVHandle(m_backBufferRtvIndices[index]);
 }
 
-void DX12Presentation::Present()
+bool DX12Presentation::Present()
 {
-    // Present
-    UINT presentFlags = 0;
-    if (m_AllowTearing)
-        presentFlags |= DXGI_PRESENT_ALLOW_TEARING;
+    const UINT presentFlags = m_AllowTearing ? DXGI_PRESENT_ALLOW_TEARING : 0;
+    const HRESULT result = m_SwapChain->Present(0, presentFlags);
+    if (SUCCEEDED(result))
+        return true;
 
-    m_SwapChain->Present(0, presentFlags);
+    // 表示に失敗した SwapChain への描画を継続しないよう結果を返す
+    Logger::Error(std::format("SwapChain Present failed ({:#010X})", static_cast<uint32_t>(result)));
+    return false;
 }
 
 void DX12Presentation::Finalize()

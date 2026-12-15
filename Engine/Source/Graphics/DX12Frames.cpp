@@ -251,16 +251,18 @@ bool DX12Frames::EndDraw(DX12Device& device, DX12Presentation& presentation,
                 std::chrono::steady_clock::now() - postStart).count();
     }
 
+    // メイン画面の Present まで Queue へ積んでから、フレーム完了のフェンスを打つ
+    bool presented = true;
+    if (presentMain && (presentTarget || hasHooks))
+        presented = presentation.Present();
+
     // シグナルの送信
     const UINT64 fenceValue = device.NextFenceValue();
     if (!CheckDX12Result(device.GetQueue()->Signal(device.GetFence(), fenceValue), L"Failed to signal frame fence."))
         return false;
     m_FrameContexts[m_frameIndex].fenceValue = device.LastFenceValue();
 
-    if (presentMain && (presentTarget || hasHooks))
-        presentation.Present();
-
-    return true;
+    return presented;
 }
 
 D3D12_GPU_VIRTUAL_ADDRESS DX12Frames::UploadDrawData(ID3D12Device* device, std::span<const std::byte> bytes)

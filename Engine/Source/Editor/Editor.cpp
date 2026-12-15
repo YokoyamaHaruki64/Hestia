@@ -845,6 +845,8 @@ namespace Hestia
         proxy.RendererUserData = snapshot.m_mainRendererUserData;
         snapshot.m_mainDrawData.m_drawData.OwnerViewport = &proxy;
 
+        // 3D Draw がなかったフレームも Bindless Root Signature を外してから ImGui のヒープへ切り替える
+        context.m_commandList->SetGraphicsRootSignature(nullptr);
         ID3D12DescriptorHeap* heaps[] = { m_srvHeap.Get() };
         context.m_commandList->SetDescriptorHeaps(1, heaps);
         ImGui_ImplDX12_RenderDrawData(&snapshot.m_mainDrawData.m_drawData, context.m_commandList);

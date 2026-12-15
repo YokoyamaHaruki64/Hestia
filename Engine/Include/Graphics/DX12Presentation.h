@@ -77,17 +77,18 @@ namespace Hestia
         void EndOverlayDraw(ID3D12GraphicsCommandList* cmd);
         D3D12_CPU_DESCRIPTOR_HANDLE GetCurrentBackBufferRtv(const DX12Descriptors& descriptors) const;
 
-        void Present();
+        /// @brief メイン SwapChain を Present し、DXGI が成功を返した場合に true を返す
+        bool Present();
         void Finalize();
 
     private:
         bool GetBackBuffers();
 
-        static constexpr int MAX_BACKBUFFER_COUNT = 2;
+        static constexpr int MAX_BACKBUFFER_COUNT = 3;
         static constexpr float CLEAR_COLOR[4] = { 0.1f, 0.4f, 0.5f, 1.0f };
         ComPtr<IDXGISwapChain4> m_SwapChain;
         ComPtr<ID3D12Resource> m_BackBuffers[MAX_BACKBUFFER_COUNT];
-        int m_backBufferRtvIndices[MAX_BACKBUFFER_COUNT] = { -1, -1 };
+        int m_backBufferRtvIndices[MAX_BACKBUFFER_COUNT] = { -1, -1, -1 };
         bool m_AllowTearing = false;
         std::unordered_map<const RenderTarget*, std::unique_ptr<DXRenderTarget>> m_targets;
         std::unordered_map<const RenderTarget*, std::unique_ptr<DXRenderTarget>> m_shadowMaps;
