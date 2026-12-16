@@ -17,6 +17,9 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
+#include <d3d12shader.h>
+#include <dxcapi.h>
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -29,6 +32,7 @@
 #include "Asset/AssetDB.h"
 #include "Asset/AssetLoader.h"
 #include "Asset/AssetMetadata.h"
+#include "Asset/MaterialShaderParser.h"
 #include "Asset/AssetStorage.h"
 #include "Asset/AssetSystem.h"
 #include "Asset/ModelImporter.h"
@@ -38,6 +42,7 @@
 #include "Utility/Include/WinFileSystem.h"
 #include "ECS/Component.h"
 #include "ECS/ECSSystem.h"
+#include "Graphics/DXMaterialShaderCompiler.h"
 #include "Graphics/GraphicsSystem.h"
 #include "Graphics/MeshRenderer.h"
 #include "Log/Logger.h"
@@ -1360,6 +1365,165 @@ MaterialShader "Tests/Alternate"
         Hestia::Logger m_logger;
         std::filesystem::path m_tempDirectory;
     };
+
+    TEST(InstancedStructTests, AcceptsOrderedFieldsAndRejectsUnsupportedDeclarations)
+    {
+        using namespace Hestia;
+        const auto tryParse = [](std::string_view declaration, ParsedMaterialShader& parsed, std::string& error)
+        {
+            return ParseMaterialShader("MaterialShader \"Test/Instance\" { RenderType = Forward; " +
+                std::string(declaration) + R"(
+                Pass "Forward" {
+                    HLSL_BEGIN
+                    #pragma vertex VSMain
+                    #pragma pixel PSMain
+                    float4 VSMain() : SV_Position { return 0; }
+                    float4 PSMain() : SV_Target0 { return 0; }
+                    HLSL_END
+                } })", parsed, error);
+        };
+
+        ParsedMaterialShader parsed;
+        std::string error;
+        ASSERT_TRUE(tryParse("[InstancedStruct] struct Data { bool enabled = true; float3 scale; int count = -2; };",
+            parsed, error)) << error;
+        ASSERT_EQ(parsed.m_instanceFields.size(), 3u);
+        EXPECT_EQ(parsed.m_instanceFields[0].m_name, "enabled");
+        EXPECT_TRUE(std::get<bool>(parsed.m_instanceFields[0].m_defaultValue));
+        EXPECT_EQ(std::get<Vector3>(parsed.m_instanceFields[1].m_defaultValue), Vector3::Zero());
+        EXPECT_EQ(std::get<int32_t>(parsed.m_instanceFields[2].m_defaultValue), -2);
+        EXPECT_FALSE(tryParse("[InstancedStruct] struct Data { Texture2D image; };", parsed, error));
+        EXPECT_NE(error.find("unsupported instance field type"), std::string::npos);
+        EXPECT_FALSE(tryParse("[InstancedStruct] struct Data { float4x4 worldMatrix; };", parsed, error));
+        EXPECT_NE(error.find("reserved worldMatrix"), std::string::npos);
+        EXPECT_FALSE(tryParse("[InstancedStruct] struct A {}; [InstancedStruct] struct B {};", parsed, error));
+        EXPECT_NE(error.find("duplicate InstancedStruct"), std::string::npos);
+    }
+
+    TEST(InstancedStructTests, PacksStructuredFieldsAndTransfersIdOnlyForPixelUse)
+    {
+        using namespace Hestia;
+        const std::string source = R"(
+MaterialShader "Test/InstancePacking"
+{
+    RenderType = Forward;
+    [InstancedStruct] struct Data
+    {
+        bool enabled = true;
+        float3 tint = (1, 2, 3);
+        float3x3 transform = (1, 2, 3, 4, 5, 6, 7, 8, 9);
+        float amount;
+    };
+
+    SHARED_HLSL_BEGIN
+    float4 Vertex(float3 position : POSITION, uint id : SV_InstanceID) : SV_Position
+    {
+        return mul(float4(position, 1), Instances[__hestia_instanceID].worldMatrix);
+    }
+
+    float4 PixelEmpty(void) : SV_Target0 { return 1; }
+    float4 PixelInstance() : SV_Target0
+    {
+        Data item = Instances[__hestia_instanceID];
+        return float4(item.tint * item.transform[1][2], item.enabled ? 1 : item.amount);
+    }
+    SHARED_HLSL_END
+
+    Pass "UsesPixelInstance"
+    {
+        HLSL_BEGIN
+        #pragma vertex Vertex
+        #pragma pixel PixelInstance
+        HLSL_END
+    }
+    Pass "VertexOnly"
+    {
+        HLSL_BEGIN
+        #pragma vertex Vertex
+        #pragma pixel PixelEmpty
+        HLSL_END
+    }
+}
+)";
+        ParsedMaterialShader parsed;
+        std::string error;
+        ASSERT_TRUE(ParseMaterialShader(source, parsed, error)) << error;
+        DXMaterialShaderCompiler::Result compiled;
+        ASSERT_TRUE(DXMaterialShaderCompiler::Compile(SDK_ROOT / "InstancePacking.matsh", parsed, compiled, error))
+            << error;
+        EXPECT_TRUE(compiled.m_usesInstances);
+        const auto& layout = compiled.m_instanceLayout;
+        ASSERT_EQ(layout.m_stride, 120u); // 64 + 4 + 12 + 36 + 4
+        ASSERT_EQ(layout.m_fields.size(), 4u);
+        EXPECT_EQ(layout.m_fields[1].m_offset, 68u);
+        EXPECT_EQ(layout.m_fields[2].m_offset, 80u);
+        EXPECT_EQ(layout.m_fields[2].m_size, 36u);
+        EXPECT_EQ(layout.m_fields[3].m_offset, 116u);
+        ASSERT_EQ(layout.m_defaultTemplate.size(), 120u);
+        const auto readFloat = [&](std::size_t offset)
+        {
+            float value = 0;
+            std::memcpy(&value, layout.m_defaultTemplate.data() + offset, sizeof(value));
+            return value;
+        };
+        uint32_t enabled = 0;
+        std::memcpy(&enabled, layout.m_defaultTemplate.data() + 64, sizeof(enabled));
+        EXPECT_EQ(enabled, 1u);
+        EXPECT_EQ(readFloat(0), 1.0f);
+        EXPECT_EQ(readFloat(76), 3.0f);
+        EXPECT_EQ(readFloat(80 + 5 * 4), 6.0f);
+        EXPECT_EQ(readFloat(116), 0.0f);
+
+        // コンパイラの判定結果だけでなく、生成後の VS 出力と PS 入力を照合する
+        ComPtr<IDxcUtils> utils;
+        ASSERT_TRUE(SUCCEEDED(DxcCreateInstance(CLSID_DxcUtils, IID_PPV_ARGS(utils.GetAddressOf()))));
+        const auto checkSignature = [&](const std::vector<std::byte>& bytecode, bool output, bool expected)
+        {
+            ComPtr<IDxcContainerReflection> container;
+            ASSERT_TRUE(SUCCEEDED(DxcCreateInstance(CLSID_DxcContainerReflection, IID_PPV_ARGS(container.GetAddressOf()))));
+            ComPtr<IDxcBlobEncoding> blob;
+            ASSERT_TRUE(SUCCEEDED(utils->CreateBlobFromPinned(bytecode.data(), static_cast<UINT32>(bytecode.size()),
+                0, blob.GetAddressOf())));
+            ASSERT_TRUE(SUCCEEDED(container->Load(blob.Get())));
+            UINT32 part = 0;
+            ASSERT_TRUE(SUCCEEDED(container->FindFirstPartKind(DXC_PART_DXIL, &part)));
+            ComPtr<ID3D12ShaderReflection> reflection;
+            ASSERT_TRUE(SUCCEEDED(container->GetPartReflection(part, IID_PPV_ARGS(reflection.GetAddressOf()))));
+            D3D12_SHADER_DESC shader{};
+            ASSERT_TRUE(SUCCEEDED(reflection->GetDesc(&shader)));
+            bool found = false;
+            for (UINT index = 0; index < (output ? shader.OutputParameters : shader.InputParameters); ++index)
+            {
+                D3D12_SIGNATURE_PARAMETER_DESC parameter{};
+                const auto result = output ? reflection->GetOutputParameterDesc(index, &parameter)
+                    : reflection->GetInputParameterDesc(index, &parameter);
+                ASSERT_TRUE(SUCCEEDED(result));
+                found |= std::string_view(parameter.SemanticName) == "HESTIA_INSTANCE_ID";
+            }
+            EXPECT_EQ(found, expected);
+        };
+        ASSERT_EQ(compiled.m_passes.size(), 2u);
+        for (std::size_t index = 0; index < compiled.m_passes.size(); ++index)
+        {
+            const auto& pipeline = compiled.m_passes[index].m_pipeline;
+            checkSignature(pipeline.m_vertexShader, true, index == 0);
+            checkSignature(pipeline.m_pixelShader, false, index == 0);
+        }
+    }
+
+    TEST_F(MaterialShaderLoaderTest, BuiltinShadersLoadAndOnlySkyOmitsInstances)
+    {
+        using namespace Hestia;
+        for (const std::string_view name : { "DefaultPBR", "Unlit", "Unlit_Inst", "Missing", "UI", "Sprite", "Sky" })
+        {
+            SCOPED_TRACE(name);
+            const auto handle = AssetSystem::Load<MaterialShader>("Shaders/MatShaders/" + std::string(name) + ".matsh");
+            const auto* shader = AssetSystem::Get(handle);
+            ASSERT_NE(shader, nullptr);
+            EXPECT_EQ(shader->UsesInstances(), name != "Sky");
+            EXPECT_EQ(shader->GetInstanceLayout().m_stride, name == "Unlit_Inst" ? 80u : 64u);
+        }
+    }
 
     TEST_F(MaterialShaderLoaderTest, LoadsForwardPassAndMergesReflectionAcrossStages)
     {

@@ -10,10 +10,13 @@
 
 =============================================================================*/
 
+#include "Utility/Include/WindowsHeaders.h"
+
 #include <gtest/gtest.h>
 
 #include <algorithm>
 #include <memory>
+#include <objbase.h>
 #include <string_view>
 #include <vector>
 
@@ -262,6 +265,14 @@ namespace
     TEST(SceneStartup, GeneratesCubesWithSharedInstancedMaterialWithoutRendering)
     {
         using namespace Hestia;
+
+        // 実行時の Window 初期化と同じ前提で、Asset 初期化から使う WIC を有効にする
+        ASSERT_TRUE(SUCCEEDED(CoInitializeEx(nullptr, COINIT_MULTITHREADED)));
+        struct ComScope
+        {
+            ~ComScope() { CoUninitialize(); }
+        } comScope;
+
         const std::filesystem::path repository = HESTIA_SDK_ROOT;
         const auto source = repository / "Sandbox" / "Assets";
         const auto directory = std::filesystem::temp_directory_path() /
@@ -283,7 +294,7 @@ namespace
         ECSSystem ecs;
         ASSERT_TRUE(assets.Initialize(&graphics, directory, repository / "BuiltinAssets"));
         const auto* sharedMaterial = AssetSystem::Get(AssetSystem::Load<Material>("Materials/DebugCube.material"));
-        ASSERT_TRUE(sharedMaterial && sharedMaterial->GetShader() && sharedMaterial->GetShader()->IsInstancing());
+        ASSERT_TRUE(sharedMaterial && sharedMaterial->GetShader() && sharedMaterial->GetShader()->UsesInstances());
 
         // 本番用の生成登録とAsset Facadeを起動Sceneの復元へ接続する
         ASSERT_TRUE(ecs.Initialize());

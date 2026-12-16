@@ -84,18 +84,17 @@ void ForwardRenderPass::Sort(std::span<DrawCommand> commands, std::span<const Re
         {
             ++m_firstTransparentBatch;
             const auto& item = items[draw.m_renderItemIndex];
-            if (item.m_shader->IsInstancing())
+            const auto batchLimit = std::min(maxInstancesPerDraw,
+                DX12Frames::DRAW_DATA_PAGE_SIZE / item.m_shader->GetInstanceLayout().m_stride);
+            while (next < commands.size() && next - first < batchLimit)
             {
-                while (next < commands.size() && next - first < maxInstancesPerDraw)
-                {
-                    const auto& candidate = commands[next];
-                    const auto& nextItem = items[candidate.m_renderItemIndex];
-                    if (candidate.m_sortKey != draw.m_sortKey || candidate.m_shaderPass != draw.m_shaderPass ||
-                        nextItem.m_material != item.m_material ||
-                        nextItem.m_mesh != item.m_mesh || nextItem.m_subMeshIndex != item.m_subMeshIndex)
-                        break;
-                    ++next;
-                }
+                const auto& candidate = commands[next];
+                const auto& nextItem = items[candidate.m_renderItemIndex];
+                if (candidate.m_sortKey != draw.m_sortKey || candidate.m_shaderPass != draw.m_shaderPass ||
+                    nextItem.m_material != item.m_material ||
+                    nextItem.m_mesh != item.m_mesh || nextItem.m_subMeshIndex != item.m_subMeshIndex)
+                    break;
+                ++next;
             }
         }
         m_batches.push_back({ first, next - first });
@@ -128,33 +127,10 @@ void ForwardRenderPass::RecordBatches(std::span<const DrawCommand> commands, std
         if (!pipeline || !frames.BindMaterial(context.m_device, *item.m_material))
             continue;
 
-        // 各InstanceのWorld行列と色を、SV_InstanceIDで参照する順に配置
-        if (item.m_shader->IsInstancing())
-        {
-            m_instances.clear();
-            m_instances.reserve(batch.m_count);
-            for (const auto& command : commands.subspan(batch.m_first, batch.m_count))
-            {
-                const auto objectIndex = context.m_renderItems[command.m_renderItemIndex].m_objectIndex;
-                const auto& data = context.m_renderObjects[objectIndex];
-                m_instances.push_back(data);
-            }
-            const auto address = frames.UploadDrawData(context.m_device, std::as_bytes(std::span(m_instances)));
-            if (address == 0)
-                continue;
-            frames.GetCommandList()->SetGraphicsRootShaderResourceView(
-                static_cast<UINT>(DX12RootParameterIndex::InstancesSRV), address);
-        }
-        else
-        {
-            // 通常描画のWorld行列も、Fence完了まで保持するUploadページに配置
-            const PerObjectConstants constants{ context.m_renderObjects[item.m_objectIndex].m_worldMatrix };
-            const auto address = frames.UploadDrawData(context.m_device, std::as_bytes(std::span(&constants, 1)));
-            if (address == 0)
-                continue;
-            frames.GetCommandList()->SetGraphicsRootConstantBufferView(
-                static_cast<UINT>(DX12RootParameterIndex::PerObjectCBV), address);
-        }
+        // 全バッチを Shader 共通の Instances に接続する
+        if (!frames.BindInstances(context.m_device, item.m_shader->GetInstanceLayout(),
+            commands.subspan(batch.m_first, batch.m_count), context.m_renderItems, context.m_renderObjects))
+            continue;
         frames.GetCommandList()->SetPipelineState(pipeline);
 
         // Pass のトポロジと Stream で SubMesh の範囲を描画する

@@ -33,6 +33,8 @@ namespace Hestia
             std::vector<MaterialPropertyDesc> m_properties; // Reflection を統合した Property 定義
             std::vector<MaterialShaderPass> m_passes;       // Bytecode と必要な頂点 Stream を含む Pass 記述
             uint32_t m_constantBufferSize = 0;
+            InstanceLayout m_instanceLayout;
+            bool m_usesInstances = false;
         };
 
         /// @brief 全 Pass をコンパイルして共通の Material レイアウトを確定する

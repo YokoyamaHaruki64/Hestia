@@ -32,7 +32,7 @@ MaterialShader "Hestia/Sprite"
         PSInput_Sprite VSMain(SpriteInput input)
         {
             PSInput_Sprite output;
-            output.position = mul(mul(mul(float4(input.position, 1.0f), world), view), proj);
+            output.position = mul(mul(TransformLocalToWorld(input.position), view), proj);
             output.uv = input.uv;
             output.color = input.color;
             return output;

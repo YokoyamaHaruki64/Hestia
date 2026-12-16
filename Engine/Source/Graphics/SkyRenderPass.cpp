@@ -1,4 +1,4 @@
-/*=============================================================================
+﻿/*=============================================================================
 
  File   : SkyRenderPass.cpp
  Desc   : 全画面 Sky の Shader と Draw を記録する。
@@ -29,7 +29,7 @@ namespace Hestia
         // 同期済みの Sky Material を使う
         const auto* material = context.m_skyMaterial;
         const auto* shader = material ? material->m_shader : nullptr;
-        if (!shader || shader->GetPasses().empty() || shader->IsInstancing())
+        if (!shader || shader->GetPasses().empty() || shader->UsesInstances())
             return;
 
         // 全画面三角形を記録するPassでは、メッシュ入力を要求するPipelineを使えない

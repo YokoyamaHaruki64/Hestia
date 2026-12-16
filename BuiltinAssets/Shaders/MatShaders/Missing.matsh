@@ -11,7 +11,7 @@ MaterialShader "Hestia/Missing"
 
         float4 VSMain(float3 position : POSITION) : SV_Position
         {
-            return mul(mul(mul(float4(position, 1.0f), world), view), proj);
+            return mul(mul(TransformLocalToWorld(position), view), proj);
         }
 
         float4 PSMain() : SV_Target0

@@ -139,18 +139,17 @@ namespace Hestia
             const auto first = next++;
             const auto& draw = commands[first];
             const auto& item = items[draw.m_renderItemIndex];
-            if (item.m_shader->IsInstancing())
+            const auto batchLimit = std::min(maxInstancesPerDraw,
+                DX12Frames::DRAW_DATA_PAGE_SIZE / item.m_shader->GetInstanceLayout().m_stride);
+            while (next < commands.size() && next - first < batchLimit)
             {
-                while (next < commands.size() && next - first < maxInstancesPerDraw)
-                {
-                    const auto& candidate = commands[next];
-                    const auto& candidateItem = items[candidate.m_renderItemIndex];
-                    if (candidate.m_shaderPass != draw.m_shaderPass ||
-                        candidateItem.m_material != item.m_material || candidateItem.m_mesh != item.m_mesh ||
-                        candidateItem.m_subMeshIndex != item.m_subMeshIndex)
-                        break;
-                    ++next;
-                }
+                const auto& candidate = commands[next];
+                const auto& candidateItem = items[candidate.m_renderItemIndex];
+                if (candidate.m_shaderPass != draw.m_shaderPass ||
+                    candidateItem.m_material != item.m_material || candidateItem.m_mesh != item.m_mesh ||
+                    candidateItem.m_subMeshIndex != item.m_subMeshIndex)
+                    break;
+                ++next;
             }
             m_batches.push_back({ first, next - first });
         }
@@ -196,34 +195,10 @@ namespace Hestia
             if (!pipeline || !frames.BindMaterial(context.m_device, *item.m_material))
                 continue;
 
-            // InstancedStruct を使う Shader にはバッチ分の Object データを渡す
-            if (item.m_shader->IsInstancing())
-            {
-                m_instances.clear();
-                m_instances.reserve(batch.m_count);
-                for (const auto& command : commands.subspan(batch.m_first, batch.m_count))
-                {
-                    const auto objectIndex = context.m_renderItems[command.m_renderItemIndex].m_objectIndex;
-                    const auto& object = context.m_renderObjects[objectIndex];
-                    m_instances.push_back(object);
-                }
-
-                const auto address = frames.UploadDrawData(context.m_device, std::as_bytes(std::span(m_instances)));
-                if (address == 0)
-                    continue;
-                commandList->SetGraphicsRootShaderResourceView(
-                    static_cast<UINT>(DX12RootParameterIndex::InstancesSRV), address);
-            }
-            else
-            {
-                const auto& object = context.m_renderObjects[item.m_objectIndex];
-                const PerObjectConstants constants{ object.m_worldMatrix };
-                const auto address = frames.UploadDrawData(context.m_device, std::as_bytes(std::span(&constants, 1)));
-                if (address == 0)
-                    continue;
-                commandList->SetGraphicsRootConstantBufferView(
-                    static_cast<UINT>(DX12RootParameterIndex::PerObjectCBV), address);
-            }
+            // 影の各バッチも同じストライドで転送する
+            if (!frames.BindInstances(context.m_device, item.m_shader->GetInstanceLayout(),
+                commands.subspan(batch.m_first, batch.m_count), context.m_renderItems, context.m_renderObjects))
+                continue;
             commandList->SetPipelineState(pipeline);
             const auto& subMesh = item.m_mesh->m_subMeshes[item.m_subMeshIndex];
             frames.DrawMesh(context.m_resources, *item.m_mesh, subMesh, pass.m_pipeline.m_topology,

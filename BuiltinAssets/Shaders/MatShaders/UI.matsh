@@ -39,7 +39,7 @@ MaterialShader "Hestia/UI"
         UIOutput VSMain(UIInput input)
         {
             UIOutput output;
-            output.position = mul(mul(mul(float4(input.position, 1.0f), world), view), proj);
+            output.position = mul(mul(TransformLocalToWorld(input.position), view), proj);
             output.uv = input.uv;
             output.color = input.color;
             return output;

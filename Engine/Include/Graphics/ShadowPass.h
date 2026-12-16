@@ -40,7 +40,6 @@ namespace Hestia
 
     private:
         std::vector<DrawBatch> m_batches;
-        std::vector<InstanceConstants> m_instances;
     };
 }
 

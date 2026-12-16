@@ -29,10 +29,29 @@ cbuffer CameraBuffer : register(b1)
     float3 cameraPos;
 };
 
-cbuffer PerObjectBuffer : register(b4)
+#define FETCH_INSTANCE_DATA() (Instances[__hestia_instanceID])
+
+float4x4 GetWorldMatrix()
 {
-    float4x4 world;
-};
+    return Instances[__hestia_instanceID].worldMatrix;
+}
+
+float4 TransformLocalToWorld(float3 localPosition)
+{
+    return mul(float4(localPosition, 1.0f), GetWorldMatrix());
+}
+
+float3 TransformLocalNormalToWorld(float3 localNormal)
+{
+    const float4x4 m = GetWorldMatrix();
+    const float3 axisX = m[0].xyz;
+    const float3 axisY = m[1].xyz;
+    const float3 axisZ = m[2].xyz;
+    const float3 adjX = cross(axisY, axisZ);
+    const float3x3 cofactors = float3x3(adjX, cross(axisZ, axisX), cross(axisX, axisY));
+    const float orientation = dot(axisX, adjX) < 0.0f ? -1.0f : 1.0f;
+    return mul(localNormal, cofactors) * orientation;
+}
 
 SamplerState WrapLinearSampler : register(s0);
 SamplerState ClampLinearSampler : register(s1);

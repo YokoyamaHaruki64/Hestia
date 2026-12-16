@@ -351,7 +351,8 @@ MaterialShader "Test/ForwardSubMesh"
         ASSERT_TRUE(Hestia::DXMaterialShaderCompiler::Compile(
             std::filesystem::absolute("ForwardSubMesh.matsh"), parsed, compiled, error)) << error;
         auto shader = Hestia::MaterialShader::Create(std::move(parsed.m_name),
-            std::move(compiled.m_properties), compiled.m_constantBufferSize, std::move(compiled.m_passes));
+            std::move(compiled.m_properties), compiled.m_constantBufferSize, std::move(compiled.m_passes),
+            std::move(compiled.m_instanceLayout), compiled.m_usesInstances);
         ASSERT_NE(shader, nullptr);
         const auto shaderHandle = Hestia::AssetSystem::Register("TestForwardShader", shader.release());
         ASSERT_TRUE(shaderHandle.IsValid());

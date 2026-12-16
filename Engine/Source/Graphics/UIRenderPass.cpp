@@ -91,7 +91,7 @@ namespace Hestia
             commandList->SetGraphicsRoot32BitConstant(
                 static_cast<UINT>(DX12RootParameterIndex::DrawConstants), item.m_mainImageIndex, 0);
 
-            // World 行列と色を通常の PerObject と Color Stream に接続する
+            // UI の World 行列を Instances の先頭に、頂点色を後ろに置く
             ImageConstants constants{ ui.m_worldMatrix, {} };
             constants.m_colors.fill(ColorVertex{{
                 ui.m_color.x, ui.m_color.y, ui.m_color.z, ui.m_color.w
@@ -100,11 +100,8 @@ namespace Hestia
             if (address == 0)
                 continue;
 
-            commandList->SetGraphicsRootConstantBufferView(
-                static_cast<UINT>(DX12RootParameterIndex::PerObjectCBV), address);
-            if (item.m_material->m_shader->IsInstancing())
-                commandList->SetGraphicsRootShaderResourceView(
-                    static_cast<UINT>(DX12RootParameterIndex::InstancesSRV), address);
+            commandList->SetGraphicsRootShaderResourceView(
+                static_cast<UINT>(DX12RootParameterIndex::InstancesSRV), address);
 
             std::array<D3D12_VERTEX_BUFFER_VIEW, static_cast<std::size_t>(VertexStream::Count)> views{};
             for (const auto stream : pass.m_pipeline.m_requiredVertexStreams)

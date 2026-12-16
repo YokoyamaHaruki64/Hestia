@@ -19,6 +19,8 @@
 #include "Graphics/DX12Pipelines.h"
 #include "Graphics/DX12Resources.h"
 #include "Graphics/OverlayHook.h"
+#include "Graphics/IRenderPass.h"
+#include "Asset/Material.h"
 #include "Asset/MaterialShader.h"
 #include "Log/Logger.h"
 #include "D3DX12/d3dx12.h"
@@ -161,6 +163,32 @@ void DX12Frames::BindLight(D3D12_GPU_VIRTUAL_ADDRESS address)
     GetCommandList()->SetGraphicsRootConstantBufferView(static_cast<UINT>(DX12RootParameterIndex::LightCBV), address);
 }
 
+bool DX12Frames::BindInstances(ID3D12Device* device, const InstanceLayout& layout,
+    std::span<const DrawCommand> commands, std::span<const RenderItem> items, std::span<const InstanceConstants> objects)
+{
+    // CPU 側の旧色フィールドは、次の段階で一般のプロパティブロックへ移す
+    const auto color = std::ranges::find(layout.m_fields, Material::MakePropertyID("color"), &InstanceFieldDesc::m_id);
+    m_instanceBytes.resize(layout.m_stride * commands.size());
+    auto* destination = m_instanceBytes.data();
+    for (const auto& command : commands)
+    {
+        const auto& object = objects[items[command.m_renderItemIndex].m_objectIndex];
+        if (!layout.m_fields.empty())
+            std::memcpy(destination, layout.m_defaultTemplate.data(), layout.m_stride);
+        std::memcpy(destination, &object.m_worldMatrix, sizeof(object.m_worldMatrix));
+        if (color != layout.m_fields.end() && std::holds_alternative<Vector4>(color->m_defaultValue))
+            std::memcpy(destination + color->m_offset, &object.m_color, sizeof(object.m_color));
+        destination += layout.m_stride;
+    }
+
+    const auto address = UploadDrawData(device, m_instanceBytes);
+    if (address == 0)
+        return false;
+    GetCommandList()->SetGraphicsRootShaderResourceView(
+        static_cast<UINT>(DX12RootParameterIndex::InstancesSRV), address);
+    return true;
+}
+
 void DX12Frames::DrawMesh(const DX12Resources& resources, const DXMesh& mesh, const SubMesh& range,
     PrimitiveTopologyType topology, std::span<const VertexStream> streams, UINT instanceCount)
 {
@@ -268,7 +296,7 @@ bool DX12Frames::EndDraw(DX12Device& device, DX12Presentation& presentation,
 D3D12_GPU_VIRTUAL_ADDRESS DX12Frames::UploadDrawData(ID3D12Device* device, std::span<const std::byte> bytes)
 {
     // CBVとインスタンスSRVで同じフレーム領域を使い、各開始アドレスを256バイトに揃える
-    constexpr std::size_t pageSize = 1u << 20;
+    constexpr auto pageSize = DRAW_DATA_PAGE_SIZE;
     if (bytes.size() > pageSize)
         return 0;
 

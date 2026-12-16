@@ -26,6 +26,8 @@ namespace Hestia
     class DX12Descriptors;
     class DX12Pipelines;
     class DX12Resources;
+    struct DrawCommand;
+    struct InstanceLayout;
     struct DXRenderTarget;
     struct RenderTimings;
     class IOverlayHook;
@@ -35,6 +37,8 @@ namespace Hestia
     class DX12Frames
     {
     public:
+        static constexpr std::size_t DRAW_DATA_PAGE_SIZE = 1u << 20;
+
         bool CreateCommandLists(ID3D12Device* device);
         bool CreateConstants(ID3D12Device* device);
         /// @brief 描画を開始し、ビューがあれば共通ヒープとフレーム定数をバインドする
@@ -55,6 +59,10 @@ namespace Hestia
         /// @brief フレーム内で共有する Material の Root CBV をバインドする
         /// @return 成功: true / 初回の Upload に失敗: false
         bool BindMaterial(ID3D12Device* device, const DXMaterial& material);
+
+        /// @brief バッチのインスタンスを Shader のストライドで連続転送する
+        bool BindInstances(ID3D12Device* device, const InstanceLayout& layout, std::span<const DrawCommand> commands,
+            std::span<const RenderItem> items, std::span<const InstanceConstants> objects);
 
         /// @brief Shader の要求 Stream を接続して解決済み SubMesh を描画する
         void DrawMesh(const DX12Resources& resources, const DXMesh& mesh, const SubMesh& range,
@@ -81,6 +89,8 @@ namespace Hestia
             // この番号が完了するまで Allocator と定数を上書きしない。
             UINT64 fenceValue = 0;
         };
+
+        std::vector<std::byte> m_instanceBytes;
 
         FrameContext& Current() { return m_FrameContexts[m_frameIndex]; }
         FrameContext m_FrameContexts[DX12_FRAME_COUNT];

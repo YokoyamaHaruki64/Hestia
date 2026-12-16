@@ -33,7 +33,6 @@ namespace Hestia
 
         std::vector<DrawBatch> m_batches;
         std::size_t m_firstTransparentBatch = 0;
-        std::vector<InstanceConstants> m_instances; // バッチごとのUpload用作業領域
     };
 }
 
