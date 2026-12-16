@@ -102,6 +102,7 @@
     <ClCompile Include="Source\Graphics\GraphicsSystem.cpp" />
     <ClCompile Include="Source\Graphics\RenderTarget.cpp" />
     <ClCompile Include="Source\Graphics\MeshRenderer.cpp" />
+    <ClCompile Include="Source\Graphics\InstancePropertyBlock.cpp" />
     <ClCompile Include="Source\Graphics\Camera.cpp" />
     <ClCompile Include="Source\Graphics\DirectionalLight.cpp" />
     <ClCompile Include="Source\Graphics\RenderWorld.cpp" />
@@ -189,6 +190,7 @@
     <ClInclude Include="Include\Graphics\GraphicsSystem.h" />
     <ClInclude Include="Include\Graphics\RenderTarget.h" />
     <ClInclude Include="Include\Graphics\MeshRenderer.h" />
+    <ClInclude Include="Include\Graphics\InstancePropertyBlock.h" />
     <ClInclude Include="Include\Graphics\Camera.h" />
     <ClInclude Include="Include\Graphics\DirectionalLight.h" />
     <ClInclude Include="Include\Graphics\RenderWorld.h" />

@@ -15,6 +15,8 @@
 
 #include "Asset/AssetData.h"
 #include "Graphics/GraphicsSystem.h"
+#include "ECS/ECSSystem.h"
+#include "Graphics/StaticRenderSync.h"
 #include "Transform/TransformData.h"
 
 #if HESTIA_EDITOR
@@ -61,6 +63,46 @@ namespace Hestia
     }
 #endif
 
+    bool MeshRenderer::SetInstanceProperty(EntityHandle entity, MaterialPropertyID id, const MaterialPropertyValue& value)
+    {
+        const auto* owner = ECSSystem::GetEntity(entity);
+        auto* renderer = owner && !owner->IsDestroy() ? ECSSystem::GetComponent<MeshRenderer>(entity) : nullptr;
+        if (!renderer || !renderer->m_instanceProperties.SetProperty(id, value))
+            return false;
+
+        if (ECSSystem::IsStatic(entity))
+            StaticRenderSync::MarkDirty(entity);
+        return true;
+    }
+
+    bool MeshRenderer::RemoveInstanceProperty(EntityHandle entity, MaterialPropertyID id)
+    {
+        const auto* owner = ECSSystem::GetEntity(entity);
+        auto* renderer = owner && !owner->IsDestroy() ? ECSSystem::GetComponent<MeshRenderer>(entity) : nullptr;
+        if (!renderer || !renderer->m_instanceProperties.Remove(id))
+            return false;
+
+        if (ECSSystem::IsStatic(entity))
+            StaticRenderSync::MarkDirty(entity);
+        return true;
+    }
+
+    bool MeshRenderer::ClearInstanceProperties(EntityHandle entity)
+    {
+        const auto* owner = ECSSystem::GetEntity(entity);
+        auto* renderer = owner && !owner->IsDestroy() ? ECSSystem::GetComponent<MeshRenderer>(entity) : nullptr;
+        if (!renderer)
+            return false;
+
+        if (!renderer->m_instanceProperties.IsEmpty())
+        {
+            renderer->m_instanceProperties.Clear();
+            if (ECSSystem::IsStatic(entity))
+                StaticRenderSync::MarkDirty(entity);
+        }
+        return true;
+    }
+
     void MeshRendererProcess::Run(std::size_t count, const Entity* entities,
         Read<TransformCache> caches, Read<MeshRenderer> renderers, Without<StaticTag>)
     {
@@ -72,8 +114,8 @@ namespace Hestia
                 continue;
 
             // Chunkの移動後も記録できるよう、行列とSlot配列は描画キューへコピー
-            GraphicsSystem::SubmitDynamic(caches[index].m_worldMatrix, renderer.m_instanceColor,
-                renderer.m_mesh->m_handle, renderer.m_materials);
+            GraphicsSystem::SubmitDynamic(caches[index].m_worldMatrix, renderer.m_mesh->m_handle,
+                renderer.m_materials, renderer.m_instanceProperties.GetOverrides());
         }
     }
 }

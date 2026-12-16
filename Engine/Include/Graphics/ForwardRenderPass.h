@@ -22,8 +22,7 @@ namespace Hestia
     class ForwardRenderPass final
     {
     public:
-        void Build(std::span<DrawCommand> commands, std::span<const RenderItem> items,
-            std::span<const InstanceConstants> objects);
+        void Build(std::span<DrawCommand> commands, std::span<const RenderItem> items);
         void Sort(std::span<DrawCommand> commands, std::span<const RenderItem> items);
         void Record(std::span<const DrawCommand> commands, const RenderPassRecordContext& context);
 

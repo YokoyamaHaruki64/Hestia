@@ -209,6 +209,9 @@
     <ClCompile Include="Source\Graphics\MeshRenderer.cpp">
       <Filter>_Source\Graphics</Filter>
     </ClCompile>
+    <ClCompile Include="Source\Graphics\InstancePropertyBlock.cpp">
+      <Filter>_Source\Graphics</Filter>
+    </ClCompile>
     <ClCompile Include="Source\Graphics\Camera.cpp">
       <Filter>_Source\Graphics</Filter>
     </ClCompile>
@@ -470,6 +473,9 @@
       <Filter>_Include\Graphics</Filter>
     </ClInclude>
     <ClInclude Include="Include\Graphics\MeshRenderer.h">
+      <Filter>_Include\Graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\Graphics\InstancePropertyBlock.h">
       <Filter>_Include\Graphics</Filter>
     </ClInclude>
     <ClInclude Include="Include\Graphics\Camera.h">

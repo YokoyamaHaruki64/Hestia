@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
+#include <cstring>
 #include <immintrin.h>
 
 #include "Asset/MaterialShader.h"
@@ -157,9 +158,30 @@ namespace Hestia
         }
     }
 
+    namespace
+    {
+        void PackInstance(std::byte* out, const InstanceLayout& layout, const Matrix4x4_SIMD& worldMatrix,
+            std::span<const InstancePropertyOverride> overrides)
+        {
+            // 一致する名前と数値型だけを上書きする。Color と float4 の表現は共通
+            std::memcpy(out, layout.m_defaultTemplate.data(), layout.m_stride);
+            std::memcpy(out, &worldMatrix, sizeof(worldMatrix));
+            for (const auto& field : layout.m_fields)
+            {
+                const auto entry = std::ranges::find(overrides, field.m_id, &InstancePropertyOverride::m_id);
+                if (entry == overrides.end())
+                    continue;
+
+                if (entry->m_value.index() == field.m_defaultValue.index() ||
+                    (std::holds_alternative<Vector4>(field.m_defaultValue) && std::holds_alternative<Color>(entry->m_value)))
+                    WriteInstanceField(out + field.m_offset, entry->m_value);
+            }
+        }
+    }
+
     void RenderWorld::UpsertStatic(EntityHandle entity, const DXMesh* mesh,
         std::vector<const DXMaterial*> subMeshMaterials,
-        const Matrix4x4_SIMD& worldMatrix, const Vector4& instanceColor)
+        const Matrix4x4_SIMD& worldMatrix, std::span<const InstancePropertyOverride> overrides)
     {
         // 同一 index の新世代も既存の密な行を再利用し、旧世代の Remove と区別する
         if (entity.m_index >= m_staticSparse.size())
@@ -174,17 +196,47 @@ namespace Hestia
             m_staticBounds.PushBack(center, extents);
             m_staticEntities.push_back(entity);
             m_staticMeshes.push_back(mesh);
-            m_staticMaterials.push_back(std::move(subMeshMaterials));
-            m_staticTransforms.push_back({ worldMatrix, instanceColor });
+            m_staticMaterials.emplace_back();
+            m_staticWorldMatrices.push_back(worldMatrix);
+            m_staticOverrides.emplace_back();
+            m_staticSubMeshCaches.emplace_back();
+        }
+        else
+        {
+            m_staticBounds.Set(dense, center, extents);
+            m_staticEntities[dense] = entity;
+            m_staticMeshes[dense] = mesh;
+            m_staticWorldMatrices[dense] = worldMatrix;
+        }
+        m_staticMaterials[dense] = std::move(subMeshMaterials);
+
+        auto& stored = m_staticOverrides[dense];
+        auto& caches = m_staticSubMeshCaches[dense];
+        if (overrides.empty())
+        {
+            stored = {};
+            caches = {};
             return;
         }
 
-        // 既存の行では他の Entity の添字を維持する
-        m_staticBounds.Set(dense, center, extents);
-        m_staticEntities[dense] = entity;
-        m_staticMeshes[dense] = mesh;
-        m_staticMaterials[dense] = std::move(subMeshMaterials);
-        m_staticTransforms[dense] = { worldMatrix, instanceColor };
+        // 上書きがある個体だけ、SubMesh ごとのレイアウトで完成データを作る
+        stored.assign(overrides.begin(), overrides.end());
+        caches.resize(m_staticMaterials[dense].size());
+        for (std::size_t index = 0; index < caches.size(); ++index)
+        {
+            const auto* material = m_staticMaterials[dense][index];
+            auto& cache = caches[index];
+            cache.m_shader = material ? material->m_shader : nullptr;
+            if (!cache.m_shader || cache.m_shader->GetInstanceLayout().m_fields.empty())
+            {
+                cache.m_bytes.clear();
+                continue;
+            }
+
+            const auto& layout = cache.m_shader->GetInstanceLayout();
+            cache.m_bytes.resize(layout.m_stride);
+            PackInstance(cache.m_bytes.data(), layout, worldMatrix, overrides);
+        }
     }
 
     void RenderWorld::RemoveStatic(EntityHandle entity)
@@ -202,7 +254,9 @@ namespace Hestia
             m_staticSparse[m_staticEntities[dense].m_index] = dense;
             m_staticMeshes[dense] = m_staticMeshes.back();
             m_staticMaterials[dense] = std::move(m_staticMaterials.back());
-            m_staticTransforms[dense] = m_staticTransforms.back();
+            m_staticWorldMatrices[dense] = m_staticWorldMatrices.back();
+            m_staticOverrides[dense] = std::move(m_staticOverrides.back());
+            m_staticSubMeshCaches[dense] = std::move(m_staticSubMeshCaches.back());
         }
 
         m_staticSparse[entity.m_index] = UINT32_MAX;
@@ -210,7 +264,9 @@ namespace Hestia
         m_staticEntities.pop_back();
         m_staticMeshes.pop_back();
         m_staticMaterials.pop_back();
-        m_staticTransforms.pop_back();
+        m_staticWorldMatrices.pop_back();
+        m_staticOverrides.pop_back();
+        m_staticSubMeshCaches.pop_back();
     }
 
     void RenderWorld::ClearStatic()
@@ -220,7 +276,9 @@ namespace Hestia
         m_staticEntities.clear();
         m_staticMeshes.clear();
         m_staticMaterials.clear();
-        m_staticTransforms.clear();
+        m_staticWorldMatrices.clear();
+        m_staticOverrides.clear();
+        m_staticSubMeshCaches.clear();
     }
 
     void RenderWorld::BeginDynamicFrame(std::size_t estimatedCount, std::size_t estimatedMaterialCount)
@@ -229,12 +287,13 @@ namespace Hestia
         ClearDynamic();
         m_dynamicBounds.Reserve(estimatedCount);
         m_dynamicEntries.reserve(estimatedCount);
-        m_dynamicTransforms.reserve(estimatedCount);
+        m_dynamicWorldMatrices.reserve(estimatedCount);
+        m_dynamicPackedOffsets.reserve(estimatedMaterialCount);
         m_dynamicMaterials.reserve(estimatedMaterialCount);
     }
 
     void RenderWorld::PushDynamic(const DXMesh* mesh, std::span<const DXMaterial* const> subMeshMaterials,
-        const Matrix4x4_SIMD& worldMatrix, const Vector4& instanceColor)
+        const Matrix4x4_SIMD& worldMatrix, std::span<const InstancePropertyOverride> overrides)
     {
         // ビューを切り替えても AABB と Material の再解決は不要
         Vector3 center, extents;
@@ -242,7 +301,27 @@ namespace Hestia
         m_dynamicBounds.PushBack(center, extents);
         m_dynamicEntries.push_back({ mesh, m_dynamicMaterials.size(), subMeshMaterials.size() });
         m_dynamicMaterials.insert(m_dynamicMaterials.end(), subMeshMaterials.begin(), subMeshMaterials.end());
-        m_dynamicTransforms.push_back({ worldMatrix, instanceColor });
+        m_dynamicWorldMatrices.push_back(worldMatrix);
+
+        // Material 列と同じ添字でパック済みデータを引けるようにする
+        for (const auto* material : subMeshMaterials)
+        {
+            m_dynamicPackedOffsets.push_back(UINT32_MAX);
+            if (overrides.empty() || !material || !material->m_shader)
+                continue;
+
+            const auto& layout = material->m_shader->GetInstanceLayout();
+            if (layout.m_fields.empty())
+                continue;
+
+            const auto offset = m_dynamicPackedBytes.size();
+            if (offset >= UINT32_MAX)
+                continue;
+
+            m_dynamicPackedBytes.resize(offset + layout.m_stride);
+            m_dynamicPackedOffsets.back() = static_cast<uint32_t>(offset);
+            PackInstance(m_dynamicPackedBytes.data() + offset, layout, worldMatrix, overrides);
+        }
     }
 
     void RenderWorld::ClearDynamic()
@@ -250,7 +329,9 @@ namespace Hestia
         m_dynamicBounds.Clear();
         m_dynamicEntries.clear();
         m_dynamicMaterials.clear();
-        m_dynamicTransforms.clear();
+        m_dynamicWorldMatrices.clear();
+        m_dynamicPackedOffsets.clear();
+        m_dynamicPackedBytes.clear();
     }
 
     void RenderWorld::Clear()
@@ -261,16 +342,16 @@ namespace Hestia
     }
 
     void RenderWorld::CollectVisible(const FrustumPlanes& frustum, RenderType targetRenderType,
-        std::vector<InstanceConstants>& outObjects, std::vector<RenderItem>& outItems,
+        std::vector<Matrix4x4_SIMD>& outWorldMatrices, std::vector<RenderItem>& outItems,
         std::vector<DrawCommand>& outCommands) const
     {
         // 前のビューやカスケードの添字は引き継がない
-        outObjects.clear();
+        outWorldMatrices.clear();
         outItems.clear();
         outCommands.clear();
 
         const auto append = [&](const DXMesh* mesh, std::span<const DXMaterial* const> materials,
-            const InstanceConstants& transform)
+            const Matrix4x4_SIMD& worldMatrix, const auto& resolvePacked)
         {
             const auto firstItem = outItems.size();
             for (std::size_t index = 0; index < materials.size(); ++index)
@@ -288,26 +369,55 @@ namespace Hestia
                         continue;
 
                     if (item == outItems.size())
-                        outItems.push_back({ mesh, material, material->m_shader, index, outObjects.size() });
+                        outItems.push_back({ mesh, material, material->m_shader, index, outWorldMatrices.size(),
+                            resolvePacked(index, *material->m_shader) });
                     outCommands.push_back({ item, &pass });
                 }
             }
 
             if (outItems.size() != firstItem)
-                outObjects.push_back(transform);
+                outWorldMatrices.push_back(worldMatrix);
         };
 
         // 可視な行だけから描画情報を読み出す
         m_staticBounds.CullFrustum(frustum, m_visibleIndices);
         for (const auto index : m_visibleIndices)
-            append(m_staticMeshes[index], m_staticMaterials[index], m_staticTransforms[index]);
+        {
+            const auto& worldMatrix = m_staticWorldMatrices[index];
+            append(m_staticMeshes[index], m_staticMaterials[index], worldMatrix,
+                [&](std::size_t subMesh, const MaterialShader& shader) -> const std::byte*
+                {
+                    auto& caches = m_staticSubMeshCaches[index];
+                    if (caches.empty())
+                        return nullptr;
+                    auto& cache = caches[subMesh];
+                    if (cache.m_shader != &shader)
+                    {
+                        // Material の差し替えがあった SubMesh だけ再パックする
+                        cache.m_shader = &shader;
+                        const auto& layout = shader.GetInstanceLayout();
+                        if (layout.m_fields.empty())
+                            cache.m_bytes.clear();
+                        else
+                        {
+                            cache.m_bytes.resize(layout.m_stride);
+                            PackInstance(cache.m_bytes.data(), layout, worldMatrix, m_staticOverrides[index]);
+                        }
+                    }
+                    return cache.m_bytes.empty() ? nullptr : cache.m_bytes.data();
+                });
+        }
 
         m_dynamicBounds.CullFrustum(frustum, m_visibleIndices);
         for (const auto index : m_visibleIndices)
         {
             const auto& entry = m_dynamicEntries[index];
             append(entry.m_mesh, std::span(m_dynamicMaterials).subspan(entry.m_materialOffset, entry.m_materialCount),
-                m_dynamicTransforms[index]);
+                m_dynamicWorldMatrices[index], [&](std::size_t subMesh, const MaterialShader&) -> const std::byte*
+                {
+                    const auto offset = m_dynamicPackedOffsets[entry.m_materialOffset + subMesh];
+                    return offset == UINT32_MAX ? nullptr : m_dynamicPackedBytes.data() + offset;
+                });
         }
     }
 }

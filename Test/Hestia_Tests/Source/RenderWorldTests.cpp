@@ -15,9 +15,11 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <numbers>
 
 #include "API/ECSProcess/TransformAPI.h"
+#include "Asset/Material.h"
 #include "Asset/MaterialShader.h"
 #include "ECS/ECSSystem.h"
 #include "Graphics/MeshRenderer.h"
@@ -127,7 +129,7 @@ namespace
         mesh.m_subMeshes.resize(1);
         mesh.m_boundsExtents = { 0.5f, 0.5f, 0 };
         RenderWorld world;
-        std::vector<InstanceConstants> objects;
+        std::vector<Matrix4x4_SIMD> objects;
         std::vector<RenderItem> items;
         std::vector<DrawCommand> commands;
         const auto collect = [&]
@@ -141,18 +143,18 @@ namespace
         world.UpsertStatic(a, &mesh, { &material }, Matrix4x4_SIMD::Translation(5, 0, 0), {});
         collect();
         EXPECT_TRUE(commands.empty());
-        world.UpsertStatic(a, &mesh, { &material }, Matrix4x4_SIMD::Translation(1.5f, 0, 0), { 1, 0, 0, 1 });
+        world.UpsertStatic(a, &mesh, { &material }, Matrix4x4_SIMD::Translation(1.5f, 0, 0), {});
         ASSERT_EQ(world.StaticCount(), 1u);
         collect();
         ASSERT_EQ(objects.size(), 1u);
-        EXPECT_EQ(objects.front().m_color.x, 1.0f);
+        EXPECT_EQ(objects.front()[3][0], 1.5f);
 
         // 末尾を先頭へ移した後も旧世代の削除が新世代へ波及しない
-        world.UpsertStatic(b, &mesh, { &material }, Matrix4x4_SIMD::Identity(), { 0, 1, 0, 1 });
+        world.UpsertStatic(b, &mesh, { &material }, Matrix4x4_SIMD::Translation(0, 0.5f, 0), {});
         world.RemoveStatic(a);
         collect();
         ASSERT_EQ(objects.size(), 1u);
-        EXPECT_EQ(objects.front().m_color.y, 1.0f);
+        EXPECT_EQ(objects.front()[3][1], 0.5f);
         world.UpsertStatic(next, &mesh, { &material }, Matrix4x4_SIMD::Identity(), {});
         world.RemoveStatic(b);
         EXPECT_EQ(world.StaticCount(), 1u);
@@ -188,7 +190,7 @@ namespace
         world.PushDynamic(&mesh, slots, Matrix4x4_SIMD::Translation(5, 0, 0), {});
         world.PushDynamic(&mesh, slots, identity, {});
 
-        std::vector<InstanceConstants> objects;
+        std::vector<Matrix4x4_SIMD> objects;
         std::vector<RenderItem> items;
         std::vector<DrawCommand> commands;
         const auto collect = [&](RenderType type, const Matrix4x4_SIMD& view)
@@ -206,7 +208,7 @@ namespace
         EXPECT_EQ(commands[0].m_renderItemIndex, commands[1].m_renderItemIndex);
         collect(RenderType::ShadowCaster, Matrix4x4_SIMD::Translation(-5, 0, 0));
         ASSERT_EQ(objects.size(), 1u);
-        EXPECT_EQ(objects[0].m_worldMatrix[3][0], 5);
+        EXPECT_EQ(objects[0][3][0], 5);
         ASSERT_EQ(items.size(), 1u);
         EXPECT_EQ(items[0].m_material, &caster);
 
@@ -262,6 +264,106 @@ namespace
         ASSERT_TRUE(ECSSystem::ClearSceneEntities(nullptr, nullptr));
         EXPECT_EQ(changes, (std::vector<EntityHandle>{ entity, {} }));
         ecs.Finalize();
+    }
+
+    TEST(InstancePropertyBlockTests, StoresTypedValuesByIdAndSupportsRemovalAndClear)
+    {
+        InstancePropertyBlock properties;
+        EXPECT_TRUE(properties.IsEmpty());
+        EXPECT_TRUE(properties.SetFloat("dissolve", 0.25f));
+        EXPECT_TRUE(properties.SetFloat(Material::MakePropertyID("dissolve"), 0.75f));
+        EXPECT_TRUE(properties.SetColor("color", Color::Red()));
+        ASSERT_EQ(properties.GetOverrides().size(), 2u);
+        EXPECT_EQ(std::get<float>(properties.GetOverrides()[0].m_value), 0.75f);
+        EXPECT_FALSE(properties.SetProperty(Material::MakePropertyID("texture"), AssetHandle<Texture>{}));
+        EXPECT_TRUE(properties.Remove("dissolve"));
+        EXPECT_FALSE(properties.Remove("dissolve"));
+        ASSERT_EQ(properties.GetOverrides().size(), 1u);
+        const Color color = std::get<Color>(properties.GetOverrides()[0].m_value);
+        EXPECT_EQ(color.r, 1.0f);
+        EXPECT_EQ(color.g, 0.0f);
+        properties.Clear();
+        EXPECT_TRUE(properties.IsEmpty());
+    }
+
+    TEST(RenderWorldTests, PacksOverridesOnlyForMatchingLayoutsAndRefreshesChangedStaticShader)
+    {
+        MaterialShaderPass pass;
+        pass.m_info.m_renderType = RenderType::Forward;
+        const auto colorId = Material::MakePropertyID("color");
+        const auto makeShader = [&](std::string name, bool custom, bool padded)
+        {
+            InstanceLayout layout;
+            if (custom)
+            {
+                // 差し替え先では color の位置が変わる
+                const uint32_t offset = padded ? 68 : 64;
+                layout.m_stride = offset + sizeof(Vector4);
+                if (padded)
+                    layout.m_fields.push_back({ Material::MakePropertyID("weight"), "weight", 2.0f, 64, 4 });
+                layout.m_fields.push_back({ colorId, "color", Vector4::One(), offset, sizeof(Vector4) });
+                layout.m_defaultTemplate.resize(layout.m_stride);
+                for (const auto& field : layout.m_fields)
+                    WriteInstanceField(layout.m_defaultTemplate.data() + field.m_offset, field.m_defaultValue);
+            }
+            return MaterialShader::Create(std::move(name), {}, 0, { pass }, std::move(layout), true);
+        };
+
+        auto plain = makeShader("Plain", false, false);
+        auto custom = makeShader("Custom", true, false);
+        auto swapped = makeShader("ChangedLayout", true, true);
+        ASSERT_TRUE(plain && custom && swapped);
+        DXMaterial material{ custom.get() };
+        DXMaterial plainMaterial{ plain.get() };
+        DXMesh mesh;
+        mesh.m_subMeshes.resize(2);
+        RenderWorld world;
+        InstancePropertyBlock properties;
+        ASSERT_TRUE(properties.SetColor("color", { 0.25f, 0.5f, 0.75f, 1 }));
+        const auto staticMatrix = Matrix4x4_SIMD::Translation(0.5f, 0, 0);
+        const auto dynamicMatrix = Matrix4x4_SIMD::Translation(0, 0.5f, 0);
+
+        world.UpsertStatic({ 1, 1 }, &mesh, { &material, &plainMaterial }, staticMatrix, properties.GetOverrides());
+        world.UpsertStatic({ 2, 1 }, &mesh, { &material, &plainMaterial }, Matrix4x4_SIMD::Identity());
+        world.BeginDynamicFrame(2, 4);
+        const std::array<const DXMaterial*, 2> slots{ &plainMaterial, &material };
+        world.PushDynamic(&mesh, slots, dynamicMatrix, properties.GetOverrides());
+
+        std::vector<Matrix4x4_SIMD> matrices;
+        std::vector<RenderItem> items;
+        std::vector<DrawCommand> commands;
+        const auto collect = [&]
+        {
+            world.CollectVisible(FrustumPlanes::FromViewProjection(Matrix4x4_SIMD::Identity()), RenderType::Forward,
+                matrices, items, commands);
+        };
+        const auto readFloat = [](const RenderItem& item, std::size_t offset)
+        {
+            float value = 0.0f;
+            std::memcpy(&value, item.m_packedInstance + offset, sizeof(value));
+            return value;
+        };
+
+        collect();
+        ASSERT_EQ(items.size(), 6u);
+        ASSERT_NE(items[0].m_packedInstance, nullptr);
+        EXPECT_EQ(readFloat(items[0], 48), 0.5f);
+        EXPECT_EQ(readFloat(items[0], 64), 0.25f);
+        for (std::size_t index = 1; index < 5; ++index)
+            EXPECT_EQ(items[index].m_packedInstance, nullptr);
+        ASSERT_NE(items[5].m_packedInstance, nullptr);
+        EXPECT_EQ(readFloat(items[5], 52), 0.5f);
+        EXPECT_EQ(readFloat(items[5], 64), 0.25f);
+
+        // 同じ Material ポインタのまま Shader を交換すると Static 側が再パックされる
+        world.ClearDynamic();
+        material.m_shader = swapped.get();
+        collect();
+        ASSERT_EQ(items.size(), 4u);
+        ASSERT_NE(items[0].m_packedInstance, nullptr);
+        EXPECT_EQ(readFloat(items[0], 64), 2.0f);
+        EXPECT_EQ(readFloat(items[0], 68), 0.25f);
+        EXPECT_EQ(items[2].m_packedInstance, nullptr);
     }
 
     TEST(RenderCommandOrderTests, KeepsClearUpsertRemoveBetweenMaterialAndPresentation)

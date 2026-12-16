@@ -80,7 +80,7 @@ namespace Hestia
         std::vector<const DXMaterial*> m_resolvedMaterials;
         std::vector<DrawCommand> m_commands;
         std::vector<FrameView> m_views;
-        std::vector<InstanceConstants> m_renderObjects;
+        std::vector<Matrix4x4_SIMD> m_worldMatrices;
         std::vector<RenderItem> m_renderItems;
 
     public:

@@ -262,7 +262,7 @@ namespace
         const std::array<const Hestia::Material*, 1> materials{ material };
         const auto submit = [&]
         {
-            return Hestia::GraphicsSystem::SubmitDynamic(planeTransform, { 1, 1, 1, 1 }, meshHandle, materials);
+            return Hestia::GraphicsSystem::SubmitDynamic(planeTransform, meshHandle, materials);
         };
 
         // UI は独立した投影で、同じフレームに 3D と混在できる
@@ -281,7 +281,7 @@ namespace
         ASSERT_TRUE(submit());
         m_graphics.Render();
 
-        EXPECT_FALSE(Hestia::GraphicsSystem::SubmitDynamic(planeTransform, {}, {}, materials));
+        EXPECT_FALSE(Hestia::GraphicsSystem::SubmitDynamic(planeTransform, {}, materials));
         EXPECT_FALSE(Hestia::GraphicsSystem::SubmitUI({}));
     }
 
@@ -380,6 +380,43 @@ MaterialShader "Test/ForwardSubMesh"
         backend->UpsertStatic({ .m_entity = { 5, 1 }, .m_worldMatrix = Matrix4x4_SIMD::Translation(1.25f, 0, 0),
             .m_mesh = mesh.m_handle, .m_materials = { registeredMaterial, registeredMaterial } });
 
+        // 同じバッチにカスタム値の既定・上書きを並べ、64バイトの描画とも同じビューで記録する
+        Hestia::ParsedMaterialShader customParsed;
+        ASSERT_TRUE(Hestia::ParseMaterialShader(R"(
+MaterialShader "Test/CustomBatch"
+{
+    RenderType = Forward;
+    Cull = None;
+    ZTest = Off;
+    [InstancedStruct] struct Instance { float depth = 0.5; };
+    Pass "Forward"
+    {
+        HLSL_BEGIN
+        #pragma vertex Vertex
+        #pragma pixel Pixel
+        float4 Vertex(float3 position : POSITION) : SV_Position
+        {
+            return float4(position.xy, Instances[__hestia_instanceID].depth, 1);
+        }
+        float4 Pixel() : SV_Target0 { return float4(1, 1, 1, 1); }
+        HLSL_END
+    }
+})", customParsed, error)) << error;
+        Hestia::DXMaterialShaderCompiler::Result customCompiled;
+        ASSERT_TRUE(Hestia::DXMaterialShaderCompiler::Compile(std::filesystem::absolute("CustomBatch.matsh"),
+            customParsed, customCompiled, error)) << error;
+        const auto customShader = Hestia::MaterialShader::Create(std::move(customParsed.m_name),
+            std::move(customCompiled.m_properties), customCompiled.m_constantBufferSize, std::move(customCompiled.m_passes),
+            std::move(customCompiled.m_instanceLayout), customCompiled.m_usesInstances);
+        ASSERT_NE(customShader, nullptr);
+        Hestia::Material customMaterial;
+        customMaterial.SetShader(customShader.get());
+        draws.m_dynamicMaterials.insert(draws.m_dynamicMaterials.end(), { nullptr, &customMaterial });
+        draws.m_dynamicOverrides.push_back({ Hestia::Material::MakePropertyID("depth"), 2.0f });
+        draws.m_dynamicSubmissions.push_back({ .m_mesh = mesh.m_handle, .m_materialOffset = 2, .m_materialCount = 2 });
+        draws.m_dynamicSubmissions.push_back({
+            .m_mesh = mesh.m_handle, .m_materialOffset = 2, .m_materialCount = 2, .m_overrideCount = 1 });
+
         // GPU の統計を読み戻し、PSO の作成だけでなく実際の描画を確認
         auto* device = backend->GetDevice();
         const D3D12_QUERY_HEAP_DESC queryDesc{ D3D12_QUERY_HEAP_TYPE_PIPELINE_STATISTICS, 1, 0 };
@@ -410,7 +447,7 @@ MaterialShader "Test/ForwardSubMesh"
         void* data = nullptr;
         ASSERT_TRUE(SUCCEEDED(readback->Map(0, &readRange, &data)));
         const auto& statistics = *static_cast<const D3D12_QUERY_DATA_PIPELINE_STATISTICS*>(data);
-        EXPECT_EQ(statistics.IAPrimitives, 4u); // 可視な Dynamic と Static がそれぞれ 2 三角形
+        EXPECT_EQ(statistics.IAPrimitives, 8u); // 可視な通常2件とカスタム2件がそれぞれ2三角形
         EXPECT_GT(statistics.PSInvocations, 0u);
         const D3D12_RANGE writtenRange{ 0, 0 };
         readback->Unmap(0, &writtenRange);

@@ -65,7 +65,7 @@ namespace Hestia
         const CameraConstants& m_camera;
         CameraClearMode m_cameraClearMode;
         const DXMaterial* m_skyMaterial = nullptr;
-        std::span<const InstanceConstants> m_renderObjects;
+        std::span<const Matrix4x4_SIMD> m_worldMatrices;
         std::span<const RenderItem> m_renderItems;
         std::array<D3D12_GPU_VIRTUAL_ADDRESS, 4> m_shadowLightAddresses;
     };

@@ -17,7 +17,7 @@
 #include "ECS/ECSProcessExecution.h"
 #include <cstddef>
 #include <vector>
-#include "Utility/Include/Math/Vector4.h"
+#include "Graphics/InstancePropertyBlock.h"
 #include "Serialize/SerializeFields.h"
 
 namespace Hestia
@@ -44,12 +44,17 @@ namespace Hestia
         RendererSettings m_settings;
         const Mesh* m_mesh = nullptr;
         std::vector<const Material*> m_materials; // SubMeshのMaterialSlotに対応
-        Vector4 m_instanceColor{ 1.0f, 1.0f, 1.0f, 1.0f };
+        InstancePropertyBlock m_instanceProperties;
 
         SERIALIZE_FIELDS(
             ("mesh", &MeshRenderer::GetMeshReference, &MeshRenderer::SetMeshReference)
             ("materials", &MeshRenderer::GetMaterialReferences, &MeshRenderer::SetMaterialReferences)
         )
+
+        /// @brief 個体別の上書き値を設定・解除する。生存中の MeshRenderer が対象
+        static bool SetInstanceProperty(EntityHandle entity, MaterialPropertyID id, const MaterialPropertyValue& value);
+        static bool RemoveInstanceProperty(EntityHandle entity, MaterialPropertyID id);
+        static bool ClearInstanceProperties(EntityHandle entity);
 
         /// @brief 現在の Mesh を保存・編集用の GUID で取得する
         static AssetGuid GetMeshReference(EntityHandle entity);

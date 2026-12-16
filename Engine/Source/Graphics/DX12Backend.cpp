@@ -96,7 +96,7 @@ void DX12Backend::Finalize()
     m_commands.clear();
     m_views.clear();
     m_renderItems.clear();
-    m_renderObjects.clear();
+    m_worldMatrices.clear();
     m_resources.Finalize();
     m_frames.Finalize();
     m_presentation.Finalize();
@@ -358,7 +358,7 @@ void DX12Backend::UpsertStatic(const StaticRenderableData& data)
 
     std::vector<const DXMaterial*> materials;
     ResolveMaterials(*mesh, data.m_materials, materials);
-    m_world.UpsertStatic(data.m_entity, mesh, std::move(materials), data.m_worldMatrix, data.m_instanceColor);
+    m_world.UpsertStatic(data.m_entity, mesh, std::move(materials), data.m_worldMatrix, data.m_overrides);
 }
 
 void DX12Backend::ResolveSubmissions(const RenderFramePacket& packet)
@@ -373,7 +373,8 @@ void DX12Backend::ResolveSubmissions(const RenderFramePacket& packet)
 
         const auto slots = std::span(packet.m_dynamicMaterials).subspan(data.m_materialOffset, data.m_materialCount);
         ResolveMaterials(*mesh, slots, m_resolvedMaterials);
-        m_world.PushDynamic(mesh, m_resolvedMaterials, data.m_worldMatrix, data.m_instanceColor);
+        const auto overrides = std::span(packet.m_dynamicOverrides).subspan(data.m_overrideOffset, data.m_overrideCount);
+        m_world.PushDynamic(mesh, m_resolvedMaterials, data.m_worldMatrix, overrides);
     }
 }
 
@@ -407,8 +408,8 @@ void DX12Backend::RecordView(const FrameView& view)
     const auto collect = [&](const Matrix4x4_SIMD& viewProjection, RenderType type)
     {
         m_world.CollectVisible(FrustumPlanes::FromViewProjection(viewProjection), type,
-            m_renderObjects, m_renderItems, m_commands);
-        context.m_renderObjects = m_renderObjects;
+            m_worldMatrices, m_renderItems, m_commands);
+        context.m_worldMatrices = m_worldMatrices;
         context.m_renderItems = m_renderItems;
     };
 
@@ -428,7 +429,7 @@ void DX12Backend::RecordView(const FrameView& view)
     Matrix4x4_SIMD viewProjection;
     Matrix4x4_SIMD::Multiply(view.m_camera.m_view, view.m_camera.m_projection, viewProjection);
     collect(viewProjection, RenderType::Forward);
-    m_forwardPass.Build(m_commands, m_renderItems, m_renderObjects);
+    m_forwardPass.Build(m_commands, m_renderItems);
     m_forwardPass.Sort(m_commands, m_renderItems);
     m_presentation.BeginDraw(m_frames.GetCommandList(), m_descriptors, *view.m_colorTarget);
     m_frames.BindLight(view.m_lightAddress);
@@ -441,7 +442,7 @@ bool DX12Backend::EndFrameInternal(std::size_t slotIndex, RenderTimings* timings
 {
     m_commands.clear();
     m_renderItems.clear();
-    m_renderObjects.clear();
+    m_worldMatrices.clear();
 
     std::vector<DXRenderTarget*> drawnTargets;
     drawnTargets.reserve(m_views.size());

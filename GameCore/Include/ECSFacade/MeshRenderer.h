@@ -1,4 +1,4 @@
-/*=============================================================================
+﻿/*=============================================================================
 
  File   : MeshRenderer.h
  Desc   : EntityHandle にひも付く Game 向け MeshRenderer Facade を定義する。
@@ -15,6 +15,7 @@
 
 #include "Engine/Include/API/ECSProcess/MeshRendererAPI.h"
 #include "GameCore/Include/API/GameAssets.h"
+#include "Utility/Include/StringUtils.h"
 
 namespace HestiaGame
 {
@@ -69,16 +70,30 @@ namespace HestiaGame
             return m_api && m_api->SetMaterial(m_entity, index, Detail::AssetAccess::Handle(material));
         }
 
-        /// @brief インスタンス色を返す。無効な参照は既定色の白。
-        Vector4 GetInstanceColor() const noexcept
+        /// @brief Shader 非依存の個体別数値を設定する
+        bool SetInstanceProperty(Hestia::MaterialPropertyID id, const Hestia::MaterialPropertyValue& value)
         {
-            return m_api != nullptr ? m_api->GetInstanceColor(m_entity) : Vector4{ 1.0f, 1.0f, 1.0f, 1.0f };
+            return m_api && m_api->SetInstanceProperty(m_entity, id, value);
         }
 
-        /// @brief インスタンス色を更新する。成功時は true。
-        bool SetInstanceColor(const Vector4& color) noexcept
+        /// @brief フィールド名から個体別数値を設定する
+        bool SetInstanceProperty(std::string_view name, const Hestia::MaterialPropertyValue& value)
         {
-            return m_api != nullptr && m_api->SetInstanceColor(m_entity, color);
+            return SetInstanceProperty(Hestia::StringToHash(name), value);
+        }
+
+        /// @brief 指定したフィールドの上書きを解除する
+        bool RemoveInstanceProperty(Hestia::MaterialPropertyID id)
+        {
+            return m_api && m_api->RemoveInstanceProperty(m_entity, id);
+        }
+
+        bool RemoveInstanceProperty(std::string_view name) { return RemoveInstanceProperty(Hestia::StringToHash(name)); }
+
+        /// @brief この MeshRenderer の上書きをすべて解除する
+        bool ClearInstanceProperties()
+        {
+            return m_api && m_api->ClearInstanceProperties(m_entity);
         }
 
     private:

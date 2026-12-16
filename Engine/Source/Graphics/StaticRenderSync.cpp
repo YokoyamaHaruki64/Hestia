@@ -54,8 +54,9 @@ namespace Hestia
             }
 
             // Chunk の借用を持ち越さず、参照先が固定の Asset と確定値だけを渡す
-            GraphicsSystem::EnqueueUpsertStatic({ entity, cache->m_worldMatrix, renderer->m_instanceColor,
-                renderer->m_mesh->m_handle, renderer->m_materials });
+            const auto overrides = renderer->m_instanceProperties.GetOverrides();
+            GraphicsSystem::EnqueueUpsertStatic({ entity, cache->m_worldMatrix,
+                renderer->m_mesh->m_handle, renderer->m_materials, { overrides.begin(), overrides.end() } });
         }
         s_dirty.clear();
     }

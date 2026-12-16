@@ -43,8 +43,8 @@ namespace Hestia
 
         /// @brief Dynamic の行列と Material Slot 列をフレームへコピーする
         /// @return 未初期化・無効な Mesh・提出上限超過の場合は false
-        static bool SubmitDynamic(const Matrix4x4_SIMD& worldMatrix, const Vector4& instanceColor,
-            AssetHandle<Mesh> mesh, std::span<const Material* const> materials);
+        static bool SubmitDynamic(const Matrix4x4_SIMD& worldMatrix, AssetHandle<Mesh> mesh,
+            std::span<const Material* const> materials, std::span<const InstancePropertyOverride> overrides = {});
 
         /// @brief UI を 3D と独立した提出列にコピーする
         /// @return 未初期化・無効な Mesh・提出上限超過の場合は false

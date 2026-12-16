@@ -197,7 +197,7 @@ namespace Hestia
 
             // 影の各バッチも同じストライドで転送する
             if (!frames.BindInstances(context.m_device, item.m_shader->GetInstanceLayout(),
-                commands.subspan(batch.m_first, batch.m_count), context.m_renderItems, context.m_renderObjects))
+                commands.subspan(batch.m_first, batch.m_count), context.m_renderItems, context.m_worldMatrices))
                 continue;
             commandList->SetPipelineState(pipeline);
             const auto& subMesh = item.m_mesh->m_subMeshes[item.m_subMeshIndex];

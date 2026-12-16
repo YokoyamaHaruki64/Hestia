@@ -28,6 +28,7 @@
 #include "API/EntityHandle.h"
 #include "Asset/AssetData.h"
 #include "Graphics/Camera.h"
+#include "Graphics/InstancePropertyBlock.h"
 #include "Utility/Include/Math/Matrix4x4_SIMD.h"
 #include "Utility/Include/Math/Vector3.h"
 #include "Utility/Include/Math/Vector4.h"
@@ -41,7 +42,6 @@ namespace Hestia
     class RenderTarget;
 
     inline constexpr uint32_t MATERIAL_CONSTANT_BUFFER_REGISTER = 3;
-    inline constexpr uint32_t OBJECT_CONSTANT_BUFFER_REGISTER = 4;
 
     struct DXTexture
     {
@@ -131,17 +131,7 @@ namespace Hestia
         offsetof(LightConstants, m_cascadeCount) == 336 && offsetof(LightConstants, m_cascadeIndex) == 340 &&
         offsetof(LightConstants, m_shadowMapIndex) == 344);
 
-    struct PerObjectConstants
-    {
-        Matrix4x4_SIMD worldMatrix;
-    };
-
-    struct InstanceConstants
-    {
-        Matrix4x4_SIMD m_worldMatrix;
-        Vector4 m_color;
-    };
-    static_assert(sizeof(InstanceConstants) == 80 && offsetof(InstanceConstants, m_color) == 64);
+    static_assert(sizeof(Matrix4x4_SIMD) == 64);
 
     struct DXVertexBuffer
     {
@@ -164,10 +154,11 @@ namespace Hestia
     struct DynamicRenderSubmission
     {
         Matrix4x4_SIMD m_worldMatrix = Matrix4x4_SIMD::Identity();
-        Vector4 m_instanceColor{ 1.0f, 1.0f, 1.0f, 1.0f };
         AssetHandle<Mesh> m_mesh;
         uint32_t m_materialOffset = 0;
         uint32_t m_materialCount = 0;
+        uint32_t m_overrideOffset = 0;
+        uint32_t m_overrideCount = 0;
     };
 
     /// @brief ECS の構造変更に依存しない Static の更新値。Material は AssetSystem から借用
@@ -175,9 +166,9 @@ namespace Hestia
     {
         EntityHandle m_entity;
         Matrix4x4_SIMD m_worldMatrix = Matrix4x4_SIMD::Identity();
-        Vector4 m_instanceColor{ 1.0f, 1.0f, 1.0f, 1.0f };
         AssetHandle<Mesh> m_mesh;
         std::vector<const Material*> m_materials;
+        std::vector<InstancePropertyOverride> m_overrides;
     };
 
     /// @brief Canvas の投影と画像を含む矩形 UI の提出値
@@ -201,6 +192,7 @@ namespace Hestia
         const MaterialShader* m_shader;
         std::size_t m_subMeshIndex;
         std::size_t m_objectIndex;
+        const std::byte* m_packedInstance = nullptr;
     };
 
     /// @brief メインスレッドからレンダースレッドへ受け渡す 1 フレーム分の値データ
@@ -213,6 +205,7 @@ namespace Hestia
         const Material* m_skyMaterial = nullptr;
         std::vector<DynamicRenderSubmission> m_dynamicSubmissions;
         std::vector<const Material*> m_dynamicMaterials;
+        std::vector<InstancePropertyOverride> m_dynamicOverrides;
         std::vector<UIDrawItem> m_uiItems;
 
         void Clear()
@@ -224,6 +217,7 @@ namespace Hestia
             m_skyMaterial = nullptr;
             m_dynamicSubmissions.clear();
             m_dynamicMaterials.clear();
+            m_dynamicOverrides.clear();
             m_uiItems.clear();
         }
     };

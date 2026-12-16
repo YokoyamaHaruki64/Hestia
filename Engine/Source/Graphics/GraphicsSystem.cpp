@@ -216,8 +216,8 @@ namespace Hestia
         return true;
     }
 
-    bool GraphicsSystem::SubmitDynamic(const Matrix4x4_SIMD& worldMatrix, const Vector4& instanceColor,
-        AssetHandle<Mesh> mesh, std::span<const Material* const> materials)
+    bool GraphicsSystem::SubmitDynamic(const Matrix4x4_SIMD& worldMatrix, AssetHandle<Mesh> mesh,
+        std::span<const Material* const> materials, std::span<const InstancePropertyOverride> overrides)
     {
         if (!s_instance || !s_instance->m_DX12Backend || !mesh.IsValid())
             return false;
@@ -225,12 +225,16 @@ namespace Hestia
         // 共有列が再確保されても参照できるよう、先頭位置と個数を記録する
         auto& packet = s_instance->m_slots[s_instance->m_writeIndex].m_packet;
         if (packet.m_dynamicSubmissions.size() + packet.m_uiItems.size() >= DX12Backend::MAX_DRAW_COUNT ||
-            materials.size() > UINT32_MAX - packet.m_dynamicMaterials.size())
+            materials.size() > UINT32_MAX - packet.m_dynamicMaterials.size() ||
+            overrides.size() > UINT32_MAX - packet.m_dynamicOverrides.size())
             return false;
 
-        packet.m_dynamicSubmissions.push_back({ worldMatrix, instanceColor, mesh,
-            static_cast<uint32_t>(packet.m_dynamicMaterials.size()), static_cast<uint32_t>(materials.size()) });
+        packet.m_dynamicSubmissions.push_back({ worldMatrix, mesh,
+            static_cast<uint32_t>(packet.m_dynamicMaterials.size()), static_cast<uint32_t>(materials.size()),
+            static_cast<uint32_t>(packet.m_dynamicOverrides.size()), static_cast<uint32_t>(overrides.size()) });
         packet.m_dynamicMaterials.insert(packet.m_dynamicMaterials.end(), materials.begin(), materials.end());
+        if (!overrides.empty())
+            packet.m_dynamicOverrides.insert(packet.m_dynamicOverrides.end(), overrides.begin(), overrides.end());
         return true;
     }
 

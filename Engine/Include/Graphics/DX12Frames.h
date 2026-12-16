@@ -62,7 +62,7 @@ namespace Hestia
 
         /// @brief バッチのインスタンスを Shader のストライドで連続転送する
         bool BindInstances(ID3D12Device* device, const InstanceLayout& layout, std::span<const DrawCommand> commands,
-            std::span<const RenderItem> items, std::span<const InstanceConstants> objects);
+            std::span<const RenderItem> items, std::span<const Matrix4x4_SIMD> worldMatrices);
 
         /// @brief Shader の要求 Stream を接続して解決済み SubMesh を描画する
         void DrawMesh(const DX12Resources& resources, const DXMesh& mesh, const SubMesh& range,

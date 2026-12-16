@@ -20,7 +20,6 @@
 #include "Graphics/DX12Resources.h"
 #include "Graphics/OverlayHook.h"
 #include "Graphics/IRenderPass.h"
-#include "Asset/Material.h"
 #include "Asset/MaterialShader.h"
 #include "Log/Logger.h"
 #include "D3DX12/d3dx12.h"
@@ -164,21 +163,35 @@ void DX12Frames::BindLight(D3D12_GPU_VIRTUAL_ADDRESS address)
 }
 
 bool DX12Frames::BindInstances(ID3D12Device* device, const InstanceLayout& layout,
-    std::span<const DrawCommand> commands, std::span<const RenderItem> items, std::span<const InstanceConstants> objects)
+    std::span<const DrawCommand> commands, std::span<const RenderItem> items, std::span<const Matrix4x4_SIMD> worldMatrices)
 {
-    // CPU 側の旧色フィールドは、次の段階で一般のプロパティブロックへ移す
-    const auto color = std::ranges::find(layout.m_fields, Material::MakePropertyID("color"), &InstanceFieldDesc::m_id);
-    m_instanceBytes.resize(layout.m_stride * commands.size());
+    // バッチ単位でレイアウトを選び、描画ループ内では連続コピーだけを行う
+    const auto stride = layout.m_stride;
+    m_instanceBytes.resize(stride * commands.size());
     auto* destination = m_instanceBytes.data();
-    for (const auto& command : commands)
+    if (layout.m_fields.empty())
     {
-        const auto& object = objects[items[command.m_renderItemIndex].m_objectIndex];
-        if (!layout.m_fields.empty())
-            std::memcpy(destination, layout.m_defaultTemplate.data(), layout.m_stride);
-        std::memcpy(destination, &object.m_worldMatrix, sizeof(object.m_worldMatrix));
-        if (color != layout.m_fields.end() && std::holds_alternative<Vector4>(color->m_defaultValue))
-            std::memcpy(destination + color->m_offset, &object.m_color, sizeof(object.m_color));
-        destination += layout.m_stride;
+        for (const auto& command : commands)
+        {
+            const auto index = items[command.m_renderItemIndex].m_objectIndex;
+            std::memcpy(destination, &worldMatrices[index], sizeof(Matrix4x4_SIMD));
+            destination += stride;
+        }
+    }
+    else
+    {
+        for (const auto& command : commands)
+        {
+            const auto& item = items[command.m_renderItemIndex];
+            if (item.m_packedInstance)
+                std::memcpy(destination, item.m_packedInstance, stride);
+            else
+            {
+                std::memcpy(destination, layout.m_defaultTemplate.data(), stride);
+                std::memcpy(destination, &worldMatrices[item.m_objectIndex], sizeof(Matrix4x4_SIMD));
+            }
+            destination += stride;
+        }
     }
 
     const auto address = UploadDrawData(device, m_instanceBytes);

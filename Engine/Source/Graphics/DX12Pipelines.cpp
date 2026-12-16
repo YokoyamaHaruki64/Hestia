@@ -30,11 +30,10 @@ bool DX12Pipelines::Initialize(ID3D12Device* device)
     rootParams[static_cast<UINT>(DX12RootParameterIndex::LightCBV)].InitAsConstantBufferView(2);
     rootParams[static_cast<UINT>(DX12RootParameterIndex::PerMaterialCBV)].InitAsConstantBufferView(
         MATERIAL_CONSTANT_BUFFER_REGISTER);
-    rootParams[static_cast<UINT>(DX12RootParameterIndex::PerObjectCBV)].InitAsConstantBufferView(
-        OBJECT_CONSTANT_BUFFER_REGISTER);
 
     // UI の画像インデックスは b5、インスタンスの StructuredBuffer は t0 に渡す
     rootParams[static_cast<UINT>(DX12RootParameterIndex::DrawConstants)].InitAsConstants(4, 5);
+    static_assert(rootParamCount == 6);
     rootParams[static_cast<UINT>(DX12RootParameterIndex::InstancesSRV)].InitAsShaderResourceView(0);
 
     // Static Samplerの設定

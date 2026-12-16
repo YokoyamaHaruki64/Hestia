@@ -73,7 +73,7 @@ namespace Hestia
         /// @pre entity は有効、mesh は非 null、Material は SubMesh 順
         void UpsertStatic(EntityHandle entity, const DXMesh* mesh,
             std::vector<const DXMaterial*> subMeshMaterials,
-            const Matrix4x4_SIMD& worldMatrix, const Vector4& instanceColor);
+            const Matrix4x4_SIMD& worldMatrix, std::span<const InstancePropertyOverride> overrides = {});
         /// @brief 登録済みの同一世代だけを削除する
         void RemoveStatic(EntityHandle entity);
         /// @brief Scene の永続データを破棄する
@@ -84,13 +84,13 @@ namespace Hestia
         /// @brief 今フレームの行列と SubMesh 順の Material 参照をコピーする
         /// @pre mesh は非 null
         void PushDynamic(const DXMesh* mesh, std::span<const DXMaterial* const> subMeshMaterials,
-            const Matrix4x4_SIMD& worldMatrix, const Vector4& instanceColor);
+            const Matrix4x4_SIMD& worldMatrix, std::span<const InstancePropertyOverride> overrides = {});
         /// @brief Dynamic のみを破棄する
         void ClearDynamic();
 
         /// @brief 指定視錐台と Pass に対応する密な描画列で出力を置き換える
         void CollectVisible(const FrustumPlanes& frustum, RenderType targetRenderType,
-            std::vector<InstanceConstants>& outObjects, std::vector<RenderItem>& outItems,
+            std::vector<Matrix4x4_SIMD>& outWorldMatrices, std::vector<RenderItem>& outItems,
             std::vector<DrawCommand>& outCommands) const;
 
         std::size_t StaticCount() const { return m_staticBounds.Size(); }
@@ -99,6 +99,12 @@ namespace Hestia
         void Clear();
 
     private:
+        struct StaticSubMeshCache
+        {
+            const MaterialShader* m_shader = nullptr;
+            std::vector<std::byte> m_bytes;
+        };
+
         struct DynamicEntry
         {
             const DXMesh* m_mesh;
@@ -111,12 +117,16 @@ namespace Hestia
         std::vector<EntityHandle> m_staticEntities;
         std::vector<const DXMesh*> m_staticMeshes;
         std::vector<std::vector<const DXMaterial*>> m_staticMaterials;
-        std::vector<InstanceConstants> m_staticTransforms;
+        std::vector<Matrix4x4_SIMD> m_staticWorldMatrices;
+        std::vector<std::vector<InstancePropertyOverride>> m_staticOverrides;
+        mutable std::vector<std::vector<StaticSubMeshCache>> m_staticSubMeshCaches;
 
         BoundsSoA m_dynamicBounds;
         std::vector<DynamicEntry> m_dynamicEntries;
         std::vector<const DXMaterial*> m_dynamicMaterials;
-        std::vector<InstanceConstants> m_dynamicTransforms;
+        std::vector<Matrix4x4_SIMD> m_dynamicWorldMatrices;
+        std::vector<uint32_t> m_dynamicPackedOffsets;
+        std::vector<std::byte> m_dynamicPackedBytes;
 
         // 同じスレッドから順次処理する全ビューとカスケードで再利用する
         mutable std::vector<uint32_t> m_visibleIndices;

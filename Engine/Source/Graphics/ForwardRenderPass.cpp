@@ -32,8 +32,7 @@ namespace
     static_assert(static_cast<unsigned int>(RenderQueue::Max) < (1u << 13));
 }
 
-void ForwardRenderPass::Build(std::span<DrawCommand> commands, std::span<const RenderItem> items,
-    std::span<const InstanceConstants>)
+void ForwardRenderPass::Build(std::span<DrawCommand> commands, std::span<const RenderItem> items)
 {
     for (std::size_t index = 0; index < commands.size(); ++index)
     {
@@ -129,7 +128,7 @@ void ForwardRenderPass::RecordBatches(std::span<const DrawCommand> commands, std
 
         // 全バッチを Shader 共通の Instances に接続する
         if (!frames.BindInstances(context.m_device, item.m_shader->GetInstanceLayout(),
-            commands.subspan(batch.m_first, batch.m_count), context.m_renderItems, context.m_renderObjects))
+            commands.subspan(batch.m_first, batch.m_count), context.m_renderItems, context.m_worldMatrices))
             continue;
         frames.GetCommandList()->SetPipelineState(pipeline);
 

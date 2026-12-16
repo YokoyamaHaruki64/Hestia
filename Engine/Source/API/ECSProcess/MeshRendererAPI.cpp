@@ -180,22 +180,9 @@ namespace Hestia
                     StaticRenderSync::MarkDirty(entity);
                 return true;
             },
-            .GetInstanceColor = [](EntityHandle entity) noexcept
-            {
-                const auto* renderer = ResolveMeshRenderer(entity);
-                return renderer != nullptr ? renderer->m_instanceColor : Vector4{ 1.0f, 1.0f, 1.0f, 1.0f };
-            },
-            .SetInstanceColor = [](EntityHandle entity, const Vector4& color) noexcept
-            {
-                auto* renderer = ResolveMeshRenderer(entity);
-                if (renderer == nullptr)
-                    return false;
-
-                renderer->m_instanceColor = color;
-                if (ECSSystem::IsStatic(entity))
-                    StaticRenderSync::MarkDirty(entity);
-                return true;
-            },
+            .SetInstanceProperty = &MeshRenderer::SetInstanceProperty,
+            .RemoveInstanceProperty = &MeshRenderer::RemoveInstanceProperty,
+            .ClearInstanceProperties = &MeshRenderer::ClearInstanceProperties,
         };
     }
 }

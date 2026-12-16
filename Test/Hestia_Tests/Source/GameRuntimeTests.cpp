@@ -1093,12 +1093,21 @@ namespace
         EXPECT_EQ(ECSSystem::GetComponent<Hestia::MeshRenderer>(entity)->m_mesh, Hestia::AssetSystem::Get(meshHandle));
 
         const Vector4 color{ 0.25f, 0.5f, 0.75f, 1.0f };
-        ASSERT_TRUE(renderer.SetInstanceColor(color));
-        const auto storedColor = renderer.GetInstanceColor();
+        ASSERT_TRUE(renderer.SetInstanceProperty("color", color));
+        const auto* engineRenderer = ECSSystem::GetComponent<Hestia::MeshRenderer>(entity);
+        const auto overrides = engineRenderer->m_instanceProperties.GetOverrides();
+        ASSERT_EQ(overrides.size(), 1u);
+        EXPECT_EQ(overrides[0].m_id, Hestia::Material::MakePropertyID("color"));
+        const auto storedColor = std::get<Vector4>(overrides[0].m_value);
         EXPECT_FLOAT_EQ(storedColor.x, color.x);
         EXPECT_FLOAT_EQ(storedColor.y, color.y);
         EXPECT_FLOAT_EQ(storedColor.z, color.z);
         EXPECT_FLOAT_EQ(storedColor.w, color.w);
+        EXPECT_TRUE(renderer.RemoveInstanceProperty("color"));
+        EXPECT_TRUE(engineRenderer->m_instanceProperties.IsEmpty());
+        ASSERT_TRUE(renderer.SetInstanceProperty("dissolve", 0.25f));
+        EXPECT_TRUE(renderer.ClearInstanceProperties());
+        EXPECT_TRUE(engineRenderer->m_instanceProperties.IsEmpty());
 
         // Slot 2 に設定しても他の Slot は空のまま残り、空の Facade で解除できる
         ASSERT_TRUE(renderer.SetMaterial(2, materialFacade));
@@ -1116,6 +1125,7 @@ namespace
         World::DestroyEntity(entity);
         EXPECT_FALSE(renderer.IsValid());
         EXPECT_FALSE(renderer.SetMaterial(0, materialFacade));
+        EXPECT_FALSE(renderer.SetInstanceProperty("color", color));
         EXPECT_FALSE(renderer.GetMesh().IsValid());
         EXPECT_TRUE(World::FindEntitiesWithProcess<HestiaGame::MeshRenderer>().empty());
         EndFrame();
