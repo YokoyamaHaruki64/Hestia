@@ -198,7 +198,7 @@ namespace Hestia
                     {
                         const auto objectIndex = context.m_renderItems[command.m_renderItemIndex].m_objectIndex;
                         const auto& object = context.m_renderObjects[objectIndex];
-                        m_instances.push_back({ object.m_worldMatrix, object.m_instanceColor });
+                        m_instances.push_back(object);
                     }
 
                     const auto address = frames.UploadDrawData(context.m_device, std::as_bytes(std::span(m_instances)));

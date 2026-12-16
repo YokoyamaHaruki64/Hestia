@@ -75,13 +75,6 @@ bool DX12Backend::Initialize(HWND hWnd, int width, int height, Vector2 initialGa
         !m_frames.CreateConstants(m_device.GetDevice()))
         return false;
 
-    // 記録順に Pass を登録し、同じ添字で Command 列を割り当てる
-    m_passes.resize(PassIndex::Count);
-    m_passCommands.resize(m_passes.size());
-    m_passes[PassIndex::ShadowCaster] = std::make_unique<ShadowPass>();
-    m_passes[PassIndex::Forward] = std::make_unique<ForwardRenderPass>();
-    m_passes[PassIndex::UI] = std::make_unique<UIRenderPass>();
-
     m_window = hWnd;
     m_clientSize = { width, height };
     m_IsInitialized = true;
@@ -96,8 +89,9 @@ void DX12Backend::Finalize()
         return;
 
     ClearOverlayHooks();
-    m_passes.clear();
-    m_passCommands.clear();
+    m_uiPass = {};
+    m_shadowCommands.clear();
+    m_forwardCommands.clear();
     m_views.clear();
     m_renderItems.clear();
     m_renderObjects.clear();
@@ -167,14 +161,14 @@ bool DX12Backend::ResizeRenderTarget(const RenderTarget* target, int width, int 
 void DX12Backend::RenderFrame(RenderFramePacket& packet, std::size_t slotIndex, RenderTimings* timings)
 {
     m_skyMaterial = packet.m_skyMaterial;
-    if (!BeginFrameInternal(packet.m_cameras, packet.m_renderQueue, packet.m_light, packet.m_totalTime, timings))
+    if (!BeginFrameInternal(packet.m_cameras, packet, packet.m_light, packet.m_totalTime, timings))
         return;
 
     RecordFrameInternal(timings);
     EndFrameInternal(slotIndex, timings);
 }
 
-bool DX12Backend::BeginDraw(std::vector<RenderData>& renderData,
+bool DX12Backend::BeginDraw(const RenderFramePacket& packet,
     const CameraConstants& gameCamera, CameraClearMode clearMode,
     const std::optional<DirectionalLightData>& directionalLight)
 {
@@ -204,7 +198,7 @@ bool DX12Backend::BeginDraw(std::vector<RenderData>& renderData,
     m_skyMaterial = AssetSystem::GetLoaded<Material>(sceneSettings.m_skyMaterial);
 
     const CameraSubmission submission{ m_gameTarget, gameCamera, clearMode, true };
-    return BeginFrameInternal(std::span(&submission, 1), renderData, directionalLight,
+    return BeginFrameInternal(std::span(&submission, 1), packet, directionalLight,
         TimeSystem::TotalTime(), nullptr);
 }
 
@@ -218,24 +212,18 @@ void DX12Backend::EndDraw()
     EndFrameInternal(0, nullptr);
 }
 
-bool DX12Backend::BeginFrameInternal(std::span<const CameraSubmission> cameras, std::vector<RenderData>& renderData,
+bool DX12Backend::BeginFrameInternal(std::span<const CameraSubmission> cameras, const RenderFramePacket& packet,
     const std::optional<DirectionalLightData>& directionalLight, float totalTime, RenderTimings* timings)
 {
-    if (!m_IsInitialized || renderData.size() > MAX_DRAW_COUNT)
-    {
-        renderData.clear();
+    if (!m_IsInitialized || packet.m_dynamicSubmissions.size() + packet.m_uiItems.size() > MAX_DRAW_COUNT)
         return false;
-    }
 
     m_views.clear();
     m_presentMain = m_clientSize.cx > 0 && m_clientSize.cy > 0;
 
     // 最小化中かつオーバーレイ・描画先ともになければこのフレームは描画しない
     if (!m_presentMain && cameras.empty() && m_overlayHooks.empty())
-    {
-        renderData.clear();
         return false;
-    }
 
     auto* device = m_device.GetDevice();
     for (const auto& submission : cameras)
@@ -261,10 +249,7 @@ bool DX12Backend::BeginFrameInternal(std::span<const CameraSubmission> cameras, 
     const PerFrameConstants frameConstants{
         totalTime, m_resources.ResolveTextureIndex(m_skyTexture, m_resources.BlackTexture()) };
     if (!m_frames.BeginDraw(m_device, m_pipelines, m_descriptors, !m_views.empty(), frameConstants, timings))
-    {
-        renderData.clear();
         return false;
-    }
 
     const auto cpuStart = std::chrono::steady_clock::now();
 
@@ -324,35 +309,34 @@ bool DX12Backend::BeginFrameInternal(std::span<const CameraSubmission> cameras, 
                 [](D3D12_GPU_VIRTUAL_ADDRESS address) { return address == 0; }))
         {
             m_frames.GetCommandList()->Close();
-            renderData.clear();
             return false;
         }
     }
 
     // 提出の解決結果を全ビューで共有する
     if (!m_views.empty())
-        ResolveSubmissions(renderData);
+    {
+        ResolveSubmissions(packet);
+        m_uiPass.Prepare(packet.m_uiItems, m_resources, m_missingMaterial);
+    }
 
     if (timings)
         timings->m_drawCpuMs += std::chrono::duration<float, std::milli>(
             std::chrono::steady_clock::now() - cpuStart).count();
 
-    renderData.clear();
     return true;
 }
 
-void DX12Backend::ResolveSubmissions(std::span<const RenderData> submissions)
+void DX12Backend::ResolveSubmissions(const RenderFramePacket& packet)
 {
-    for (const auto& data : submissions)
+    for (const auto& data : packet.m_dynamicSubmissions)
     {
         // GPU Mesh を一度だけ解決し、この Renderer の添字を各 SubMesh で共有する
-        if (!data.mesh)
-            continue;
-
-        const auto* mesh = m_resources.GetMesh(data.mesh->m_handle);
+        const auto* mesh = m_resources.GetMesh(data.m_mesh);
         if (!mesh)
             continue;
 
+        const auto materials = std::span(packet.m_dynamicMaterials).subspan(data.m_materialOffset, data.m_materialCount);
         const auto objectIndex = m_renderObjects.size();
         const auto firstItem = m_renderItems.size();
 
@@ -360,7 +344,7 @@ void DX12Backend::ResolveSubmissions(std::span<const RenderData> submissions)
         {
             // 提出時の Slot 配列を使い、空の Slot にはフレーム共通の代替 Material を使う
             const auto slot = mesh->m_subMeshes[subMeshIndex].m_materialSlot;
-            const auto* cpuMaterial = slot < data.materials.size() ? data.materials[slot] : nullptr;
+            const auto* cpuMaterial = slot < materials.size() ? materials[slot] : nullptr;
             const auto* material = m_resources.GetMaterial(cpuMaterial ? cpuMaterial : m_missingMaterial);
             const auto* shader = material ? material->m_shader : nullptr;
             if (!shader)
@@ -370,20 +354,8 @@ void DX12Backend::ResolveSubmissions(std::span<const RenderData> submissions)
             std::optional<std::size_t> itemIndex;
             for (const auto& pass : shader->GetPasses())
             {
-                // UI 提出は Renderer の種類を使い、それ以外は Shader の RenderType を使う
-                std::optional<PassIndex> destination;
-                if (data.rendererKind == RendererKind::UI)
-                    destination = PassIndex::UI;
-                else
-                {
-                    switch (pass.m_info.m_renderType)
-                    {
-                    case RenderType::ShadowCaster: destination = PassIndex::ShadowCaster; break;
-                    case RenderType::Forward: destination = PassIndex::Forward; break;
-                    case RenderType::GBuffer: break;
-                    }
-                }
-                if (!destination)
+                const auto type = pass.m_info.m_renderType;
+                if (type != RenderType::Forward && type != RenderType::ShadowCaster)
                     continue;
 
                 if (!itemIndex)
@@ -391,13 +363,14 @@ void DX12Backend::ResolveSubmissions(std::span<const RenderData> submissions)
                     itemIndex = m_renderItems.size();
                     m_renderItems.push_back({ mesh, material, shader, subMeshIndex, objectIndex });
                 }
-                m_passCommands[*destination].push_back({ *itemIndex, &pass });
+                auto& commands = type == RenderType::Forward ? m_forwardCommands : m_shadowCommands;
+                commands.push_back({ *itemIndex, &pass });
             }
         }
 
         // 描画する SubMesh がある Renderer の定数だけをフレームに残す
         if (m_renderItems.size() != firstItem)
-            m_renderObjects.push_back({ data.worldMatrix, data.instanceColor, data.rendererKind, data.context });
+            m_renderObjects.push_back({ data.m_worldMatrix, data.m_instanceColor });
     }
 }
 
@@ -409,15 +382,9 @@ void DX12Backend::RecordFrameInternal(RenderTimings* timings)
     const auto cpuStart = std::chrono::steady_clock::now();
 
     // ビュー共通の記録順とバッチを確定する
-    for (std::size_t index = 0; index < m_passes.size(); ++index)
-    {
-        const auto& pass = m_passes[index];
-        if (!pass)
-            continue;
-        auto& commands = m_passCommands[index];
-        pass->Build(commands, m_renderItems, m_renderObjects);
-        pass->Sort(commands, m_renderItems);
-    }
+    m_shadowPass.Sort(m_shadowCommands, m_renderItems);
+    m_forwardPass.Build(m_forwardCommands, m_renderItems, m_renderObjects);
+    m_forwardPass.Sort(m_forwardCommands, m_renderItems);
 
     // 確定したビューごとに描画先とカメラを切り替える
     for (const auto& view : m_views)
@@ -438,22 +405,22 @@ void DX12Backend::RecordView(const FrameView& view)
     m_frames.BindLight(view.m_lightAddress);
     const RenderPassRecordContext context{
         m_device.GetDevice(), m_frames, m_resources, m_descriptors, m_pipelines,
-        { view.m_colorTarget, view.m_shadowMap }, view.m_camera, view.m_clearMode, view.m_renderUI,
+        { view.m_colorTarget, view.m_shadowMap }, view.m_camera, view.m_clearMode,
         m_resources.GetMaterial(m_skyMaterial), m_renderObjects, m_renderItems, view.m_shadowLightAddresses };
-    m_passes[PassIndex::ShadowCaster]->Record(m_passCommands[PassIndex::ShadowCaster], context);
+    m_shadowPass.Record(m_shadowCommands, context);
 
     // Color と Depth の描画先を設定してから Forward と UI を記録する
     m_presentation.BeginDraw(m_frames.GetCommandList(), m_descriptors, *view.m_colorTarget);
     m_frames.BindLight(view.m_lightAddress);
-    for (std::size_t index = PassIndex::Forward; index < m_passes.size(); ++index)
-        if (const auto& pass = m_passes[index])
-            pass->Record(m_passCommands[index], context);
+    m_forwardPass.Record(m_forwardCommands, context);
+    if (view.m_renderUI)
+        m_uiPass.Record(context);
 }
 
 bool DX12Backend::EndFrameInternal(std::size_t slotIndex, RenderTimings* timings)
 {
-    for (auto& commands : m_passCommands)
-        commands.clear();
+    m_shadowCommands.clear();
+    m_forwardCommands.clear();
     m_renderItems.clear();
     m_renderObjects.clear();
 

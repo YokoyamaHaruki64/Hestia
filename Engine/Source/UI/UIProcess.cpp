@@ -348,14 +348,15 @@ namespace Hestia
             if (!material || !material->GetShader())
                 continue;
 
-            UIRenderContext context{ canvas->m_projection, image.m_mainImage, image.m_priority };
-            GraphicsSystem::Submit({
-                .worldMatrix = drawWorld,
-                .mesh = quad,
-                .materials = { material },
-                .instanceColor = image.m_color,
-                .rendererKind = RendererKind::UI,
-                .context = &context,
+            // Canvas の投影と描画順を UI 専用の提出列に保持する
+            GraphicsSystem::SubmitUI({
+                .m_worldMatrix = drawWorld,
+                .m_projection = canvas->m_projection,
+                .m_color = image.m_color,
+                .m_mesh = quad->m_handle,
+                .m_material = material,
+                .m_mainImage = image.m_mainImage,
+                .m_priority = image.m_priority,
             });
         }
     }

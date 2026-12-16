@@ -33,7 +33,7 @@ namespace
 }
 
 void ForwardRenderPass::Build(std::span<DrawCommand> commands, std::span<const RenderItem> items,
-    std::span<const RenderObjectData>)
+    std::span<const InstanceConstants>)
 {
     for (std::size_t index = 0; index < commands.size(); ++index)
     {
@@ -137,7 +137,7 @@ void ForwardRenderPass::RecordBatches(std::span<const DrawCommand> commands, std
             {
                 const auto objectIndex = context.m_renderItems[command.m_renderItemIndex].m_objectIndex;
                 const auto& data = context.m_renderObjects[objectIndex];
-                m_instances.push_back({ data.m_worldMatrix, data.m_instanceColor });
+                m_instances.push_back(data);
             }
             const auto address = frames.UploadDrawData(context.m_device, std::as_bytes(std::span(m_instances)));
             if (address == 0)

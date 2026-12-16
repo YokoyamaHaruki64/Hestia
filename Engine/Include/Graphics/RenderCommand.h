@@ -1,4 +1,4 @@
-/*=============================================================================
+﻿/*=============================================================================
 
  File   : RenderCommand.h
  Desc   : メインスレッドからレンダースレッドへ積む描画コマンド群を定義する。
@@ -14,6 +14,7 @@
 #define _RENDER_COMMAND_H_
 
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <utility>
 
@@ -26,11 +27,21 @@ namespace Hestia
 {
     class RenderTarget;
 
+    /// @brief 同じカテゴリ内では投入順を維持する
+    enum class RenderCommandOrder : std::uint8_t
+    {
+        ResourceUpload = 0,
+        MaterialSync = 1,
+        WorldMutation = 2,
+        Presentation = 3,
+    };
+
     /// @brief レンダースレッドがフレーム先頭で消化する非同期コマンドの基底
     class IRenderCommand
     {
     public:
         virtual ~IRenderCommand() = default;
+        virtual RenderCommandOrder GetOrder() const = 0;
         virtual void Execute(DX12Backend& backend) = 0;
     };
 
@@ -42,6 +53,8 @@ namespace Hestia
             : m_handle(handle), m_mesh(mesh)
         {
         }
+
+        RenderCommandOrder GetOrder() const override { return RenderCommandOrder::ResourceUpload; }
 
         void Execute(DX12Backend& backend) override
         {
@@ -74,6 +87,8 @@ namespace Hestia
         {
         }
 
+        RenderCommandOrder GetOrder() const override { return RenderCommandOrder::ResourceUpload; }
+
         void Execute(DX12Backend& backend) override
         {
             if (!backend.UploadTexture(m_handle, m_desc, m_pixels, m_rowPitch, m_slicePitch))
@@ -98,6 +113,8 @@ namespace Hestia
         {
         }
 
+        RenderCommandOrder GetOrder() const override { return RenderCommandOrder::MaterialSync; }
+
         void Execute(DX12Backend& backend) override
         {
             backend.SyncMaterial(m_data);
@@ -115,6 +132,8 @@ namespace Hestia
             : m_target(target), m_width(width), m_height(height)
         {
         }
+
+        RenderCommandOrder GetOrder() const override { return RenderCommandOrder::Presentation; }
 
         void Execute(DX12Backend& backend) override
         {
@@ -136,6 +155,8 @@ namespace Hestia
         {
         }
 
+        RenderCommandOrder GetOrder() const override { return RenderCommandOrder::Presentation; }
+
         void Execute(DX12Backend& backend) override
         {
             backend.ResizeBackBuffer(m_width, m_height);
@@ -155,6 +176,8 @@ namespace Hestia
         {
         }
 
+        RenderCommandOrder GetOrder() const override { return RenderCommandOrder::MaterialSync; }
+
         void Execute(DX12Backend& backend) override
         {
             backend.SetSkyTexture(m_handle);
@@ -172,6 +195,8 @@ namespace Hestia
             : m_target(target)
         {
         }
+
+        RenderCommandOrder GetOrder() const override { return RenderCommandOrder::Presentation; }
 
         void Execute(DX12Backend& backend) override
         {

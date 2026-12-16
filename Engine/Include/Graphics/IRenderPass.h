@@ -64,28 +64,10 @@ namespace Hestia
         PassTargets m_targets;
         const CameraConstants& m_camera;
         CameraClearMode m_cameraClearMode;
-        bool m_renderUI = false;
         const DXMaterial* m_skyMaterial = nullptr;
-        std::span<const RenderObjectData> m_renderObjects;
+        std::span<const InstanceConstants> m_renderObjects;
         std::span<const RenderItem> m_renderItems;
         std::array<D3D12_GPU_VIRTUAL_ADDRESS, 4> m_shadowLightAddresses;
-    };
-
-    /// @brief BackendがBuild、Sort、Recordの順で実行する論理的な描画段階
-    class IRenderPass
-    {
-    public:
-        virtual ~IRenderPass() = default;
-
-        /// @brief パスに渡された描画対象を処理し、比較に使うキーを生成する
-        virtual void Build(std::span<DrawCommand> commands, std::span<const RenderItem> items,
-            std::span<const RenderObjectData> objects) = 0;
-
-        /// @brief Build結果の順序とバッチ範囲を確定する
-        virtual void Sort(std::span<DrawCommand> commands, std::span<const RenderItem> items) = 0;
-
-        /// @brief Context の共有描画データと確定済みバッチから CommandList へ記録する
-        virtual void Record(std::span<const DrawCommand> commands, const RenderPassRecordContext& context) = 0;
     };
 }
 

@@ -19,6 +19,7 @@
 #include "Graphics/RenderCommand.h"
 #include "Scene/SceneSystem.h"
 #include "Time/TimeSystem.h"
+#include <algorithm>
 #include <chrono>
 #include <cstring>
 #include <utility>
@@ -54,7 +55,11 @@ namespace Hestia
         m_gameCamera = CameraConstants::FromPose({}, Quaternion::Identity(), projection);
 
         for (auto& slot : m_slots)
-            slot.m_packet.m_renderQueue.reserve(1024);
+        {
+            slot.m_packet.m_dynamicSubmissions.reserve(1024);
+            slot.m_packet.m_dynamicMaterials.reserve(1024);
+            slot.m_packet.m_uiItems.reserve(128);
+        }
 
         m_writeIndex = 0;
         m_readIndex = DX12_FRAME_COUNT;
@@ -210,24 +215,34 @@ namespace Hestia
         return true;
     }
 
-    bool GraphicsSystem::Submit(RenderData renderData)
+    bool GraphicsSystem::SubmitDynamic(const Matrix4x4_SIMD& worldMatrix, const Vector4& instanceColor,
+        AssetHandle<Mesh> mesh, std::span<const Material* const> materials)
     {
-        if (!s_instance || !s_instance->m_DX12Backend || renderData.mesh == nullptr)
+        if (!s_instance || !s_instance->m_DX12Backend || !mesh.IsValid())
+            return false;
+
+        // 共有列が再確保されても参照できるよう、先頭位置と個数を記録する
+        auto& packet = s_instance->m_slots[s_instance->m_writeIndex].m_packet;
+        if (packet.m_dynamicSubmissions.size() + packet.m_uiItems.size() >= DX12Backend::MAX_DRAW_COUNT ||
+            materials.size() > UINT32_MAX - packet.m_dynamicMaterials.size())
+            return false;
+
+        packet.m_dynamicSubmissions.push_back({ worldMatrix, instanceColor, mesh,
+            static_cast<uint32_t>(packet.m_dynamicMaterials.size()), static_cast<uint32_t>(materials.size()) });
+        packet.m_dynamicMaterials.insert(packet.m_dynamicMaterials.end(), materials.begin(), materials.end());
+        return true;
+    }
+
+    bool GraphicsSystem::SubmitUI(const UIDrawItem& item)
+    {
+        if (!s_instance || !s_instance->m_DX12Backend || !item.m_mesh.IsValid())
             return false;
 
         auto& packet = s_instance->m_slots[s_instance->m_writeIndex].m_packet;
-        if (packet.m_renderQueue.size() >= DX12Backend::MAX_DRAW_COUNT)
+        if (packet.m_dynamicSubmissions.size() + packet.m_uiItems.size() >= DX12Backend::MAX_DRAW_COUNT)
             return false;
 
-        // 型消去された Renderer Context は、提出が消費されるまでコピーして保持する
-        if (renderData.rendererKind == RendererKind::UI)
-        {
-            auto& context = packet.m_rendererContexts.emplace_back(
-                *static_cast<UIRenderContext*>(renderData.context));
-            renderData.context = &context;
-        }
-
-        packet.m_renderQueue.push_back(std::move(renderData));
+        packet.m_uiItems.push_back(item);
         return true;
     }
 
@@ -421,6 +436,8 @@ namespace Hestia
             auto& slot = m_slots[readIndex];
             m_DX12Backend->Update();
 
+            // 資源と Material を先に確定し、同種の更新は発行順に適用する
+            std::ranges::stable_sort(slot.m_commands, {}, &IRenderCommand::GetOrder);
             for (auto& command : slot.m_commands)
             {
                 if (command)

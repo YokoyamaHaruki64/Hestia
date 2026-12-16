@@ -13,12 +13,12 @@
 #include "pch.h"
 #include "Graphics/MeshRenderer.h"
 
+#include "Asset/AssetData.h"
 #include "Graphics/GraphicsSystem.h"
 #include "Transform/TransformData.h"
 
 #if HESTIA_EDITOR
 #include <algorithm>
-#include "Asset/AssetData.h"
 #include "Editor/InspectorBuilder.h"
 #endif
 
@@ -72,13 +72,8 @@ namespace Hestia
                 continue;
 
             // Chunkの移動後も記録できるよう、行列とSlot配列は描画キューへコピー
-            GraphicsSystem::Submit({
-                .worldMatrix = caches[index].m_worldMatrix,
-                .mesh = renderer.m_mesh,
-                .materials = renderer.m_materials,
-                .instanceColor = renderer.m_instanceColor,
-                .rendererKind = RendererKind::Mesh,
-            });
+            GraphicsSystem::SubmitDynamic(caches[index].m_worldMatrix, renderer.m_instanceColor,
+                renderer.m_mesh->m_handle, renderer.m_materials);
         }
     }
 }

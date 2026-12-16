@@ -20,7 +20,9 @@
 #include "Graphics/DX12Resources.h"
 #include "Graphics/DX12Pipelines.h"
 #include "Graphics/DX12Frames.h"
-#include "Graphics/IRenderPass.h"
+#include "Graphics/ForwardRenderPass.h"
+#include "Graphics/ShadowPass.h"
+#include "Graphics/UIRenderPass.h"
 #include "Graphics/Camera.h"
 #include "Graphics/OverlayHook.h"
 #include "Graphics/RenderTarget.h"
@@ -38,14 +40,6 @@ namespace Hestia
     /// @brief GraphicsSystem からの要求を受け、各機能クラスの初期化順と連携を管理する。
     class DX12Backend
     {
-        enum PassIndex : std::size_t
-        {
-            ShadowCaster,
-            Forward,
-            UI,
-            Count
-        };
-
         struct FrameView
         {
             const RenderTarget* m_target = nullptr;
@@ -77,10 +71,13 @@ namespace Hestia
         DX12Frames m_frames;
         std::vector<std::unique_ptr<IOverlayHook>> m_overlayHooks;
         std::vector<IOverlayHook*> m_rawOverlayHooks;
-        std::vector<std::unique_ptr<IRenderPass>> m_passes;
-        std::vector<std::vector<DrawCommand>> m_passCommands; // m_passes と同じ添字で対応
+        ShadowPass m_shadowPass;
+        ForwardRenderPass m_forwardPass;
+        UIRenderPass m_uiPass;
+        std::vector<DrawCommand> m_shadowCommands;
+        std::vector<DrawCommand> m_forwardCommands;
         std::vector<FrameView> m_views;
-        std::vector<RenderObjectData> m_renderObjects;
+        std::vector<InstanceConstants> m_renderObjects;
         std::vector<RenderItem> m_renderItems;
 
     public:
@@ -116,7 +113,8 @@ namespace Hestia
         void RenderFrame(RenderFramePacket& packet, std::size_t slotIndex, RenderTimings* timings);
 
         /// @brief 描画先の表示状態とカメラ定数を確定してフレームの記録を開始する
-        bool BeginDraw(std::vector<RenderData>& renderData, const CameraConstants& gameCamera,
+        /// @pre packet は EndDraw まで変更せず保持する
+        bool BeginDraw(const RenderFramePacket& packet, const CameraConstants& gameCamera,
             CameraClearMode clearMode = CameraClearMode::ClearColor,
             const std::optional<DirectionalLightData>& directionalLight = {});
 
@@ -150,11 +148,11 @@ namespace Hestia
         }
 
     private:
-        bool BeginFrameInternal(std::span<const CameraSubmission> cameras, std::vector<RenderData>& renderData,
+        bool BeginFrameInternal(std::span<const CameraSubmission> cameras, const RenderFramePacket& packet,
             const std::optional<DirectionalLightData>& directionalLight, float totalTime, RenderTimings* timings);
         void RecordFrameInternal(RenderTimings* timings);
         bool EndFrameInternal(std::size_t slotIndex, RenderTimings* timings);
-        void ResolveSubmissions(std::span<const RenderData> submissions);
+        void ResolveSubmissions(const RenderFramePacket& packet);
         void RecordView(const FrameView& view);
     };
 }

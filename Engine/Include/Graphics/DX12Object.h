@@ -23,7 +23,6 @@
 #include <array>
 #include <cstdint>
 #include <cstddef>
-#include <deque>
 #include <optional>
 
 #include "Asset/AssetData.h"
@@ -158,43 +157,26 @@ namespace Hestia
         std::vector<SubMesh> m_subMeshes;
     };
 
-    enum class RendererKind : std::uint8_t
+    /// @brief Material Slot はフレーム共有配列の範囲で表す
+    struct DynamicRenderSubmission
     {
-        None,
-        Mesh,
-        UI
+        Matrix4x4_SIMD m_worldMatrix = Matrix4x4_SIMD::Identity();
+        Vector4 m_instanceColor{ 1.0f, 1.0f, 1.0f, 1.0f };
+        AssetHandle<Mesh> m_mesh;
+        uint32_t m_materialOffset = 0;
+        uint32_t m_materialCount = 0;
     };
 
-    /// @brief 1オブジェクト分の描画提出
-    /// @note Mesh と Material は非所有参照。提出の消費まで参照先を維持する
-    struct RenderData
+    /// @brief Canvas の投影と画像を含む矩形 UI の提出値
+    struct UIDrawItem
     {
-        Matrix4x4_SIMD worldMatrix = Matrix4x4_SIMD::Identity();
-        const Mesh* mesh = nullptr;
-
-        /// @brief SubMesh の MaterialSlot に対応する Material の配列
-        /// @note 範囲外または空の Slot は描画前に代替 Material へ解決する
-        std::vector<const Material*> materials;
-        Vector4 instanceColor{ 1.0f, 1.0f, 1.0f, 1.0f };
-        RendererKind rendererKind = RendererKind::None;
-        /// @brief Renderer 固有データ。UI の場合は UIRenderContext を指す
-        void* context = nullptr;
-    };
-
-    struct UIRenderContext
-    {
-        Matrix4x4_SIMD projection = Matrix4x4_SIMD::Identity();
-        AssetHandle<Texture> mainImage;
-        std::int32_t priority = 0;
-    };
-
-    /// @brief 描画対象の Renderer ごとにフレーム内で共有する値
-    struct RenderObjectData
-    {
-        Matrix4x4_SIMD m_worldMatrix;
-        Vector4 m_instanceColor;
-        RendererKind m_rendererKind;
-        void* m_context;
+        Matrix4x4_SIMD m_worldMatrix = Matrix4x4_SIMD::Identity();
+        Matrix4x4_SIMD m_projection = Matrix4x4_SIMD::Identity();
+        Vector4 m_color{ 1.0f, 1.0f, 1.0f, 1.0f };
+        AssetHandle<Mesh> m_mesh;
+        const Material* m_material = nullptr;
+        AssetHandle<Texture> m_mainImage;
+        std::int32_t m_priority = 0;
     };
 
     /// @brief 各 Pass が共有する解決済みの SubMesh
@@ -216,8 +198,9 @@ namespace Hestia
         std::vector<CameraSubmission> m_cameras;
         std::optional<DirectionalLightData> m_light;
         const Material* m_skyMaterial = nullptr;
-        std::vector<RenderData> m_renderQueue;
-        std::deque<UIRenderContext> m_rendererContexts;
+        std::vector<DynamicRenderSubmission> m_dynamicSubmissions;
+        std::vector<const Material*> m_dynamicMaterials;
+        std::vector<UIDrawItem> m_uiItems;
 
         void Clear()
         {
@@ -226,8 +209,9 @@ namespace Hestia
             m_cameras.clear();
             m_light.reset();
             m_skyMaterial = nullptr;
-            m_renderQueue.clear();
-            m_rendererContexts.clear();
+            m_dynamicSubmissions.clear();
+            m_dynamicMaterials.clear();
+            m_uiItems.clear();
         }
     };
 

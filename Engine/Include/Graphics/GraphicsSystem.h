@@ -25,6 +25,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <thread>
 #include <vector>
 #include "Utility/Include/WindowsHeaders.h"
@@ -40,12 +41,14 @@ namespace Hestia
     {
     public:
 
-        /// @brief 一件の描画要求を次の Render へ提出する
-        /// @pre rendererKind が UI の場合は context が UIRenderContext を指す
-        /// @note UI context は提出時にコピーし、描画記録が完了するまで保持する
-        /// @note GPU Mesh が未登録の提出は描画時にスキップする
-        /// @return 受付成功: true / 未初期化・容量超過・Mesh が null: false
-        static bool Submit(RenderData renderData);
+        /// @brief Dynamic の行列と Material Slot 列をフレームへコピーする
+        /// @return 未初期化・無効な Mesh・提出上限超過の場合は false
+        static bool SubmitDynamic(const Matrix4x4_SIMD& worldMatrix, const Vector4& instanceColor,
+            AssetHandle<Mesh> mesh, std::span<const Material* const> materials);
+
+        /// @brief UI を 3D と独立した提出列にコピーする
+        /// @return 未初期化・無効な Mesh・提出上限超過の場合は false
+        static bool SubmitUI(const UIDrawItem& item);
 
         /// @brief カメラの描画先と設定を今フレームの描画キューへ提出する
         static void SubmitCamera(const CameraSubmission& submission);

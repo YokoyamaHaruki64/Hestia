@@ -33,54 +33,53 @@ namespace Hestia
         };
     }
 
-    void UIRenderPass::Build(std::span<DrawCommand> commands, std::span<const RenderItem> items,
-        std::span<const RenderObjectData> objects)
+    void UIRenderPass::Prepare(std::span<const UIDrawItem> items, const DX12Resources& resources,
+        const Material* missingMaterial)
     {
-        // Priority を符号付き整数順に比較できるキーへ変換する
-        for (auto& command : commands)
+        // 画像と描画資源はビュー間で共通なので、フレーム先頭で解決する
+        m_draws.clear();
+        for (const auto& ui : items)
         {
-            const auto& item = items[command.m_renderItemIndex];
-            const auto& object = objects[item.m_objectIndex];
-            const auto& context = *static_cast<const UIRenderContext*>(object.m_context);
-            const auto priority = static_cast<std::uint32_t>(context.priority) ^ 0x80000000u;
-            command.m_sortKey = static_cast<SortKey>(priority) << 32;
+            const auto* mesh = resources.GetMesh(ui.m_mesh);
+            const auto* material = resources.GetMaterial(ui.m_material ? ui.m_material : missingMaterial);
+            if (!mesh || !material || !material->m_shader)
+                continue;
+
+            const auto image = resources.ResolveTextureIndex(ui.m_mainImage, resources.WhiteTexture());
+            for (std::size_t index = 0; index < mesh->m_subMeshes.size(); ++index)
+            {
+                for (const auto& pass : material->m_shader->GetPasses())
+                {
+                    if (pass.m_info.m_renderType == RenderType::Forward)
+                        m_draws.push_back({ &ui, mesh, material, &pass, index, image });
+                }
+            }
         }
+
+        // 符号付きの優先度で比較し、同値なら展開順を維持する
+        std::ranges::stable_sort(m_draws, {}, [](const PreparedDraw& draw) { return draw.m_ui->m_priority; });
     }
 
-    void UIRenderPass::Sort(std::span<DrawCommand> commands, std::span<const RenderItem>)
+    void UIRenderPass::Record(const RenderPassRecordContext& context) const
     {
-        // 同じ Priority は Submit 順と Shader Pass 順を保つ
-        std::ranges::stable_sort(commands, {}, &DrawCommand::m_sortKey);
-    }
-
-    void UIRenderPass::Record(std::span<const DrawCommand> commands,
-        const RenderPassRecordContext& context)
-    {
-        if (!context.m_renderUI)
-            return;
-
         auto& frames = context.m_frames;
         auto* commandList = frames.GetCommandList();
         Matrix4x4_SIMD lastProjection;
         D3D12_GPU_VIRTUAL_ADDRESS cameraAddress = 0;
 
-        for (const auto& command : commands)
+        for (const auto& item : m_draws)
         {
-            const auto& item = context.m_renderItems[command.m_renderItemIndex];
-            const auto& object = context.m_renderObjects[item.m_objectIndex];
-            const auto& ui = *static_cast<const UIRenderContext*>(object.m_context);
-            const auto& pass = *command.m_shaderPass;
-            if (pass.m_info.m_renderType != RenderType::Forward)
-                continue;
+            const auto& ui = *item.m_ui;
+            const auto& pass = *item.m_pass;
 
             // Canvas の投影が変わったときだけ UI 用の Camera 定数を更新する
-            if (cameraAddress == 0 || std::memcmp(&lastProjection, &ui.projection, sizeof(lastProjection)) != 0)
+            if (cameraAddress == 0 || std::memcmp(&lastProjection, &ui.m_projection, sizeof(lastProjection)) != 0)
             {
-                const CameraShaderConstants camera{ Matrix4x4_SIMD::Identity(), ui.projection, {} };
+                const CameraShaderConstants camera{ Matrix4x4_SIMD::Identity(), ui.m_projection, {} };
                 cameraAddress = frames.UploadDrawData(context.m_device, std::as_bytes(std::span(&camera, 1)));
                 if (cameraAddress == 0)
                     continue;
-                lastProjection = ui.projection;
+                lastProjection = ui.m_projection;
                 commandList->SetGraphicsRootConstantBufferView(
                     static_cast<UINT>(DX12RootParameterIndex::CameraCBV), cameraAddress);
             }
@@ -89,15 +88,13 @@ namespace Hestia
             if (!frames.BindMaterial(context.m_device, *item.m_material))
                 continue;
 
-            const auto mainImageIndex = context.m_resources.ResolveTextureIndex(
-                ui.mainImage, context.m_resources.WhiteTexture());
             commandList->SetGraphicsRoot32BitConstant(
-                static_cast<UINT>(DX12RootParameterIndex::DrawConstants), mainImageIndex, 0);
+                static_cast<UINT>(DX12RootParameterIndex::DrawConstants), item.m_mainImageIndex, 0);
 
             // World 行列と色を通常の PerObject と Color Stream に接続する
-            ImageConstants constants{ object.m_worldMatrix, {} };
+            ImageConstants constants{ ui.m_worldMatrix, {} };
             constants.m_colors.fill(ColorVertex{{
-                object.m_instanceColor.x, object.m_instanceColor.y, object.m_instanceColor.z, object.m_instanceColor.w
+                ui.m_color.x, ui.m_color.y, ui.m_color.z, ui.m_color.w
             }});
             const auto address = frames.UploadDrawData(context.m_device, std::as_bytes(std::span(&constants, 1)));
             if (address == 0)
@@ -105,7 +102,7 @@ namespace Hestia
 
             commandList->SetGraphicsRootConstantBufferView(
                 static_cast<UINT>(DX12RootParameterIndex::PerObjectCBV), address);
-            if (item.m_shader->IsInstancing())
+            if (item.m_material->m_shader->IsInstancing())
                 commandList->SetGraphicsRootShaderResourceView(
                     static_cast<UINT>(DX12RootParameterIndex::InstancesSRV), address);
 

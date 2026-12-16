@@ -19,7 +19,7 @@
 namespace Hestia
 {
     /// @brief 振り分け済みの ShadowCaster を現在のビューの深度配列へ描画する
-    class ShadowPass final : public IRenderPass
+    class ShadowPass final
     {
     public:
         /// @brief カメラの影範囲を光の進行方向から見た正射影に収める
@@ -28,9 +28,8 @@ namespace Hestia
         static bool FitViewProjection(const CameraConstants& camera, const DirectionalLightData& light,
             float nearZ, float farZ, Matrix4x4_SIMD& viewProjection, float& worldTexelSize);
 
-        void Build(std::span<DrawCommand>, std::span<const RenderItem>, std::span<const RenderObjectData>) override {}
-        void Sort(std::span<DrawCommand> commands, std::span<const RenderItem> items) override;
-        void Record(std::span<const DrawCommand> commands, const RenderPassRecordContext& context) override;
+        void Sort(std::span<DrawCommand> commands, std::span<const RenderItem> items);
+        void Record(std::span<const DrawCommand> commands, const RenderPassRecordContext& context);
 
     private:
         std::vector<DrawBatch> m_batches;
