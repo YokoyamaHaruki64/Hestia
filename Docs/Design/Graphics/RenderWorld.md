@@ -6,7 +6,7 @@ Phase 1（[レンダースレッド分離](RenderThread.md)）・Phase 2（[Bind
 
 ### 後続フェーズへの引き継ぎ（Phase 3スコープ外）
 
-- **自由定義`[InstancedStruct]`と通常描画の統合**：シェーダーごとの任意インスタンス構造体（`worldMatrix`先頭自動挿入・`FETCH_INSTANCE_DATA`・`MeshRenderer`の疎な`PropertyID`オーバーライド表）および通常描画（`PerObjectBuffer`）との統合整理は独立トピックとして後続で設計する。`RenderWorld`には将来カスタムバイト列を保持できる拡張余地を残す。
+- **自由定義`[InstancedStruct]`と通常描画の統合**：シェーダーごとの任意インスタンス構造体（`worldMatrix`先頭自動挿入・`FETCH_INSTANCE_DATA`・`InstancePropertyBlock`）および通常描画（`PerObjectBuffer`）との統合整理は[自由定義InstancedStructと自動インスタンシングの設計](InstancedStruct.md)で定める。`RenderWorld`には将来カスタムバイト列を保持できる拡張余地を残す。
 - **Dynamic列の差分同期化**：Phase 3では毎フレームフラット提出とし、さらなる削減が必要になった段階の最適化余地として残す。
 - **Static側Material配列のコンパクション化**：Phase 3では`std::vector<std::vector<const DXMaterial*>>`で実装し、将来メモリ効率や断片化を詰める段階になったら`RenderWorld`内部を共有フラット配列＋コンパクションへ差し替える（公開契約は変更不要）。
 - **Copy Queue導入**：Phase 4として`DX12Resources`内部で完結させる形で検討する。
@@ -263,6 +263,7 @@ static void EnqueueClearStatic();
 - [ECSの設計](../ECS.md)
 - [レンダースレッド分離の設計](RenderThread.md)
 - [Bindless移行の設計](Bindless.md)
+- [自由定義InstancedStructと自動インスタンシングの設計](InstancedStruct.md)
 - [RenderPass](../RenderPass.md)
 - [ShadowMap](../ShadowMap.md)
 - [UIシステム](../UI/README.md)

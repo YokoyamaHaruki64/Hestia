@@ -46,6 +46,7 @@
 - [レンダースレッドの設計](Design/Graphics/RenderThread.md)
 - [Bindless移行の設計](Design/Graphics/Bindless.md)
 - [RenderWorldとカリングの設計](Design/Graphics/RenderWorld.md)
+- [自由定義InstancedStructと自動インスタンシングの設計](Design/Graphics/InstancedStruct.md)
 - [ECSの設計](Design/ECS.md)
 - [AssetSystemの設計](Design/AssetSystem.md)
 - [Editorの設計](Design/Editor.md)
