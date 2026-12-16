@@ -136,6 +136,12 @@ namespace Hestia
         /// @return 設定を受理した場合はtrue、生成待ち・破棄予約済み・無効Handleはfalse
         bool SetActive(EntityHandle handle, bool active);
 
+        /// @brief Static の変更を通知する。空の Handle は World 全消去を表す
+        /// @note 構造変更中にも呼ぶため、通知先は Handle の記録のみ行う
+        void SetStaticEntityChangedCallback(void* context, void (*callback)(void*, EntityHandle)) noexcept;
+        /// @brief World 行列の確定時、Static の場合だけ変更を通知する
+        void NotifyStaticEntityChanged(EntityHandle handle) const;
+
         /// @brief Componentへの非所有ポインタを取得する。
         /// @param handle 対象EntityのHandle
         /// @return Componentへの非所有ポインタ。無効Handle・生成待ち・Component不在・Tag・構造変更中はnullptr
@@ -255,6 +261,7 @@ namespace Hestia
         bool ApplyChange(ChangeRequest request);
 
         bool HasTag(EntityHandle handle, ComponentTypeId tag) const;
+        bool HasStaticTag(const Archetype& archetype) const;
         bool ChangeTag(EntityHandle handle, ComponentTypeId tag, ChangeKind kind);
         bool ApplyTagChange(EntitySlot& slot, ComponentTypeId tag, bool add);
 
@@ -281,6 +288,7 @@ namespace Hestia
         const ComponentRegistry* m_registry = nullptr;
         size_t m_chunkByteSize = 16 * 1024;
         std::optional<ComponentTypeId> m_nameType;
+        std::optional<ComponentTypeId> m_staticTagType;
 
         std::vector<ComponentTypeId> m_requiredTypes;
         std::optional<SpatialComponentTypes> m_spatialTypes;
@@ -298,6 +306,8 @@ namespace Hestia
         std::vector<EntityHandle> m_pendingDestroy;     // 保留中の破棄予約済みEntity
         std::vector<EntityHandle> m_searchResults;      // Game に一時貸し出しする検索結果
 
+        void* m_staticEntityChangedContext = nullptr;
+        void (*m_staticEntityChanged)(void*, EntityHandle) = nullptr;
         void* m_entityActiveChangedContext = nullptr;
         void (*m_entityActiveChanged)(void*, EntityHandle, bool) = nullptr;
 

@@ -124,6 +124,40 @@ namespace Hestia
         MaterialSyncData m_data;
     };
 
+    /// @brief CPU Asset の参照を GPU 資源へ解決して Static を登録・更新する
+    class UpsertStaticRenderableCommand final : public IRenderCommand
+    {
+    public:
+        explicit UpsertStaticRenderableCommand(StaticRenderableData data) : m_data(std::move(data)) {}
+
+        RenderCommandOrder GetOrder() const override { return RenderCommandOrder::WorldMutation; }
+        void Execute(DX12Backend& backend) override { backend.UpsertStatic(m_data); }
+
+    private:
+        StaticRenderableData m_data;
+    };
+
+    /// @brief 対象世代の Static 登録を解除する
+    class RemoveStaticRenderableCommand final : public IRenderCommand
+    {
+    public:
+        explicit RemoveStaticRenderableCommand(EntityHandle entity) : m_entity(entity) {}
+
+        RenderCommandOrder GetOrder() const override { return RenderCommandOrder::WorldMutation; }
+        void Execute(DX12Backend& backend) override { backend.RemoveStatic(m_entity); }
+
+    private:
+        EntityHandle m_entity;
+    };
+
+    /// @brief 旧 Scene の Static 登録を一括解除する
+    class ClearStaticRenderablesCommand final : public IRenderCommand
+    {
+    public:
+        RenderCommandOrder GetOrder() const override { return RenderCommandOrder::WorldMutation; }
+        void Execute(DX12Backend& backend) override { backend.ClearStatic(); }
+    };
+
     /// @brief RenderTarget に対応する GPU 描画先をリサイズするコマンド
     class ResizeRenderTargetCommand final : public IRenderCommand
     {

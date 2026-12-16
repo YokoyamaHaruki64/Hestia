@@ -13,6 +13,7 @@
 #ifndef _MESH_RENDERER_H_
 #define _MESH_RENDERER_H_
 
+#include "ECS/Component.h"
 #include "ECS/ECSProcessExecution.h"
 #include <cstddef>
 #include <vector>
@@ -63,16 +64,16 @@ namespace Hestia
     class MeshRendererProcess
     {
     public:
-        using Components = ComponentList<TransformCache, MeshRenderer>;
+        using Components = ComponentList<MeshRenderer>;
 
-        /// @brief 計算済みのWorld行列を使い、Meshの描画を提出する
+        /// @brief 計算済みの World 行列を使い、Dynamic の Mesh だけを提出する
         /// @param count Chunk内の行数
         /// @param entities Entity列
         /// @param caches TransformCache列
         /// @param renderers MeshRenderer列
         /// @note PreRenderでTransformProcessの後に実行する
         static void Run(std::size_t count, const Entity* entities,
-            Read<TransformCache> caches, Read<MeshRenderer> renderers);
+            Read<TransformCache> caches, Read<MeshRenderer> renderers, Without<StaticTag>);
 
 #if HESTIA_EDITOR
         /// @brief Mesh と Material スロットを編集する Inspector を定義する

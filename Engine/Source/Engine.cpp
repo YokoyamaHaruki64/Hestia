@@ -20,6 +20,7 @@
 #include "API/SceneAPI.h"
 #include "Graphics/Camera.h"
 #include "Graphics/DX12Support.h"
+#include "Graphics/StaticRenderSync.h"
 #include "Input/InputSystem.h"
 #include "Scene/SceneSystem.h"
 #include "Utility/Include/StringUtils.h"
@@ -275,6 +276,16 @@ namespace Hestia
             return false;
         }
         m_ecsInitialized = true;
+
+        // Scene 復元開始前に配線し、World 全消去と個別更新の順序を維持する
+        StaticRenderSync::MarkWorldReset();
+        ECSSystem::SetStaticEntityChangedCallback(nullptr, [](void*, EntityHandle entity)
+        {
+            if (entity.IsValid())
+                StaticRenderSync::MarkDirty(entity);
+            else
+                StaticRenderSync::MarkWorldReset();
+        });
 
 #if HESTIA_EDITOR
         // ECS に登録された Handle を使い、初回描画前に Inspector の定義を構築する
@@ -698,6 +709,8 @@ namespace Hestia
 #if HESTIA_EDITOR
             m_editor.ClearProcessInspectors();
 #endif
+            ECSSystem::SetStaticEntityChangedCallback(nullptr, nullptr);
+            StaticRenderSync::MarkWorldReset();
             m_ecs.Finalize();
             m_ecsInitialized = false;
         }
@@ -846,6 +859,9 @@ namespace Hestia
             // Edit と Pause でも最新の World を描画する
             HESTIA_PROFILE_SCOPE(Profiler::Section::ECS);
             ECSSystem::Run(ECSProcessPhase::PreRender);
+
+            // Transform と構造変更の反映が終わった時点で差分を確定する
+            StaticRenderSync::PreRender();
         }
 #if HESTIA_EDITOR
         // 固定更新でも使った Step は通常更新が終わってから消費する

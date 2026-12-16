@@ -256,7 +256,7 @@ namespace Hestia
         }
     }
 
-    void TransformProcess::UpdateWorld(ECSWorld& world, Transform& transform,
+    void TransformProcess::UpdateWorld(ECSWorld& world, EntityHandle handle, Transform& transform,
         TransformCache& cache, const TransformHierarchy& hierarchy)
     {
         // Cacheが有効なら、親を検索せずに済む
@@ -284,6 +284,9 @@ namespace Hestia
         if (parentWorld != nullptr)
             cache.m_worldMatrix *= *parentWorld;
         transform.m_worldDirty = false;
+
+        // 遅延取得と PreRender のどちらで確定しても同じ差分を通知する
+        world.NotifyStaticEntityChanged(handle);
     }
 
     const Matrix4x4_SIMD& TransformProcess::EnsureWorld(ECSWorld& world, EntityHandle handle)
@@ -298,7 +301,7 @@ namespace Hestia
 
         // 現在の列をHandleから解決し、PreRenderと同じ更新経路に渡す
         auto& cache = *world.GetComponent<TransformCache>(handle);
-        UpdateWorld(world, *transform, cache, *world.GetComponent<TransformHierarchy>(handle));
+        UpdateWorld(world, handle, *transform, cache, *world.GetComponent<TransformHierarchy>(handle));
         return cache.m_worldMatrix;
     }
 
@@ -312,7 +315,7 @@ namespace Hestia
             if (entities[index].IsDestroy())
                 continue;
 
-            UpdateWorld(world, transforms[index],
+            UpdateWorld(world, entities[index].GetHandle(), transforms[index],
                 caches[index], hierarchies[index]);
         }
     }

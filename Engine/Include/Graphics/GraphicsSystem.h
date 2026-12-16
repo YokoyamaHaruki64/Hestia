@@ -50,6 +50,13 @@ namespace Hestia
         /// @return 未初期化・無効な Mesh・提出上限超過の場合は false
         static bool SubmitUI(const UIDrawItem& item);
 
+        /// @brief 次のフレーム先頭で Static を登録・更新する
+        static void EnqueueUpsertStatic(StaticRenderableData data);
+        /// @brief 対象世代の Static を削除する
+        static void EnqueueRemoveStatic(EntityHandle entity);
+        /// @brief この呼び出しより前の Static 登録をすべて解除する
+        static void EnqueueClearStatic();
+
         /// @brief カメラの描画先と設定を今フレームの描画キューへ提出する
         static void SubmitCamera(const CameraSubmission& submission);
 

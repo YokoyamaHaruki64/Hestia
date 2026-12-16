@@ -28,8 +28,15 @@ namespace Hestia
         static bool FitViewProjection(const CameraConstants& camera, const DirectionalLightData& light,
             float nearZ, float farZ, Matrix4x4_SIMD& viewProjection, float& worldTexelSize);
 
+        /// @brief 深度配列を描画可能にする。false ならこのビューの影をスキップする
+        bool BeginView(const RenderPassRecordContext& context);
+        /// @brief このカスケード内の可視コマンドをバッチ化する
         void Sort(std::span<DrawCommand> commands, std::span<const RenderItem> items);
-        void Record(std::span<const DrawCommand> commands, const RenderPassRecordContext& context);
+        /// @brief 可視コマンドがない場合も対象スライスの深度をクリアする
+        void RecordCascade(std::size_t cascade, std::span<const DrawCommand> commands,
+            const RenderPassRecordContext& context);
+        /// @brief 深度配列を Forward から参照可能に戻す
+        void EndView(const RenderPassRecordContext& context);
 
     private:
         std::vector<DrawBatch> m_batches;

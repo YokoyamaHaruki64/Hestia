@@ -25,6 +25,7 @@
 #include <cstddef>
 #include <optional>
 
+#include "API/EntityHandle.h"
 #include "Asset/AssetData.h"
 #include "Graphics/Camera.h"
 #include "Utility/Include/Math/Matrix4x4_SIMD.h"
@@ -155,6 +156,8 @@ namespace Hestia
         D3D12_INDEX_BUFFER_VIEW m_indexView{};
         uint32_t m_vertexCount = 0;
         std::vector<SubMesh> m_subMeshes;
+        Vector3 m_boundsCenter{};
+        Vector3 m_boundsExtents{};
     };
 
     /// @brief Material Slot はフレーム共有配列の範囲で表す
@@ -165,6 +168,16 @@ namespace Hestia
         AssetHandle<Mesh> m_mesh;
         uint32_t m_materialOffset = 0;
         uint32_t m_materialCount = 0;
+    };
+
+    /// @brief ECS の構造変更に依存しない Static の更新値。Material は AssetSystem から借用
+    struct StaticRenderableData
+    {
+        EntityHandle m_entity;
+        Matrix4x4_SIMD m_worldMatrix = Matrix4x4_SIMD::Identity();
+        Vector4 m_instanceColor{ 1.0f, 1.0f, 1.0f, 1.0f };
+        AssetHandle<Mesh> m_mesh;
+        std::vector<const Material*> m_materials;
     };
 
     /// @brief Canvas の投影と画像を含む矩形 UI の提出値

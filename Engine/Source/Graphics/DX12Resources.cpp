@@ -584,6 +584,9 @@ bool DX12Resources::CreateMesh(DX12Device& device, const Mesh& mesh, DXMesh& res
         return false;
 
     result.m_vertexCount = static_cast<uint32_t>(vertexCount);
+    result.m_boundsCenter = mesh.m_boundsCenter;
+    result.m_boundsExtents = mesh.m_boundsExtents;
+
     // CPU Mesh と同じ描画範囲を GPU Mesh に保持。SubMesh 未指定時は Slot 0 にまとめる
     result.m_subMeshes.resize(mesh.GetSubMeshCount());
     for (std::size_t index = 0; index < result.m_subMeshes.size(); ++index)

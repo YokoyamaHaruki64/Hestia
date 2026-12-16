@@ -156,11 +156,11 @@ namespace Hestia
         }
     }
 
-    void ShadowPass::Record(std::span<const DrawCommand> commands, const RenderPassRecordContext& context)
+    bool ShadowPass::BeginView(const RenderPassRecordContext& context)
     {
         auto* shadowMap = context.m_targets.m_shadowMap;
         if (!shadowMap || shadowMap->m_dsvs.size() < context.m_camera.m_cascadeCount)
-            return;
+            return false;
 
         // ビューの深度配列を DSV に切り替え、カラーなしで記録する
         auto& frames = context.m_frames;
@@ -171,58 +171,70 @@ namespace Hestia
         commandList->RSSetViewports(1, &viewport);
         commandList->RSSetScissorRects(1, &scissor);
 
-        // 同じバッチを各カスケードの DSV と Light 定数で記録する
-        for (std::size_t cascade = 0; cascade < context.m_camera.m_cascadeCount; ++cascade)
+        return true;
+    }
+
+    void ShadowPass::RecordCascade(std::size_t cascade, std::span<const DrawCommand> commands,
+        const RenderPassRecordContext& context)
+    {
+        // 前フレームの深度を持ち越さず、対象スライスと Light 定数を揃える
+        auto* shadowMap = context.m_targets.m_shadowMap;
+        auto& frames = context.m_frames;
+        auto* commandList = frames.GetCommandList();
+        const auto dsv = context.m_descriptors.GetDSVHandle(shadowMap->m_dsvs[cascade]);
+        commandList->OMSetRenderTargets(0, nullptr, FALSE, &dsv);
+        commandList->ClearDepthStencilView(dsv, D3D12_CLEAR_FLAG_DEPTH, 1.0f, 0, 0, nullptr);
+        frames.BindLight(context.m_shadowLightAddresses[cascade]);
+
+        for (std::size_t index = 0; index < m_batches.size(); ++index)
         {
-            const auto dsv = context.m_descriptors.GetDSVHandle(shadowMap->m_dsvs[cascade]);
-            commandList->OMSetRenderTargets(0, nullptr, FALSE, &dsv);
-            commandList->ClearDepthStencilView(dsv, D3D12_CLEAR_FLAG_DEPTH, 1.0f, 0, 0, nullptr);
-            frames.BindLight(context.m_shadowLightAddresses[cascade]);
+            const auto& batch = m_batches[index];
+            const auto& draw = commands[batch.m_first];
+            const auto& item = context.m_renderItems[draw.m_renderItemIndex];
+            const auto& pass = *draw.m_shaderPass;
+            auto* pipeline = context.m_pipelines.GetMaterialPipeline(context.m_device, pass);
+            if (!pipeline || !frames.BindMaterial(context.m_device, *item.m_material))
+                continue;
 
-            for (std::size_t index = 0; index < m_batches.size(); ++index)
+            // InstancedStruct を使う Shader にはバッチ分の Object データを渡す
+            if (item.m_shader->IsInstancing())
             {
-                const auto& batch = m_batches[index];
-                const auto& draw = commands[batch.m_first];
-                const auto& item = context.m_renderItems[draw.m_renderItemIndex];
-                const auto& pass = *draw.m_shaderPass;
-                auto* pipeline = context.m_pipelines.GetMaterialPipeline(context.m_device, pass);
-                if (!pipeline || !frames.BindMaterial(context.m_device, *item.m_material))
+                m_instances.clear();
+                m_instances.reserve(batch.m_count);
+                for (const auto& command : commands.subspan(batch.m_first, batch.m_count))
+                {
+                    const auto objectIndex = context.m_renderItems[command.m_renderItemIndex].m_objectIndex;
+                    const auto& object = context.m_renderObjects[objectIndex];
+                    m_instances.push_back(object);
+                }
+
+                const auto address = frames.UploadDrawData(context.m_device, std::as_bytes(std::span(m_instances)));
+                if (address == 0)
                     continue;
-
-                // InstancedStruct を使う Shader にはバッチ分の Object データを渡す
-                if (item.m_shader->IsInstancing())
-                {
-                    m_instances.clear();
-                    m_instances.reserve(batch.m_count);
-                    for (const auto& command : commands.subspan(batch.m_first, batch.m_count))
-                    {
-                        const auto objectIndex = context.m_renderItems[command.m_renderItemIndex].m_objectIndex;
-                        const auto& object = context.m_renderObjects[objectIndex];
-                        m_instances.push_back(object);
-                    }
-
-                    const auto address = frames.UploadDrawData(context.m_device, std::as_bytes(std::span(m_instances)));
-                    if (address == 0)
-                        continue;
-                    commandList->SetGraphicsRootShaderResourceView(
-                        static_cast<UINT>(DX12RootParameterIndex::InstancesSRV), address);
-                }
-                else
-                {
-                    const auto& object = context.m_renderObjects[item.m_objectIndex];
-                    const PerObjectConstants constants{ object.m_worldMatrix };
-                    const auto address = frames.UploadDrawData(context.m_device, std::as_bytes(std::span(&constants, 1)));
-                    if (address == 0)
-                        continue;
-                    commandList->SetGraphicsRootConstantBufferView(
-                        static_cast<UINT>(DX12RootParameterIndex::PerObjectCBV), address);
-                }
-                commandList->SetPipelineState(pipeline);
-                const auto& subMesh = item.m_mesh->m_subMeshes[item.m_subMeshIndex];
-                frames.DrawMesh(context.m_resources, *item.m_mesh, subMesh, pass.m_pipeline.m_topology,
-                    pass.m_pipeline.m_requiredVertexStreams, static_cast<UINT>(batch.m_count));
+                commandList->SetGraphicsRootShaderResourceView(
+                    static_cast<UINT>(DX12RootParameterIndex::InstancesSRV), address);
             }
+            else
+            {
+                const auto& object = context.m_renderObjects[item.m_objectIndex];
+                const PerObjectConstants constants{ object.m_worldMatrix };
+                const auto address = frames.UploadDrawData(context.m_device, std::as_bytes(std::span(&constants, 1)));
+                if (address == 0)
+                    continue;
+                commandList->SetGraphicsRootConstantBufferView(
+                    static_cast<UINT>(DX12RootParameterIndex::PerObjectCBV), address);
+            }
+            commandList->SetPipelineState(pipeline);
+            const auto& subMesh = item.m_mesh->m_subMeshes[item.m_subMeshIndex];
+            frames.DrawMesh(context.m_resources, *item.m_mesh, subMesh, pass.m_pipeline.m_topology,
+                pass.m_pipeline.m_requiredVertexStreams, static_cast<UINT>(batch.m_count));
         }
+    }
+
+    void ShadowPass::EndView(const RenderPassRecordContext& context)
+    {
+        auto* shadowMap = context.m_targets.m_shadowMap;
+        auto* commandList = context.m_frames.GetCommandList();
 
         // 同じビューの Forward が読み、次フレームもこの状態から書き込みを始める
         commandList->OMSetRenderTargets(0, nullptr, FALSE, nullptr);

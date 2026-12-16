@@ -75,7 +75,7 @@ namespace Hestia
         static ECSWorld* Resolve(EntityHandle handle) noexcept;
         static void MarkWorldDirty(ECSWorld& world, Transform& transform,
             const TransformHierarchy& hierarchy);
-        static void UpdateWorld(ECSWorld& world, Transform& transform,
+        static void UpdateWorld(ECSWorld& world, EntityHandle handle, Transform& transform,
             TransformCache& cache, const TransformHierarchy& hierarchy);
         static const Matrix4x4_SIMD& EnsureWorld(ECSWorld& world, EntityHandle handle);
         static Quaternion WorldRotation(ECSWorld& world, EntityHandle handle);

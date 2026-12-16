@@ -193,6 +193,12 @@ namespace Hestia
         s_instance->m_world.m_entityActiveChanged = callback;
     }
 
+    void ECSSystem::SetStaticEntityChangedCallback(void* context, void (*callback)(void*, EntityHandle)) noexcept
+    {
+        if (s_instance)
+            s_instance->m_world.SetStaticEntityChangedCallback(context, callback);
+    }
+
     EntityHandle ECSSystem::CreateEntity()
     {
         if (s_instance == nullptr)

@@ -21,6 +21,7 @@
 #include "Graphics/DX12Pipelines.h"
 #include "Graphics/DX12Frames.h"
 #include "Graphics/ForwardRenderPass.h"
+#include "Graphics/RenderWorld.h"
 #include "Graphics/ShadowPass.h"
 #include "Graphics/UIRenderPass.h"
 #include "Graphics/Camera.h"
@@ -51,6 +52,7 @@ namespace Hestia
             D3D12_GPU_VIRTUAL_ADDRESS m_cameraAddress = 0;
             D3D12_GPU_VIRTUAL_ADDRESS m_lightAddress = 0;
             std::array<D3D12_GPU_VIRTUAL_ADDRESS, 4> m_shadowLightAddresses{};
+            std::array<Matrix4x4_SIMD, 4> m_shadowViewProjections{};
         };
 
         bool m_IsInitialized = false;
@@ -62,7 +64,7 @@ namespace Hestia
         const RenderTarget* m_presentTarget = &m_fallbackTarget;
         const Material* m_missingMaterial = nullptr;
         AssetHandle<Texture> m_skyTexture;
-        const Material* m_skyMaterial = nullptr;
+        const DXMaterial* m_skyMaterial = nullptr;
         DX12Device m_device;
         DX12Descriptors m_descriptors;
         DX12Presentation m_presentation;
@@ -74,8 +76,9 @@ namespace Hestia
         ShadowPass m_shadowPass;
         ForwardRenderPass m_forwardPass;
         UIRenderPass m_uiPass;
-        std::vector<DrawCommand> m_shadowCommands;
-        std::vector<DrawCommand> m_forwardCommands;
+        RenderWorld m_world;
+        std::vector<const DXMaterial*> m_resolvedMaterials;
+        std::vector<DrawCommand> m_commands;
         std::vector<FrameView> m_views;
         std::vector<InstanceConstants> m_renderObjects;
         std::vector<RenderItem> m_renderItems;
@@ -97,6 +100,10 @@ namespace Hestia
         void SetPresentTarget(const RenderTarget* target) { m_presentTarget = target; }
         void SetMissingMaterial(const Material* material) { m_missingMaterial = material; }
         void SyncMaterial(const MaterialSyncData& data) { m_resources.SyncMaterial(data); }
+        /// @brief 資源と Material の同期後に永続描画列を更新する
+        void UpsertStatic(const StaticRenderableData& data);
+        void RemoveStatic(EntityHandle entity) { m_world.RemoveStatic(entity); }
+        void ClearStatic() { m_world.ClearStatic(); }
         void SetSkyTexture(AssetHandle<Texture> handle) { m_skyTexture = handle; }
         void AddOverlayHook(std::unique_ptr<IOverlayHook> hook);
         void ClearOverlayHooks();
@@ -152,6 +159,8 @@ namespace Hestia
             const std::optional<DirectionalLightData>& directionalLight, float totalTime, RenderTimings* timings);
         void RecordFrameInternal(RenderTimings* timings);
         bool EndFrameInternal(std::size_t slotIndex, RenderTimings* timings);
+        void ResolveMaterials(const DXMesh& mesh, std::span<const Material* const> slots,
+            std::vector<const DXMaterial*>& materials) const;
         void ResolveSubmissions(const RenderFramePacket& packet);
         void RecordView(const FrameView& view);
     };

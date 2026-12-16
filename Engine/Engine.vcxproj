@@ -104,6 +104,8 @@
     <ClCompile Include="Source\Graphics\MeshRenderer.cpp" />
     <ClCompile Include="Source\Graphics\Camera.cpp" />
     <ClCompile Include="Source\Graphics\DirectionalLight.cpp" />
+    <ClCompile Include="Source\Graphics\RenderWorld.cpp" />
+    <ClCompile Include="Source\Graphics\StaticRenderSync.cpp" />
     <ClCompile Include="Source\Graphics\ShadowPass.cpp" />
     <ClCompile Include="Source\Time\TimeSystem.cpp" />
     <ClCompile Include="Source\API\TimeAPI.cpp" />
@@ -189,6 +191,8 @@
     <ClInclude Include="Include\Graphics\MeshRenderer.h" />
     <ClInclude Include="Include\Graphics\Camera.h" />
     <ClInclude Include="Include\Graphics\DirectionalLight.h" />
+    <ClInclude Include="Include\Graphics\RenderWorld.h" />
+    <ClInclude Include="Include\Graphics\StaticRenderSync.h" />
     <ClInclude Include="Include\Graphics\ShadowPass.h" />
     <ClInclude Include="Include\Graphics\GPUResourceStorage.h" />
     <ClInclude Include="Include\Time\TimeData.h" />

@@ -123,7 +123,8 @@ namespace Hestia
         if (!m_DX12Backend || !command)
             return;
 
-        if (m_renderThread.joinable())
+        // 初回 Render 前の Static も、そのフレームの Material 同期を待つ
+        if (m_renderThread.joinable() || command->GetOrder() == RenderCommandOrder::WorldMutation)
             m_slots[m_writeIndex].m_commands.push_back(std::move(command));
         else
             command->Execute(*m_DX12Backend);
@@ -244,6 +245,24 @@ namespace Hestia
 
         packet.m_uiItems.push_back(item);
         return true;
+    }
+
+    void GraphicsSystem::EnqueueUpsertStatic(StaticRenderableData data)
+    {
+        if (s_instance)
+            s_instance->EnqueueCommand(std::make_unique<UpsertStaticRenderableCommand>(std::move(data)));
+    }
+
+    void GraphicsSystem::EnqueueRemoveStatic(EntityHandle entity)
+    {
+        if (s_instance)
+            s_instance->EnqueueCommand(std::make_unique<RemoveStaticRenderableCommand>(entity));
+    }
+
+    void GraphicsSystem::EnqueueClearStatic()
+    {
+        if (s_instance)
+            s_instance->EnqueueCommand(std::make_unique<ClearStaticRenderablesCommand>());
     }
 
     void GraphicsSystem::SubmitCamera(const CameraSubmission& submission)

@@ -98,6 +98,7 @@ namespace Hestia
 
         // Entity生成と取り外し保護で共用する必須IDを検証する
         m_nameType = m_registry->GetId<Name>();
+        m_staticTagType = m_registry->GetId<StaticTag>();
         if (!m_nameType || std::ranges::find(requiredTypes, *m_nameType) == requiredTypes.end())
             return false;
         for (const auto id : requiredTypes)
@@ -131,6 +132,8 @@ namespace Hestia
         m_pendingChanges.clear();
         m_pendingDestroy.clear();
         ClearEntitySearchResults();
+        SetStaticEntityChangedCallback(nullptr, nullptr);
+        m_staticTagType.reset();
         m_entityActiveChanged = nullptr;
         m_entityActiveChangedContext = nullptr;
 
@@ -441,6 +444,10 @@ namespace Hestia
         slot.m_chunk = &chunk;
         slot.m_row = row;
         rollback.Release();
+
+        // Scene 復元などで生成時から Static の場合も最初の同期に含める
+        if (m_staticEntityChanged && HasStaticTag(archetype))
+            m_staticEntityChanged(m_staticEntityChangedContext, handle);
         return true;
     }
 
@@ -495,6 +502,24 @@ namespace Hestia
         return result;
     }
 
+    void ECSWorld::SetStaticEntityChangedCallback(void* context, void (*callback)(void*, EntityHandle)) noexcept
+    {
+        m_staticEntityChangedContext = context;
+        m_staticEntityChanged = callback;
+    }
+
+    bool ECSWorld::HasStaticTag(const Archetype& archetype) const
+    {
+        // 構造変更中の HasTag は利用できないので確定した署名を直接調べる
+        return m_staticTagType && std::ranges::binary_search(archetype.GetSignature().m_types, *m_staticTagType);
+    }
+
+    void ECSWorld::NotifyStaticEntityChanged(EntityHandle handle) const
+    {
+        if (m_staticEntityChanged && m_staticTagType && HasTag(handle, *m_staticTagType))
+            m_staticEntityChanged(m_staticEntityChangedContext, handle);
+    }
+
     bool ECSWorld::SetActive(EntityHandle handle, bool active)
     {
         // 破棄予約を含む実行可否とActive設定を混同しないよう、生存中の対象だけを扱う
@@ -507,6 +532,7 @@ namespace Hestia
 
         // 通知先はEntity構成を変え得るため、Entityへの借用は通知前に使い終える
         entity->SetActive(active);
+        NotifyStaticEntityChanged(handle);
         if (m_entityActiveChanged != nullptr)
             m_entityActiveChanged(m_entityActiveChangedContext, handle, active);
 
@@ -675,11 +701,14 @@ namespace Hestia
 
         // 渡されたEntityを入力順に予約し、実体の解放はEndFrameまで遅らせる
         m_pendingDestroy.push_back(handle);
+        // 破棄予約後の HasTag は false になるため予約前に通知する
+        NotifyStaticEntityChanged(handle);
         entity->MarkDestroy();
         for (const auto target : additional)
         {
             m_pendingDestroy.push_back(target);
             EntitySlot* targetSlot = FindAliveSlot(target);
+            NotifyStaticEntityChanged(target);
             targetSlot->m_chunk->GetEntity(targetSlot->m_row)->MarkDestroy();
         }
     }
@@ -1111,6 +1140,10 @@ namespace Hestia
 
         sourceChunk->DestroyEntity(sourceRow);
         RemoveRow(*sourceArchetype, *sourceChunk, sourceRow);
+
+        // Component 着脱と Static 解除の双方を、移行成功後に一度だけ知らせる
+        if (m_staticEntityChanged && (HasStaticTag(*sourceArchetype) || HasStaticTag(destination)))
+            m_staticEntityChanged(m_staticEntityChangedContext, destinationChunk.GetEntity(destinationRow)->GetHandle());
         return true;
     }
 
@@ -1274,6 +1307,10 @@ namespace Hestia
             archetype->m_writableChunks.clear();
             archetype->m_chunks.clear();
         }
+
+        // 新しい Scene の生成より前に、旧 World の差分を一括で無効化する
+        if (m_staticEntityChanged)
+            m_staticEntityChanged(m_staticEntityChangedContext, {});
 
         // Slotを残して世代を進め、次のSceneのEntityと旧Handleを区別する
         for (size_t index = 0; index < m_entitySlots.size(); ++index)

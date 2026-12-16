@@ -103,6 +103,10 @@ namespace Hestia
         static void SetEntityActiveChangedCallback(void* context,
             void (*callback)(void*, EntityHandle, bool)) noexcept;
 
+        /// @brief Static の更新と解除を通知する。空 Handle は Scene 全消去、nullptr は切断
+        /// @note 通知中は ECS に再入せず、反映は PreRender まで遅延する
+        static void SetStaticEntityChangedCallback(void* context, void (*callback)(void*, EntityHandle)) noexcept;
+
         /// @brief 初期化中にComponent型と決定的な名前を登録する。
         /// @param name Component IDの生成に使うUTF-8名
         /// @return 登録成功時はComponentTypeId、それ以外は空

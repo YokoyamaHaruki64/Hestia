@@ -691,6 +691,8 @@ namespace Hestia
 
     void AssetSystem::OnRegistered(AssetHandle<Mesh> handle, Mesh& mesh)
     {
+        // Loader と実行時登録の合流点で、アップロードの予約前に確定する
+        mesh.ComputeBounds();
         if (m_graphics == nullptr || !m_graphics->UploadMesh(handle, mesh))
             Logger::Error("Mesh was cached on CPU but GPU upload failed");
     }

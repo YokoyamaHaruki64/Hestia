@@ -242,6 +242,8 @@ namespace
         const auto meshHandle = meshes.Register("GraphicsTestPlane", plane.release());
         const auto* mesh = meshes.Get(meshHandle);
         ASSERT_NE(mesh, nullptr);
+        EXPECT_EQ(mesh->m_boundsCenter, Vector3::Zero());
+        EXPECT_EQ(mesh->m_boundsExtents, (Vector3{ 0.5f, 0.5f, 0.0f }));
 
         // 実行時に Sprite をロードし、各フレームで同じ Material の Texture を切り替える。
         auto* shader = Hestia::AssetSystem::Get(
@@ -364,10 +366,18 @@ MaterialShader "Test/ForwardSubMesh"
         mesh.m_handle = { 0, 1 };
         mesh.m_indices = { 0, 0, 0, 2, 1, 3 }; // Slot 0 の範囲を描いてもピクセルは出ない
         mesh.m_subMeshes = { { 0, 3, 0 }, { 3, 3, 1 } };
+        mesh.ComputeBounds();
         ASSERT_TRUE(backend->UploadMesh(mesh.m_handle, mesh));
         Hestia::RenderFramePacket draws;
         draws.m_dynamicMaterials = { nullptr, registeredMaterial };
         draws.m_dynamicSubmissions.push_back({ .m_mesh = mesh.m_handle, .m_materialCount = 2 });
+
+        // 画面外の Dynamic は GPU へ渡さず、AABB の一部が入る Static は残す
+        draws.m_dynamicSubmissions.push_back({ .m_worldMatrix = Matrix4x4_SIMD::Translation(-2, 0, 0),
+            .m_mesh = mesh.m_handle, .m_materialCount = 2 });
+        backend->SyncMaterial(Hestia::DX12Resources::BuildMaterialSyncData(*registeredMaterial));
+        backend->UpsertStatic({ .m_entity = { 5, 1 }, .m_worldMatrix = Matrix4x4_SIMD::Translation(1.25f, 0, 0),
+            .m_mesh = mesh.m_handle, .m_materials = { registeredMaterial, registeredMaterial } });
 
         // GPU の統計を読み戻し、PSO の作成だけでなく実際の描画を確認
         auto* device = backend->GetDevice();
@@ -399,7 +409,7 @@ MaterialShader "Test/ForwardSubMesh"
         void* data = nullptr;
         ASSERT_TRUE(SUCCEEDED(readback->Map(0, &readRange, &data)));
         const auto& statistics = *static_cast<const D3D12_QUERY_DATA_PIPELINE_STATISTICS*>(data);
-        EXPECT_EQ(statistics.IAPrimitives, 2u);
+        EXPECT_EQ(statistics.IAPrimitives, 4u); // 可視な Dynamic と Static がそれぞれ 2 三角形
         EXPECT_GT(statistics.PSInvocations, 0u);
         const D3D12_RANGE writtenRange{ 0, 0 };
         readback->Unmap(0, &writtenRange);
