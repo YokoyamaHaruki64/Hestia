@@ -120,30 +120,76 @@ namespace Hestia
     {
         outIndices.clear();
         outIndices.reserve(m_size);
-        for (std::size_t first = 0; first < m_size; first += 4)
+
+        // 見やすくするためのラムダ。インライン化される
+        // あとでSIMD::Float4とかで操作作ってもいいな
+        const auto Add = [](__m128 a, __m128 b) {
+            return _mm_add_ps(a, b);
+            };
+
+        const auto Mul = [](__m128 a, __m128 b) {
+            return _mm_mul_ps(a, b);
+            };
+
+        const auto Dot3 = [&](
+            __m128 ax, __m128 ay, __m128 az,
+            __m128 bx, __m128 by, __m128 bz)
+            {
+                return Add(Add(Mul(ax, bx), Mul(ay, by)), Mul(az, bz));
+            };
+
+        struct SIMDPlane
+        {
+            __m128 nx, ny, nz, d;
+            __m128 absNx, absNy, absNz;
+        };
+
+        SIMDPlane planes[6];
+
+        for (size_t i = 0; i < 6; ++i)
+        {
+            const float x = frustum.m_nx[i];
+            const float y = frustum.m_ny[i];
+            const float z = frustum.m_nz[i];
+
+            planes[i] = {
+                _mm_set1_ps(x),
+                _mm_set1_ps(y),
+                _mm_set1_ps(z),
+                _mm_set1_ps(frustum.m_d[i]),
+
+                _mm_set1_ps(Math::Abs(x)),
+                _mm_set1_ps(Math::Abs(y)),
+                _mm_set1_ps(Math::Abs(z))
+            };
+        }
+        for (size_t first = 0; first < m_size; first += 4)
         {
             // 同じ 4 体を 6 平面で判定する。1 平面でも完全に外なら除外する
-            const auto block = first / 4;
+            const size_t block = first / 4;
             const auto cx = _mm_load_ps(m_centerX[block].m_values);
             const auto cy = _mm_load_ps(m_centerY[block].m_values);
             const auto cz = _mm_load_ps(m_centerZ[block].m_values);
             const auto ex = _mm_load_ps(m_extentX[block].m_values);
             const auto ey = _mm_load_ps(m_extentY[block].m_values);
             const auto ez = _mm_load_ps(m_extentZ[block].m_values);
-            unsigned mask = 0xf;
-            for (std::size_t plane = 0; plane < 6 && mask; ++plane)
+            unsigned mask = 0b1111;
+
+            for (size_t plane = 0; plane < 6 && mask; ++plane)
             {
+                const auto& p = planes[plane];
                 // 中心の符号付き距離と、法線に投影した半幅で接触を残す
                 const float x = frustum.m_nx[plane];
                 const float y = frustum.m_ny[plane];
                 const float z = frustum.m_nz[plane];
-                auto distance = _mm_add_ps(_mm_mul_ps(cx, _mm_set1_ps(x)), _mm_mul_ps(cy, _mm_set1_ps(y)));
-                distance = _mm_add_ps(distance, _mm_mul_ps(cz, _mm_set1_ps(z)));
-                distance = _mm_add_ps(distance, _mm_set1_ps(frustum.m_d[plane]));
-                auto radius = _mm_add_ps(_mm_mul_ps(ex, _mm_set1_ps(std::abs(x))),
-                    _mm_mul_ps(ey, _mm_set1_ps(std::abs(y))));
-                radius = _mm_add_ps(radius, _mm_mul_ps(ez, _mm_set1_ps(std::abs(z))));
-                mask &= _mm_movemask_ps(_mm_cmpge_ps(_mm_add_ps(distance, radius), _mm_setzero_ps()));
+
+                auto distance = Add(Mul(cx, p.nx), Mul(cy, p.ny));
+                distance = Add(distance, Mul(cz, p.nz));
+                distance = Add(distance, p.d);
+
+                auto radius = Add(Mul(ex, p.absNx), Mul(ey, p.absNy));
+                radius = Add(radius, Mul(ez, p.absNz));
+                mask &= _mm_movemask_ps(_mm_cmpge_ps(Add(distance, radius), _mm_setzero_ps()));
             }
 
             // 末尾の未使用レーンは前回の座標を保持しているため必ず落とす
@@ -158,24 +204,27 @@ namespace Hestia
         }
     }
 
-    namespace
+    void RenderWorld::PackInstance(std::byte* out, const InstanceLayout& layout, const Matrix4x4_SIMD& worldMatrix,
+        std::span<const InstancePropertyOverride> overrides)
     {
-        void PackInstance(std::byte* out, const InstanceLayout& layout, const Matrix4x4_SIMD& worldMatrix,
-            std::span<const InstancePropertyOverride> overrides)
+        // 先頭 64 バイトの重複コピーを避けつつ、一致する名前と数値型だけを上書きする。Color と float4 の表現は共通
+        std::memcpy(out, &worldMatrix, sizeof(worldMatrix));
+        if (layout.m_stride > sizeof(worldMatrix))
         {
-            // 一致する名前と数値型だけを上書きする。Color と float4 の表現は共通
-            std::memcpy(out, layout.m_defaultTemplate.data(), layout.m_stride);
-            std::memcpy(out, &worldMatrix, sizeof(worldMatrix));
-            for (const auto& field : layout.m_fields)
-            {
-                const auto entry = std::ranges::find(overrides, field.m_id, &InstancePropertyOverride::m_id);
-                if (entry == overrides.end())
-                    continue;
+            std::memcpy(out + sizeof(worldMatrix),
+                layout.m_defaultTemplate.data() + sizeof(worldMatrix),
+                layout.m_stride - sizeof(worldMatrix));
+        }
 
-                if (entry->m_value.index() == field.m_defaultValue.index() ||
-                    (std::holds_alternative<Vector4>(field.m_defaultValue) && std::holds_alternative<Color>(entry->m_value)))
-                    WriteInstanceField(out + field.m_offset, entry->m_value);
-            }
+        for (const auto& field : layout.m_fields)
+        {
+            const auto entry = std::ranges::find(overrides, field.m_id, &InstancePropertyOverride::m_id);
+            if (entry == overrides.end())
+                continue;
+
+            if (entry->m_value.index() == field.m_defaultValue.index() ||
+                (std::holds_alternative<Vector4>(field.m_defaultValue) && std::holds_alternative<Color>(entry->m_value)))
+                WriteInstanceField(out + field.m_offset, entry->m_value);
         }
     }
 
@@ -288,7 +337,6 @@ namespace Hestia
         m_dynamicBounds.Reserve(estimatedCount);
         m_dynamicEntries.reserve(estimatedCount);
         m_dynamicWorldMatrices.reserve(estimatedCount);
-        m_dynamicPackedOffsets.reserve(estimatedMaterialCount);
         m_dynamicMaterials.reserve(estimatedMaterialCount);
     }
 
@@ -299,29 +347,9 @@ namespace Hestia
         Vector3 center, extents;
         BoundsSoA::TransformBounds(mesh->m_boundsCenter, mesh->m_boundsExtents, worldMatrix, center, extents);
         m_dynamicBounds.PushBack(center, extents);
-        m_dynamicEntries.push_back({ mesh, m_dynamicMaterials.size(), subMeshMaterials.size() });
+        m_dynamicEntries.push_back({ mesh, m_dynamicMaterials.size(), subMeshMaterials.size(), overrides });
         m_dynamicMaterials.insert(m_dynamicMaterials.end(), subMeshMaterials.begin(), subMeshMaterials.end());
         m_dynamicWorldMatrices.push_back(worldMatrix);
-
-        // Material 列と同じ添字でパック済みデータを引けるようにする
-        for (const auto* material : subMeshMaterials)
-        {
-            m_dynamicPackedOffsets.push_back(UINT32_MAX);
-            if (overrides.empty() || !material || !material->m_shader)
-                continue;
-
-            const auto& layout = material->m_shader->GetInstanceLayout();
-            if (layout.m_fields.empty())
-                continue;
-
-            const auto offset = m_dynamicPackedBytes.size();
-            if (offset >= UINT32_MAX)
-                continue;
-
-            m_dynamicPackedBytes.resize(offset + layout.m_stride);
-            m_dynamicPackedOffsets.back() = static_cast<uint32_t>(offset);
-            PackInstance(m_dynamicPackedBytes.data() + offset, layout, worldMatrix, overrides);
-        }
     }
 
     void RenderWorld::ClearDynamic()
@@ -330,8 +358,6 @@ namespace Hestia
         m_dynamicEntries.clear();
         m_dynamicMaterials.clear();
         m_dynamicWorldMatrices.clear();
-        m_dynamicPackedOffsets.clear();
-        m_dynamicPackedBytes.clear();
     }
 
     void RenderWorld::Clear()
@@ -350,8 +376,14 @@ namespace Hestia
         outItems.clear();
         outCommands.clear();
 
+        struct ResolvedInstance
+        {
+            const std::byte* m_packed = nullptr;
+            std::span<const InstancePropertyOverride> m_overrides{};
+        };
+
         const auto append = [&](const DXMesh* mesh, std::span<const DXMaterial* const> materials,
-            const Matrix4x4_SIMD& worldMatrix, const auto& resolvePacked)
+            const Matrix4x4_SIMD& worldMatrix, const auto& resolveInstance)
         {
             const auto firstItem = outItems.size();
             for (std::size_t index = 0; index < materials.size(); ++index)
@@ -369,8 +401,11 @@ namespace Hestia
                         continue;
 
                     if (item == outItems.size())
+                    {
+                        const auto resolved = resolveInstance(index, *material->m_shader);
                         outItems.push_back({ mesh, material, material->m_shader, index, outWorldMatrices.size(),
-                            resolvePacked(index, *material->m_shader) });
+                            resolved.m_packed, resolved.m_overrides });
+                    }
                     outCommands.push_back({ item, &pass });
                 }
             }
@@ -385,11 +420,11 @@ namespace Hestia
         {
             const auto& worldMatrix = m_staticWorldMatrices[index];
             append(m_staticMeshes[index], m_staticMaterials[index], worldMatrix,
-                [&](std::size_t subMesh, const MaterialShader& shader) -> const std::byte*
+                [&](std::size_t subMesh, const MaterialShader& shader) -> ResolvedInstance
                 {
                     auto& caches = m_staticSubMeshCaches[index];
                     if (caches.empty())
-                        return nullptr;
+                        return {};
                     auto& cache = caches[subMesh];
                     if (cache.m_shader != &shader)
                     {
@@ -404,7 +439,7 @@ namespace Hestia
                             PackInstance(cache.m_bytes.data(), layout, worldMatrix, m_staticOverrides[index]);
                         }
                     }
-                    return cache.m_bytes.empty() ? nullptr : cache.m_bytes.data();
+                    return { cache.m_bytes.empty() ? nullptr : cache.m_bytes.data(), {} };
                 });
         }
 
@@ -413,10 +448,12 @@ namespace Hestia
         {
             const auto& entry = m_dynamicEntries[index];
             append(entry.m_mesh, std::span(m_dynamicMaterials).subspan(entry.m_materialOffset, entry.m_materialCount),
-                m_dynamicWorldMatrices[index], [&](std::size_t subMesh, const MaterialShader&) -> const std::byte*
+                m_dynamicWorldMatrices[index], [&](std::size_t, const MaterialShader& shader) -> ResolvedInstance
                 {
-                    const auto offset = m_dynamicPackedOffsets[entry.m_materialOffset + subMesh];
-                    return offset == UINT32_MAX ? nullptr : m_dynamicPackedBytes.data() + offset;
+                    // Dynamic はカリング通過分のみ BindInstances で直接パックする
+                    const auto overrides = (!shader.GetInstanceLayout().m_fields.empty() && !entry.m_overrides.empty())
+                        ? entry.m_overrides : std::span<const InstancePropertyOverride>{};
+                    return { nullptr, overrides };
                 });
         }
     }

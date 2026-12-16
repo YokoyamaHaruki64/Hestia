@@ -365,14 +365,26 @@ void DX12Backend::ResolveSubmissions(const RenderFramePacket& packet)
 {
     // Dynamic は毎フレーム更新し、解決した参照を全ビューで共有する
     m_world.BeginDynamicFrame(packet.m_dynamicSubmissions.size(), packet.m_dynamicMaterials.size());
+    const DXMesh* previousMesh = nullptr;
+    std::span<const Material* const> previousSlots;
     for (const auto& data : packet.m_dynamicSubmissions)
     {
         const auto* mesh = m_resources.GetMesh(data.m_mesh);
         if (!mesh)
+        {
+            previousMesh = nullptr;
             continue;
+        }
 
+        // 同じ Mesh と Slot 列が続く間は、直前の解決結果を再利用する
         const auto slots = std::span(packet.m_dynamicMaterials).subspan(data.m_materialOffset, data.m_materialCount);
-        ResolveMaterials(*mesh, slots, m_resolvedMaterials);
+        if (mesh != previousMesh || !std::ranges::equal(slots, previousSlots))
+        {
+            ResolveMaterials(*mesh, slots, m_resolvedMaterials);
+            previousMesh = mesh;
+            previousSlots = slots;
+        }
+
         const auto overrides = std::span(packet.m_dynamicOverrides).subspan(data.m_overrideOffset, data.m_overrideCount);
         m_world.PushDynamic(mesh, m_resolvedMaterials, data.m_worldMatrix, overrides);
     }

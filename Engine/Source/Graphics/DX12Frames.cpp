@@ -20,6 +20,7 @@
 #include "Graphics/DX12Resources.h"
 #include "Graphics/OverlayHook.h"
 #include "Graphics/IRenderPass.h"
+#include "Graphics/RenderWorld.h"
 #include "Asset/MaterialShader.h"
 #include "Log/Logger.h"
 #include "D3DX12/d3dx12.h"
@@ -165,10 +166,16 @@ void DX12Frames::BindLight(D3D12_GPU_VIRTUAL_ADDRESS address)
 bool DX12Frames::BindInstances(ID3D12Device* device, const InstanceLayout& layout,
     std::span<const DrawCommand> commands, std::span<const RenderItem> items, std::span<const Matrix4x4_SIMD> worldMatrices)
 {
-    // バッチ単位でレイアウトを選び、描画ループ内では連続コピーだけを行う
     const auto stride = layout.m_stride;
-    m_instanceBytes.resize(stride * commands.size());
-    auto* destination = m_instanceBytes.data();
+    if (commands.empty() || stride == 0 || commands.size() > DRAW_DATA_PAGE_SIZE / stride)
+        return false;
+
+    // 一時バッファを介さず Upload ページへ直接書き込み、0 埋めと二重コピーを省く
+    const auto allocation = AllocateDrawData(device, stride * commands.size());
+    if (!allocation.m_mapped)
+        return false;
+
+    auto* destination = allocation.m_mapped;
     if (layout.m_fields.empty())
     {
         for (const auto& command : commands)
@@ -180,25 +187,40 @@ bool DX12Frames::BindInstances(ID3D12Device* device, const InstanceLayout& layou
     }
     else
     {
+        // Write-Combined メモリへの重複書き込みを避けるため、可視 Dynamic のパックだけ作業領域を通す
+        alignas(16) std::byte stackStaging[256];
+        std::vector<std::byte> heapStaging;
+        std::byte* staging = stackStaging;
+        if (stride > sizeof(stackStaging))
+        {
+            heapStaging.resize(stride);
+            staging = heapStaging.data();
+        }
+
+        const std::size_t tailSize = stride > sizeof(Matrix4x4_SIMD) ? stride - sizeof(Matrix4x4_SIMD) : 0;
         for (const auto& command : commands)
         {
             const auto& item = items[command.m_renderItemIndex];
             if (item.m_packedInstance)
                 std::memcpy(destination, item.m_packedInstance, stride);
+            else if (!item.m_overrides.empty())
+            {
+                RenderWorld::PackInstance(staging, layout, worldMatrices[item.m_objectIndex], item.m_overrides);
+                std::memcpy(destination, staging, stride);
+            }
             else
             {
-                std::memcpy(destination, layout.m_defaultTemplate.data(), stride);
                 std::memcpy(destination, &worldMatrices[item.m_objectIndex], sizeof(Matrix4x4_SIMD));
+                if (tailSize > 0)
+                    std::memcpy(destination + sizeof(Matrix4x4_SIMD),
+                        layout.m_defaultTemplate.data() + sizeof(Matrix4x4_SIMD), tailSize);
             }
             destination += stride;
         }
     }
 
-    const auto address = UploadDrawData(device, m_instanceBytes);
-    if (address == 0)
-        return false;
     GetCommandList()->SetGraphicsRootShaderResourceView(
-        static_cast<UINT>(DX12RootParameterIndex::InstancesSRV), address);
+        static_cast<UINT>(DX12RootParameterIndex::InstancesSRV), allocation.m_gpuAddress);
     return true;
 }
 
@@ -306,14 +328,14 @@ bool DX12Frames::EndDraw(DX12Device& device, DX12Presentation& presentation,
     return presented;
 }
 
-D3D12_GPU_VIRTUAL_ADDRESS DX12Frames::UploadDrawData(ID3D12Device* device, std::span<const std::byte> bytes)
+DX12Frames::DrawDataAllocation DX12Frames::AllocateDrawData(ID3D12Device* device, std::size_t byteSize)
 {
     // CBVとインスタンスSRVで同じフレーム領域を使い、各開始アドレスを256バイトに揃える
     constexpr auto pageSize = DRAW_DATA_PAGE_SIZE;
-    if (bytes.size() > pageSize)
-        return 0;
+    if (byteSize == 0 || byteSize > pageSize)
+        return {};
 
-    const auto size = Align256(static_cast<UINT>(std::max<std::size_t>(bytes.size(), 1)));
+    const auto size = Align256(static_cast<UINT>(byteSize));
     auto& frame = m_FrameContexts[m_frameIndex];
     auto offset = frame.drawDataOffset;
     if (offset % pageSize + size > pageSize)
@@ -330,23 +352,34 @@ D3D12_GPU_VIRTUAL_ADDRESS DX12Frames::UploadDrawData(ID3D12Device* device, std::
         const HRESULT createResult = device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc,
             D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(page.resource.GetAddressOf()));
         if (!CheckDX12Result(createResult, L"Failed to create frame draw data buffer."))
-            return 0;
+            return {};
 
         const HRESULT mapResult = page.resource->Map(0, &readRange, &mappedData);
         if (!CheckDX12Result(mapResult, L"Failed to map frame draw data buffer."))
-            return 0;
+            return {};
         page.mappedData = static_cast<std::byte*>(mappedData);
         frame.drawDataPages.push_back(std::move(page));
     }
 
-    // CPU 側のパック済みデータを転送し、次の Draw が上書きしないように進める
+    // 末尾パディングをゼロクリアし、次の Draw が上書きしないように進める
     const auto& page = frame.drawDataPages[offset / pageSize];
     auto* destination = page.mappedData + offset % pageSize;
-    if (!bytes.empty())
-        std::memcpy(destination, bytes.data(), bytes.size());
-    std::memset(destination + bytes.size(), 0, size - bytes.size());
+    std::memset(destination + byteSize, 0, size - byteSize);
     frame.drawDataOffset = offset + size;
-    return page.resource->GetGPUVirtualAddress() + offset % pageSize;
+    return { destination, page.resource->GetGPUVirtualAddress() + offset % pageSize };
+}
+
+D3D12_GPU_VIRTUAL_ADDRESS DX12Frames::UploadDrawData(ID3D12Device* device, std::span<const std::byte> bytes)
+{
+    const auto allocation = AllocateDrawData(device, std::max<std::size_t>(bytes.size(), 1));
+    if (!allocation.m_mapped)
+        return 0;
+
+    if (!bytes.empty())
+        std::memcpy(allocation.m_mapped, bytes.data(), bytes.size());
+    else
+        *allocation.m_mapped = std::byte{ 0 };
+    return allocation.m_gpuAddress;
 }
 
 void DX12Frames::Finalize()

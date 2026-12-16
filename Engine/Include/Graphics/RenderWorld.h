@@ -17,6 +17,8 @@
 
 namespace Hestia
 {
+    class DX12Backend;
+    struct InstanceLayout;
     enum class RenderType;
 
     /// @brief 内側を正とする正規化平面。左、右、下、上、近、遠の順
@@ -83,10 +85,15 @@ namespace Hestia
         void BeginDynamicFrame(std::size_t estimatedCount, std::size_t estimatedMaterialCount);
         /// @brief 今フレームの行列と SubMesh 順の Material 参照をコピーする
         /// @pre mesh は非 null
+        /// @note overrides は ClearDynamic または次の BeginDynamicFrame まで有効な領域を参照する
         void PushDynamic(const DXMesh* mesh, std::span<const DXMaterial* const> subMeshMaterials,
             const Matrix4x4_SIMD& worldMatrix, std::span<const InstancePropertyOverride> overrides = {});
         /// @brief Dynamic のみを破棄する
         void ClearDynamic();
+
+        /// @brief 指定レイアウトの 1 インスタンス分を指定領域へパックする
+        static void PackInstance(std::byte* out, const InstanceLayout& layout, const Matrix4x4_SIMD& worldMatrix,
+            std::span<const InstancePropertyOverride> overrides);
 
         /// @brief 指定視錐台と Pass に対応する密な描画列で出力を置き換える
         void CollectVisible(const FrustumPlanes& frustum, RenderType targetRenderType,
@@ -110,6 +117,7 @@ namespace Hestia
             const DXMesh* m_mesh;
             std::size_t m_materialOffset;
             std::size_t m_materialCount;
+            std::span<const InstancePropertyOverride> m_overrides{};
         };
 
         BoundsSoA m_staticBounds;
@@ -125,8 +133,6 @@ namespace Hestia
         std::vector<DynamicEntry> m_dynamicEntries;
         std::vector<const DXMaterial*> m_dynamicMaterials;
         std::vector<Matrix4x4_SIMD> m_dynamicWorldMatrices;
-        std::vector<uint32_t> m_dynamicPackedOffsets;
-        std::vector<std::byte> m_dynamicPackedBytes;
 
         // 同じスレッドから順次処理する全ビューとカスケードで再利用する
         mutable std::vector<uint32_t> m_visibleIndices;

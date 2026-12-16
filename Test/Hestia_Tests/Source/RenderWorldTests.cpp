@@ -337,23 +337,33 @@ namespace
             world.CollectVisible(FrustumPlanes::FromViewProjection(Matrix4x4_SIMD::Identity()), RenderType::Forward,
                 matrices, items, commands);
         };
-        const auto readFloat = [](const RenderItem& item, std::size_t offset)
+        const auto readFloat = [](const std::byte* bytes, std::size_t offset)
         {
             float value = 0.0f;
-            std::memcpy(&value, item.m_packedInstance + offset, sizeof(value));
+            std::memcpy(&value, bytes + offset, sizeof(value));
             return value;
         };
 
         collect();
         ASSERT_EQ(items.size(), 6u);
         ASSERT_NE(items[0].m_packedInstance, nullptr);
-        EXPECT_EQ(readFloat(items[0], 48), 0.5f);
-        EXPECT_EQ(readFloat(items[0], 64), 0.25f);
-        for (std::size_t index = 1; index < 5; ++index)
+        EXPECT_TRUE(items[0].m_overrides.empty());
+        EXPECT_EQ(readFloat(items[0].m_packedInstance, 48), 0.5f);
+        EXPECT_EQ(readFloat(items[0].m_packedInstance, 64), 0.25f);
+        for (std::size_t index = 1; index < 4; ++index)
+        {
             EXPECT_EQ(items[index].m_packedInstance, nullptr);
-        ASSERT_NE(items[5].m_packedInstance, nullptr);
-        EXPECT_EQ(readFloat(items[5], 52), 0.5f);
-        EXPECT_EQ(readFloat(items[5], 64), 0.25f);
+            EXPECT_TRUE(items[index].m_overrides.empty());
+        }
+        EXPECT_EQ(items[4].m_packedInstance, nullptr);
+        EXPECT_TRUE(items[4].m_overrides.empty());
+        EXPECT_EQ(items[5].m_packedInstance, nullptr);
+        ASSERT_FALSE(items[5].m_overrides.empty());
+        std::vector<std::byte> dynamicPacked(custom->GetInstanceLayout().m_stride);
+        RenderWorld::PackInstance(dynamicPacked.data(), custom->GetInstanceLayout(),
+            matrices[items[5].m_objectIndex], items[5].m_overrides);
+        EXPECT_EQ(readFloat(dynamicPacked.data(), 52), 0.5f);
+        EXPECT_EQ(readFloat(dynamicPacked.data(), 64), 0.25f);
 
         // 同じ Material ポインタのまま Shader を交換すると Static 側が再パックされる
         world.ClearDynamic();
@@ -361,8 +371,8 @@ namespace
         collect();
         ASSERT_EQ(items.size(), 4u);
         ASSERT_NE(items[0].m_packedInstance, nullptr);
-        EXPECT_EQ(readFloat(items[0], 64), 2.0f);
-        EXPECT_EQ(readFloat(items[0], 68), 0.25f);
+        EXPECT_EQ(readFloat(items[0].m_packedInstance, 64), 2.0f);
+        EXPECT_EQ(readFloat(items[0].m_packedInstance, 68), 0.25f);
         EXPECT_EQ(items[2].m_packedInstance, nullptr);
     }
 

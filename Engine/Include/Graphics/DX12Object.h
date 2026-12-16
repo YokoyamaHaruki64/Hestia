@@ -24,6 +24,7 @@
 #include <cstdint>
 #include <cstddef>
 #include <optional>
+#include <span>
 
 #include "API/EntityHandle.h"
 #include "Asset/AssetData.h"
@@ -193,6 +194,7 @@ namespace Hestia
         std::size_t m_subMeshIndex;
         std::size_t m_objectIndex;
         const std::byte* m_packedInstance = nullptr;
+        std::span<const InstancePropertyOverride> m_overrides{};
     };
 
     /// @brief メインスレッドからレンダースレッドへ受け渡す 1 フレーム分の値データ

@@ -90,7 +90,13 @@ namespace Hestia
             UINT64 fenceValue = 0;
         };
 
-        std::vector<std::byte> m_instanceBytes;
+        struct DrawDataAllocation
+        {
+            std::byte* m_mapped = nullptr;
+            D3D12_GPU_VIRTUAL_ADDRESS m_gpuAddress = 0;
+        };
+
+        DrawDataAllocation AllocateDrawData(ID3D12Device* device, std::size_t byteSize);
 
         FrameContext& Current() { return m_FrameContexts[m_frameIndex]; }
         FrameContext m_FrameContexts[DX12_FRAME_COUNT];
