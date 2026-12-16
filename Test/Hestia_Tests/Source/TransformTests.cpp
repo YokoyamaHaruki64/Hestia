@@ -483,22 +483,30 @@ namespace
 
     TEST_F(TransformTests, CollapsedWorldMatrixKeepsLocalThatCannotBeRecovered)
     {
-        RecordProperty("target", "Transform::SetWorldMatrix zero scale fallback");
+        RecordProperty("target", "Transform::SetWorldMatrix rejects a singular parent and preserves local TRS");
         Transform parent = Create();
         Transform child = Create();
         ASSERT_TRUE(parent.SetLocalScale(Vector3::Zero()));
         ASSERT_TRUE(child.SetLocalPosition({ 3, 4, 5 }));
+        const auto localRotation = Quaternion::FromAxisAngle(Vector3::Up(), 0.3f);
+        ASSERT_TRUE(child.SetLocalRotation(localRotation));
         ASSERT_TRUE(child.SetLocalScale({ 6, 7, 8 }));
         ASSERT_TRUE(child.SetParent(parent, ParentMode::KeepLocal));
+
+        // 親の拡縮がゼロなので World から Local を逆算できない
         Matrix4x4_SIMD collapsed;
         collapsed[3][0] = 10;
         collapsed[3][3] = 1;
-        ASSERT_TRUE(child.SetWorldMatrix(collapsed));
+        EXPECT_FALSE(child.SetWorldMatrix(collapsed));
         ExpectVector(child.GetLocalPosition(), { 3, 4, 5 });
+        ExpectRotation(child.GetLocalRotation(), localRotation);
         ExpectVector(child.GetLocalScale(), { 6, 7, 8 });
         ExpectFinite(child.GetWorldMatrix());
+
+        // 親の拡縮を戻すと、保持された Local TRS が World に反映される
         ASSERT_TRUE(parent.SetLocalScale(Vector3::One()));
         ExpectVector(child.GetWorldPosition(), { 3, 4, 5 });
+        ExpectRotation(child.GetWorldRotation(), localRotation);
         ExpectVector(child.GetWorldScale(), { 6, 7, 8 });
     }
 

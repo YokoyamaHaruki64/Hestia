@@ -16,6 +16,7 @@
 #include "Graphics/DX12Object.h"
 #include "Graphics/GPUResourceStorage.h"
 #include <array>
+#include <cstddef>
 #include <memory>
 #include <queue>
 #include <unordered_map>
@@ -81,8 +82,8 @@ namespace Hestia
             void Finalize();
             // 完了した転送の Allocator と CommandList だけを再利用する。
             void ReleaseContext(UINT64 completedFenceValue);
-            bool GetFreeIndex(int& outIndex);
-            ComPtr<ID3D12GraphicsCommandList> GetResetCommandList(int index, UINT64 fenceValue);
+            bool GetFreeIndex(std::size_t& outIndex);
+            ComPtr<ID3D12GraphicsCommandList> GetResetCommandList(std::size_t index, UINT64 fenceValue);
         };
 
         DXTexture m_whiteTexture; // Material の Texture が未設定の場合に使う白 Texture

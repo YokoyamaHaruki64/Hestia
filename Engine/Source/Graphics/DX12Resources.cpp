@@ -175,7 +175,7 @@ bool DX12Resources::UploadBufferToDefault(
     uploadResource->Unmap(0, nullptr);
 
     // 同じ Queue へ転送を記録する。Allocator の使用期間をフェンス番号に対応付ける。
-    int contextIndex = -1;
+    std::size_t contextIndex = 0;
     if (!m_UploadContextPool.GetFreeIndex(contextIndex))
         return false;
 
@@ -424,7 +424,7 @@ bool DX12Resources::UploadTextureResource(
     if (!CheckDX12Result(hr, L"Failed to create texture upload resource."))
         return false;
 
-    int contextIndex = -1;
+    std::size_t contextIndex = 0;
     if (!m_UploadContextPool.GetFreeIndex(contextIndex))
         return false;
 
@@ -626,9 +626,9 @@ void DX12Resources::UploadContextPool::ReleaseContext(UINT64 completedFenceValue
     }
 }
 
-bool DX12Resources::UploadContextPool::GetFreeIndex(int& outIndex)
+bool DX12Resources::UploadContextPool::GetFreeIndex(std::size_t& outIndex)
 {
-    for (int i = 0; i < contexts.size(); ++i)
+    for (std::size_t i = 0; i < contexts.size(); ++i)
     {
         if (contexts[i].isFree)
         {
@@ -645,9 +645,9 @@ bool DX12Resources::UploadContextPool::GetFreeIndex(int& outIndex)
     return true;
 }
 
-ComPtr<ID3D12GraphicsCommandList> DX12Resources::UploadContextPool::GetResetCommandList(int index, UINT64 fenceValue)
+ComPtr<ID3D12GraphicsCommandList> DX12Resources::UploadContextPool::GetResetCommandList(std::size_t index, UINT64 fenceValue)
 {
-    if (index < 0 || index >= contexts.size())
+    if (index >= contexts.size())
         return nullptr;
 
     if (FAILED(contexts[index].allocator->Reset()) ||
