@@ -13,6 +13,8 @@
 #ifndef _ARCHETYPE_H_
 #define _ARCHETYPE_H_
 
+#include "Profiler/ProfilerConfig.h"
+
 #include <cstddef>
 #include <memory>
 #include <vector>
@@ -105,6 +107,10 @@ namespace Hestia
         std::vector<std::unique_ptr<Chunk>> m_chunks;
 #if HESTIA_EDITOR
         std::vector<ProcessHandle> m_matchingProcesses;
+#endif
+#if HESTIA_PROFILER_ENABLED
+        const char* m_profileLabel = "";
+        std::size_t m_profileEntityCount = 0;
 #endif
         bool m_isValid = false;
 

@@ -112,6 +112,14 @@ namespace Hestia
         void ClearOverlayHooks();
 
         bool Initialize(HWND hWnd, int width, int height, Vector2 initialGameSize = {});
+#if HESTIA_TEST
+        /// @brief 初期化前にスモークテストのアダプタとTimestamp計測有無を指定する
+        void ConfigureTimestampSmokeTest(bool forceWarp, bool enableTimestamps)
+        {
+            m_forceWarp = forceWarp;
+            m_testTimestamps = enableTimestamps;
+        }
+#endif
         void Finalize();
         void Update();
         bool ResizeBackBuffer(int width, int height);
@@ -158,6 +166,16 @@ namespace Hestia
         }
 
     private:
+#if HESTIA_PROFILER_ENABLED
+        void CollectMemoryStats();
+
+        MemoryStats m_memorySample;
+        ProfileClock::time_point m_nextMemorySample{};
+#endif
+#if HESTIA_TEST
+        bool m_forceWarp = false;
+        bool m_testTimestamps = false;
+#endif
         bool BeginFrameInternal(std::span<const CameraSubmission> cameras, const RenderFramePacket& packet,
             const std::optional<DirectionalLightData>& directionalLight, float totalTime);
         void RecordFrameInternal();

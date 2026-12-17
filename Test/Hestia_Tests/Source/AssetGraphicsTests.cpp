@@ -32,6 +32,7 @@
 #include "Graphics/DXMaterialShaderCompiler.h"
 #include "Graphics/GraphicsSystem.h"
 #include "Graphics/RenderCommand.h"
+#include "Profiler/Profiler.h"
 #include "Time/TimeSystem.h"
 
 namespace
@@ -451,6 +452,109 @@ MaterialShader "Test/CustomBatch"
         EXPECT_GT(statistics.PSInvocations, 0u);
         const D3D12_RANGE writtenRange{ 0, 0 };
         readback->Unmap(0, &writtenRange);
+    }
+
+    class DX12GpuTimestampSmokeTests : public testing::Test
+    {
+    protected:
+        void SetUp() override { Hestia::Profiler::Initialize(); }
+        void TearDown() override { Hestia::Profiler::Shutdown(); }
+
+        void DrawFrames(bool forceWarp, bool enableTimestamps)
+        {
+            BackendTestEnvironment environment;
+            ASSERT_TRUE(environment.IsValid());
+
+            // 対象Deviceを作る前にDebug Layerを有効にする
+            ComPtr<ID3D12Debug> debug;
+            if (SUCCEEDED(D3D12GetDebugInterface(IID_PPV_ARGS(debug.GetAddressOf()))))
+                debug->EnableDebugLayer();
+
+            Hestia::RenderTarget target(320, 180);
+            auto backend = std::make_unique<Hestia::DX12Backend>();
+            backend->SetGameTarget(&target);
+            backend->ConfigureTimestampSmokeTest(forceWarp, enableTimestamps);
+            ASSERT_TRUE(backend->Initialize(environment.GetWindow(), 320, 180));
+            UINT64 frequency = 0;
+            const bool supported = SUCCEEDED(backend->GetCommandQueue()->GetTimestampFrequency(&frequency))
+                && frequency != 0;
+            RecordProperty("timestamp_frequency", std::to_string(frequency));
+
+            ComPtr<IDXGIFactory7> factory;
+            ASSERT_TRUE(SUCCEEDED(CreateDXGIFactory1(IID_PPV_ARGS(factory.GetAddressOf()))));
+            ComPtr<IDXGIAdapter4> adapter;
+            ASSERT_TRUE(SUCCEEDED(factory->EnumAdapterByLuid(backend->GetDevice()->GetAdapterLuid(),
+                IID_PPV_ARGS(adapter.GetAddressOf()))));
+            DXGI_ADAPTER_DESC3 desc{};
+            ASSERT_TRUE(SUCCEEDED(adapter->GetDesc3(&desc)));
+            if (!forceWarp && (desc.Flags & DXGI_ADAPTER_FLAG3_SOFTWARE))
+                GTEST_SKIP() << "Hardware D3D12 adapter unavailable";
+            if (forceWarp)
+                EXPECT_NE(desc.Flags & DXGI_ADAPTER_FLAG3_SOFTWARE, 0u);
+
+            ComPtr<ID3D12InfoQueue> messages;
+            const bool hasDebugLayer = SUCCEEDED(backend->GetDevice()->QueryInterface(IID_PPV_ARGS(messages.GetAddressOf())));
+            RecordProperty("debug_layer", hasDebugLayer ? "available" : "unavailable");
+            if (hasDebugLayer)
+                messages->ClearStoredMessages();
+
+            // FrameContextが再利用されるまで実フレームを送り、最初のReadbackを待つ
+            Hestia::RenderFramePacket packet;
+            packet.m_profileMode = Hestia::ProfileRecordMode::FullHistory;
+            packet.m_cameras.emplace_back(&target, Hestia::CameraConstants{}, Hestia::CameraClearMode::ClearColor);
+            for (std::uint64_t id = 1; id <= Hestia::DX12_FRAME_COUNT + 1; ++id)
+            {
+                packet.m_frameNumber = id;
+                Hestia::Profiler::BeginMainFrame(id);
+                Hestia::Profiler::EndMainFrame();
+                Hestia::Profiler::BeginRenderFrame(id);
+                backend->RenderFrame(packet, 0);
+                Hestia::Profiler::EndRenderFrame();
+            }
+            ASSERT_TRUE(backend->WaitForGPU());
+            {
+                const Hestia::Profiler::ReadHistory history;
+                const auto* first = history.Find(1);
+                ASSERT_NE(first, nullptr);
+                EXPECT_EQ(first->HasGpu(), enableTimestamps && supported);
+                EXPECT_TRUE(first->Has(Hestia::FrameValidFlags::Memory));
+                EXPECT_GE(first->m_memory.m_renderTargetCount, 1u);
+                EXPECT_GT(first->m_memory.m_ramWorkingSetBytes, 0u);
+                if (first->HasGpu())
+                {
+                    EXPECT_GE(first->m_gpu.m_totalMs, 0.0f);
+                    EXPECT_FALSE(first->m_gpu.m_scopes.empty());
+                }
+            }
+
+            // Timestampの記録・解決・回収でDebug Layer診断が出ていないことを検証する
+            if (!hasDebugLayer)
+                return;
+            for (UINT64 i = 0; i < messages->GetNumStoredMessages(); ++i)
+            {
+                SIZE_T size = 0;
+                ASSERT_TRUE(SUCCEEDED(messages->GetMessage(i, nullptr, &size)));
+                std::vector<std::byte> storage(size);
+                auto* message = reinterpret_cast<D3D12_MESSAGE*>(storage.data());
+                ASSERT_TRUE(SUCCEEDED(messages->GetMessage(i, message, &size)));
+                EXPECT_GT(message->Severity, D3D12_MESSAGE_SEVERITY_WARNING) << message->pDescription;
+            }
+        }
+    };
+
+    TEST_F(DX12GpuTimestampSmokeTests, RecordsOnHardware)
+    {
+        DrawFrames(false, true);
+    }
+
+    TEST_F(DX12GpuTimestampSmokeTests, RecordsOnWarp)
+    {
+        DrawFrames(true, true);
+    }
+
+    TEST_F(DX12GpuTimestampSmokeTests, DrawsWithZeroTimestampFrequency)
+    {
+        DrawFrames(true, false);
     }
 
     TEST(DX12BackendIntegration, DrawsFallbackBindingsGrowsStreamsAndReportsNoDeviceErrors)

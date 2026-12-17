@@ -53,7 +53,11 @@ bool DX12Backend::Initialize(HWND hWnd, int width, int height, Vector2 initialGa
 
     // Device と Queue を先に作り、描画先と Descriptor が同じ Device を使う
     ComPtr<IDXGIFactory7> factory;
-    if (!m_device.CreateDevice(factory) || !m_device.CreateQueue() ||
+    bool forceWarp = false;
+#if HESTIA_TEST
+    forceWarp = m_forceWarp;
+#endif
+    if (!m_device.CreateDevice(factory, forceWarp) || !m_device.CreateQueue() ||
         !m_presentation.CreateSwapChain(factory.Get(), m_device.GetQueue(), hWnd, width, height) ||
         !m_descriptors.Initialize(m_device.GetDevice()) ||
         !m_presentation.CreateBackBufferViews(m_device.GetDevice(), m_descriptors))
@@ -64,7 +68,14 @@ bool DX12Backend::Initialize(HWND hWnd, int width, int height, Vector2 initialGa
         return false;
 
     // 転送と描画でフェンスを共用し、Material と System の既定 Texture を先に用意する
-    if (!m_frames.CreateCommandLists(m_device.GetDevice()) ||
+    UINT64 timestampFrequency = 0;
+#if HESTIA_PROFILER_ENABLED && HESTIA_PROFILE_GPU
+    timestampFrequency = m_device.GetTimestampFrequency();
+#elif HESTIA_TEST
+    if (m_testTimestamps)
+        timestampFrequency = m_device.GetTimestampFrequency();
+#endif
+    if (!m_frames.CreateCommandLists(m_device.GetDevice(), timestampFrequency) ||
         !m_resources.Initialize(m_device.GetDevice()) || !m_device.CreateFence() ||
         !m_resources.CreateWhiteTexture(m_device, m_descriptors) ||
         !m_resources.CreateBlackTexture(m_device, m_descriptors))
@@ -105,6 +116,9 @@ void DX12Backend::Finalize()
     m_device.Finalize();
     m_window = nullptr;
     m_clientSize = {};
+#if HESTIA_PROFILER_ENABLED
+    m_nextMemorySample = {};
+#endif
 }
 
 void DX12Backend::Update()
@@ -254,7 +268,15 @@ bool DX12Backend::BeginFrameInternal(std::span<const CameraSubmission> cameras, 
     // 全ビューで参照する Sky Texture を解決し、未設定なら黒を渡す
     const PerFrameConstants frameConstants{
         totalTime, m_resources.ResolveTextureIndex(m_skyTexture, m_resources.BlackTexture()) };
-    if (!m_frames.BeginDraw(m_device, m_pipelines, m_descriptors, !m_views.empty(), frameConstants))
+    std::uint64_t gpuFrameId = 0;
+#if HESTIA_PROFILER_ENABLED && HESTIA_PROFILE_GPU
+    gpuFrameId = packet.m_frameNumber;
+#elif HESTIA_TEST
+    if (m_testTimestamps)
+        gpuFrameId = packet.m_frameNumber;
+#endif
+    if (!m_frames.BeginDraw(m_device, m_pipelines, m_descriptors, !m_views.empty(), frameConstants,
+        gpuFrameId, packet.m_profileMode))
         return false;
 
 
@@ -410,7 +432,8 @@ void DX12Backend::RecordView(const FrameView& view)
     if (!view.m_colorTarget)
         return;
 
-    HE_PROFILE_RENDER_STATS(view.m_name, RenderStatsKind::Camera);
+    HE_PROFILE_RENDER_STATS_TARGET(view.m_name, RenderStatsKind::Camera,
+        reinterpret_cast<std::uintptr_t>(view.m_target));
 
     // CollectVisible ごとに配列のアドレスと件数が変わるので、収集後に span を張り直す
     m_frames.BindCamera(view.m_cameraAddress);
@@ -428,33 +451,37 @@ void DX12Backend::RecordView(const FrameView& view)
     };
 
     // カメラの外から落ちる影も拾えるよう、光源の視錐台で独立に収集する
-    bool hasShadow = false;
     {
-        HE_PROFILE_BREAKDOWN(RenderBreakdownCategory::RecordSubmit);
-        hasShadow = m_shadowPass.BeginView(context);
-    }
-    if (hasShadow)
-    {
-        HE_PROFILE_RENDER_STATS(m_lightName, RenderStatsKind::LightShadow);
-#if HESTIA_PROFILE_COUNTERS
-        static constexpr const char* CASCADE_NAMES[] = { "Cascade 0", "Cascade 1", "Cascade 2", "Cascade 3" };
-#endif
-        for (std::size_t cascade = 0; cascade < view.m_camera.m_cascadeCount; ++cascade)
+        HE_PROFILE_GPU_SCOPE(m_frames, "Shadow", GpuBreakdownCategory::Shadow);
+        bool hasShadow = false;
         {
-            HE_PROFILE_RENDER_STATS(CASCADE_NAMES[cascade], RenderStatsKind::Pass);
-            collect(view.m_shadowViewProjections[cascade], RenderType::ShadowCaster);
-            {
-                HE_PROFILE_BREAKDOWN(RenderBreakdownCategory::BuildSort);
-                m_shadowPass.Sort(m_commands, m_renderItems);
-            }
-            {
-                HE_PROFILE_BREAKDOWN(RenderBreakdownCategory::RecordSubmit);
-                HE_PROFILE_SCOPE("Shadow Cascade");
-                m_shadowPass.RecordCascade(cascade, m_commands, context);
-            }
+            HE_PROFILE_BREAKDOWN(RenderBreakdownCategory::RecordSubmit);
+            hasShadow = m_shadowPass.BeginView(context);
         }
-        HE_PROFILE_BREAKDOWN(RenderBreakdownCategory::RecordSubmit);
-        m_shadowPass.EndView(context);
+        if (hasShadow)
+        {
+            HE_PROFILE_RENDER_STATS(m_lightName, RenderStatsKind::LightShadow);
+#if HESTIA_PROFILE_COUNTERS || HESTIA_PROFILE_GPU
+            static constexpr const char* CASCADE_NAMES[] = { "Cascade 0", "Cascade 1", "Cascade 2", "Cascade 3" };
+#endif
+            for (std::size_t cascade = 0; cascade < view.m_camera.m_cascadeCount; ++cascade)
+            {
+                HE_PROFILE_RENDER_STATS(CASCADE_NAMES[cascade], RenderStatsKind::Pass);
+                collect(view.m_shadowViewProjections[cascade], RenderType::ShadowCaster);
+                {
+                    HE_PROFILE_BREAKDOWN(RenderBreakdownCategory::BuildSort);
+                    m_shadowPass.Sort(m_commands, m_renderItems);
+                }
+                {
+                    HE_PROFILE_BREAKDOWN(RenderBreakdownCategory::RecordSubmit);
+                    HE_PROFILE_SCOPE("Shadow Cascade");
+                    HE_PROFILE_GPU_SCOPE(m_frames, CASCADE_NAMES[cascade], GpuBreakdownCategory::Shadow);
+                    m_shadowPass.RecordCascade(cascade, m_commands, context);
+                }
+            }
+            HE_PROFILE_BREAKDOWN(RenderBreakdownCategory::RecordSubmit);
+            m_shadowPass.EndView(context);
+        }
     }
 
     // ビュー固有の可視列を作り直してから Forward と UI を記録する
@@ -481,6 +508,7 @@ void DX12Backend::RecordView(const FrameView& view)
     if (view.m_renderUI)
     {
         HE_PROFILE_SCOPE("UI");
+        HE_PROFILE_GPU_SCOPE(m_frames, "UI", GpuBreakdownCategory::UI);
         m_uiPass.Record(context);
     }
 }
@@ -505,8 +533,33 @@ bool DX12Backend::EndFrameInternal(std::size_t slotIndex)
     m_views.clear();
     if (!submitted)
         m_IsInitialized = false;
+#if HESTIA_PROFILER_ENABLED
+    if (submitted && Profiler::IsRecordingRenderFrame())
+        CollectMemoryStats();
+#endif
     return submitted;
 }
+
+#if HESTIA_PROFILER_ENABLED
+void DX12Backend::CollectMemoryStats()
+{
+    // OSの問い合わせだけを225 ms間隔に制限し、所有資源数は今フレームの状態を使う
+    const auto now = ProfileClock::now();
+    if (now >= m_nextMemorySample)
+    {
+        m_nextMemorySample = now + std::chrono::milliseconds(225);
+        Profiler::SampleProcessMemory(m_memorySample);
+        m_device.QueryLocalVideoMemory(m_memorySample.m_vramUsageBytes, m_memorySample.m_vramBudgetBytes);
+    }
+
+    auto stats = m_memorySample;
+    m_resources.GatherMemoryStats(stats);
+    m_presentation.GatherMemoryStats(stats);
+    stats.m_psoCount = m_pipelines.GetPipelineCount();
+    stats.m_uploadBufferBytes += m_frames.GetDrawDataUploadBytes();
+    Profiler::SubmitMemoryStats(stats);
+}
+#endif
 
 bool DX12Backend::UploadMesh(AssetHandle<Mesh> handle, const Mesh& mesh)
 {

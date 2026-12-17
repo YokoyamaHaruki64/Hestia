@@ -34,15 +34,40 @@ namespace Hestia
         /// @brief 履歴を破棄する。フレームIDはResetをまたいで増加させる
         static void Reset();
         /// @brief Main ThreadでフレームIDを予約して計測する。0は無計測
-        static void BeginMainFrame(std::uint64_t frameId);
+        static void BeginMainFrame(std::uint64_t frameId, ProfileRecordMode mode = ProfileRecordMode::FullHistory);
         /// @brief Main Threadの計測結果を提出する
         static void EndMainFrame();
         /// @brief 次のAppフレームで得られた前フレームの開始間隔を反映する
-        static void SetFrameInterval(std::uint64_t frameId, float seconds);
+        static void SetFrameInterval(std::uint64_t frameId, float seconds,
+            ProfileRecordMode mode = ProfileRecordMode::FullHistory);
         /// @brief 対応するフレームの描画計測を開始する。0は無計測
-        static void BeginRenderFrame(std::uint64_t frameId);
+        static void BeginRenderFrame(std::uint64_t frameId, ProfileRecordMode mode = ProfileRecordMode::FullHistory);
         /// @brief Render Threadの計測結果を提出する
         static void EndRenderFrame();
+
+        /// @brief 保持中のフレームにFence完了後のGPU計測を合流する
+        /// @note frameIdはResetをまたいで再利用しない
+        static void SubmitGpuFrame(std::uint64_t frameId, GpuFrameRecord gpu,
+            ProfileRecordMode mode = ProfileRecordMode::FullHistory);
+
+        /// @brief 最新の確定集計と指定ターゲットの描画統計を値で取得する
+        /// @note GPU時間はReadback済みの直近値を含む。targetKeyは参照しない
+        static std::optional<LiveStats> ReadLiveStats(std::uintptr_t targetKey = 0);
+
+        /// @brief Render Threadがフレーム集計を提出できる状態か返す
+        static bool IsRecordingRenderFrame();
+
+        /// @brief プロセスのRAM計測値を更新する。取得不能時は0
+        static void SampleProcessMemory(MemoryStats& stats);
+
+        /// @brief 現在のRender Frameへメモリ計測値を保持する
+        static void SubmitMemoryStats(const MemoryStats& stats);
+
+        /// @brief 現在のMain Frameに未提出のECS詳細を記録できるか返す
+        static bool WantsEcsStats();
+
+        /// @brief 現在のMain Frameへ構造スナップショットを移譲する
+        static void SubmitEcsStats(EcsStats stats);
         /// @brief Game DLLの解放後もShutdownまで参照できる名前を登録する
         static const char* RegisterScopeName(std::string_view name);
 
@@ -113,7 +138,7 @@ namespace Hestia
         class RenderStatsScope
         {
         public:
-            RenderStatsScope(std::string_view name, RenderStatsKind kind);
+            RenderStatsScope(std::string_view name, RenderStatsKind kind, std::uintptr_t targetKey = 0);
             ~RenderStatsScope();
             RenderStatsScope(const RenderStatsScope&) = delete;
             RenderStatsScope& operator=(const RenderStatsScope&) = delete;
@@ -132,7 +157,7 @@ namespace Hestia
 #else
         static void Initialize() {}
         static void Shutdown() {}
-        static void BeginRenderFrame(std::uint64_t) {}
+        static void BeginRenderFrame(std::uint64_t, ProfileRecordMode) {}
         static void EndRenderFrame() {}
 #endif
     };

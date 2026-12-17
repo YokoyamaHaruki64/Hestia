@@ -286,6 +286,13 @@ namespace Hestia
         void AppendChange(ChangeRequest request);
 
         const ComponentRegistry* m_registry = nullptr;
+#if HESTIA_PROFILER_ENABLED
+        void SubmitProfileStats() const;
+
+        std::size_t m_profileCreatedCount = 0;
+        std::size_t m_profileDestroyedCount = 0;
+        std::size_t m_profileMoveCount = 0;
+#endif
         size_t m_chunkByteSize = 16 * 1024;
         std::optional<ComponentTypeId> m_nameType;
         std::optional<ComponentTypeId> m_staticTagType;

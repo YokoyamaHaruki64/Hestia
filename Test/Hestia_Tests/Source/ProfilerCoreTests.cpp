@@ -38,6 +38,164 @@ namespace Hestia
             }
         };
 
+        using ProfilerPhase2CoreTests = ProfilerCoreTests;
+
+        TEST_F(ProfilerPhase2CoreTests, PublishesCpuBeforeMergingDelayedGpuResult)
+        {
+            RecordFrame(1);
+            std::uint64_t revision;
+            {
+                const Profiler::ReadHistory history;
+                const auto* frame = history.Find(1);
+                ASSERT_NE(frame, nullptr);
+                EXPECT_FALSE(frame->HasGpu());
+                revision = history.GetRevision();
+            }
+
+            GpuFrameRecord gpu;
+            gpu.m_workMs = 2.5f;
+            Profiler::SubmitGpuFrame(1, gpu);
+
+            const Profiler::ReadHistory history;
+            const auto* frame = history.Find(1);
+            ASSERT_NE(frame, nullptr);
+            EXPECT_TRUE(frame->HasGpu());
+            EXPECT_FLOAT_EQ(frame->m_gpu.m_workMs, 2.5f);
+            EXPECT_GT(history.GetRevision(), revision);
+        }
+
+        TEST_F(ProfilerPhase2CoreTests, RejectsGpuResultsAfterSlotReuseAndReset)
+        {
+            RecordFrame(1);
+            RecordFrame(HISTORY_SIZE + 1);
+            Profiler::SubmitGpuFrame(1, {});
+            {
+                const Profiler::ReadHistory history;
+                const auto* frame = history.Find(HISTORY_SIZE + 1);
+                ASSERT_NE(frame, nullptr);
+                EXPECT_FALSE(frame->HasGpu());
+            }
+
+            Profiler::Reset();
+            Profiler::SubmitGpuFrame(HISTORY_SIZE + 1, {});
+            const Profiler::ReadHistory history;
+            EXPECT_EQ(history.GetNewestFrameId(), 0u);
+            history.ForEachSubmittedFrame([](const FrameRecord&) { ADD_FAILURE(); });
+        }
+
+        TEST_F(ProfilerPhase2CoreTests, LivePublishesMatchedFramesWithoutChangingHistory)
+        {
+            constexpr auto liveMode = ProfileRecordMode::LiveStatsOnly;
+            RecordFrame(1);
+            std::uint64_t revision;
+            std::uint64_t scopeRevision;
+            {
+                const Profiler::ReadHistory history;
+                revision = history.GetRevision();
+                scopeRevision = history.GetScopeRevision();
+            }
+
+            // 同じ数値の履歴IDがあっても、LiveのMainとRenderだけを合流する
+            Profiler::BeginMainFrame(1, liveMode);
+            EXPECT_FALSE(Profiler::WantsEcsStats());
+            Profiler::EndMainFrame();
+            Profiler::BeginMainFrame(2, liveMode);
+            Profiler::EndMainFrame();
+            Profiler::BeginRenderFrame(1, liveMode);
+            MemoryStats memory;
+            memory.m_ramPrivateBytes = 1234;
+            Profiler::SubmitMemoryStats(memory);
+            Profiler::EndRenderFrame();
+            Profiler::SetFrameInterval(1, 0.016f, liveMode);
+            {
+                const auto live = Profiler::ReadLiveStats();
+                ASSERT_TRUE(live);
+                EXPECT_EQ(live->m_mode, liveMode);
+                EXPECT_EQ(live->m_frameId, 1u);
+                EXPECT_FLOAT_EQ(live->m_frameTimeMs, 16.0f);
+                ASSERT_TRUE(live->m_memory);
+                EXPECT_EQ(live->m_memory->m_ramPrivateBytes, 1234u);
+            }
+
+            Profiler::BeginRenderFrame(2, liveMode);
+            Profiler::EndRenderFrame();
+            GpuFrameRecord gpu;
+            gpu.m_workMs = 3.0f;
+            Profiler::SubmitGpuFrame(1, gpu, liveMode);
+            const auto live = Profiler::ReadLiveStats();
+            ASSERT_TRUE(live);
+            EXPECT_EQ(live->m_frameId, 2u);
+            EXPECT_EQ(live->m_gpuWorkMs, 3.0f);
+
+            // 比較対象の履歴にはLiveの値や有効ビットが混入しない
+            const Profiler::ReadHistory history;
+            const auto* frame = history.Find(1);
+            ASSERT_NE(frame, nullptr);
+            EXPECT_EQ(history.GetRevision(), revision);
+            EXPECT_EQ(history.GetScopeRevision(), scopeRevision);
+            EXPECT_EQ(history.GetOldestFrameId(), 1u);
+            EXPECT_EQ(history.GetNewestFrameId(), 1u);
+            EXPECT_FALSE(frame->HasGpu());
+            EXPECT_FALSE(frame->Has(FrameValidFlags::Memory));
+            EXPECT_EQ(history.Find(2), nullptr);
+        }
+
+        TEST_F(ProfilerPhase2CoreTests, OffAndNewLiveCaptureDiscardOldGpuResults)
+        {
+            constexpr auto liveMode = ProfileRecordMode::LiveStatsOnly;
+            Profiler::BeginMainFrame(1, liveMode);
+            Profiler::EndMainFrame();
+            Profiler::BeginMainFrame(0, ProfileRecordMode::Off);
+            Profiler::BeginRenderFrame(1, liveMode);
+            Profiler::EndRenderFrame();
+            EXPECT_FALSE(Profiler::ReadLiveStats());
+
+            Profiler::BeginMainFrame(2, liveMode);
+            Profiler::EndMainFrame();
+            Profiler::BeginRenderFrame(2, liveMode);
+            Profiler::EndRenderFrame();
+            GpuFrameRecord gpu;
+            gpu.m_workMs = 9.0f;
+            Profiler::SubmitGpuFrame(1, gpu, liveMode);
+            const auto live = Profiler::ReadLiveStats();
+            ASSERT_TRUE(live);
+            EXPECT_EQ(live->m_frameId, 2u);
+            EXPECT_FALSE(live->m_gpuWorkMs);
+        }
+
+        TEST_F(ProfilerPhase2CoreTests, MatchesViewByTargetKeyWithoutCountingShadowsTwice)
+        {
+            Profiler::BeginMainFrame(1);
+            Profiler::EndMainFrame();
+            Profiler::BeginRenderFrame(1);
+            {
+                const Profiler::RenderStatsScope camera("Same camera name", RenderStatsKind::Camera, 10);
+                RenderCounters render;
+                render.m_drawCalls = 2;
+                Profiler::SubmitRenderCounters(render);
+                {
+                    const Profiler::RenderStatsScope shadow("Light", RenderStatsKind::LightShadow);
+                    const Profiler::RenderStatsScope cascade("Cascade", RenderStatsKind::Pass);
+                    render.m_drawCalls = 3;
+                    Profiler::SubmitRenderCounters(render);
+                }
+            }
+            {
+                const Profiler::RenderStatsScope camera("Same camera name", RenderStatsKind::Camera, 20);
+                RenderCounters render;
+                render.m_drawCalls = 8;
+                Profiler::SubmitRenderCounters(render);
+            }
+            Profiler::EndRenderFrame();
+
+            const auto stats = Profiler::ReadLiveStats(10);
+            ASSERT_TRUE(stats);
+            EXPECT_TRUE(stats->m_hasView);
+            EXPECT_EQ(stats->m_mode, ProfileRecordMode::FullHistory);
+            EXPECT_EQ(stats->m_render.m_drawCalls, 5u);
+            EXPECT_EQ(stats->m_shadowDrawCalls, 3u);
+        }
+
         TEST_F(ProfilerCoreTests, RingRejectsRenderSubmissionAfterItsSlotIsReused)
         {
             // Render側だけを保留し、同じ添字へ次周のフレームを書き込む

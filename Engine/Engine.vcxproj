@@ -291,10 +291,12 @@
     <ClInclude Include="Include\Editor\Profiler\ProfilerModules.h" />
     <ClInclude Include="Include\Editor\Profiler\ProfilerViewState.h" />
     <ClInclude Include="Include\Editor\Profiler\ProfilerWindow.h" />
+    <ClInclude Include="Include\Editor\Profiler\ViewStatsOverlay.h" />
     <ClCompile Include="Source\Editor\Editor.cpp" />
     <ClCompile Include="Source\Editor\Profiler\ProfilerGraphHelper.cpp" />
     <ClCompile Include="Source\Editor\Profiler\ProfilerModules.cpp" />
     <ClCompile Include="Source\Editor\Profiler\ProfilerWindow.cpp" />
+    <ClCompile Include="Source\Editor\Profiler\ViewStatsOverlay.cpp" />
     <ClCompile Include="..\ThirdParty\Source\ImGui\imgui.cpp;..\ThirdParty\Source\ImGui\imgui_draw.cpp;..\ThirdParty\Source\ImGui\imgui_tables.cpp;..\ThirdParty\Source\ImGui\imgui_widgets.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>

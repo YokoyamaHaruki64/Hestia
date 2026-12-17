@@ -14,6 +14,7 @@
 #define _DX12_PRESENTATION_H_
 
 #include "Graphics/DX12Object.h"
+#include "Profiler/ProfilerTypes.h"
 #include <dxgi1_6.h>
 #include <memory>
 #include <span>
@@ -80,6 +81,15 @@ namespace Hestia
         /// @brief メイン SwapChain を Present し、DXGI が成功を返した場合に true を返す
         bool Present();
         void Finalize();
+
+#if HESTIA_PROFILER_ENABLED
+        /// @brief 管理中のColor TargetとShadow Mapの件数を設定する
+        void GatherMemoryStats(MemoryStats& stats) const
+        {
+            stats.m_renderTargetCount = m_targets.size();
+            stats.m_shadowMapCount = m_shadowMaps.size();
+        }
+#endif
 
     private:
         bool GetBackBuffers();

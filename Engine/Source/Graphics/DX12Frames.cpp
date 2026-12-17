@@ -25,7 +25,10 @@
 #include "Asset/MaterialShader.h"
 #include "Log/Logger.h"
 #include "D3DX12/d3dx12.h"
+#include <algorithm>
 #include <cstring>
+#include <numeric>
+#include <utility>
 
 using namespace Hestia;
 
@@ -35,7 +38,7 @@ namespace
     constexpr UINT FRAME_CONSTANTS_SIZE = Align256(sizeof(PerFrameConstants));
 }
 
-bool DX12Frames::CreateCommandLists(ID3D12Device* device)
+bool DX12Frames::CreateCommandLists(ID3D12Device* device, [[maybe_unused]] UINT64 timestampFrequency)
 {
     HRESULT hr;
     // CommandAllocatorとCommandListの作成
@@ -59,6 +62,22 @@ bool DX12Frames::CreateCommandLists(ID3D12Device* device)
 
         // CommandListを閉じる
         m_FrameContexts[i].commandList->Close();
+
+#if HESTIA_PROFILE_GPU || HESTIA_TEST
+        m_timestampFrequency = timestampFrequency;
+        if (m_timestampFrequency != 0)
+        {
+            // 各Fenceで保護されるQueryとReadbackを用意し、確保に失敗した枠は描画のみ継続する
+            auto& frame = m_FrameContexts[i];
+            const D3D12_QUERY_HEAP_DESC queryDesc{ D3D12_QUERY_HEAP_TYPE_TIMESTAMP, TIMESTAMP_QUERY_COUNT, 0 };
+            const CD3DX12_HEAP_PROPERTIES readbackHeap(D3D12_HEAP_TYPE_READBACK);
+            const auto buffer = CD3DX12_RESOURCE_DESC::Buffer(TIMESTAMP_QUERY_COUNT * sizeof(UINT64));
+            if (SUCCEEDED(device->CreateQueryHeap(&queryDesc, IID_PPV_ARGS(frame.m_timestampHeap.GetAddressOf()))) &&
+                FAILED(device->CreateCommittedResource(&readbackHeap, D3D12_HEAP_FLAG_NONE, &buffer,
+                    D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(frame.m_timestampReadback.GetAddressOf()))))
+                frame.m_timestampHeap.Reset();
+        }
+#endif
     }
 
     return true;
@@ -101,7 +120,8 @@ bool DX12Frames::CreateConstants(ID3D12Device* device)
 }
 
 bool DX12Frames::BeginDraw(DX12Device& device, const DX12Pipelines& pipelines,
-    const DX12Descriptors& descriptors, bool hasViews, const PerFrameConstants& constants)
+    const DX12Descriptors& descriptors, bool hasViews, const PerFrameConstants& constants,
+    [[maybe_unused]] std::uint64_t profileFrameId, [[maybe_unused]] ProfileRecordMode profileMode)
 {
     m_frameIndex = (m_frameIndex + 1) % DX12_FRAME_COUNT;
     FrameContext& frame = m_FrameContexts[m_frameIndex];
@@ -116,10 +136,23 @@ bool DX12Frames::BeginDraw(DX12Device& device, const DX12Pipelines& pipelines,
             return false;
     }
 
+#if HESTIA_PROFILE_GPU || HESTIA_TEST
+    CollectGpuTimestamps(frame);
+#endif
+
     // PSO は描画する Pass ごとに設定するため、描画開始時は指定しない。
     if (FAILED(frame.commandAllocator->Reset()) ||
         FAILED(frame.commandList->Reset(frame.commandAllocator.Get(), nullptr)))
         return false;
+
+#if HESTIA_PROFILE_GPU || HESTIA_TEST
+    frame.m_gpuFrameId = frame.m_timestampHeap && profileMode != ProfileRecordMode::Off ? profileFrameId : 0;
+    frame.m_gpuMode = profileMode;
+    frame.m_gpuScopeCount = 0;
+    frame.m_gpuParent = NO_PARENT_SCOPE;
+    if (frame.m_gpuFrameId != 0)
+        cmd->EndQuery(frame.m_timestampHeap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 0);
+#endif
 
     // ビューがなければ Present とオーバーレイだけを記録する
     if (!hasViews)
@@ -254,6 +287,7 @@ bool DX12Frames::EndDraw(DX12Device& device, DX12Presentation& presentation,
     // 出力先ターゲットとオーバーレイフックの組み合わせに応じて BackBuffer を準備する
     if (hasHooks)
     {
+        HE_PROFILE_GPU_SCOPE(*this, "Overlay", GpuBreakdownCategory::Overlay);
         presentation.TransitionTargetsForOverlay(commandList, drawnTargets);
         D3D12_CPU_DESCRIPTOR_HANDLE backBufferRtv{};
         if (presentMain)
@@ -283,10 +317,24 @@ bool DX12Frames::EndDraw(DX12Device& device, DX12Presentation& presentation,
             presentation.EndOverlayDraw(commandList);
     }
     else if (presentMain && presentTarget)
+    {
+        HE_PROFILE_GPU_SCOPE(*this, "Overlay", GpuBreakdownCategory::Overlay);
         presentation.RecordBackBufferCopy(commandList, descriptors, *presentTarget, false);
+    }
 
     {
         HE_PROFILE_BREAKDOWN(RenderBreakdownCategory::RecordSubmit);
+
+#if HESTIA_PROFILE_GPU || HESTIA_TEST
+        // 全区間の末尾を記録し、書き込み済みのQueryだけを回収対象にする
+        auto& frame = Current();
+        if (frame.m_gpuFrameId != 0)
+        {
+            commandList->EndQuery(frame.m_timestampHeap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 1);
+            commandList->ResolveQueryData(frame.m_timestampHeap.Get(), D3D12_QUERY_TYPE_TIMESTAMP,
+                0, 2 + frame.m_gpuScopeCount * 2, frame.m_timestampReadback.Get(), 0);
+        }
+#endif
 
         // 失敗したコマンドリストを送らず、次フレームの記録も停止する
         if (!CheckDX12Result(commandList->Close(), L"Failed to close frame command list."))
@@ -321,8 +369,80 @@ bool DX12Frames::EndDraw(DX12Device& device, DX12Presentation& presentation,
         return false;
     m_FrameContexts[m_frameIndex].fenceValue = device.LastFenceValue();
 
+#if HESTIA_PROFILE_GPU || HESTIA_TEST
+    Current().m_gpuPending = Current().m_gpuFrameId != 0;
+#endif
+
     return presented;
 }
+
+#if HESTIA_PROFILE_GPU || HESTIA_TEST
+DX12Frames::GpuScope::GpuScope(DX12Frames& frames, const char* name, GpuBreakdownCategory category)
+    : m_frames(frames)
+{
+    auto& frame = m_frames.Current();
+    if (frame.m_gpuFrameId == 0 || frame.m_gpuScopeCount == frame.m_gpuScopes.size())
+        return;
+
+    // 開始と終了のQueryを同時に予約し、上限に達しても開いている親を閉じられるようにする
+    m_index = static_cast<std::uint16_t>(frame.m_gpuScopeCount++);
+    const auto parent = frame.m_gpuParent;
+    const auto depth = parent == NO_PARENT_SCOPE ? 0 : frame.m_gpuScopes[parent].m_depth + 1;
+    const auto* label = frame.m_gpuMode == ProfileRecordMode::FullHistory ? name : "";
+    frame.m_gpuScopes[m_index] = { label, 0.0, 0.0, parent,
+        static_cast<std::uint16_t>(depth), static_cast<std::uint8_t>(category) };
+    frame.m_gpuParent = m_index;
+    frame.commandList->EndQuery(frame.m_timestampHeap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 2 + m_index * 2);
+}
+
+DX12Frames::GpuScope::~GpuScope()
+{
+    if (m_index == NO_PARENT_SCOPE)
+        return;
+
+    auto& frame = m_frames.Current();
+    frame.commandList->EndQuery(frame.m_timestampHeap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 3 + m_index * 2);
+    frame.m_gpuParent = frame.m_gpuScopes[m_index].m_parentIndex;
+}
+
+void DX12Frames::CollectGpuTimestamps(FrameContext& frame)
+{
+    if (!std::exchange(frame.m_gpuPending, false))
+        return;
+
+    // SlotのFence完了後にだけGPUからの書き込み済み領域を読む
+    const D3D12_RANGE readRange{ 0, (2 + frame.m_gpuScopeCount * 2) * sizeof(UINT64) };
+    void* data = nullptr;
+    if (FAILED(frame.m_timestampReadback->Map(0, &readRange, &data)))
+        return;
+
+    const auto* ticks = static_cast<const UINT64*>(data);
+    const double tickMs = 1000.0 / static_cast<double>(m_timestampFrequency);
+    GpuFrameRecord gpu;
+    gpu.m_totalMs = gpu.m_workMs = static_cast<float>((ticks[1] - ticks[0]) * tickMs);
+
+    // Breakdownは最上位の区間だけを集計し、Cascadeなど子の時間を重複させない
+    const bool storeScopes = frame.m_gpuMode == ProfileRecordMode::FullHistory;
+    if (storeScopes)
+        gpu.m_scopes.reserve(frame.m_gpuScopeCount);
+    for (UINT i = 0; i < frame.m_gpuScopeCount; ++i)
+    {
+        auto event = frame.m_gpuScopes[i];
+        event.m_startMs = (ticks[2 + i * 2] - ticks[0]) * tickMs;
+        event.m_endMs = (ticks[3 + i * 2] - ticks[0]) * tickMs;
+        if (event.m_parentIndex == NO_PARENT_SCOPE)
+            gpu.m_breakdown[event.m_section] += static_cast<float>(event.m_endMs - event.m_startMs);
+        if (storeScopes)
+            gpu.m_scopes.push_back(event);
+    }
+    const D3D12_RANGE writtenRange{ 0, 0 };
+    frame.m_timestampReadback->Unmap(0, &writtenRange);
+
+    const float knownMs = std::accumulate(gpu.m_breakdown.begin(), gpu.m_breakdown.end(), 0.0f);
+    gpu.m_breakdown[static_cast<std::size_t>(GpuBreakdownCategory::Others)] = std::max(0.0f, gpu.m_totalMs - knownMs);
+    Profiler::SubmitGpuFrame(frame.m_gpuFrameId, std::move(gpu), frame.m_gpuMode);
+}
+#endif
 
 DX12Frames::DrawDataAllocation DX12Frames::AllocateDrawData(ID3D12Device* device, std::size_t byteSize)
 {
@@ -378,6 +498,16 @@ D3D12_GPU_VIRTUAL_ADDRESS DX12Frames::UploadDrawData(ID3D12Device* device, std::
     return allocation.m_gpuAddress;
 }
 
+#if HESTIA_PROFILER_ENABLED
+std::uint64_t DX12Frames::GetDrawDataUploadBytes() const
+{
+    std::uint64_t bytes = 0;
+    for (const auto& frame : m_FrameContexts)
+        bytes += frame.drawDataPages.size() * DRAW_DATA_PAGE_SIZE;
+    return bytes;
+}
+#endif
+
 void DX12Frames::Finalize()
 {
     // Frame が使った Upload ページも GPU 完了後にマップ解除する。
@@ -386,6 +516,11 @@ void DX12Frames::Finalize()
         frame.commandList.Reset();
         frame.commandAllocator.Reset();
         frame.perFrameCB.Reset();
+#if HESTIA_PROFILE_GPU || HESTIA_TEST
+        frame.m_timestampHeap.Reset();
+        frame.m_timestampReadback.Reset();
+        frame.m_gpuPending = false;
+#endif
         frame.fenceValue = 0;
         frame.m_materialBindings.clear();
         for (auto& page : frame.drawDataPages)

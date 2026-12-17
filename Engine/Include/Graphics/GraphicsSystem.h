@@ -125,7 +125,12 @@ namespace Hestia
         ID3D12Device* GetInitDevice() const;
         ID3D12CommandQueue* GetInitCommandQueue() const;
 
-        void SetCurrentFrameNumber(std::uint64_t frameNumber) { m_currentFrameNumber = frameNumber; }
+        /// @brief 次の描画Packetへ載せる計測IDとModeを設定する
+        void SetCurrentFrameProfile(std::uint64_t frameNumber, ProfileRecordMode mode)
+        {
+            m_currentFrameNumber = frameNumber;
+            m_currentProfileMode = mode;
+        }
         std::size_t GetWriteSlotIndex() const { return m_writeIndex; }
 
     private:
@@ -156,6 +161,7 @@ namespace Hestia
         CameraClearMode m_cameraClearMode = CameraClearMode::ClearColor;
         bool m_autoSubmitGameCamera = true;
         std::uint64_t m_currentFrameNumber = 0;
+        ProfileRecordMode m_currentProfileMode = ProfileRecordMode::Off;
         AssetHandle<Texture> m_lastSkyTexture;
         RenderTarget m_gameTarget;
         Vector2 m_screenSize;

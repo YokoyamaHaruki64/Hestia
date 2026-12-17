@@ -23,6 +23,40 @@ namespace Hestia
             return ProfileClock::time_point{} + std::chrono::milliseconds(ms);
         }
 
+        TEST(ProfilerGpuDetailsTests, AggregatesPassesAndPlacesTimelineInGpuTime)
+        {
+            FrameRecord frame;
+            frame.m_frameId = 9;
+            frame.m_validFlags = static_cast<std::uint8_t>(FrameValidFlags::Gpu);
+            frame.m_gpu.m_totalMs = 15.0f;
+            frame.m_gpu.m_scopes = {
+                { "Shadow", 1.0, 5.0, NO_PARENT_SCOPE, 0, 0 },
+                { "Cascade", 2.0, 4.0, 0, 1, 0 },
+                { "Shadow", 6.0, 9.0, NO_PARENT_SCOPE, 0, 0 },
+                { "Cascade", 7.0, 8.0, 2, 1, 0 },
+                { "Sky", 11.0, 12.0, NO_PARENT_SCOPE, 0, 2 },
+            };
+            ProfilerDetailsBuilder details;
+            details.BuildGpuDetails(frame);
+            details.Sort(ProfilerDetailsBuilder::SortColumn::TotalMs, false);
+
+            constexpr auto gpu = static_cast<std::size_t>(ProfileThreadKind::Gpu);
+            const auto& hierarchy = details.m_threads[gpu];
+            ASSERT_EQ(details.m_hierarchyRoots.size(), 2u);
+            const auto& shadow = hierarchy.m_nodes[details.m_hierarchyRoots[0].m_nodeIndex];
+            EXPECT_EQ(shadow.m_name, "Shadow");
+            EXPECT_EQ(shadow.m_calls, 2u);
+            EXPECT_DOUBLE_EQ(shadow.m_totalMs, 7.0);
+            EXPECT_DOUBLE_EQ(shadow.m_selfMs, 4.0);
+            ASSERT_EQ(shadow.m_children.size(), 1u);
+            EXPECT_EQ(hierarchy.m_nodes[shadow.m_children.front()].m_calls, 2u);
+            ASSERT_EQ(details.m_timeline.size(), 5u);
+            EXPECT_DOUBLE_EQ(details.m_timeline[3].m_startMs, 7.0);
+            EXPECT_DOUBLE_EQ(details.m_timeline[3].m_endMs, 8.0);
+            EXPECT_EQ(details.m_timeline[3].m_frameId, 9u);
+            EXPECT_EQ(details.m_timelineLaneCounts[gpu], 2u);
+        }
+
         TEST(ProfilerDetailsBuilderTests, AggregatesSameNamedCallsOnlyUnderSameParent)
         {
             FrameRecord frame;

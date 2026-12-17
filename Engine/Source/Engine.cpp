@@ -829,15 +829,26 @@ namespace Hestia
 
 #if HESTIA_EDITOR
         const bool updateGame = m_editorStep.ShouldUpdate(m_editor.GetEditorState());
-        if (updateGame && m_profileFrameId == 0)
-        {
-            // 固定更新がないフレームも画面サイズ反映前から計測する
-            m_profileFrameId = ++m_nextProfileFrameId;
-            Profiler::BeginMainFrame(m_profileFrameId);
-        }
+        // Appの開始間隔は、描画・待機を終えた前フレームに対応する
+        Profiler::SetFrameInterval(m_previousProfileFrameId, deltaTime, m_previousProfileMode);
 
-        // App の開始間隔は、描画・待機を終えた前フレームに対応する
-        Profiler::SetFrameInterval(std::exchange(m_previousProfileFrameId, 0), deltaTime);
+        auto profileMode = ProfileRecordMode::Off;
+        if (updateGame)
+            profileMode = ProfileRecordMode::FullHistory;
+        else if (m_editor.NeedsLiveStats())
+            profileMode = ProfileRecordMode::LiveStatsOnly;
+
+        // 固定更新で予約済みのIDを使い、Live専用IDでは履歴の連番を進めない
+        if (m_profileFrameId == 0)
+        {
+            if (profileMode == ProfileRecordMode::FullHistory)
+                m_profileFrameId = ++m_nextProfileFrameId;
+            else if (profileMode == ProfileRecordMode::LiveStatsOnly)
+                m_profileFrameId = ++m_nextLiveProfileFrameId;
+
+            if (profileMode != ProfileRecordMode::Off || m_previousProfileMode != ProfileRecordMode::Off)
+                Profiler::BeginMainFrame(m_profileFrameId, profileMode);
+        }
 
         // 通常更新から新しい寸法を参照できるよう、前フレームの表示サイズを反映する
         GraphicsSystem::ResizeScreen(m_editor.GetGameScreenSize());
@@ -893,13 +904,15 @@ namespace Hestia
 #if HESTIA_EDITOR
         // 固定更新でも使った Step は通常更新が終わってから消費する
         m_editorStep.FinishFrame();
-        m_graphics.SetCurrentFrameNumber(m_profileFrameId);
+        m_graphics.SetCurrentFrameProfile(m_profileFrameId, profileMode);
         {
             const HWND window = m_applicationAPI.GetWindowHandle();
             RECT client{};
             const bool mainVisible = window && !IsIconic(window) && GetClientRect(window, &client) &&
                 client.right > 0 && client.bottom > 0;
-            const auto profileStepFrameId = m_editor.GetEditorState() == EditorState::Pause ? m_profileFrameId : 0;
+            const auto profileStepFrameId =
+                m_editor.GetEditorState() == EditorState::Pause && profileMode == ProfileRecordMode::FullHistory
+                ? m_profileFrameId : 0;
             m_editor.PrepareFrame(m_graphics, mainVisible, profileStepFrameId);
         }
 #endif
@@ -953,6 +966,7 @@ namespace Hestia
 #if HESTIA_EDITOR
         Profiler::EndMainFrame();
         m_previousProfileFrameId = std::exchange(m_profileFrameId, 0);
+        m_previousProfileMode = profileMode;
 #endif
     }
 }

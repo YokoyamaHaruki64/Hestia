@@ -67,8 +67,15 @@ namespace Hestia
         ++m_revision;
 
         // 親子関係と件数は選択ID内のScopeだけで集約する
-        BuildHierarchyThread(ProfileThreadKind::Main, frame.m_main);
-        BuildHierarchyThread(ProfileThreadKind::Render, frame.m_render);
+        const auto build = [this](ProfileThreadKind thread, const auto& source)
+        {
+            auto& details = m_threads[static_cast<std::size_t>(thread)];
+            details.m_totalMs = Milliseconds(source.m_end - source.m_start);
+            BuildHierarchyScopes(details, source.m_scopes,
+                [](const ScopeEvent& event) { return Milliseconds(event.m_end - event.m_start); });
+        };
+        build(ProfileThreadKind::Main, frame.m_main);
+        build(ProfileThreadKind::Render, frame.m_render);
 
         // ルートを1つの表に並べられるよう、各スレッドへの参照をまとめる
         m_hierarchyRoots.clear();
@@ -76,6 +83,35 @@ namespace Hestia
         {
             for (const auto root : m_threads[static_cast<std::size_t>(thread)].m_roots)
                 m_hierarchyRoots.push_back({ thread, root });
+        }
+    }
+
+    void ProfilerDetailsBuilder::BuildGpuDetails(const FrameRecord& frame)
+    {
+        constexpr auto gpuIndex = static_cast<std::size_t>(ProfileThreadKind::Gpu);
+        auto& details = m_threads[gpuIndex];
+        details.m_nodes.clear();
+        details.m_roots.clear();
+        m_hierarchyRoots.clear();
+        m_timeline.clear();
+        m_timelineLaneCounts.fill(0);
+        m_durationMs = details.m_totalMs = 0.0;
+        ++m_revision;
+        if (!frame.HasGpu())
+            return;
+
+        // 選択フレームのGPU時刻を使い、CPUクロックとは独立した軸に配置する
+        m_durationMs = details.m_totalMs = frame.m_gpu.m_totalMs;
+        BuildHierarchyScopes(details, frame.m_gpu.m_scopes,
+            [](const GpuScopeEvent& event) { return event.m_endMs - event.m_startMs; });
+        for (const auto root : details.m_roots)
+            m_hierarchyRoots.push_back({ ProfileThreadKind::Gpu, root });
+        for (const auto& event : frame.m_gpu.m_scopes)
+        {
+            auto& lanes = m_timelineLaneCounts[gpuIndex];
+            lanes = std::max(lanes, static_cast<std::uint32_t>(event.m_depth) + 1);
+            m_timeline.push_back({ event.m_name, event.m_startMs, event.m_endMs, event.m_depth,
+                event.m_section, ProfileThreadKind::Gpu, frame.m_frameId });
         }
     }
 
@@ -162,6 +198,7 @@ namespace Hestia
     {
         Sort(ProfileThreadKind::Main, column, ascending);
         Sort(ProfileThreadKind::Render, column, ascending);
+        Sort(ProfileThreadKind::Gpu, column, ascending);
 
         // 各ルートの親子関係は維持し、ルート同士をスレッド横断で並べる
         std::ranges::stable_sort(m_hierarchyRoots, [&](const HierarchyRoot& left, const HierarchyRoot& right)
@@ -171,18 +208,17 @@ namespace Hestia
         });
     }
 
-    template<class Category>
-    void ProfilerDetailsBuilder::BuildHierarchyThread(ProfileThreadKind thread, const ThreadFrameRecord<Category>& frame)
+    template<class Event, class Duration>
+    void ProfilerDetailsBuilder::BuildHierarchyScopes(ThreadDetails& details,
+        const std::vector<Event>& scopes, Duration duration)
     {
-        auto& details = m_threads[static_cast<std::size_t>(thread)];
-        details.m_totalMs = Milliseconds(frame.m_end - frame.m_start);
 
         // 親の集約先と名前をキーにし、異なる親の同名イベントは別ノードへ残す
         constexpr auto root = std::numeric_limits<std::size_t>::max();
         std::map<std::pair<std::size_t, std::string_view>, std::size_t> nodes;
         std::vector<std::size_t> eventNodes;
-        eventNodes.reserve(frame.m_scopes.size());
-        for (const auto& event : frame.m_scopes)
+        eventNodes.reserve(scopes.size());
+        for (const auto& event : scopes)
         {
             const auto parent = event.m_parentIndex == NO_PARENT_SCOPE ? root : eventNodes[event.m_parentIndex];
             const auto [it, inserted] = nodes.try_emplace({ parent, event.m_name }, details.m_nodes.size());
@@ -195,7 +231,7 @@ namespace Hestia
             }
 
             // 直接の子の時間だけを引くと、孫を二重に差し引かない
-            const double durationMs = Milliseconds(event.m_end - event.m_start);
+            const double durationMs = duration(event);
             auto& node = details.m_nodes[index];
             node.m_totalMs += durationMs;
             node.m_selfMs += durationMs;

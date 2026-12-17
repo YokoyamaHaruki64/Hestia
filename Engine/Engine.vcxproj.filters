@@ -766,6 +766,9 @@
     <ClInclude Include="Include\Editor\Profiler\ProfilerViewState.h">
       <Filter>_Include\Editor\Profiler</Filter>
     </ClInclude>
+    <ClInclude Include="Include\Editor\Profiler\ViewStatsOverlay.h">
+      <Filter>_Include\Editor\Profiler</Filter>
+    </ClInclude>
     <ClInclude Include="Include\Editor\Profiler\ProfilerWindow.h">
       <Filter>_Include\Editor\Profiler</Filter>
     </ClInclude>
@@ -776,6 +779,9 @@
       <Filter>_Source\Editor\Profiler</Filter>
     </ClCompile>
     <ClCompile Include="Source\Editor\Profiler\ProfilerModules.cpp">
+      <Filter>_Source\Editor\Profiler</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Editor\Profiler\ViewStatsOverlay.cpp">
       <Filter>_Source\Editor\Profiler</Filter>
     </ClCompile>
     <ClCompile Include="Source\Editor\Profiler\ProfilerWindow.cpp">

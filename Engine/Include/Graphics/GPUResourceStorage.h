@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "API/AssetTypes.h"
+#include "Profiler/ProfilerConfig.h"
 
 namespace Hestia
 {
@@ -46,6 +47,9 @@ namespace Hestia
             Slot& slot = m_slots[index];
             slot.m_resource = std::make_unique<TGpuResource>(std::move(resource));
             slot.m_generation = handle.m_generation;
+#if HESTIA_PROFILER_ENABLED
+            ++m_count;
+#endif
             return true;
         }
 
@@ -97,10 +101,18 @@ namespace Hestia
             return slot.m_resource.get();
         }
 
+#if HESTIA_PROFILER_ENABLED
+        /// @brief 有効な登録数を返す
+        std::size_t GetCount() const { return m_count; }
+#endif
+
         /// @brief 保持する GPU Resource をすべて解放
         void Clear()
         {
             m_slots.clear();
+#if HESTIA_PROFILER_ENABLED
+            m_count = 0;
+#endif
         }
 
     private:
@@ -111,6 +123,9 @@ namespace Hestia
         };
 
         std::vector<Slot> m_slots;
+#if HESTIA_PROFILER_ENABLED
+        std::size_t m_count = 0;
+#endif
     };
 }
 

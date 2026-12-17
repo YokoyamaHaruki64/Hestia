@@ -11,6 +11,7 @@
 =============================================================================*/
 
 #include "pch.h"
+#include "Profiler/ProfilerConfig.h"
 #include "Graphics/DX12Device.h"
 
 #include "Graphics/DX12Support.h"
@@ -44,7 +45,7 @@ namespace
     }
 }
 
-bool DX12Device::CreateDevice(ComPtr<IDXGIFactory7>& dxgiFactory)
+bool DX12Device::CreateDevice(ComPtr<IDXGIFactory7>& dxgiFactory, bool forceWarp)
 {
     HRESULT hr = S_OK;
 
@@ -66,7 +67,7 @@ bool DX12Device::CreateDevice(ComPtr<IDXGIFactory7>& dxgiFactory)
     if (!CheckDX12Result(hr, L"Failed to create DXGI factory.")) return false;
 
     // 高性能順にハードウェアアダプタを検査し、最低要件を満たす最初の候補を選ぶ
-    for (UINT i = 0;; ++i)
+    for (UINT i = 0; !forceWarp; ++i)
     {
         ComPtr<IDXGIAdapter4> adapter;
         if (FAILED(dxgiFactory->EnumAdapterByGpuPreference(
@@ -79,15 +80,25 @@ bool DX12Device::CreateDevice(ComPtr<IDXGIFactory7>& dxgiFactory)
             continue;
 
         if (TryCreateQualifiedDevice(adapter.Get(), m_Device))
+        {
+#if HESTIA_PROFILER_ENABLED
+            m_adapter = std::move(adapter);
+#endif
             break;
+        }
     }
 
     // 有効なハードウェアがない場合は、テスト・ヘッドレス検証向けに WARP を同条件で検査する
     if (!m_Device)
     {
         ComPtr<IDXGIAdapter4> warpAdapter;
-        if (SUCCEEDED(dxgiFactory->EnumWarpAdapter(IID_PPV_ARGS(warpAdapter.GetAddressOf()))))
-            TryCreateQualifiedDevice(warpAdapter.Get(), m_Device);
+        if (SUCCEEDED(dxgiFactory->EnumWarpAdapter(IID_PPV_ARGS(warpAdapter.GetAddressOf()))) &&
+            TryCreateQualifiedDevice(warpAdapter.Get(), m_Device))
+        {
+#if HESTIA_PROFILER_ENABLED
+            m_adapter = std::move(warpAdapter);
+#endif
+        }
     }
 
     if (!m_Device)
@@ -98,6 +109,17 @@ bool DX12Device::CreateDevice(ComPtr<IDXGIFactory7>& dxgiFactory)
 
     return true;
 }
+
+#if HESTIA_PROFILER_ENABLED
+void DX12Device::QueryLocalVideoMemory(std::uint64_t& usageBytes, std::uint64_t& budgetBytes) const
+{
+    DXGI_QUERY_VIDEO_MEMORY_INFO info{};
+    if (!m_adapter || FAILED(m_adapter->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &info)))
+        info = {};
+    usageBytes = info.CurrentUsage;
+    budgetBytes = info.Budget;
+}
+#endif
 
 bool DX12Device::CreateQueue()
 {
@@ -113,6 +135,12 @@ bool DX12Device::CreateQueue()
         &queueDesc, IID_PPV_ARGS(m_CommandQueue.GetAddressOf()));
 
     if (!CheckDX12Result(hr, L"Failed to create command queue.")) return false;
+
+#if HESTIA_PROFILE_GPU || HESTIA_TEST
+    // Timestamp非対応でもQueueは描画に使用する
+    if (FAILED(m_CommandQueue->GetTimestampFrequency(&m_timestampFrequency)))
+        m_timestampFrequency = 0;
+#endif
 
     return true;
 }
@@ -172,6 +200,10 @@ void DX12Device::Finalize()
     m_CommandQueue.Reset();
     m_Fence.Reset();
     m_Device.Reset();
+    m_timestampFrequency = 0;
+#if HESTIA_PROFILER_ENABLED
+    m_adapter.Reset();
+#endif
     if (m_FenceEvent)
     {
         CloseHandle(m_FenceEvent);

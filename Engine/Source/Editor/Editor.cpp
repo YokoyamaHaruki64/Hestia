@@ -750,12 +750,12 @@ namespace Hestia
         ImGui::SetNextWindowDockID(gameDock, ImGuiCond_FirstUseEver);
         {
             HE_PROFILE_SCOPE("GameWindow");
-            m_gameWindow.Draw(m_gameSrv.ptr);
+            m_gameWindow.Draw(m_gameSrv.ptr, graphics.GetGameRenderTarget());
         }
         ImGui::SetNextWindowDockID(gameDock, ImGuiCond_FirstUseEver);
         {
             HE_PROFILE_SCOPE("SceneWindow");
-            m_sceneWindow.Draw(m_sceneSrv.ptr);
+            m_sceneWindow.Draw(m_sceneSrv.ptr, &m_sceneTarget);
         }
         if (m_fileMenuDatabase)
         {

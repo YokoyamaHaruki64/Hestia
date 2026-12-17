@@ -24,6 +24,7 @@
 #include <string>
 
 #include "Profiler/ProfilerConfig.h"
+#include "Profiler/ProfilerTypes.h"
 #include <cstdint>
 #include <cstddef>
 #include <optional>
@@ -213,6 +214,7 @@ namespace Hestia
     struct RenderFramePacket
     {
         std::uint64_t m_frameNumber = 0;
+        ProfileRecordMode m_profileMode = ProfileRecordMode::Off;
         float m_totalTime = 0.0f;
         std::vector<CameraSubmission> m_cameras;
         std::optional<DirectionalLightData> m_light;
@@ -225,6 +227,7 @@ namespace Hestia
         void Clear()
         {
             m_frameNumber = 0;
+            m_profileMode = ProfileRecordMode::Off;
             m_totalTime = 0.0f;
             m_cameras.clear();
             m_light.reset();

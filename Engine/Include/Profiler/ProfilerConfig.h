@@ -26,7 +26,7 @@
 #define HESTIA_PROFILE_SCOPES HESTIA_PROFILE_TIMING
 #endif
 #ifndef HESTIA_PROFILE_GPU
-#define HESTIA_PROFILE_GPU 0
+#define HESTIA_PROFILE_GPU HESTIA_EDITOR
 #endif
 
 #define HE_PROFILE_JOIN_IMPL(left, right) left##right
@@ -49,12 +49,22 @@
 #if HESTIA_PROFILER_ENABLED && HESTIA_PROFILE_COUNTERS
 #define HE_PROFILE_RENDER_STATS(name, kind) \
     const ::Hestia::Profiler::RenderStatsScope HE_PROFILE_JOIN(heStats, __COUNTER__){name, kind}
+#define HE_PROFILE_RENDER_STATS_TARGET(name, kind, targetKey) \
+    const ::Hestia::Profiler::RenderStatsScope HE_PROFILE_JOIN(heStats, __COUNTER__){name, kind, targetKey}
 #define HE_PROFILE_SUBMIT_RENDER(counters) ::Hestia::Profiler::SubmitRenderCounters(counters)
 #define HE_PROFILE_SUBMIT_CULLING(counters) ::Hestia::Profiler::SubmitCullingCounters(counters)
 #else
 #define HE_PROFILE_RENDER_STATS(name, kind) ((void)0)
+#define HE_PROFILE_RENDER_STATS_TARGET(name, kind, targetKey) ((void)0)
 #define HE_PROFILE_SUBMIT_RENDER(counters) ((void)0)
 #define HE_PROFILE_SUBMIT_CULLING(counters) ((void)0)
+#endif
+
+#if HESTIA_PROFILER_ENABLED && (HESTIA_PROFILE_GPU || HESTIA_TEST)
+#define HE_PROFILE_GPU_SCOPE(frames, name, category) \
+    const ::Hestia::DX12Frames::GpuScope HE_PROFILE_JOIN(heGpuScope, __COUNTER__){frames, name, category}
+#else
+#define HE_PROFILE_GPU_SCOPE(frames, name, category) ((void)0)
 #endif
 
 #endif // _PROFILER_CONFIG_H_

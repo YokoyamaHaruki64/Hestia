@@ -18,6 +18,8 @@
 #include <cassert>
 #include <memory>
 #include <numeric>
+#include <optional>
+#include <psapi.h>
 #include <unordered_set>
 #include <utility>
 
@@ -28,6 +30,7 @@ namespace Hestia
         struct ThreadContext
         {
             ProfileThreadKind m_thread{};
+            ProfileRecordMode m_mode = ProfileRecordMode::Off;
             std::uint64_t m_activeFrameId = 0;
             ProfileClock::time_point m_start;
             std::array<float, static_cast<std::size_t>(RenderBreakdownCategory::Count)> m_breakdown{};
@@ -36,6 +39,8 @@ namespace Hestia
             std::uint8_t m_section = NO_BREAKDOWN_SECTION;
             std::vector<RenderStats> m_renderStats;
             std::size_t m_currentStats = NO_RENDER_STATS;
+            std::optional<MemoryStats> m_memory;
+            std::optional<EcsStats> m_ecs;
         };
 
         struct ProfilerCore
@@ -44,6 +49,15 @@ namespace Hestia
             std::vector<std::unique_ptr<ThreadContext>> m_threads;
             std::unordered_set<std::string> m_scopeNames;
             std::array<FrameRecord, HISTORY_SIZE> m_history;
+
+            // 描画の2枠と準備中のMain Frameを受け、確定した最新の1枠だけを公開する
+            std::array<FrameRecord, 3> m_livePending;
+            FrameRecord m_liveRecord;
+            ProfileRecordMode m_mode = ProfileRecordMode::Off;
+            std::uint64_t m_firstLiveFrameId = 0;
+            std::uint64_t m_lastLiveFrameId = 0;
+            std::uint64_t m_liveGpuFrameId = 0;
+            std::optional<float> m_liveGpuWorkMs;
             std::uint64_t m_firstRetained = 1;
             std::uint64_t m_oldest = 0;
             std::uint64_t m_newest = 0;
@@ -52,6 +66,40 @@ namespace Hestia
             std::uint64_t m_session = 0;
 
             FrameRecord& Slot(std::uint64_t frameId) { return m_history[frameId % HISTORY_SIZE]; }
+
+            FrameRecord& LivePending(std::uint64_t frameId) { return m_livePending[frameId % m_livePending.size()]; }
+
+            FrameRecord* FindFrame(std::uint64_t frameId, ProfileRecordMode mode)
+            {
+                if (frameId == 0 || mode == ProfileRecordMode::Off)
+                    return nullptr;
+                if (mode == ProfileRecordMode::FullHistory)
+                {
+                    auto& slot = Slot(frameId);
+                    return frameId >= m_firstRetained && slot.m_frameId == frameId ? &slot : nullptr;
+                }
+
+                if (m_mode != ProfileRecordMode::LiveStatsOnly)
+                    return nullptr;
+                if (m_liveRecord.m_frameId == frameId)
+                    return &m_liveRecord;
+                auto& pending = LivePending(frameId);
+                return pending.m_frameId == frameId ? &pending : nullptr;
+            }
+
+            void ChangeMode(ProfileRecordMode mode)
+            {
+                if (m_mode == mode)
+                    return;
+
+                // Mode遷移前に送ったLiveの描画・GPU提出を新しい計測に混ぜない
+                for (auto& record : m_livePending)
+                    record.m_frameId = 0;
+                m_liveRecord.m_frameId = 0;
+                m_firstLiveFrameId = m_lastLiveFrameId = m_liveGpuFrameId = 0;
+                m_liveGpuWorkMs.reset();
+                m_mode = mode;
+            }
         };
 
         std::unique_ptr<ProfilerCore> g_core;
@@ -62,9 +110,9 @@ namespace Hestia
             return g_context && g_context->m_activeFrameId != 0 ? g_context : nullptr;
         }
 
-        void BeginFrame(ProfileThreadKind thread, std::uint64_t frameId)
+        void BeginFrame(ProfileThreadKind thread, std::uint64_t frameId, ProfileRecordMode mode)
         {
-            if (frameId == 0)
+            if (frameId == 0 || mode == ProfileRecordMode::Off)
             {
                 if (g_context)
                     g_context->m_activeFrameId = 0;
@@ -84,6 +132,7 @@ namespace Hestia
 
             auto& context = *g_context;
             context.m_thread = thread;
+            context.m_mode = mode;
             context.m_activeFrameId = frameId;
             context.m_start = ProfileClock::now();
             context.m_breakdown.fill(0.0f);
@@ -92,6 +141,8 @@ namespace Hestia
             context.m_section = NO_BREAKDOWN_SECTION;
             context.m_renderStats.clear();
             context.m_currentStats = NO_RENDER_STATS;
+            context.m_memory.reset();
+            context.m_ecs.reset();
         }
 
         template<class Category>
@@ -157,20 +208,42 @@ namespace Hestia
             const auto end = ProfileClock::now();
             const auto frameId = std::exchange(context->m_activeFrameId, 0);
             std::lock_guard lock(g_core->m_mutex);
-            auto& record = g_core->Slot(frameId);
-            if (record.m_frameId != frameId || frameId < g_core->m_firstRetained)
+            auto* target = g_core->FindFrame(frameId, context->m_mode);
+            if (!target)
                 return;
+            auto& record = *target;
 
             if (thread == ProfileThreadKind::Main)
             {
                 StoreThread(*context, record.m_main, end);
+                if (context->m_ecs)
+                {
+                    record.m_ecs = std::move(*context->m_ecs);
+                    record.m_validFlags |= static_cast<std::uint8_t>(FrameValidFlags::Ecs);
+                }
                 record.m_validFlags |= static_cast<std::uint8_t>(FrameValidFlags::Main);
             }
             else
             {
                 StoreThread(*context, record.m_render, end);
                 StoreRenderStats(*context, record);
+                if (context->m_memory)
+                {
+                    record.m_memory = *context->m_memory;
+                    record.m_validFlags |= static_cast<std::uint8_t>(FrameValidFlags::Memory);
+                }
                 record.m_validFlags |= static_cast<std::uint8_t>(FrameValidFlags::Render);
+            }
+
+            // LiveはMainとRenderが揃った同一IDを公開し、次の予約に使えるバッファを戻す
+            if (context->m_mode == ProfileRecordMode::LiveStatsOnly)
+            {
+                if (record.IsComplete() && frameId > g_core->m_liveRecord.m_frameId)
+                {
+                    std::swap(g_core->m_liveRecord, record);
+                    record.m_frameId = 0;
+                }
+                return;
             }
 
             // Timelineは片方のスレッドが提出した時点で参照できる
@@ -217,65 +290,217 @@ namespace Hestia
             record.m_frameId = 0;
         g_core->m_oldest = 0;
         g_core->m_newest = 0;
+        g_core->ChangeMode(ProfileRecordMode::Off);
         ++g_core->m_revision;
         ++g_core->m_scopeRevision;
         ++g_core->m_session;
     }
 
-    void Profiler::BeginMainFrame(std::uint64_t frameId)
+    void Profiler::BeginMainFrame(std::uint64_t frameId, ProfileRecordMode mode)
     {
         if (!g_core)
             return;
 
-        if (frameId != 0)
-        {
-            // Render側はMainが予約したIDにのみ書き込める
-            std::lock_guard lock(g_core->m_mutex);
-            auto& record = g_core->Slot(frameId);
-            record.m_frameId = frameId;
-            record.m_validFlags = 0;
-            record.m_frameTimeMs = 0.0f;
-            const auto firstRetained = frameId >= HISTORY_SIZE ? frameId - HISTORY_SIZE + 1 : 1;
-            if (firstRetained > g_core->m_firstRetained)
-                ++g_core->m_scopeRevision;
-            g_core->m_firstRetained = firstRetained;
+        if (frameId == 0)
+            mode = ProfileRecordMode::Off;
 
-            // 範囲が進んだ場合は公開済みの先頭を次の有効なレコードへ移す
-            if (g_core->m_oldest != 0 && g_core->m_oldest < g_core->m_firstRetained)
+        {
+            // Render側はMainが予約したIDとModeにのみ書き込める
+            std::lock_guard lock(g_core->m_mutex);
+            g_core->ChangeMode(mode);
+            if (mode == ProfileRecordMode::LiveStatsOnly)
             {
-                auto first = g_core->m_firstRetained;
-                while (first <= g_core->m_newest &&
-                    (g_core->Slot(first).m_frameId != first || !g_core->Slot(first).IsComplete()))
-                    ++first;
-                if (first > g_core->m_newest)
-                    g_core->m_oldest = g_core->m_newest = 0;
-                else
-                    g_core->m_oldest = first;
-                ++g_core->m_revision;
+                auto& live = g_core->LivePending(frameId);
+                live.m_frameId = frameId;
+                live.m_validFlags = 0;
+                live.m_frameTimeMs = 0.0f;
+                if (g_core->m_firstLiveFrameId == 0)
+                    g_core->m_firstLiveFrameId = frameId;
+                g_core->m_lastLiveFrameId = frameId;
+            }
+            else if (mode == ProfileRecordMode::FullHistory)
+            {
+                auto& record = g_core->Slot(frameId);
+                record.m_frameId = frameId;
+                record.m_validFlags = 0;
+                record.m_frameTimeMs = 0.0f;
+                const auto firstRetained = frameId >= HISTORY_SIZE ? frameId - HISTORY_SIZE + 1 : 1;
+                if (firstRetained > g_core->m_firstRetained)
+                    ++g_core->m_scopeRevision;
+                g_core->m_firstRetained = firstRetained;
+
+                // 範囲が進んだ場合は公開済みの先頭を次の有効なレコードへ移す
+                if (g_core->m_oldest != 0 && g_core->m_oldest < g_core->m_firstRetained)
+                {
+                    auto first = g_core->m_firstRetained;
+                    while (first <= g_core->m_newest &&
+                        (g_core->Slot(first).m_frameId != first || !g_core->Slot(first).IsComplete()))
+                        ++first;
+                    if (first > g_core->m_newest)
+                        g_core->m_oldest = g_core->m_newest = 0;
+                    else
+                        g_core->m_oldest = first;
+                    ++g_core->m_revision;
+                }
             }
         }
-        BeginFrame(ProfileThreadKind::Main, frameId);
+        BeginFrame(ProfileThreadKind::Main, frameId, mode);
     }
 
     void Profiler::EndMainFrame() { EndFrame(ProfileThreadKind::Main); }
 
-    void Profiler::SetFrameInterval(std::uint64_t frameId, float seconds)
+    void Profiler::SetFrameInterval(std::uint64_t frameId, float seconds, ProfileRecordMode mode)
     {
         if (!g_core || frameId == 0)
             return;
 
         std::lock_guard lock(g_core->m_mutex);
-        auto& record = g_core->Slot(frameId);
-        if (record.m_frameId == frameId)
+        if (auto* record = g_core->FindFrame(frameId, mode))
         {
-            record.m_frameTimeMs = seconds * 1000.0f;
-            if (record.IsComplete())
+            record->m_frameTimeMs = seconds * 1000.0f;
+            if (mode == ProfileRecordMode::FullHistory && record->IsComplete())
                 ++g_core->m_revision;
         }
     }
 
-    void Profiler::BeginRenderFrame(std::uint64_t frameId) { BeginFrame(ProfileThreadKind::Render, frameId); }
+    void Profiler::BeginRenderFrame(std::uint64_t frameId, ProfileRecordMode mode)
+    {
+        BeginFrame(ProfileThreadKind::Render, frameId, mode);
+    }
+
     void Profiler::EndRenderFrame() { EndFrame(ProfileThreadKind::Render); }
+
+    void Profiler::SubmitGpuFrame(std::uint64_t frameId, GpuFrameRecord gpu, ProfileRecordMode mode)
+    {
+        if (!g_core)
+            return;
+
+        // 遅延結果は、上書きやResetを経ても同じフレームが残っている場合だけ受理する
+        std::lock_guard lock(g_core->m_mutex);
+        if (mode == ProfileRecordMode::LiveStatsOnly)
+        {
+            // GPUの遅延分は同じLive区間の最新値を保持し、確定済みのCPUフレームより遅れても表示に使う
+            if (g_core->m_mode != mode || frameId < g_core->m_firstLiveFrameId ||
+                frameId > g_core->m_lastLiveFrameId || frameId <= g_core->m_liveGpuFrameId)
+                return;
+
+            g_core->m_liveGpuFrameId = frameId;
+            g_core->m_liveGpuWorkMs = gpu.m_workMs;
+            if (auto* record = g_core->FindFrame(frameId, mode))
+            {
+                gpu.m_scopes.clear();
+                record->m_gpu = std::move(gpu);
+                record->m_validFlags |= static_cast<std::uint8_t>(FrameValidFlags::Gpu);
+            }
+            return;
+        }
+
+        auto* record = g_core->FindFrame(frameId, mode);
+        if (!record)
+            return;
+        record->m_gpu = std::move(gpu);
+        record->m_validFlags |= static_cast<std::uint8_t>(FrameValidFlags::Gpu);
+        if (record->IsComplete())
+            ++g_core->m_revision;
+        ++g_core->m_scopeRevision;
+    }
+
+    std::optional<LiveStats> Profiler::ReadLiveStats(std::uintptr_t targetKey)
+    {
+        if (!g_core)
+            return std::nullopt;
+
+        std::lock_guard lock(g_core->m_mutex);
+        const auto mode = g_core->m_mode;
+        if (mode == ProfileRecordMode::Off)
+            return std::nullopt;
+
+        // モード切替直後はLive初回のMain/Renderが揃うまで直近履歴を参照する
+        const bool useLive = mode == ProfileRecordMode::LiveStatsOnly && g_core->m_liveRecord.m_frameId != 0;
+        const auto* frame = useLive ? &g_core->m_liveRecord
+            : g_core->FindFrame(g_core->m_newest, ProfileRecordMode::FullHistory);
+        if (!frame)
+            return std::nullopt;
+
+        LiveStats stats;
+        stats.m_frameId = frame->m_frameId;
+        stats.m_mode = useLive ? mode : ProfileRecordMode::FullHistory;
+        stats.m_frameTimeMs = frame->m_frameTimeMs;
+        stats.m_mainWorkMs = frame->m_main.m_workMs;
+        stats.m_renderWorkMs = frame->m_render.m_workMs;
+        if (useLive)
+            stats.m_gpuWorkMs = g_core->m_liveGpuWorkMs;
+        else
+        {
+            for (auto id = frame->m_frameId; id >= g_core->m_oldest; --id)
+            {
+                const auto* previous = g_core->FindFrame(id, ProfileRecordMode::FullHistory);
+                if (previous && previous->IsComplete() && previous->HasGpu())
+                {
+                    stats.m_gpuWorkMs = previous->m_gpu.m_workMs;
+                    break;
+                }
+            }
+        }
+        if (frame->Has(FrameValidFlags::Memory))
+            stats.m_memory = frame->m_memory;
+
+        // Cameraの集計値に子の描画が含まれるため、LightShadowは別表示する件数だけを取り出す
+        if (targetKey == 0)
+            return stats;
+        for (const auto& item : frame->m_renderStats)
+        {
+            if (item.m_kind == RenderStatsKind::Camera && item.m_targetKey == targetKey)
+            {
+                stats.m_hasView = true;
+                Accumulate(stats.m_render, item.m_render);
+                Accumulate(stats.m_culling, item.m_culling);
+            }
+            else if (item.m_kind == RenderStatsKind::LightShadow && item.m_parentIndex != NO_RENDER_STATS)
+            {
+                const auto& parent = frame->m_renderStats[item.m_parentIndex];
+                if (parent.m_kind == RenderStatsKind::Camera && parent.m_targetKey == targetKey)
+                    stats.m_shadowDrawCalls += item.m_render.m_drawCalls;
+            }
+        }
+        return stats;
+    }
+
+    bool Profiler::IsRecordingRenderFrame()
+    {
+        const auto* context = ActiveContext();
+        return context && context->m_thread == ProfileThreadKind::Render;
+    }
+
+    void Profiler::SampleProcessMemory(MemoryStats& stats)
+    {
+        PROCESS_MEMORY_COUNTERS_EX counters{};
+        counters.cb = sizeof(counters);
+        if (!K32GetProcessMemoryInfo(GetCurrentProcess(),
+            reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&counters), sizeof(counters)))
+            counters = {};
+        stats.m_ramWorkingSetBytes = counters.WorkingSetSize;
+        stats.m_ramPrivateBytes = counters.PrivateUsage;
+    }
+
+    void Profiler::SubmitMemoryStats(const MemoryStats& stats)
+    {
+        if (IsRecordingRenderFrame())
+            g_context->m_memory = stats;
+    }
+
+    bool Profiler::WantsEcsStats()
+    {
+        const auto* context = ActiveContext();
+        return context && context->m_thread == ProfileThreadKind::Main &&
+            context->m_mode == ProfileRecordMode::FullHistory && !context->m_ecs;
+    }
+
+    void Profiler::SubmitEcsStats(EcsStats stats)
+    {
+        if (WantsEcsStats())
+            g_context->m_ecs = std::move(stats);
+    }
 
     const char* Profiler::RegisterScopeName(std::string_view name)
     {
@@ -322,8 +547,8 @@ namespace Hestia
 
     Profiler::Scope::Scope(const char* name)
     {
-        if (ActiveContext())
-            Begin(name, ProfileClock::now(), g_context->m_section);
+        if (const auto* context = ActiveContext(); context && context->m_mode == ProfileRecordMode::FullHistory)
+            Begin(name, ProfileClock::now(), context->m_section);
     }
 
     Profiler::Scope::~Scope()
@@ -379,7 +604,8 @@ namespace Hestia
         g_context->m_section = section;
         m_start = ProfileClock::now();
 #if HESTIA_PROFILE_SCOPES
-        m_scope.Begin(name, m_start, section);
+        if (context->m_mode == ProfileRecordMode::FullHistory)
+            m_scope.Begin(name, m_start, section);
 #else
         (void)name;
 #endif
@@ -396,14 +622,15 @@ namespace Hestia
         g_context->m_section = NO_BREAKDOWN_SECTION;
     }
 
-    Profiler::RenderStatsScope::RenderStatsScope(std::string_view name, RenderStatsKind kind)
+    Profiler::RenderStatsScope::RenderStatsScope(std::string_view name, RenderStatsKind kind, std::uintptr_t targetKey)
     {
         auto* context = ActiveContext();
         if (!context || context->m_thread != ProfileThreadKind::Render)
             return;
 
         m_index = context->m_renderStats.size();
-        context->m_renderStats.push_back({ std::string(name), kind, context->m_currentStats });
+        const auto label = context->m_mode == ProfileRecordMode::FullHistory ? name : std::string_view{};
+        context->m_renderStats.push_back({ std::string(label), kind, context->m_currentStats, targetKey });
         context->m_currentStats = m_index;
     }
 

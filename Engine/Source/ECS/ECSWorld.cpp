@@ -22,6 +22,7 @@
 #include "ECS/Component.h"
 #include "ECS/Entity.h"
 #include "Log/Logger.h"
+#include "Profiler/Profiler.h"
 
 namespace Hestia
 {
@@ -140,6 +141,9 @@ namespace Hestia
         m_processIndices.clear();
         m_processes.clear();
         m_archetypes.clear();
+#if HESTIA_PROFILER_ENABLED
+        m_profileCreatedCount = m_profileDestroyedCount = m_profileMoveCount = 0;
+#endif
         m_entitySlots.clear();
         m_freeIndices.clear();
         m_nameType.reset();
@@ -444,6 +448,11 @@ namespace Hestia
         slot.m_chunk = &chunk;
         slot.m_row = row;
         rollback.Release();
+#if HESTIA_PROFILER_ENABLED
+        ++archetype.m_profileEntityCount;
+        if (Profiler::WantsEcsStats())
+            ++m_profileCreatedCount;
+#endif
 
         // Scene 復元などで生成時から Static の場合も最初の同期に含める
         if (m_staticEntityChanged && HasStaticTag(archetype))
@@ -826,6 +835,17 @@ namespace Hestia
             return nullptr;
 
         Archetype* result = archetype.get();
+#if HESTIA_PROFILER_ENABLED
+        // Tagを含む署名を登録時に文字列化し、Worldの解放後も履歴から参照できるようにする
+        std::string label;
+        for (const auto type : result->GetSignature().m_types)
+        {
+            if (!label.empty())
+                label += ", ";
+            label += m_registry->GetInfo(type)->name;
+        }
+        result->m_profileLabel = Profiler::RegisterScopeName(label);
+#endif
 
         // 実行条件と所属条件を個別に照合し、各用途の一覧を更新する
         try
@@ -1140,6 +1160,12 @@ namespace Hestia
 
         sourceChunk->DestroyEntity(sourceRow);
         RemoveRow(*sourceArchetype, *sourceChunk, sourceRow);
+#if HESTIA_PROFILER_ENABLED
+        --sourceArchetype->m_profileEntityCount;
+        ++destination.m_profileEntityCount;
+        if (sourceArchetype != &destination && Profiler::WantsEcsStats())
+            ++m_profileMoveCount;
+#endif
 
         // Component 着脱と Static 解除の双方を、移行成功後に一度だけ知らせる
         if (m_staticEntityChanged && (HasStaticTag(*sourceArchetype) || HasStaticTag(destination)))
@@ -1226,6 +1252,11 @@ namespace Hestia
             auto start = std::chrono::high_resolution_clock::now();
             // rowをSwap Removeして、削除したEntityのSlotを解放する
             RemoveRow(*slot->m_archetype, *chunk, row);
+#if HESTIA_PROFILER_ENABLED
+            --slot->m_archetype->m_profileEntityCount;
+            if (Profiler::WantsEcsStats())
+                ++m_profileDestroyedCount;
+#endif
             ReleaseSlot(handle.m_index);
         }
 
@@ -1322,6 +1353,30 @@ namespace Hestia
         return true;
     }
 
+#if HESTIA_PROFILER_ENABLED
+    void ECSWorld::SubmitProfileStats() const
+    {
+        // 構造変更がすべて反映された各Archetypeを1回ずつ参照し、Chunkの行は走査しない
+        EcsStats stats;
+        stats.m_createdCount = m_profileCreatedCount;
+        stats.m_destroyedCount = m_profileDestroyedCount;
+        stats.m_archetypeMoveCount = m_profileMoveCount;
+        stats.m_archetypeCount = m_archetypes.size();
+        stats.m_archetypes.reserve(stats.m_archetypeCount);
+        for (const auto& [signature, archetype] : m_archetypes)
+        {
+            const auto& layout = archetype->GetLayout();
+            const ArchetypeStats entry{ archetype->m_profileLabel, archetype->m_profileEntityCount,
+                archetype->GetChunkCount(), layout.m_capacity, layout.m_byteSize };
+            stats.m_entityCount += entry.m_entityCount;
+            stats.m_chunkCount += entry.m_chunkCount;
+            stats.m_chunkMemoryBytes += entry.GetMemoryBytes();
+            stats.m_archetypes.push_back(entry);
+        }
+        Profiler::SubmitEcsStats(std::move(stats));
+    }
+#endif
+
     void ECSWorld::EndFrame(void (*beforeDestroy)(ECSWorld&, std::span<const EntityHandle>))
     {
         if (!m_isInitialized || m_isRunningProcess || m_isApplyingChanges || m_isEndingFrame)
@@ -1340,5 +1395,11 @@ namespace Hestia
             beforeDestroy(*this, m_pendingDestroy);
         FlushDestroy();
         m_isEndingFrame = false;
+
+#if HESTIA_PROFILER_ENABLED
+        if (Profiler::WantsEcsStats())
+            SubmitProfileStats();
+        m_profileCreatedCount = m_profileDestroyedCount = m_profileMoveCount = 0;
+#endif
     }
 }

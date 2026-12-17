@@ -96,7 +96,12 @@ void DX12Resources::Update(const DX12Device& device)
 
     // 同じ Queue で送った転送の完了順に Upload Resource を解放する。
     while (!m_WaitingResources.empty() && completedValue >= m_WaitingResources.front().fenceValue)
+    {
+#if HESTIA_PROFILER_ENABLED
+        m_waitingUploadBytes -= m_WaitingResources.front().m_uploadBytes;
+#endif
         m_WaitingResources.pop();
+    }
 
     m_UploadContextPool.ReleaseContext(completedValue);
 }
@@ -115,7 +120,21 @@ void DX12Resources::Finalize()
     while (!m_WaitingResources.empty())
         m_WaitingResources.pop();
     m_UploadContextPool.Finalize();
+#if HESTIA_PROFILER_ENABLED
+    m_waitingUploadBytes = 0;
+#endif
 }
+
+#if HESTIA_PROFILER_ENABLED
+void DX12Resources::GatherMemoryStats(MemoryStats& stats) const
+{
+    stats.m_gpuMeshCount = m_gpuMeshes.GetCount();
+    stats.m_gpuTextureCount = m_gpuTextures.GetCount() + m_SystemTextures.size() +
+        (m_whiteTexture.m_resource ? 1 : 0) + (m_blackTexture.m_resource ? 1 : 0);
+    stats.m_gpuMaterialCount = m_gpuMaterials.size();
+    stats.m_uploadBufferBytes = m_waitingUploadBytes;
+}
+#endif
 
 const DXVertexBuffer& DX12Resources::GetVertexBuffer(const DXMesh& mesh, VertexStream stream) const
 {
@@ -201,6 +220,11 @@ bool DX12Resources::UploadBufferToDefault(
     device.GetQueue()->ExecuteCommandLists(1, commandLists);
     // Copy 完了 Fence まで両 Resource を保持
     m_WaitingResources.push({ uploadResource, fenceValue });
+#if HESTIA_PROFILER_ENABLED
+    const auto uploadBytes = uploadResource->GetDesc().Width;
+    m_WaitingResources.back().m_uploadBytes = uploadBytes;
+    m_waitingUploadBytes += uploadBytes;
+#endif
     m_WaitingResources.push({ resource, fenceValue });
 
     if (!CheckDX12Result(device.GetQueue()->Signal(device.GetFence(), fenceValue), L"Failed to signal buffer upload."))
@@ -464,6 +488,11 @@ bool DX12Resources::UploadTextureResource(
     ID3D12CommandList* commandLists[] = { commandList.Get() };
     device.GetQueue()->ExecuteCommandLists(1, commandLists);
     m_WaitingResources.push({ uploadResource, fenceValue });
+#if HESTIA_PROFILER_ENABLED
+    const auto uploadBytes = uploadResource->GetDesc().Width;
+    m_WaitingResources.back().m_uploadBytes = uploadBytes;
+    m_waitingUploadBytes += uploadBytes;
+#endif
     m_WaitingResources.push({ texture.m_resource, fenceValue });
 
     if (!CheckDX12Result(device.GetQueue()->Signal(device.GetFence(), fenceValue), L"Failed to signal texture upload."))

@@ -24,6 +24,8 @@ namespace Hestia
                 { return frame.m_frameTimeMs > 0.0f ? frame.m_frameTimeMs : std::numeric_limits<double>::quiet_NaN(); } },
             { "Main Work", IM_COL32(86, 180, 233, 255), [](const FrameRecord& frame) -> double { return frame.m_main.m_workMs; } },
             { "Render Work", IM_COL32(82, 200, 142, 255), [](const FrameRecord& frame) -> double { return frame.m_render.m_workMs; } },
+            { "GPU Work", IM_COL32(245, 158, 66, 255), [](const FrameRecord& frame) -> double
+                { return frame.HasGpu() ? frame.m_gpu.m_workMs : std::numeric_limits<double>::quiet_NaN(); } },
         };
 
         constexpr double LIVE_UPDATE_SECONDS = 0.225;
@@ -93,7 +95,8 @@ namespace Hestia
         {
             m_nextLiveUpdate = now + LIVE_UPDATE_SECONDS;
             const auto* latest = history.Find(newest);
-            const float work = std::max(latest->m_main.m_workMs, latest->m_render.m_workMs);
+            const float work = std::max({ latest->m_main.m_workMs, latest->m_render.m_workMs,
+                latest->HasGpu() ? latest->m_gpu.m_workMs : 0.0f });
             m_estimatedFps = work > 0.0f ? 1000.0f / work : 0.0f;
             for (auto id = newest; id >= oldest; --id)
             {
@@ -184,7 +187,7 @@ namespace Hestia
         }
     }
 
-    bool ProfilerWindow::DrawBreakdown(const Profiler::ReadHistory& history,
+    const IProfilerModule* ProfilerWindow::DrawBreakdown(const Profiler::ReadHistory& history,
         std::span<IProfilerModule* const> modules, EditorState state)
     {
         // Live中は最新の確定フレーム、それ以外は選択フレームを全モジュールの凡例に渡す
@@ -195,11 +198,14 @@ namespace Hestia
         // 子ウィンドウでモジュールの縦スクロールとDetailsの領域を独立させる
         const float available = ImGui::GetContentRegionAvail().y;
         const float height = std::clamp(available * m_breakdownRatio, 45.0f, std::max(45.0f, available - 105.0f));
-        bool selected = false;
+        const IProfilerModule* selected = nullptr;
         if (ImGui::BeginChild("##Breakdown", { 0.0f, height }, ImGuiChildFlags_Borders))
         {
             for (int i = 0; i < static_cast<int>(modules.size()); ++i)
-                selected |= modules[i]->Draw(history, m_view, i, legendFrame);
+            {
+                if (modules[i]->Draw(history, m_view, i, legendFrame))
+                    selected = modules[i];
+            }
         }
         ImGui::EndChild();
 
@@ -215,7 +221,7 @@ namespace Hestia
         return selected;
     }
 
-    void ProfilerWindow::DrawDetails(const Profiler::ReadHistory& history)
+    void ProfilerWindow::DrawDetails(const Profiler::ReadHistory& history, const IProfilerModule* selectedModule)
     {
         const auto* frame = history.Find(m_view.m_selectedFrameId);
         if (!frame)
@@ -229,27 +235,26 @@ namespace Hestia
         if (!ImGui::BeginTabBar("##DetailsTabs"))
             return;
 
-        // タブは固定し、各タブのCPU表示と描画統計を独立した領域で縦スクロールする
-        const auto drawTab = [&](const char* label, const auto& drawCpu)
+        // Breakdownで選んだモジュールのタブを開き、詳細を独立した領域で縦スクロールする
+        const auto drawTab = [&](const char* label, const IProfilerModule* module, const auto& draw)
         {
-            if (!ImGui::BeginTabItem(label))
+            const auto flags = module && module == selectedModule ? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None;
+            if (!ImGui::BeginTabItem(label, nullptr, flags))
                 return;
 
             if (ImGui::BeginChild("##DetailsBody", { 0.0f, 0.0f }, ImGuiChildFlags_Borders))
-            {
-                drawCpu();
-                m_rendering.DrawDetails(*frame);
-                m_culling.DrawDetails(*frame);
-            }
+                draw();
             ImGui::EndChild();
             ImGui::EndTabItem();
         };
 
-        drawTab("Timeline", [&]
+        drawTab("Timeline", nullptr, [&]
         {
             m_cpuDetails.DrawTimeline(*frame, m_details, history);
+            m_rendering.DrawDetails(*frame);
+            m_culling.DrawDetails(*frame);
         });
-        drawTab("Hierarchy", [&]
+        drawTab("Hierarchy", nullptr, [&]
         {
             if (m_detailsFrameId != frame->m_frameId)
             {
@@ -257,7 +262,12 @@ namespace Hestia
                 m_detailsFrameId = frame->m_frameId;
             }
             m_cpuDetails.DrawHierarchy(m_details);
+            m_rendering.DrawDetails(*frame);
+            m_culling.DrawDetails(*frame);
         });
+        drawTab("GPU", &m_gpu, [&] { m_gpu.DrawDetails(*frame); });
+        drawTab("Memory", &m_memory, [&] { m_memory.DrawDetails(*frame); });
+        drawTab("ECS", &m_ecs, [&] { m_ecs.DrawDetails(*frame); });
         ImGui::EndTabBar();
     }
 
@@ -276,7 +286,7 @@ namespace Hestia
         // グラフとDetailsは同じ確定範囲を参照する。ロックはDrawが戻るときに解放する
         const Profiler::ReadHistory history;
         UpdateView(history, state);
-        IProfilerModule* modules[] = { &m_main, &m_render, &m_rendering, &m_culling };
+        IProfilerModule* modules[] = { &m_main, &m_render, &m_gpu, &m_rendering, &m_culling, &m_memory, &m_ecs };
         DrawToolbar(history, modules, state);
         if (history.GetNewestFrameId() == 0)
         {
@@ -288,7 +298,7 @@ namespace Hestia
         Navigate(history);
         m_view.m_nextHoveredFrameId = 0;
         const bool overviewSelected = m_overview.Draw("##Overview", 105.0f, ProfilerGraphStyle::Overview,
-            OVERVIEW_SERIES, 0x7, history, m_view);
+            OVERVIEW_SERIES, 0xF, history, m_view);
         ImGui::Text("Frames %llu – %llu", static_cast<unsigned long long>(m_view.m_viewStart),
             static_cast<unsigned long long>(m_view.m_viewEnd));
 
@@ -299,10 +309,10 @@ namespace Hestia
             ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(series.m_color), "%s", series.m_label);
         }
 
-        const bool breakdownSelected = DrawBreakdown(history, modules, state);
-        DrawDetails(history);
+        const auto* selectedModule = DrawBreakdown(history, modules, state);
+        DrawDetails(history, selectedModule);
         m_view.m_hoveredFrameId = m_view.m_nextHoveredFrameId;
         ImGui::End();
-        return state == EditorState::Play && (overviewSelected || breakdownSelected);
+        return state == EditorState::Play && (overviewSelected || selectedModule != nullptr);
     }
 }

@@ -380,6 +380,7 @@ namespace Hestia
 
         auto& writeSlot = m_slots[m_writeIndex];
         writeSlot.m_packet.m_frameNumber = m_currentFrameNumber;
+        writeSlot.m_packet.m_profileMode = m_currentProfileMode;
         writeSlot.m_packet.m_totalTime = TimeSystem::TotalTime();
         writeSlot.m_packet.m_light = std::exchange(m_directionalLight, std::nullopt);
         writeSlot.m_packet.m_skyMaterial = AssetSystem::GetLoaded<Material>(settings.m_skyMaterial);
@@ -427,7 +428,7 @@ namespace Hestia
             }
 
             auto& slot = m_slots[readIndex];
-            Profiler::BeginRenderFrame(slot.m_packet.m_frameNumber);
+            Profiler::BeginRenderFrame(slot.m_packet.m_frameNumber, slot.m_packet.m_profileMode);
             {
                 HE_PROFILE_BREAKDOWN(RenderBreakdownCategory::SyncCommands);
                 m_DX12Backend->Update();

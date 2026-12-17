@@ -108,12 +108,17 @@ void ForwardRenderPass::Record(std::span<const DrawCommand> commands, const Rend
     {
         HE_PROFILE_RENDER_STATS("Forward Opaque", RenderStatsKind::Pass);
         HE_PROFILE_SCOPE("Forward Opaque");
+        HE_PROFILE_GPU_SCOPE(context.m_frames, "Forward Opaque", GpuBreakdownCategory::ForwardOpaque);
         RecordBatches(commands, batches.first(m_firstTransparentBatch), context);
     }
-    SkyRenderPass::Record(context);
+    {
+        HE_PROFILE_GPU_SCOPE(context.m_frames, "Sky", GpuBreakdownCategory::Sky);
+        SkyRenderPass::Record(context);
+    }
     {
         HE_PROFILE_RENDER_STATS("Forward Transparent", RenderStatsKind::Pass);
         HE_PROFILE_SCOPE("Forward Transparent");
+        HE_PROFILE_GPU_SCOPE(context.m_frames, "Forward Transparent", GpuBreakdownCategory::ForwardTransparent);
         RecordBatches(commands, batches.subspan(m_firstTransparentBatch), context);
     }
 }

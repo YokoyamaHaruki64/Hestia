@@ -12,6 +12,8 @@
 
 #include <gtest/gtest.h>
 
+#include "Profiler/Profiler.h"
+
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -278,6 +280,71 @@ namespace
         Hestia::ComponentRegistry m_registry;
         Hestia::ECSWorld m_world;
     };
+
+    class ProfilerEcsStatsTests : public ECSFixture
+    {
+    protected:
+        void SetUp() override
+        {
+            Hestia::Profiler::Initialize();
+            ECSFixture::SetUp();
+        }
+
+        void TearDown() override
+        {
+            ECSFixture::TearDown();
+            Hestia::Profiler::Shutdown();
+        }
+    };
+
+    TEST_F(ProfilerEcsStatsTests, CountsCommittedChangesAndResetsEventsAfterSubmission)
+    {
+        using namespace Hestia;
+        ASSERT_TRUE(m_world.RegisterProcess<&VisitPosition>(ECSProcessPhase::Update));
+        Profiler::BeginMainFrame(1);
+        const auto kept = m_world.CreateEntity();
+        const auto removed = m_world.CreateEntity();
+        ASSERT_TRUE(kept.IsValid());
+        ASSERT_TRUE(removed.IsValid());
+        ASSERT_TRUE(m_world.AddTag<Selected>(kept));
+        ASSERT_TRUE(m_world.AddTag<Selected>(kept));
+        ASSERT_TRUE(m_world.AddProcess(kept, ProcessKey<&VisitPosition>));
+        m_world.RemoveProcess(kept, ProcessKey<&VisitPosition>);
+        m_world.DestroyEntity(removed);
+        m_world.EndFrame();
+        Profiler::EndMainFrame();
+        Profiler::BeginRenderFrame(1);
+        Profiler::EndRenderFrame();
+
+        Profiler::BeginMainFrame(2);
+        m_world.EndFrame();
+        Profiler::EndMainFrame();
+        Profiler::BeginRenderFrame(2);
+        Profiler::EndRenderFrame();
+
+        const Profiler::ReadHistory history;
+        const auto* first = history.Find(1);
+        const auto* second = history.Find(2);
+        ASSERT_NE(first, nullptr);
+        ASSERT_NE(second, nullptr);
+        ASSERT_TRUE(first->Has(FrameValidFlags::Ecs));
+        ASSERT_TRUE(second->Has(FrameValidFlags::Ecs));
+        EXPECT_EQ(first->m_ecs.m_entityCount, 1u);
+        EXPECT_EQ(first->m_ecs.m_createdCount, 2u);
+        EXPECT_EQ(first->m_ecs.m_destroyedCount, 1u);
+        EXPECT_EQ(first->m_ecs.m_archetypeMoveCount, 3u);
+        EXPECT_EQ(first->m_ecs.m_archetypeCount, 3u);
+        EXPECT_EQ(first->m_ecs.m_chunkCount, 3u);
+        EXPECT_EQ(first->m_ecs.m_chunkMemoryBytes, 3u * 1024u);
+        EXPECT_TRUE(std::ranges::any_of(first->m_ecs.m_archetypes, [](const ArchetypeStats& entry)
+        {
+            return entry.m_entityCount == 1 && std::string_view(entry.m_label).find("Test::Selected") != std::string_view::npos;
+        }));
+        EXPECT_EQ(second->m_ecs.m_entityCount, 1u);
+        EXPECT_EQ(second->m_ecs.m_createdCount, 0u);
+        EXPECT_EQ(second->m_ecs.m_destroyedCount, 0u);
+        EXPECT_EQ(second->m_ecs.m_archetypeMoveCount, 0u);
+    }
 
     TEST(ComponentRegistry, UsesStableNamesAndRejectsConflictingRegistrations)
     {

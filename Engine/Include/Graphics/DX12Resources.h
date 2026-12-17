@@ -15,6 +15,7 @@
 
 #include "Graphics/DX12Object.h"
 #include "Graphics/GPUResourceStorage.h"
+#include "Profiler/ProfilerTypes.h"
 #include <array>
 #include <cstddef>
 #include <memory>
@@ -54,11 +55,19 @@ namespace Hestia
         const DXTexture& BlackTexture() const { return m_blackTexture; }
         const DXVertexBuffer& GetVertexBuffer(const DXMesh& mesh, VertexStream stream) const;
 
+#if HESTIA_PROFILER_ENABLED
+        /// @brief 登録済みAssetと転送完了を待つUpload Bufferの統計を設定する
+        void GatherMemoryStats(MemoryStats& stats) const;
+#endif
+
     private:
         struct WaitingResource
         {
             ComPtr<ID3D12Resource> resource;
             uint64_t fenceValue;
+#if HESTIA_PROFILER_ENABLED
+            std::uint64_t m_uploadBytes = 0;
+#endif
         };
 
         // Mesh と Texture のアップロードで共有する記録資源。
@@ -99,6 +108,9 @@ namespace Hestia
         std::array<size_t, static_cast<size_t>(VertexStream::Count)> m_defaultStreamCapacities{};
         UploadContextPool m_UploadContextPool;
         std::queue<WaitingResource> m_WaitingResources;
+#if HESTIA_PROFILER_ENABLED
+        std::uint64_t m_waitingUploadBytes = 0;
+#endif
         std::vector<DXTexture> m_SystemTextures;
 
         bool CreateMesh(DX12Device& device, const Mesh& mesh, DXMesh& result);

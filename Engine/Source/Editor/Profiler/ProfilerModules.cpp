@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <numeric>
 
 #include "Editor/Profiler/ProfilerDetailsBuilder.h"
 
@@ -64,6 +65,61 @@ namespace Hestia
             { "Overlay Render", IM_COL32(170, 204, 93, 255), ReadRender<RenderBreakdownCategory::OverlayRender> },
             { "Others", IM_COL32(165, 175, 186, 255), ReadRender<RenderBreakdownCategory::Others> },
             { "GPU Wait", IM_COL32(165, 106, 106, 255), ReadRender<RenderBreakdownCategory::GPUWait> },
+        };
+        template<GpuBreakdownCategory Category>
+        double ReadGpu(const FrameRecord& frame)
+        {
+            return frame.HasGpu() ? frame.m_gpu.m_breakdown[static_cast<std::size_t>(Category)]
+                : std::numeric_limits<double>::quiet_NaN();
+        }
+
+        constexpr ProfilerSeries GPU_SERIES[] = {
+            { "Shadow", IM_COL32(190, 141, 229, 255), ReadGpu<GpuBreakdownCategory::Shadow> },
+            { "Forward Opaque", IM_COL32(86, 180, 233, 255), ReadGpu<GpuBreakdownCategory::ForwardOpaque> },
+            { "Sky", IM_COL32(137, 198, 229, 255), ReadGpu<GpuBreakdownCategory::Sky> },
+            { "Forward Transparent", IM_COL32(82, 200, 142, 255), ReadGpu<GpuBreakdownCategory::ForwardTransparent> },
+            { "UI", IM_COL32(232, 222, 104, 255), ReadGpu<GpuBreakdownCategory::UI> },
+            { "Overlay", IM_COL32(245, 158, 66, 255), ReadGpu<GpuBreakdownCategory::Overlay> },
+            { "Others", IM_COL32(165, 175, 186, 255), ReadGpu<GpuBreakdownCategory::Others> },
+        };
+        constexpr double BYTES_PER_MB = 1024.0 * 1024.0;
+
+        template<std::uint64_t MemoryStats::*Member>
+        double ReadMemoryMb(const FrameRecord& frame)
+        {
+            return frame.Has(FrameValidFlags::Memory)
+                ? static_cast<double>(frame.m_memory.*Member) / BYTES_PER_MB
+                : std::numeric_limits<double>::quiet_NaN();
+        }
+
+        constexpr ProfilerSeries MEMORY_SERIES[] = {
+            { "RAM Working Set (MB)", IM_COL32(91, 184, 240, 255), ReadMemoryMb<&MemoryStats::m_ramWorkingSetBytes> },
+            { "RAM Private (MB)", IM_COL32(167, 151, 243, 255), ReadMemoryMb<&MemoryStats::m_ramPrivateBytes> },
+            { "VRAM Usage (MB)", IM_COL32(105, 207, 147, 255), ReadMemoryMb<&MemoryStats::m_vramUsageBytes> },
+            { "GPU Resources", IM_COL32(244, 169, 83, 255), [](const FrameRecord& frame) -> double
+                {
+                    if (!frame.Has(FrameValidFlags::Memory))
+                        return std::numeric_limits<double>::quiet_NaN();
+                    const auto& memory = frame.m_memory;
+                    return static_cast<double>(memory.m_gpuMeshCount + memory.m_gpuTextureCount +
+                        memory.m_gpuMaterialCount + memory.m_psoCount + memory.m_renderTargetCount + memory.m_shadowMapCount);
+                } },
+        };
+        template<std::size_t EcsStats::*Member, std::size_t Divisor = 1>
+        double ReadEcs(const FrameRecord& frame)
+        {
+            return frame.Has(FrameValidFlags::Ecs) ? static_cast<double>(frame.m_ecs.*Member) / Divisor
+                : std::numeric_limits<double>::quiet_NaN();
+        }
+
+        constexpr ProfilerSeries ECS_SERIES[] = {
+            { "Entities", IM_COL32(91, 184, 240, 255), ReadEcs<&EcsStats::m_entityCount> },
+            { "Archetypes", IM_COL32(167, 151, 243, 255), ReadEcs<&EcsStats::m_archetypeCount> },
+            { "Chunks", IM_COL32(105, 207, 147, 255), ReadEcs<&EcsStats::m_chunkCount> },
+            { "Chunk Memory (KB)", IM_COL32(244, 169, 83, 255), ReadEcs<&EcsStats::m_chunkMemoryBytes, 1024> },
+            { "Created", IM_COL32(130, 214, 192, 255), ReadEcs<&EcsStats::m_createdCount> },
+            { "Destroyed", IM_COL32(232, 133, 181, 255), ReadEcs<&EcsStats::m_destroyedCount> },
+            { "Moves", IM_COL32(232, 222, 104, 255), ReadEcs<&EcsStats::m_archetypeMoveCount> },
         };
         constexpr ProfilerSeries RENDERING_SERIES[] = {
             { "Draw Calls", IM_COL32(91, 184, 240, 255), ReadRendering<&RenderCounters::m_drawCalls> },
@@ -228,8 +284,224 @@ namespace Hestia
 
     MainThreadModule::MainThreadModule() : IProfilerModule("Main Thread", ProfilerGraphStyle::StackedBars, MAIN_SERIES) {}
     RenderThreadModule::RenderThreadModule() : IProfilerModule("Render Thread", ProfilerGraphStyle::StackedBars, RENDER_SERIES) {}
+    GpuModule::GpuModule() : IProfilerModule("GPU", ProfilerGraphStyle::StackedBars, GPU_SERIES) {}
+    MemoryModule::MemoryModule() : IProfilerModule("Memory", ProfilerGraphStyle::IndependentLines, MEMORY_SERIES) {}
+    EcsModule::EcsModule() : IProfilerModule("ECS", ProfilerGraphStyle::IndependentLines, ECS_SERIES) {}
     RenderingModule::RenderingModule() : IProfilerModule("Rendering", ProfilerGraphStyle::IndependentLines, RENDERING_SERIES) {}
     CullingModule::CullingModule() : IProfilerModule("Culling", ProfilerGraphStyle::CullingLines, CULLING_SERIES) {}
+
+    void EcsModule::DrawDetails(const FrameRecord& frame)
+    {
+        if (!frame.Has(FrameValidFlags::Ecs))
+        {
+            ImGui::TextDisabled("ECS statistics unavailable.");
+            return;
+        }
+
+        // Chunkの確保容量を分母にして、Archetypeごとの充填率を重み付けする
+        const auto& stats = frame.m_ecs;
+        const auto& archetypes = stats.m_archetypes;
+        const auto capacity = std::accumulate(archetypes.begin(), archetypes.end(), std::size_t{ 0 },
+            [](std::size_t total, const ArchetypeStats& archetype) { return total + archetype.GetCapacity(); });
+        ImGui::Text("Entities %zu  |  Archetypes %zu  |  Chunks %zu  |  %.1f KB  |  Fill %.1f%%",
+            stats.m_entityCount, stats.m_archetypeCount, stats.m_chunkCount, stats.m_chunkMemoryBytes / 1024.0,
+            capacity ? 100.0 * stats.m_entityCount / capacity : 0.0);
+        ImGui::Text("Created %zu  |  Destroyed %zu  |  Moves %zu",
+            stats.m_createdCount, stats.m_destroyedCount, stats.m_archetypeMoveCount);
+
+        if (!ImGui::BeginTable("##Archetypes", 6, TABLE_FLAGS | ImGuiTableFlags_Sortable))
+            return;
+        enum Column { Components, Entities, Chunks, Capacity, FillRate, Memory };
+        ImGui::TableSetupColumn("Components", ImGuiTableColumnFlags_WidthStretch, 3.0f);
+        ImGui::TableSetupColumn("Entities", ImGuiTableColumnFlags_DefaultSort | ImGuiTableColumnFlags_PreferSortDescending);
+        ImGui::TableSetupColumn("Chunks", ImGuiTableColumnFlags_PreferSortDescending);
+        ImGui::TableSetupColumn("Capacity", ImGuiTableColumnFlags_PreferSortDescending);
+        ImGui::TableSetupColumn("Fill Rate %", ImGuiTableColumnFlags_PreferSortDescending);
+        ImGui::TableSetupColumn("Memory (KB)", ImGuiTableColumnFlags_PreferSortDescending);
+        ImGui::TableHeadersRow();
+
+        // 履歴を並べ替えず、選択フレームまたは列が変わったときに表示添字を作り直す
+        auto* sort = ImGui::TableGetSortSpecs();
+        if (m_frameId != frame.m_frameId || (sort && sort->SpecsDirty))
+        {
+            m_frameId = frame.m_frameId;
+            m_sortedArchetypes.resize(archetypes.size());
+            std::iota(m_sortedArchetypes.begin(), m_sortedArchetypes.end(), std::size_t{ 0 });
+            if (sort && sort->SpecsCount != 0)
+            {
+                const auto compare = [sort](const auto& left, const auto& right)
+                {
+                    return sort->Specs[0].SortDirection == ImGuiSortDirection_Ascending ? left < right : right < left;
+                };
+                std::ranges::stable_sort(m_sortedArchetypes, [&](std::size_t left, std::size_t right)
+                {
+                    const auto& a = archetypes[left];
+                    const auto& b = archetypes[right];
+                    switch (sort->Specs[0].ColumnIndex)
+                    {
+                    case Components: return compare(std::string_view(a.m_label), std::string_view(b.m_label));
+                    case Entities: return compare(a.m_entityCount, b.m_entityCount);
+                    case Chunks: return compare(a.m_chunkCount, b.m_chunkCount);
+                    case Capacity: return compare(a.GetCapacity(), b.GetCapacity());
+                    case FillRate: return compare(a.GetFillRate(), b.GetFillRate());
+                    case Memory: return compare(a.GetMemoryBytes(), b.GetMemoryBytes());
+                    }
+                    return false;
+                });
+                sort->SpecsDirty = false;
+            }
+        }
+
+        ImGuiListClipper clipper;
+        clipper.Begin(static_cast<int>(m_sortedArchetypes.size()));
+        while (clipper.Step())
+        {
+            for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; ++i)
+            {
+                const auto& entry = archetypes[m_sortedArchetypes[i]];
+                ImGui::TableNextRow();
+                ImGui::TableNextColumn();
+                ImGui::TextUnformatted(entry.m_label);
+                ImGui::TableNextColumn();
+                ImGui::Text("%zu", entry.m_entityCount);
+                ImGui::TableNextColumn();
+                ImGui::Text("%zu", entry.m_chunkCount);
+                ImGui::TableNextColumn();
+                ImGui::Text("%zu", entry.GetCapacity());
+                ImGui::TableNextColumn();
+                ImGui::Text("%.1f%%", entry.GetFillRate());
+                ImGui::TableNextColumn();
+                ImGui::Text("%.1f", entry.GetMemoryBytes() / 1024.0);
+            }
+        }
+        ImGui::EndTable();
+    }
+
+    void MemoryModule::DrawDetails(const FrameRecord& frame) const
+    {
+        if (!frame.Has(FrameValidFlags::Memory))
+        {
+            ImGui::TextDisabled("Memory statistics unavailable.");
+            return;
+        }
+
+        const auto& memory = frame.m_memory;
+        ImGui::Text("RAM  %.1f MB working set  /  %.1f MB private",
+            memory.m_ramWorkingSetBytes / BYTES_PER_MB, memory.m_ramPrivateBytes / BYTES_PER_MB);
+        if (memory.m_vramBudgetBytes != 0)
+            ImGui::Text("VRAM  %.1f / %.1f MB  (%.1f%%)", memory.m_vramUsageBytes / BYTES_PER_MB,
+                memory.m_vramBudgetBytes / BYTES_PER_MB, 100.0 * memory.m_vramUsageBytes / memory.m_vramBudgetBytes);
+        else
+            ImGui::TextDisabled("VRAM budget unavailable");
+
+        if (!ImGui::BeginTable("##MemoryResources", 2, TABLE_FLAGS))
+            return;
+        ImGui::TableSetupColumn("GPU Resource");
+        ImGui::TableSetupColumn("Value");
+        ImGui::TableHeadersRow();
+
+        const std::pair<const char*, std::uint64_t> rows[]{
+            { "Meshes", memory.m_gpuMeshCount },
+            { "Textures", memory.m_gpuTextureCount },
+            { "Materials", memory.m_gpuMaterialCount },
+            { "PSOs", memory.m_psoCount },
+            { "Render Targets", memory.m_renderTargetCount },
+            { "Shadow Maps", memory.m_shadowMapCount },
+        };
+        for (const auto& [name, count] : rows)
+        {
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
+            ImGui::TextUnformatted(name);
+            ImGui::TableNextColumn();
+            ImGui::Text("%llu", static_cast<unsigned long long>(count));
+        }
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        ImGui::TextUnformatted("Upload Buffers");
+        ImGui::TableNextColumn();
+        ImGui::Text("%.2f MB", memory.m_uploadBufferBytes / BYTES_PER_MB);
+        ImGui::EndTable();
+    }
+
+    void GpuModule::DrawDetails(const FrameRecord& frame)
+    {
+        if (!frame.HasGpu())
+        {
+            ImGui::TextDisabled("GPU timing is pending or unavailable.");
+            return;
+        }
+
+        // GPUの遅延到着後、選択フレームの表示データを初回だけ作る
+        if (m_frameId != frame.m_frameId)
+        {
+            m_details.BuildGpuDetails(frame);
+            m_frameId = frame.m_frameId;
+            m_startMs = 0.0;
+            m_spanMs = m_details.m_durationMs;
+        }
+
+        ImGui::Combo("##GpuDetails", &m_detailMode, "Pass Hierarchy\0GPU Timeline\0");
+        if (m_detailMode == 0)
+            m_hierarchy.DrawHierarchy(m_details);
+        else
+            DrawTimeline();
+    }
+
+    void GpuModule::DrawTimeline()
+    {
+        if (m_spanMs <= 0.0)
+            return;
+
+        // Ctrl+ホイールでカーソル位置を基準に拡大し、ドラッグでGPU時間軸を移動する
+        const auto origin = ImGui::GetCursorScreenPos();
+        const float width = std::max(1.0f, ImGui::GetContentRegionAvail().x);
+        const float rowHeight = ImGui::GetTextLineHeightWithSpacing();
+        const auto lanes = m_details.m_timelineLaneCounts[static_cast<std::size_t>(ProfileThreadKind::Gpu)];
+        const float height = rowHeight * static_cast<float>(std::max(1u, lanes));
+        ImGui::InvisibleButton("##GpuTimeline", { width, height });
+        const auto& io = ImGui::GetIO();
+        const bool hovered = ImGui::IsItemHovered();
+        if (hovered && io.KeyCtrl && ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY) && io.MouseWheel != 0.0f)
+        {
+            const auto anchor = std::clamp((io.MousePos.x - origin.x) / width, 0.0f, 1.0f);
+            const double span = std::clamp(m_spanMs * std::pow(1.25, -io.MouseWheel),
+                std::min(0.02, m_details.m_durationMs), m_details.m_durationMs);
+            m_startMs += anchor * (m_spanMs - span);
+            m_spanMs = span;
+        }
+        if (ImGui::IsItemActive() && ImGui::IsMouseDragging(ImGuiMouseButton_Left))
+            m_startMs -= io.MouseDelta.x * m_spanMs / width;
+        m_startMs = std::clamp(m_startMs, 0.0, m_details.m_durationMs - m_spanMs);
+
+        // 深さごとの行に区間を配置し、表示範囲外を切り取る
+        auto& draw = *ImGui::GetWindowDrawList();
+        const ImVec2 limit{ origin.x + width, origin.y + height };
+        draw.AddRectFilled(origin, limit, ImGui::GetColorU32(ImGuiCol_FrameBg));
+        draw.PushClipRect(origin, limit, true);
+        const auto toX = [&](double ms)
+        {
+            return origin.x + width * static_cast<float>(std::clamp((ms - m_startMs) / m_spanMs, 0.0, 1.0));
+        };
+        for (const auto& item : m_details.m_timeline)
+        {
+            const float x1 = toX(item.m_startMs);
+            const float x2 = toX(item.m_endMs);
+            if (x2 <= x1)
+                continue;
+
+            const float y = origin.y + rowHeight * item.m_depth;
+            draw.AddRectFilled({ x1, y }, { x2, y + rowHeight - 2.0f }, GPU_SERIES[item.m_section].m_color);
+            if (x2 - x1 > ImGui::CalcTextSize(item.m_name.data()).x + 6.0f)
+                draw.AddText({ x1 + 3.0f, y }, IM_COL32(15, 23, 32, 255), item.m_name.data());
+            if (hovered && io.MousePos.x >= x1 && io.MousePos.x < x2 &&
+                io.MousePos.y >= y && io.MousePos.y < y + rowHeight)
+                ImGui::SetTooltip("%s  %.3f ms (%.3f - %.3f ms)",
+                    item.m_name.data(), item.m_endMs - item.m_startMs, item.m_startMs, item.m_endMs);
+        }
+        draw.PopClipRect();
+        ImGui::Text("%.3f - %.3f ms", m_startMs, m_startMs + m_spanMs);
+    }
 
     void ProfilerCpuDetails::DrawHierarchy(ProfilerDetailsBuilder& details)
     {
@@ -259,7 +531,8 @@ namespace Hestia
         for (const auto& root : details.m_hierarchyRoots)
         {
             const auto index = static_cast<std::size_t>(root.m_thread);
-            const char* name = root.m_thread == ProfileThreadKind::Main ? "Main" : "Render";
+            constexpr const char* threadNames[]{ "Main", "Render", "GPU" };
+            const char* name = threadNames[index];
             ImGui::PushID(static_cast<int>(index));
             DrawHierarchyNode(details.m_threads[index], name, root.m_nodeIndex);
             ImGui::PopID();

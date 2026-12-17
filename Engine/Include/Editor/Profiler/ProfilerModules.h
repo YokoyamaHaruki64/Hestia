@@ -14,6 +14,7 @@
 #define _PROFILER_MODULES_H_
 
 #include "Editor/Profiler/IProfilerModule.h"
+#include "Editor/Profiler/ProfilerDetailsBuilder.h"
 
 namespace Hestia
 {
@@ -46,6 +47,47 @@ namespace Hestia
     {
     public:
         RenderThreadModule();
+    };
+
+    class GpuModule final : public IProfilerModule
+    {
+    public:
+        GpuModule();
+
+        /// @brief 選択フレームのPass HierarchyまたはGPU Timelineを描画する
+        void DrawDetails(const FrameRecord& frame);
+
+    private:
+        void DrawTimeline();
+
+        ProfilerCpuDetails m_hierarchy;
+        ProfilerDetailsBuilder m_details;
+        std::uint64_t m_frameId = 0;
+        int m_detailMode = 0;
+        double m_startMs = 0.0;
+        double m_spanMs = 0.0;
+    };
+
+    class MemoryModule final : public IProfilerModule
+    {
+    public:
+        MemoryModule();
+
+        /// @brief 選択フレームのRAM・VRAMとGPU管理資源を表示する
+        void DrawDetails(const FrameRecord& frame) const;
+    };
+
+    class EcsModule final : public IProfilerModule
+    {
+    public:
+        EcsModule();
+
+        /// @brief 選択フレームの構造統計とArchetypeを表示する
+        void DrawDetails(const FrameRecord& frame);
+
+    private:
+        std::vector<std::size_t> m_sortedArchetypes;
+        std::uint64_t m_frameId = 0;
     };
 
     class RenderingModule final : public IProfilerModule

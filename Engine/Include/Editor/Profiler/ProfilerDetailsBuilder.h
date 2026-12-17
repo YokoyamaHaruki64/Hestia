@@ -62,6 +62,9 @@ namespace Hestia
         /// @note ScopeEventの名前はProfilerが所有する
         void BuildHierarchy(const FrameRecord& frame);
 
+        /// @brief 選択フレームのGPU階層と相対時刻のTimelineを構築する
+        void BuildGpuDetails(const FrameRecord& frame);
+
         /// @brief 選択フレームのMain・Renderの実時間を含む範囲でTimelineを初期化する
         void ResetTimeline(const FrameRecord& selectedFrame);
 
@@ -80,10 +83,10 @@ namespace Hestia
         /// @brief 両スレッドのルートを同じ列で並べ、子は親の配下で並べ替える
         void Sort(SortColumn column, bool ascending);
 
-        std::array<ThreadDetails, 2> m_threads;
+        std::array<ThreadDetails, 3> m_threads;
         std::vector<HierarchyRoot> m_hierarchyRoots;
         std::vector<TimelineItem> m_timeline;
-        std::array<std::uint32_t, 2> m_timelineLaneCounts{};
+        std::array<std::uint32_t, 3> m_timelineLaneCounts{};
         double m_durationMs = 0.0;
         double m_historyStartMs = 0.0;
         double m_historyEndMs = 0.0;
@@ -99,8 +102,8 @@ namespace Hestia
         double m_timelineViewEndMs = 0.0;
         bool m_timelineViewCached = false;
 
-        template<class Category>
-        void BuildHierarchyThread(ProfileThreadKind thread, const ThreadFrameRecord<Category>& frame);
+        template<class Event, class Duration>
+        void BuildHierarchyScopes(ThreadDetails& details, const std::vector<Event>& scopes, Duration duration);
 
         template<class Category>
         void AppendTimelineThread(std::uint64_t frameId, ProfileThreadKind thread, const ThreadFrameRecord<Category>& frame);

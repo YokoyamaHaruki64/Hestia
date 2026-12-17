@@ -110,6 +110,9 @@ namespace Hestia
         WindowMessageResult ProcessMessage(HWND window, UINT message, WPARAM wParam, LPARAM lParam);
         /// @brief カメラ提出と ImGui フレーム構築をメインスレッドで実行する
         void PrepareFrame(GraphicsSystem& graphics, bool mainWindowVisible, std::uint64_t profileStepFrameId);
+
+        /// @brief SceneかGameのStats表示が有効か返す
+        bool NeedsLiveStats() const { return m_sceneWindow.IsStatsEnabled() || m_gameWindow.IsStatsEnabled(); }
         /// @brief レンダースレッドのメイン CommandList へ UI と SRV 更新を記録する
         void RecordOverlay(const OverlayContext& context);
         /// @brief 切り離し済みマルチビューポートを描画する
