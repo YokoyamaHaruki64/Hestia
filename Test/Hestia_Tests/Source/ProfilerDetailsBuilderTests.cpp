@@ -39,7 +39,7 @@ namespace Hestia
             };
 
             ProfilerDetailsBuilder details;
-            details.Build(frame);
+            details.BuildHierarchy(frame);
             details.Sort(ProfileThreadKind::Main, ProfilerDetailsBuilder::SortColumn::TotalMs, false);
 
             const auto& main = details.m_threads[0];
@@ -67,6 +67,7 @@ namespace Hestia
         TEST(ProfilerDetailsBuilderTests, TimelinePreservesThreadOffsetsAndDepth)
         {
             FrameRecord frame;
+            frame.m_validFlags = static_cast<std::uint8_t>(FrameValidFlags::Complete);
             frame.m_main.m_start = AtMs(10);
             frame.m_main.m_end = AtMs(23);
             frame.m_main.m_scopes = {
@@ -78,12 +79,13 @@ namespace Hestia
             frame.m_render.m_scopes = { { "Sync Commands", AtMs(9), AtMs(12) } };
 
             ProfilerDetailsBuilder details;
-            details.Build(frame);
+            details.ResetTimeline(frame);
+            details.AppendTimelineFrame(frame);
 
             ASSERT_EQ(details.m_timeline.size(), 3u);
             EXPECT_DOUBLE_EQ(details.m_durationMs, 18.0);
-            EXPECT_EQ(details.m_threads[0].m_laneCount, 2u);
-            EXPECT_EQ(details.m_threads[1].m_laneCount, 1u);
+            EXPECT_EQ(details.m_timelineLaneCounts[0], 2u);
+            EXPECT_EQ(details.m_timelineLaneCounts[1], 1u);
             const auto& inspector = details.m_timeline[1];
             EXPECT_EQ(inspector.m_thread, ProfileThreadKind::Main);
             EXPECT_EQ(inspector.m_depth, 1u);
@@ -93,6 +95,74 @@ namespace Hestia
             EXPECT_EQ(commands.m_thread, ProfileThreadKind::Render);
             EXPECT_DOUBLE_EQ(commands.m_startMs, 1.0);
             EXPECT_DOUBLE_EQ(commands.m_endMs, 4.0);
+        }
+
+        TEST(ProfilerDetailsBuilderTests, TimelineIncludesOverlappingFramesWithoutChangingHierarchy)
+        {
+            FrameRecord selected;
+            selected.m_frameId = 42;
+            selected.m_validFlags = static_cast<std::uint8_t>(FrameValidFlags::Complete);
+            selected.m_main.m_start = AtMs(10);
+            selected.m_main.m_end = AtMs(23);
+            selected.m_main.m_scopes = { { "Update", AtMs(11), AtMs(22) } };
+            selected.m_render.m_start = AtMs(27);
+            selected.m_render.m_end = AtMs(37);
+            selected.m_render.m_scopes = { { "Draw", AtMs(28), AtMs(36) } };
+
+            // 前のRenderは選択範囲の始点をまたぐ。始点で終わるScopeには重なりがない
+            FrameRecord earlier;
+            earlier.m_frameId = 41;
+            earlier.m_validFlags = static_cast<std::uint8_t>(FrameValidFlags::Complete);
+            earlier.m_render.m_start = AtMs(5);
+            earlier.m_render.m_end = AtMs(18);
+            earlier.m_render.m_scopes = {
+                { "Before", AtMs(5), AtMs(10) },
+                { "Draw", AtMs(8), AtMs(18) },
+            };
+
+            // 後のMainは終点をまたぐ。Renderの未提出スロットに残るデータは拾わない
+            FrameRecord later;
+            later.m_frameId = 44;
+            later.m_validFlags = static_cast<std::uint8_t>(FrameValidFlags::Main);
+            later.m_main.m_start = AtMs(25);
+            later.m_main.m_end = AtMs(46);
+            later.m_main.m_scopes = {
+                { "Update", AtMs(26), AtMs(41) },
+                { "After", AtMs(41), AtMs(45) },
+            };
+            later.m_render.m_start = AtMs(16);
+            later.m_render.m_end = AtMs(20);
+            later.m_render.m_scopes = { { "Stale", AtMs(16), AtMs(20) } };
+
+            ProfilerDetailsBuilder details;
+            details.BuildHierarchy(selected);
+            details.ResetTimeline(selected);
+            for (const auto* frame : { &earlier, &selected, &later })
+                details.AppendTimelineFrame(*frame);
+
+            ASSERT_EQ(details.m_timeline.size(), 4u);
+            EXPECT_DOUBLE_EQ(details.m_durationMs, 27.0);
+
+            const auto& previousRender = details.m_timeline[0];
+            EXPECT_EQ(previousRender.m_thread, ProfileThreadKind::Render);
+            EXPECT_EQ(previousRender.m_frameId, earlier.m_frameId);
+            EXPECT_DOUBLE_EQ(previousRender.m_startMs, -2.0);
+            EXPECT_DOUBLE_EQ(previousRender.m_endMs, 8.0);
+            EXPECT_LT(details.m_timeline[1].m_startMs, previousRender.m_endMs);
+
+            const auto& nextMain = details.m_timeline[3];
+            EXPECT_EQ(nextMain.m_thread, ProfileThreadKind::Main);
+            EXPECT_EQ(nextMain.m_frameId, later.m_frameId);
+            EXPECT_DOUBLE_EQ(nextMain.m_startMs, 16.0);
+            EXPECT_DOUBLE_EQ(nextMain.m_endMs, 31.0);
+            EXPECT_LT(details.m_timeline[2].m_startMs, nextMain.m_endMs);
+
+            ASSERT_EQ(details.m_threads[0].m_nodes.size(), 1u);
+            EXPECT_EQ(details.m_threads[0].m_nodes.front().m_calls, 1u);
+            EXPECT_DOUBLE_EQ(details.m_threads[0].m_nodes.front().m_totalMs, 11.0);
+            ASSERT_EQ(details.m_threads[1].m_nodes.size(), 1u);
+            EXPECT_EQ(details.m_threads[1].m_nodes.front().m_calls, 1u);
+            EXPECT_DOUBLE_EQ(details.m_threads[1].m_nodes.front().m_totalMs, 8.0);
         }
     }
 }

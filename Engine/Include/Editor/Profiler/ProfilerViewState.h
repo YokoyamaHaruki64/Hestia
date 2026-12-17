@@ -25,7 +25,6 @@ namespace Hestia
         std::uint64_t m_selectedFrameId = 0;
         std::uint64_t m_hoveredFrameId = 0;
         std::uint64_t m_nextHoveredFrameId = 0;
-        int m_selectedModuleIndex = 0;
         bool m_followLive = true;
 
         /// @brief 履歴の有効範囲へクランプし、指定したフレーム数を表示する

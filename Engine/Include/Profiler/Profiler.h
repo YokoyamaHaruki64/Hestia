@@ -13,6 +13,7 @@
 #ifndef _PROFILER_H_
 #define _PROFILER_H_
 
+#include <functional>
 #include <mutex>
 #include <string_view>
 
@@ -52,6 +53,14 @@ namespace Hestia
         public:
             ReadHistory();
             const FrameRecord* Find(std::uint64_t frameId) const;
+
+            /// @brief 片方のスレッドだけが提出済みのレコードを含めて履歴を走査する
+            /// @param visit m_validFlagsで提出済みスレッドを判別する。参照はReadHistoryの生存中のみ有効
+            void ForEachSubmittedFrame(const std::function<void(const FrameRecord&)>& visit) const;
+
+            /// @brief 提出済みScopeの追加や破棄を検知するための世代を返す
+            std::uint64_t GetScopeRevision() const;
+
             std::uint64_t GetOldestFrameId() const;
             std::uint64_t GetNewestFrameId() const;
             std::uint64_t GetRevision() const;

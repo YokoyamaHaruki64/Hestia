@@ -35,8 +35,8 @@ namespace Hestia
         void UpdateView(const Profiler::ReadHistory& history, EditorState state);
         void Navigate(const Profiler::ReadHistory& history);
         void DrawToolbar(const Profiler::ReadHistory& history, std::span<IProfilerModule* const> modules, EditorState state);
-        bool DrawBreakdown(const Profiler::ReadHistory& history, std::span<IProfilerModule* const> modules);
-        void DrawDetails(const Profiler::ReadHistory& history, std::span<IProfilerModule* const> modules);
+        bool DrawBreakdown(const Profiler::ReadHistory& history, std::span<IProfilerModule* const> modules, EditorState state);
+        void DrawDetails(const Profiler::ReadHistory& history);
 
         ProfilerViewState m_view;
         ProfilerGraphHelper m_overview;
@@ -44,6 +44,7 @@ namespace Hestia
         RenderThreadModule m_render;
         RenderingModule m_rendering;
         CullingModule m_culling;
+        ProfilerCpuDetails m_cpuDetails;
         ProfilerDetailsBuilder m_details;
         std::uint64_t m_session = 0;
         std::uint64_t m_detailsFrameId = 0;

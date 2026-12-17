@@ -21,13 +21,19 @@
 
 namespace Hestia
 {
-    enum class ProfilerGraphStyle { Overview, StackedBars, IndependentLines };
+    enum class ProfilerGraphStyle
+    {
+        Overview,
+        StackedBars,
+        IndependentLines,
+        CullingLines, // Static・DynamicそれぞれのCandidatesとVisibleを同じ軸で表示
+    };
 
     struct ProfilerSeries
     {
         const char* m_label;
         ImU32 m_color;
-        float (*m_read)(const FrameRecord&);
+        double (*m_read)(const FrameRecord&);
     };
 
     /// @brief 表示領域の分割と履歴のダウンサンプリング結果を別々に保持する

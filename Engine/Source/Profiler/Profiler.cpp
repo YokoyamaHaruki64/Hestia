@@ -48,6 +48,7 @@ namespace Hestia
             std::uint64_t m_oldest = 0;
             std::uint64_t m_newest = 0;
             std::uint64_t m_revision = 0;
+            std::uint64_t m_scopeRevision = 0;
             std::uint64_t m_session = 0;
 
             FrameRecord& Slot(std::uint64_t frameId) { return m_history[frameId % HISTORY_SIZE]; }
@@ -172,6 +173,9 @@ namespace Hestia
                 record.m_validFlags |= static_cast<std::uint8_t>(FrameValidFlags::Render);
             }
 
+            // Timelineは片方のスレッドが提出した時点で参照できる
+            ++g_core->m_scopeRevision;
+
             // 遅れて完成したフレームも同じIDのスロットへ公開する
             if (record.IsComplete())
             {
@@ -214,6 +218,7 @@ namespace Hestia
         g_core->m_oldest = 0;
         g_core->m_newest = 0;
         ++g_core->m_revision;
+        ++g_core->m_scopeRevision;
         ++g_core->m_session;
     }
 
@@ -230,7 +235,10 @@ namespace Hestia
             record.m_frameId = frameId;
             record.m_validFlags = 0;
             record.m_frameTimeMs = 0.0f;
-            g_core->m_firstRetained = frameId >= HISTORY_SIZE ? frameId - HISTORY_SIZE + 1 : 1;
+            const auto firstRetained = frameId >= HISTORY_SIZE ? frameId - HISTORY_SIZE + 1 : 1;
+            if (firstRetained > g_core->m_firstRetained)
+                ++g_core->m_scopeRevision;
+            g_core->m_firstRetained = firstRetained;
 
             // 範囲が進んだ場合は公開済みの先頭を次の有効なレコードへ移す
             if (g_core->m_oldest != 0 && g_core->m_oldest < g_core->m_firstRetained)
@@ -291,6 +299,21 @@ namespace Hestia
         const auto& record = g_core->Slot(frameId);
         return record.m_frameId == frameId && record.IsComplete() ? &record : nullptr;
     }
+
+    void Profiler::ReadHistory::ForEachSubmittedFrame(const std::function<void(const FrameRecord&)>& visit) const
+    {
+        if (!m_lock)
+            return;
+
+        // 保持範囲外や、予約しただけで未提出のスロットは除外する
+        for (const auto& record : g_core->m_history)
+        {
+            if (record.m_frameId >= g_core->m_firstRetained && record.m_validFlags != 0)
+                visit(record);
+        }
+    }
+
+    std::uint64_t Profiler::ReadHistory::GetScopeRevision() const { return m_lock ? g_core->m_scopeRevision : 0; }
 
     std::uint64_t Profiler::ReadHistory::GetOldestFrameId() const { return m_lock ? g_core->m_oldest : 0; }
     std::uint64_t Profiler::ReadHistory::GetNewestFrameId() const { return m_lock ? g_core->m_newest : 0; }

@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 
 #include "Editor/Profiler/ProfilerDetailsBuilder.h"
 
@@ -23,27 +24,27 @@ namespace Hestia
     namespace
     {
         template<MainBreakdownCategory Category>
-        float ReadMain(const FrameRecord& frame)
+        double ReadMain(const FrameRecord& frame)
         {
             return frame.m_main.m_breakdown[static_cast<std::size_t>(Category)];
         }
 
         template<RenderBreakdownCategory Category>
-        float ReadRender(const FrameRecord& frame)
+        double ReadRender(const FrameRecord& frame)
         {
             return frame.m_render.m_breakdown[static_cast<std::size_t>(Category)];
         }
 
         template<std::uint64_t RenderCounters::*Member>
-        float ReadRendering(const FrameRecord& frame)
+        double ReadRendering(const FrameRecord& frame)
         {
-            return static_cast<float>(frame.m_renderTotal.*Member);
+            return static_cast<double>(frame.m_renderTotal.*Member);
         }
 
         template<std::uint64_t CullingCounters::*Member>
-        float ReadCulling(const FrameRecord& frame)
+        double ReadCulling(const FrameRecord& frame)
         {
-            return static_cast<float>(frame.m_cullingTotal.*Member);
+            return static_cast<double>(frame.m_cullingTotal.*Member);
         }
 
         constexpr ProfilerSeries MAIN_SERIES[] = {
@@ -81,14 +82,15 @@ namespace Hestia
         constexpr auto TABLE_FLAGS = ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV |
             ImGuiTableFlags_Resizable | ImGuiTableFlags_SizingStretchProp;
 
-        void DrawHierarchyNode(const ProfilerDetailsBuilder::ThreadDetails& thread, std::size_t index)
+        void DrawHierarchyNode(const ProfilerDetailsBuilder::ThreadDetails& thread, const char* threadName,
+            std::size_t index)
         {
             const auto& node = thread.m_nodes[index];
             ImGui::PushID(static_cast<int>(index));
             ImGui::TableNextRow();
             ImGui::TableNextColumn();
             const auto flags = node.m_children.empty()
-                ? ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen : ImGuiTreeNodeFlags_None;
+                ? ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen : ImGuiTreeNodeFlags_DefaultOpen;
             const bool open = ImGui::TreeNodeEx("##Scope", flags, "%.*s",
                 static_cast<int>(node.m_name.size()), node.m_name.data());
             const double percent = thread.m_totalMs > 0.0 ? 100.0 / thread.m_totalMs : 0.0;
@@ -103,20 +105,22 @@ namespace Hestia
             ImGui::Text("%.1f", selfMs * percent);
             ImGui::TableNextColumn();
             ImGui::Text("%u", node.m_calls);
+            ImGui::TableNextColumn();
+            ImGui::TextDisabled("%s", threadName);
 
             if (open && !node.m_children.empty())
             {
                 for (const auto child : node.m_children)
-                    DrawHierarchyNode(thread, child);
+                    DrawHierarchyNode(thread, threadName, child);
                 ImGui::TreePop();
             }
             ImGui::PopID();
         }
 
         template<std::size_t Size, class Read>
-        void DrawStatsTable(const FrameRecord& frame, const ProfilerSeries (&series)[Size], Read read)
+        void DrawStatsTable(const char* id, const FrameRecord& frame, const ProfilerSeries (&series)[Size], Read read)
         {
-            if (!ImGui::BeginTable("##Stats", static_cast<int>(Size + 1), TABLE_FLAGS))
+            if (!ImGui::BeginTable(id, static_cast<int>(Size + 1), TABLE_FLAGS))
                 return;
 
             ImGui::TableSetupColumn("View / Pass", ImGuiTableColumnFlags_WidthStretch, 2.0f);
@@ -157,15 +161,14 @@ namespace Hestia
     {
     }
 
-    bool IProfilerModule::Draw(const Profiler::ReadHistory& history, ProfilerViewState& view, int index)
+    bool IProfilerModule::Draw(const Profiler::ReadHistory& history, ProfilerViewState& view, int index,
+        const FrameRecord* legendFrame)
     {
         if (!m_visible)
             return false;
 
         ImGui::PushID(index);
         const bool expanded = ImGui::CollapsingHeader(m_name, ImGuiTreeNodeFlags_DefaultOpen);
-        if (ImGui::IsItemClicked(ImGuiMouseButton_Left))
-            view.m_selectedModuleIndex = index;
         if (ImGui::BeginPopupContextItem())
         {
             if (ImGui::MenuItem("Hide"))
@@ -179,28 +182,36 @@ namespace Hestia
             return false;
         }
 
-        // 系列の色を凡例と共有し、横幅に応じて凡例を折り返す
+        // 凡例はフレームの実値を表示し、数値が変わってもチェックボックスのIDを維持する
         const float right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
         const auto& style = ImGui::GetStyle();
         for (std::size_t i = 0; i < m_series.size(); ++i)
         {
             const auto& series = m_series[i];
+            char label[128];
+            if (!legendFrame)
+                std::snprintf(label, sizeof(label), "%s  —###%s", series.m_label, series.m_label);
+            else if (m_style == ProfilerGraphStyle::StackedBars)
+                std::snprintf(label, sizeof(label), "%s  %.3f ms###%s",
+                    series.m_label, series.m_read(*legendFrame), series.m_label);
+            else
+                std::snprintf(label, sizeof(label), "%s  %.0f###%s",
+                    series.m_label, series.m_read(*legendFrame), series.m_label);
+
             const float width = ImGui::GetFrameHeight() + style.ItemInnerSpacing.x +
-                ImGui::CalcTextSize(series.m_label).x + style.ItemSpacing.x;
+                ImGui::CalcTextSize(label, nullptr, true).x + style.ItemSpacing.x;
             if (i > 0 && ImGui::GetItemRectMax().x + width <= right)
                 ImGui::SameLine();
 
             const auto bit = 1u << i;
             bool enabled = (m_visibleMask & bit) != 0;
             ImGui::PushStyleColor(ImGuiCol_Text, series.m_color);
-            if (ImGui::Checkbox(series.m_label, &enabled))
+            if (ImGui::Checkbox(label, &enabled))
                 m_visibleMask ^= bit;
             ImGui::PopStyleColor();
         }
 
         const bool selectFrame = m_graph.Draw("##Graph", m_height, m_style, m_series, m_visibleMask, history, view);
-        if (selectFrame)
-            view.m_selectedModuleIndex = index;
 
         ImGui::InvisibleButton("##Resize", { std::max(1.0f, ImGui::GetContentRegionAvail().x), 5.0f });
         if (ImGui::IsItemHovered() || ImGui::IsItemActive())
@@ -215,37 +226,14 @@ namespace Hestia
         return selectFrame;
     }
 
-    ThreadProfilerModule::ThreadProfilerModule(const char* name, ProfileThreadKind thread,
-        std::span<const ProfilerSeries> series)
-        : IProfilerModule(name, ProfilerGraphStyle::StackedBars, series), m_thread(thread)
-    {
-    }
-
-    MainThreadModule::MainThreadModule() : ThreadProfilerModule("Main Thread", ProfileThreadKind::Main, MAIN_SERIES) {}
-    RenderThreadModule::RenderThreadModule() : ThreadProfilerModule("Render Thread", ProfileThreadKind::Render, RENDER_SERIES) {}
+    MainThreadModule::MainThreadModule() : IProfilerModule("Main Thread", ProfilerGraphStyle::StackedBars, MAIN_SERIES) {}
+    RenderThreadModule::RenderThreadModule() : IProfilerModule("Render Thread", ProfilerGraphStyle::StackedBars, RENDER_SERIES) {}
     RenderingModule::RenderingModule() : IProfilerModule("Rendering", ProfilerGraphStyle::IndependentLines, RENDERING_SERIES) {}
-    CullingModule::CullingModule() : IProfilerModule("Culling", ProfilerGraphStyle::IndependentLines, CULLING_SERIES) {}
+    CullingModule::CullingModule() : IProfilerModule("Culling", ProfilerGraphStyle::CullingLines, CULLING_SERIES) {}
 
-    void ThreadProfilerModule::DrawDetails(const FrameRecord& frame, ProfilerDetailsBuilder& details)
+    void ProfilerCpuDetails::DrawHierarchy(ProfilerDetailsBuilder& details)
     {
-        if (!ImGui::BeginTabBar("##ThreadDetails"))
-            return;
-        if (ImGui::BeginTabItem("Hierarchy"))
-        {
-            DrawHierarchy(details);
-            ImGui::EndTabItem();
-        }
-        if (ImGui::BeginTabItem("Timeline"))
-        {
-            DrawTimeline(frame.m_frameId, details);
-            ImGui::EndTabItem();
-        }
-        ImGui::EndTabBar();
-    }
-
-    void ThreadProfilerModule::DrawHierarchy(ProfilerDetailsBuilder& details)
-    {
-        if (!ImGui::BeginTable("##Hierarchy", 6, TABLE_FLAGS | ImGuiTableFlags_Sortable))
+        if (!ImGui::BeginTable("##Hierarchy", 7, TABLE_FLAGS | ImGuiTableFlags_Sortable))
             return;
 
         ImGui::TableSetupColumn("Scope", ImGuiTableColumnFlags_WidthStretch, 2.5f);
@@ -254,58 +242,77 @@ namespace Hestia
         ImGui::TableSetupColumn("Total %", ImGuiTableColumnFlags_PreferSortDescending);
         ImGui::TableSetupColumn("Self %", ImGuiTableColumnFlags_PreferSortDescending);
         ImGui::TableSetupColumn("Calls", ImGuiTableColumnFlags_PreferSortDescending);
+        ImGui::TableSetupColumn("Thread", ImGuiTableColumnFlags_NoSort | ImGuiTableColumnFlags_WidthFixed);
         ImGui::TableHeadersRow();
 
         // 同じフレームでは列選択を変更した場合にだけ並べ替える
         auto* sort = ImGui::TableGetSortSpecs();
         if (sort && sort->SpecsCount != 0 && (sort->SpecsDirty || m_sortedRevision != details.GetRevision()))
         {
-            details.Sort(m_thread, static_cast<ProfilerDetailsBuilder::SortColumn>(sort->Specs[0].ColumnIndex),
+            details.Sort(static_cast<ProfilerDetailsBuilder::SortColumn>(sort->Specs[0].ColumnIndex),
                 sort->Specs[0].SortDirection == ImGuiSortDirection_Ascending);
             sort->SpecsDirty = false;
             m_sortedRevision = details.GetRevision();
         }
 
-        const auto& thread = details.m_threads[static_cast<std::size_t>(m_thread)];
-        for (const auto root : thread.m_roots)
-            DrawHierarchyNode(thread, root);
+        // 同名のScopeが別スレッドにあっても、展開状態を個別に保持する
+        for (const auto& root : details.m_hierarchyRoots)
+        {
+            const auto index = static_cast<std::size_t>(root.m_thread);
+            const char* name = root.m_thread == ProfileThreadKind::Main ? "Main" : "Render";
+            ImGui::PushID(static_cast<int>(index));
+            DrawHierarchyNode(details.m_threads[index], name, root.m_nodeIndex);
+            ImGui::PopID();
+        }
         ImGui::EndTable();
     }
 
-    void ThreadProfilerModule::DrawTimeline(std::uint64_t frameId, const ProfilerDetailsBuilder& details)
+    void ProfilerCpuDetails::DrawTimeline(const FrameRecord& frame, ProfilerDetailsBuilder& details,
+        const Profiler::ReadHistory& history)
     {
-        ImGui::Checkbox("All Threads", &m_showAllThreads);
+        details.PrepareTimeline(frame, history);
         if (details.m_durationMs <= 0.0)
             return;
 
-        // 両スレッドの共通時間軸を維持し、フレーム選択時には全体へ戻す
-        if (m_timelineFrameId != frameId)
+        // 選択フレームが変わったときだけ、その実時間範囲を表示する
+        if (m_timelineFrameId != frame.m_frameId)
         {
-            m_timelineFrameId = frameId;
-            m_timelineStartMs = 0.0;
-            m_timelineSpanMs = details.m_durationMs;
-        }
-        ImGui::SameLine();
-        if (ImGui::SmallButton("Fit"))
-        {
+            m_timelineFrameId = frame.m_frameId;
             m_timelineStartMs = 0.0;
             m_timelineSpanMs = details.m_durationMs;
         }
 
-        const auto mainLanes = std::max(1u, details.m_threads[0].m_laneCount);
-        const auto renderLanes = std::max(1u, details.m_threads[1].m_laneCount);
-        const auto mainRows = m_showAllThreads || m_thread == ProfileThreadKind::Main ? mainLanes + 1 : 0u;
-        const auto renderRows = m_showAllThreads || m_thread == ProfileThreadKind::Render ? renderLanes + 1 : 0u;
+        // スライダーで履歴内の離れた区間にも移動できるようにする
+        const double historyStart = details.m_historyStartMs;
+        const double historyEnd = details.m_historyEndMs;
+        const double lastStart = historyEnd - m_timelineSpanMs;
+        m_timelineStartMs = std::clamp(m_timelineStartMs, historyStart, lastStart);
+        if (historyStart < lastStart)
+        {
+            ImGui::SetNextItemWidth(-1.0f);
+            ImGui::SliderScalar("##TimelinePosition", ImGuiDataType_Double, &m_timelineStartMs,
+                &historyStart, &lastStart, "%.3f ms", ImGuiSliderFlags_AlwaysClamp);
+        }
+
+        // 今回の表示範囲と行数を揃え、グラフ上のドラッグは次の描画範囲へ反映する
+        const double viewStart = m_timelineStartMs;
+        const double viewSpan = m_timelineSpanMs;
+        details.UpdateTimelineView(viewStart, viewStart + viewSpan, history);
+
+        const auto mainLanes = std::max(1u, details.m_timelineLaneCounts[0]);
+        const auto renderLanes = std::max(1u, details.m_timelineLaneCounts[1]);
+        const auto mainRows = mainLanes + 1;
+        const auto renderRows = renderLanes + 1;
         const float rowHeight = ImGui::GetTextLineHeightWithSpacing();
         const auto origin = ImGui::GetCursorScreenPos();
         const float width = std::max(1.0f, ImGui::GetContentRegionAvail().x);
         const float height = rowHeight * static_cast<float>(mainRows + renderRows);
         ImGui::InvisibleButton("##Timeline", { width, height });
 
-        // ホイールはマウス下の時刻を保持し、横ドラッグで表示範囲をパンする
+        // 通常のホイールはDetailsの縦スクロールに使い、Ctrlを押したときだけ拡大縮小する
         const auto& io = ImGui::GetIO();
         const bool hovered = ImGui::IsItemHovered();
-        if (hovered && ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY) && io.MouseWheel != 0.0f)
+        if (hovered && io.KeyCtrl && ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY) && io.MouseWheel != 0.0f)
         {
             const auto anchor = std::clamp((io.MousePos.x - origin.x) / width, 0.0f, 1.0f);
             const double next = std::clamp(m_timelineSpanMs * std::pow(1.25, -io.MouseWheel),
@@ -315,25 +322,21 @@ namespace Hestia
         }
         if (ImGui::IsItemActive() && ImGui::IsMouseDragging(ImGuiMouseButton_Left))
             m_timelineStartMs -= io.MouseDelta.x * m_timelineSpanMs / width;
-        m_timelineStartMs = std::clamp(m_timelineStartMs, 0.0, details.m_durationMs - m_timelineSpanMs);
+        m_timelineStartMs = std::clamp(m_timelineStartMs, historyStart, historyEnd - m_timelineSpanMs);
 
         auto& draw = *ImGui::GetWindowDrawList();
         draw.AddRectFilled(origin, { origin.x + width, origin.y + height }, ImGui::GetColorU32(ImGuiCol_FrameBg));
         draw.PushClipRect(origin, { origin.x + width, origin.y + height }, true);
         const auto toX = [&](double time)
         {
-            return origin.x + static_cast<float>((time - m_timelineStartMs) / m_timelineSpanMs) * width;
+            return origin.x + static_cast<float>((time - viewStart) / viewSpan) * width;
         };
-        if (mainRows != 0)
-            draw.AddText(origin, ImGui::GetColorU32(ImGuiCol_Text), "Main");
-        if (renderRows != 0)
-            draw.AddText({ origin.x, origin.y + rowHeight * mainRows }, ImGui::GetColorU32(ImGuiCol_Text), "Render");
+        draw.AddText(origin, ImGui::GetColorU32(ImGuiCol_Text), "Main");
+        draw.AddText({ origin.x, origin.y + rowHeight * mainRows }, ImGui::GetColorU32(ImGuiCol_Text), "Render");
 
         const ProfilerDetailsBuilder::TimelineItem* tooltip = nullptr;
         for (const auto& item : details.m_timeline)
         {
-            if (!m_showAllThreads && item.m_thread != m_thread)
-                continue;
             const float x1 = std::max(origin.x, toX(item.m_startMs));
             const float x2 = std::min(origin.x + width, toX(item.m_endMs));
             if (x2 <= x1)
@@ -355,25 +358,28 @@ namespace Hestia
         if (tooltip && ImGui::BeginItemTooltip())
         {
             ImGui::TextUnformatted(tooltip->m_name.data());
+            ImGui::Text("Frame %llu", static_cast<unsigned long long>(tooltip->m_frameId));
             ImGui::Text("%.3f – %.3f ms (%.3f ms)", tooltip->m_startMs, tooltip->m_endMs,
                 tooltip->m_endMs - tooltip->m_startMs);
             ImGui::EndTooltip();
         }
-        ImGui::Text("%.3f – %.3f ms", m_timelineStartMs, m_timelineStartMs + m_timelineSpanMs);
+        ImGui::Text("%.3f – %.3f ms", viewStart, viewStart + viewSpan);
     }
 
-    void RenderingModule::DrawDetails(const FrameRecord& frame, ProfilerDetailsBuilder&)
+    void RenderingModule::DrawDetails(const FrameRecord& frame) const
     {
-        DrawStatsTable(frame, RENDERING_SERIES, [&](const RenderStats* stats)
+        ImGui::SeparatorText("Rendering");
+        DrawStatsTable("##RenderingStats", frame, RENDERING_SERIES, [&](const RenderStats* stats)
         {
             const auto& c = stats ? stats->m_render : frame.m_renderTotal;
             return std::array{ c.m_drawCalls, c.m_batches, c.m_instances, c.m_triangles, c.m_vertices };
         });
     }
 
-    void CullingModule::DrawDetails(const FrameRecord& frame, ProfilerDetailsBuilder&)
+    void CullingModule::DrawDetails(const FrameRecord& frame) const
     {
-        DrawStatsTable(frame, CULLING_SERIES, [&](const RenderStats* stats)
+        ImGui::SeparatorText("Culling");
+        DrawStatsTable("##CullingStats", frame, CULLING_SERIES, [&](const RenderStats* stats)
         {
             const auto& c = stats ? stats->m_culling : frame.m_cullingTotal;
             return std::array{ c.m_staticCandidates, c.m_staticVisible, c.m_dynamicCandidates, c.m_dynamicVisible };

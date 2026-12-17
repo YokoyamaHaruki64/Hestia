@@ -46,7 +46,8 @@ namespace Hestia
         m_visibleMask = visibleMask;
         m_style = style;
         m_upperLimits.fill(0.0f);
-        float sharedMax = style == ProfilerGraphStyle::Overview ? 20.0f : 1.0f;
+        const bool culling = style == ProfilerGraphStyle::CullingLines;
+        float stackedMax = 0.0f;
         for (auto& bucket : m_buckets)
         {
             bucket.m_peakFrameId = 0;
@@ -63,11 +64,20 @@ namespace Hestia
                 float total = 0.0f;
                 for (std::size_t i = 0; i < series.size(); ++i)
                 {
-                    if ((visibleMask & (1u << i)) == 0)
+                    const bool visible = (visibleMask & (1u << i)) != 0;
+                    if (!visible && !culling)
                         continue;
-                    const float value = series[i].m_read(*frame);
+
+                    const float value = static_cast<float>(series[i].m_read(*frame));
                     if (!std::isfinite(value))
                         continue;
+
+                    // Cullingの共通スケールは片方を隠しても維持する
+                    if (style != ProfilerGraphStyle::StackedBars)
+                        m_upperLimits[i] = std::max(m_upperLimits[i], value);
+                    if (!visible)
+                        continue;
+
                     values[i] = value;
                     total += value;
                     if (style == ProfilerGraphStyle::StackedBars)
@@ -79,7 +89,6 @@ namespace Hestia
                     range.m_last = value;
                     range.m_min = std::min(range.m_min, value);
                     range.m_max = std::max(range.m_max, value);
-                    m_upperLimits[i] = std::max(m_upperLimits[i], value);
                 }
                 if (!hasSamples || total > bucket.m_peakTotal)
                 {
@@ -89,22 +98,32 @@ namespace Hestia
                 }
                 hasSamples = true;
             }
-            sharedMax = std::max(sharedMax, bucket.m_peakTotal);
+            stackedMax = std::max(stackedMax, bucket.m_peakTotal);
         }
 
-        // 折れ線のスケールは表示範囲全体で固定し、独立系列のゼロ除算を避ける
+        // Overviewは基準時間のガイドを含む既存の共通スケールを使う
         if (style == ProfilerGraphStyle::Overview)
         {
-            sharedMax = std::max(20.0f, *std::max_element(m_upperLimits.begin(), m_upperLimits.end()));
-            m_upperLimits.fill(sharedMax);
+            const float maximum = *std::max_element(m_upperLimits.begin(), m_upperLimits.end());
+            m_upperLimits.fill(std::max(20.0f, maximum));
+            return;
         }
-        else if (style == ProfilerGraphStyle::StackedBars)
-            m_upperLimits.fill(sharedMax);
-        else
+
+        // Breakdownの上端には余白を取り、全フレームがゼロの場合も有効な範囲を保つ
+        constexpr float headroom = 1.1f;
+        if (style == ProfilerGraphStyle::StackedBars)
         {
-            for (auto& limit : m_upperLimits)
-                limit = std::max(1.0f, limit);
+            m_upperLimits.fill(stackedMax > 0.0f ? stackedMax * headroom : 1.0f);
+            return;
         }
+        if (culling)
+        {
+            // Cullingの系列順はStaticの組、Dynamicの組
+            m_upperLimits[0] = m_upperLimits[1] = std::max(m_upperLimits[0], m_upperLimits[1]);
+            m_upperLimits[2] = m_upperLimits[3] = std::max(m_upperLimits[2], m_upperLimits[3]);
+        }
+        for (auto& limit : m_upperLimits)
+            limit = limit > 0.0f ? limit * headroom : 1.0f;
     }
 
     void ProfilerGraphHelper::DrawSeries(ImDrawList& draw, ImVec2 origin, ImVec2 size, ProfilerGraphStyle style,
@@ -272,7 +291,7 @@ namespace Hestia
                 {
                     if ((visibleMask & (1u << i)) == 0)
                         continue;
-                    const float value = series[i].m_read(*frame);
+                    const double value = series[i].m_read(*frame);
                     if (std::isfinite(value))
                         ImGui::Text("%s   %.2f", series[i].m_label, value);
                     else

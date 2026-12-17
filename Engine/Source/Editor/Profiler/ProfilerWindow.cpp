@@ -20,10 +20,10 @@ namespace Hestia
     namespace
     {
         constexpr ProfilerSeries OVERVIEW_SERIES[] = {
-            { "Frame Time", IM_COL32(229, 231, 235, 255), [](const FrameRecord& frame)
-                { return frame.m_frameTimeMs > 0.0f ? frame.m_frameTimeMs : std::numeric_limits<float>::quiet_NaN(); } },
-            { "Main Work", IM_COL32(86, 180, 233, 255), [](const FrameRecord& frame) { return frame.m_main.m_workMs; } },
-            { "Render Work", IM_COL32(82, 200, 142, 255), [](const FrameRecord& frame) { return frame.m_render.m_workMs; } },
+            { "Frame Time", IM_COL32(229, 231, 235, 255), [](const FrameRecord& frame) -> double
+                { return frame.m_frameTimeMs > 0.0f ? frame.m_frameTimeMs : std::numeric_limits<double>::quiet_NaN(); } },
+            { "Main Work", IM_COL32(86, 180, 233, 255), [](const FrameRecord& frame) -> double { return frame.m_main.m_workMs; } },
+            { "Render Work", IM_COL32(82, 200, 142, 255), [](const FrameRecord& frame) -> double { return frame.m_render.m_workMs; } },
         };
 
         constexpr double LIVE_UPDATE_SECONDS = 0.225;
@@ -184,8 +184,14 @@ namespace Hestia
         }
     }
 
-    bool ProfilerWindow::DrawBreakdown(const Profiler::ReadHistory& history, std::span<IProfilerModule* const> modules)
+    bool ProfilerWindow::DrawBreakdown(const Profiler::ReadHistory& history,
+        std::span<IProfilerModule* const> modules, EditorState state)
     {
+        // Live中は最新の確定フレーム、それ以外は選択フレームを全モジュールの凡例に渡す
+        const auto legendFrameId = state == EditorState::Play && m_view.m_followLive
+            ? history.GetNewestFrameId() : m_view.m_selectedFrameId;
+        const auto* legendFrame = history.Find(legendFrameId);
+
         // 子ウィンドウでモジュールの縦スクロールとDetailsの領域を独立させる
         const float available = ImGui::GetContentRegionAvail().y;
         const float height = std::clamp(available * m_breakdownRatio, 45.0f, std::max(45.0f, available - 105.0f));
@@ -193,7 +199,7 @@ namespace Hestia
         if (ImGui::BeginChild("##Breakdown", { 0.0f, height }, ImGuiChildFlags_Borders))
         {
             for (int i = 0; i < static_cast<int>(modules.size()); ++i)
-                selected |= modules[i]->Draw(history, m_view, i);
+                selected |= modules[i]->Draw(history, m_view, i, legendFrame);
         }
         ImGui::EndChild();
 
@@ -209,7 +215,7 @@ namespace Hestia
         return selected;
     }
 
-    void ProfilerWindow::DrawDetails(const Profiler::ReadHistory& history, std::span<IProfilerModule* const> modules)
+    void ProfilerWindow::DrawDetails(const Profiler::ReadHistory& history)
     {
         const auto* frame = history.Find(m_view.m_selectedFrameId);
         if (!frame)
@@ -219,32 +225,40 @@ namespace Hestia
         }
 
         ImGui::Text("Details  |  Frame %llu", static_cast<unsigned long long>(frame->m_frameId));
-        ImGui::SameLine();
-        auto& selection = m_view.m_selectedModuleIndex;
-        ImGui::SetNextItemWidth(145.0f);
-        if (ImGui::BeginCombo("##DetailsModule", modules[selection]->GetName()))
-        {
-            for (int i = 0; i < static_cast<int>(modules.size()); ++i)
-            {
-                if (ImGui::Selectable(modules[i]->GetName(), selection == i))
-                    selection = i;
-            }
-            ImGui::EndCombo();
-        }
 
-        // 収集バッファには触れず、選択IDが変わった場合にだけScopeを表示用に集約する
-        if (ImGui::BeginChild("##DetailsBody", { 0.0f, 0.0f }, ImGuiChildFlags_Borders))
+        if (!ImGui::BeginTabBar("##DetailsTabs"))
+            return;
+
+        // タブは固定し、各タブのCPU表示と描画統計を独立した領域で縦スクロールする
+        const auto drawTab = [&](const char* label, const auto& drawCpu)
         {
-            ImGui::PushID(selection);
-            if (selection < 2 && m_detailsFrameId != frame->m_frameId)
+            if (!ImGui::BeginTabItem(label))
+                return;
+
+            if (ImGui::BeginChild("##DetailsBody", { 0.0f, 0.0f }, ImGuiChildFlags_Borders))
             {
-                m_details.Build(*frame);
+                drawCpu();
+                m_rendering.DrawDetails(*frame);
+                m_culling.DrawDetails(*frame);
+            }
+            ImGui::EndChild();
+            ImGui::EndTabItem();
+        };
+
+        drawTab("Timeline", [&]
+        {
+            m_cpuDetails.DrawTimeline(*frame, m_details, history);
+        });
+        drawTab("Hierarchy", [&]
+        {
+            if (m_detailsFrameId != frame->m_frameId)
+            {
+                m_details.BuildHierarchy(*frame);
                 m_detailsFrameId = frame->m_frameId;
             }
-            modules[selection]->DrawDetails(*frame, m_details);
-            ImGui::PopID();
-        }
-        ImGui::EndChild();
+            m_cpuDetails.DrawHierarchy(m_details);
+        });
+        ImGui::EndTabBar();
     }
 
     bool ProfilerWindow::Draw(EditorState state, std::uint64_t stepFrameId)
@@ -285,8 +299,8 @@ namespace Hestia
             ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(series.m_color), "%s", series.m_label);
         }
 
-        const bool breakdownSelected = DrawBreakdown(history, modules);
-        DrawDetails(history, modules);
+        const bool breakdownSelected = DrawBreakdown(history, modules, state);
+        DrawDetails(history);
         m_view.m_hoveredFrameId = m_view.m_nextHoveredFrameId;
         ImGui::End();
         return state == EditorState::Play && (overviewSelected || breakdownSelected);

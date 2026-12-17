@@ -17,19 +17,17 @@
 
 namespace Hestia
 {
-    class ProfilerDetailsBuilder;
-
-    /// @brief Breakdownの表示設定と、モジュール固有のDetailsを結び付ける
+    /// @brief Breakdownのグラフと表示設定を保持する
     class IProfilerModule
     {
     public:
         virtual ~IProfilerModule() = default;
 
         /// @brief モジュールのヘッダ・凡例・グラフを描画する
+        /// @param legendFrame 凡例に表示する確定フレーム。選択がない場合はnullptr
         /// @return グラフのクリックで履歴フレームを選択した場合はtrue
-        bool Draw(const Profiler::ReadHistory& history, ProfilerViewState& view, int index);
-        /// @brief 選択フレームの詳細を描画する
-        virtual void DrawDetails(const FrameRecord& frame, ProfilerDetailsBuilder& details) = 0;
+        bool Draw(const Profiler::ReadHistory& history, ProfilerViewState& view, int index,
+            const FrameRecord* legendFrame);
 
         const char* GetName() const { return m_name; }
         bool IsVisible() const { return m_visible; }
