@@ -11,6 +11,7 @@
 =============================================================================*/
 
 #include "pch.h"
+#include "Profiler/Profiler.h"
 #include "Editor/Editor.h"
 
 #include <algorithm>
@@ -557,7 +558,7 @@ namespace Hestia
         m_closeRequested = false;
         m_hierarchy = {};
         m_inspector = {};
-        m_performance = {};
+        m_profilerWindow = {};
         m_defaultDockPlaced = false;
         if (!m_imgui)
             return;
@@ -692,9 +693,9 @@ namespace Hestia
             s_activeEditor->m_origDestroyWindow(viewport);
     }
 
-    void Editor::PrepareFrame(GraphicsSystem& graphics, bool mainWindowVisible)
+    void Editor::PrepareFrame(GraphicsSystem& graphics, bool mainWindowVisible, std::uint64_t profileStepFrameId)
     {
-        HESTIA_PROFILE_SCOPE(Profiler::Section::EditorUI);
+        HE_PROFILE_BREAKDOWN(MainBreakdownCategory::EditorUI);
 
         // 表示中のビューに合わせてカメラと描画先のリサイズを Graphics へ提出する
         auto gameCamera = graphics.GetGameCamera();
@@ -706,7 +707,13 @@ namespace Hestia
         }
         const auto clearMode = graphics.GetGameClearMode();
         if (IsGameDisplayed(mainWindowVisible))
-            graphics.SubmitCamera({ graphics.GetGameRenderTarget(), gameCamera, clearMode, true });
+        {
+            CameraSubmission submission{ graphics.GetGameRenderTarget(), gameCamera, clearMode, true };
+#if HESTIA_PROFILE_COUNTERS
+            submission.m_name = graphics.GetGameCameraName();
+#endif
+            graphics.SubmitCamera(submission);
+        }
 
         if (const auto* scene = GetSceneView(mainWindowVisible))
         {
@@ -716,7 +723,11 @@ namespace Hestia
                 sceneCamera.m_shadowDistance = gameCamera.m_shadowDistance;
                 sceneCamera.m_cascadeCount = gameCamera.m_cascadeCount;
                 sceneCamera.m_cascadeEndFractions = gameCamera.m_cascadeEndFractions;
-                graphics.SubmitCamera({ &m_sceneTarget, sceneCamera, clearMode, false });
+                CameraSubmission submission{ &m_sceneTarget, sceneCamera, clearMode, false };
+#if HESTIA_PROFILE_COUNTERS
+                submission.m_name = "Scene";
+#endif
+                graphics.SubmitCamera(submission);
             }
         }
 
@@ -737,28 +748,56 @@ namespace Hestia
                 ImGui::DockBuilderSplitNode(dock->ID, ImGuiDir_Down, 0.28f, &browserDock, &gameDock);
         }
         ImGui::SetNextWindowDockID(gameDock, ImGuiCond_FirstUseEver);
-        m_gameWindow.Draw(m_gameSrv.ptr);
+        {
+            HE_PROFILE_SCOPE("GameWindow");
+            m_gameWindow.Draw(m_gameSrv.ptr);
+        }
         ImGui::SetNextWindowDockID(gameDock, ImGuiCond_FirstUseEver);
-        m_sceneWindow.Draw(m_sceneSrv.ptr);
+        {
+            HE_PROFILE_SCOPE("SceneWindow");
+            m_sceneWindow.Draw(m_sceneSrv.ptr);
+        }
         if (m_fileMenuDatabase)
         {
             if (browserDock)
                 ImGui::SetNextWindowDockID(browserDock, ImGuiCond_FirstUseEver);
-            m_assetBrowser.Draw(*this, *m_fileMenuDatabase, m_commands, CanEditScene(), m_assetBrowserIcons.GetTexRef());
+            {
+                HE_PROFILE_SCOPE("AssetBrowser");
+                m_assetBrowser.Draw(*this, *m_fileMenuDatabase, m_commands, CanEditScene(), m_assetBrowserIcons.GetTexRef());
+            }
         }
 
         // Hierarchy の入力を確定してから Inspector に対象を渡す
         const bool editing = !m_building && m_scriptRuntime != nullptr;
         const bool sceneEditing = CanEditScene();
-        m_hierarchy.Draw(*this, m_commands, editing, sceneEditing);
-        m_inspector.Draw(*this, m_hierarchy.GetSelection(), m_commands, m_scriptAPI, m_scriptRuntime, editing, sceneEditing);
-        m_performance.Draw();
+        {
+            HE_PROFILE_SCOPE("Hierarchy");
+            m_hierarchy.Draw(*this, m_commands, editing, sceneEditing);
+        }
+        {
+            HE_PROFILE_SCOPE("Inspector");
+            m_inspector.Draw(*this, m_hierarchy.GetSelection(), m_commands, m_scriptAPI, m_scriptRuntime, editing, sceneEditing);
+        }
+        {
+            HE_PROFILE_SCOPE("ProfilerWindow");
+            if (m_profilerWindow.Draw(m_state, profileStepFrameId))
+                RequestAction(EditorState::Pause);
+        }
         if (m_fileMenuDatabase)
-            m_materialEditor.Draw(*m_fileMenuDatabase, m_commands, CanEditScene());
-        m_settingsWindow.Draw(*this, m_commands, CanEditScene());
+            {
+                HE_PROFILE_SCOPE("MaterialEditor");
+                m_materialEditor.Draw(*m_fileMenuDatabase, m_commands, CanEditScene());
+            }
+        {
+            HE_PROFILE_SCOPE("SettingsWindow");
+            m_settingsWindow.Draw(*this, m_commands, CanEditScene());
+        }
         UpdateWindowFocus();
         CheckShortcutKey();
-        ImGui::Render();
+        {
+            HE_PROFILE_SCOPE("ImGui::Render");
+            ImGui::Render();
+        }
 
         // メッセージ配送とゲームの更新に、今フレームの入力所有を引き継ぐ
         const auto& io = ImGui::GetIO();
@@ -766,7 +805,10 @@ namespace Hestia
         InputSystem::SetEditorCapture(io.WantCaptureMouse || sceneInput, io.WantCaptureKeyboard || sceneInput);
 
         // 切り離し済みプラットフォームウィンドウの位置・寸法・DrawData を確定する
-        ImGui::UpdatePlatformWindows();
+        {
+            HE_PROFILE_SCOPE("UpdatePlatformWindows");
+            ImGui::UpdatePlatformWindows();
+        }
 
         // 動的テクスチャ更新がある場合のみ先に Flush してメインスレッドで Upload を完了する
         auto& platformIO = ImGui::GetPlatformIO();
@@ -793,6 +835,7 @@ namespace Hestia
             return;
 
         // 今回の書き込み枠へ全ビューポートの DrawData をディープコピーする
+        HE_PROFILE_SCOPE("Snapshot Copy");
         auto& snapshot = m_snapshots->m_frames[graphics.GetWriteSlotIndex()];
         ImGuiViewport* mainViewport = ImGui::GetMainViewport();
         ImDrawData* mainDrawData = ImGui::GetDrawData();
@@ -1158,7 +1201,7 @@ namespace Hestia
             return;
 
         // 同じパネルの子領域へ移った場合は、対象と準選択をそのまま使う
-        EditorWindow* windows[] = { &m_gameWindow, &m_sceneWindow, &m_hierarchy, &m_inspector, &m_assetBrowser, &m_performance,
+        EditorWindow* windows[] = { &m_gameWindow, &m_sceneWindow, &m_hierarchy, &m_inspector, &m_assetBrowser, &m_profilerWindow,
             &m_materialEditor, &m_settingsWindow };
         const auto found = std::ranges::find_if(windows, &EditorWindow::HasFocus);
         auto* next = found != std::end(windows) ? *found : nullptr;

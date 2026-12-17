@@ -29,7 +29,6 @@ namespace Hestia
     struct DrawCommand;
     struct InstanceLayout;
     struct DXRenderTarget;
-    struct RenderTimings;
     class IOverlayHook;
     enum class PrimitiveTopologyType;
 
@@ -43,7 +42,7 @@ namespace Hestia
         bool CreateConstants(ID3D12Device* device);
         /// @brief 描画を開始し、ビューがあれば共通ヒープとフレーム定数をバインドする
         bool BeginDraw(DX12Device& device, const DX12Pipelines& pipelines, const DX12Descriptors& descriptors,
-            bool hasViews, const PerFrameConstants& constants, RenderTimings* timings = nullptr);
+            bool hasViews, const PerFrameConstants& constants);
         /// @brief 指定ビューの記録前に、そのフレームへ書き込んだカメラ定数をバインドする
         void BindCamera(D3D12_GPU_VIRTUAL_ADDRESS address);
         /// @brief 現在のビューの LightConstants を ShadowCaster と Forward へ接続する
@@ -52,7 +51,7 @@ namespace Hestia
             bool presentMain, DXRenderTarget* presentTarget,
             std::span<DXRenderTarget* const> drawnTargets = {},
             std::span<IOverlayHook* const> overlayHooks = {},
-            std::size_t slotIndex = 0, RenderTimings* timings = nullptr);
+            std::size_t slotIndex = 0);
         D3D12_GPU_VIRTUAL_ADDRESS UploadDrawData(ID3D12Device* device, std::span<const std::byte> bytes);
         void Finalize();
 

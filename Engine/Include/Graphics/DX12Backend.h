@@ -49,6 +49,9 @@ namespace Hestia
             CameraConstants m_camera;
             CameraClearMode m_clearMode;
             bool m_renderUI = false;
+#if HESTIA_PROFILE_COUNTERS
+            std::string m_name;
+#endif
             D3D12_GPU_VIRTUAL_ADDRESS m_cameraAddress = 0;
             D3D12_GPU_VIRTUAL_ADDRESS m_lightAddress = 0;
             std::array<D3D12_GPU_VIRTUAL_ADDRESS, 4> m_shadowLightAddresses{};
@@ -117,7 +120,7 @@ namespace Hestia
         bool WaitForGPU() { return m_device.WaitForGPU(); }
 
         /// @brief カメラ提出一覧を受け取り、1フレーム分の描画・オーバーレイ・Presentを実行する
-        void RenderFrame(RenderFramePacket& packet, std::size_t slotIndex, RenderTimings* timings);
+        void RenderFrame(RenderFramePacket& packet, std::size_t slotIndex);
 
         /// @brief 描画先の表示状態とカメラ定数を確定してフレームの記録を開始する
         /// @pre packet は EndDraw まで変更せず保持する
@@ -156,13 +159,16 @@ namespace Hestia
 
     private:
         bool BeginFrameInternal(std::span<const CameraSubmission> cameras, const RenderFramePacket& packet,
-            const std::optional<DirectionalLightData>& directionalLight, float totalTime, RenderTimings* timings);
-        void RecordFrameInternal(RenderTimings* timings);
-        bool EndFrameInternal(std::size_t slotIndex, RenderTimings* timings);
+            const std::optional<DirectionalLightData>& directionalLight, float totalTime);
+        void RecordFrameInternal();
+        bool EndFrameInternal(std::size_t slotIndex);
         void ResolveMaterials(const DXMesh& mesh, std::span<const Material* const> slots,
             std::vector<const DXMaterial*>& materials) const;
         void ResolveSubmissions(const RenderFramePacket& packet);
         void RecordView(const FrameView& view);
+#if HESTIA_PROFILE_COUNTERS
+        std::string m_lightName;
+#endif
     };
 }
 

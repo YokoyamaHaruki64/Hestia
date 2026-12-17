@@ -11,6 +11,7 @@
 ===============================================================================*/
 
 #include "pch.h"
+#include "Profiler/Profiler.h"
 #include "Graphics/UIRenderPass.h"
 
 #include <algorithm>
@@ -66,6 +67,12 @@ namespace Hestia
         auto* commandList = frames.GetCommandList();
         Matrix4x4_SIMD lastProjection;
         D3D12_GPU_VIRTUAL_ADDRESS cameraAddress = 0;
+
+        HE_PROFILE_RENDER_STATS("UI", RenderStatsKind::Pass);
+#if HESTIA_PROFILE_COUNTERS
+        RenderCounters counters;
+        const bool countDraws = Profiler::IsRecordingRenderStats();
+#endif
 
         for (const auto& item : m_draws)
         {
@@ -126,6 +133,13 @@ namespace Hestia
             commandList->IASetIndexBuffer(&item.m_mesh->m_indexView);
             commandList->DrawIndexedInstanced(
                 subMesh.m_indexCount, 1, subMesh.m_firstIndex, 0, 0);
+#if HESTIA_PROFILE_COUNTERS
+            if (countDraws)
+                counters.AddIndexedDraw(item.m_mesh->m_subMeshUniqueVertexCounts[item.m_subMeshIndex],
+                    subMesh.m_indexCount, pass.m_pipeline.m_topology == PrimitiveTopologyType::Triangle, 1);
+#endif
         }
+
+        HE_PROFILE_SUBMIT_RENDER(counters);
     }
 }

@@ -11,6 +11,7 @@
 =============================================================================*/
 
 #include "pch.h"
+#include "Profiler/Profiler.h"
 #include "Graphics/DX12Backend.h"
 
 #include "Asset/AssetSystem.h"
@@ -22,7 +23,6 @@
 #include "Scene/SceneSystem.h"
 #include "Time/TimeSystem.h"
 #include <algorithm>
-#include <chrono>
 #include <optional>
 
 using namespace Hestia;
@@ -160,15 +160,15 @@ bool DX12Backend::ResizeRenderTarget(const RenderTarget* target, int width, int 
     return m_presentation.EnsureColorTarget(m_device.GetDevice(), m_descriptors, target, width, height) != nullptr;
 }
 
-void DX12Backend::RenderFrame(RenderFramePacket& packet, std::size_t slotIndex, RenderTimings* timings)
+void DX12Backend::RenderFrame(RenderFramePacket& packet, std::size_t slotIndex)
 {
     // Sky も同期済みの参照を全ビューで共有する
     m_skyMaterial = m_resources.GetMaterial(packet.m_skyMaterial);
-    if (!BeginFrameInternal(packet.m_cameras, packet, packet.m_light, packet.m_totalTime, timings))
+    if (!BeginFrameInternal(packet.m_cameras, packet, packet.m_light, packet.m_totalTime))
         return;
 
-    RecordFrameInternal(timings);
-    EndFrameInternal(slotIndex, timings);
+    RecordFrameInternal();
+    EndFrameInternal(slotIndex);
 }
 
 bool DX12Backend::BeginDraw(const RenderFramePacket& packet,
@@ -202,21 +202,21 @@ bool DX12Backend::BeginDraw(const RenderFramePacket& packet,
 
     const CameraSubmission submission{ m_gameTarget, gameCamera, clearMode, true };
     return BeginFrameInternal(std::span(&submission, 1), packet, directionalLight,
-        TimeSystem::TotalTime(), nullptr);
+        TimeSystem::TotalTime());
 }
 
 void DX12Backend::Draw()
 {
-    RecordFrameInternal(nullptr);
+    RecordFrameInternal();
 }
 
 void DX12Backend::EndDraw()
 {
-    EndFrameInternal(0, nullptr);
+    EndFrameInternal(0);
 }
 
 bool DX12Backend::BeginFrameInternal(std::span<const CameraSubmission> cameras, const RenderFramePacket& packet,
-    const std::optional<DirectionalLightData>& directionalLight, float totalTime, RenderTimings* timings)
+    const std::optional<DirectionalLightData>& directionalLight, float totalTime)
 {
     if (!m_IsInitialized || packet.m_dynamicSubmissions.size() + packet.m_uiItems.size() > MAX_DRAW_COUNT)
         return false;
@@ -246,20 +246,27 @@ bool DX12Backend::BeginFrameInternal(std::span<const CameraSubmission> cameras, 
             submission.m_target, colorTarget, nullptr,
             submission.m_camera, submission.m_clearMode, submission.m_renderUI
         });
+#if HESTIA_PROFILE_COUNTERS
+        m_views.back().m_name = submission.m_name.empty() ? "Camera" : submission.m_name;
+#endif
     }
 
     // 全ビューで参照する Sky Texture を解決し、未設定なら黒を渡す
     const PerFrameConstants frameConstants{
         totalTime, m_resources.ResolveTextureIndex(m_skyTexture, m_resources.BlackTexture()) };
-    if (!m_frames.BeginDraw(m_device, m_pipelines, m_descriptors, !m_views.empty(), frameConstants, timings))
+    if (!m_frames.BeginDraw(m_device, m_pipelines, m_descriptors, !m_views.empty(), frameConstants))
         return false;
 
-    const auto cpuStart = std::chrono::steady_clock::now();
+
+    HE_PROFILE_BREAKDOWN(RenderBreakdownCategory::SyncCommands);
 
     // 未提出時はモデル確認用のライトを影なしで使う
     const DirectionalLightData fallback{ Vector3{ 0.4f, -0.7f, 0.6f }.Normalized(),
         { 1.0f, 1.0f, 1.0f }, 2.5f };
     const auto& light = directionalLight ? *directionalLight : fallback;
+#if HESTIA_PROFILE_COUNTERS
+    m_lightName = light.m_name.empty() ? "DirectionalLight" : light.m_name;
+#endif
     for (auto& view : m_views)
     {
         // ビュー単位で投影と描画先を揃え、投影や確保に失敗したビューは影を無効にする
@@ -325,10 +332,6 @@ bool DX12Backend::BeginFrameInternal(std::span<const CameraSubmission> cameras, 
         m_uiPass.Prepare(packet.m_uiItems, m_resources, m_missingMaterial);
     }
 
-    if (timings)
-        timings->m_drawCpuMs += std::chrono::duration<float, std::milli>(
-            std::chrono::steady_clock::now() - cpuStart).count();
-
     return true;
 }
 
@@ -390,26 +393,24 @@ void DX12Backend::ResolveSubmissions(const RenderFramePacket& packet)
     }
 }
 
-void DX12Backend::RecordFrameInternal(RenderTimings* timings)
+void DX12Backend::RecordFrameInternal()
 {
     if (m_views.empty())
         return;
 
-    const auto cpuStart = std::chrono::steady_clock::now();
 
     // 確定したビューごとに描画先とカメラを切り替える
     for (const auto& view : m_views)
         RecordView(view);
 
-    if (timings)
-        timings->m_drawCpuMs += std::chrono::duration<float, std::milli>(
-            std::chrono::steady_clock::now() - cpuStart).count();
 }
 
 void DX12Backend::RecordView(const FrameView& view)
 {
     if (!view.m_colorTarget)
         return;
+
+    HE_PROFILE_RENDER_STATS(view.m_name, RenderStatsKind::Camera);
 
     // CollectVisible ごとに配列のアドレスと件数が変わるので、収集後に span を張り直す
     m_frames.BindCamera(view.m_cameraAddress);
@@ -419,6 +420,7 @@ void DX12Backend::RecordView(const FrameView& view)
         m_skyMaterial, {}, {}, view.m_shadowLightAddresses };
     const auto collect = [&](const Matrix4x4_SIMD& viewProjection, RenderType type)
     {
+        HE_PROFILE_BREAKDOWN(RenderBreakdownCategory::Culling);
         m_world.CollectVisible(FrustumPlanes::FromViewProjection(viewProjection), type,
             m_worldMatrices, m_renderItems, m_commands);
         context.m_worldMatrices = m_worldMatrices;
@@ -426,31 +428,64 @@ void DX12Backend::RecordView(const FrameView& view)
     };
 
     // カメラの外から落ちる影も拾えるよう、光源の視錐台で独立に収集する
-    if (m_shadowPass.BeginView(context))
+    bool hasShadow = false;
     {
+        HE_PROFILE_BREAKDOWN(RenderBreakdownCategory::RecordSubmit);
+        hasShadow = m_shadowPass.BeginView(context);
+    }
+    if (hasShadow)
+    {
+        HE_PROFILE_RENDER_STATS(m_lightName, RenderStatsKind::LightShadow);
+#if HESTIA_PROFILE_COUNTERS
+        static constexpr const char* CASCADE_NAMES[] = { "Cascade 0", "Cascade 1", "Cascade 2", "Cascade 3" };
+#endif
         for (std::size_t cascade = 0; cascade < view.m_camera.m_cascadeCount; ++cascade)
         {
+            HE_PROFILE_RENDER_STATS(CASCADE_NAMES[cascade], RenderStatsKind::Pass);
             collect(view.m_shadowViewProjections[cascade], RenderType::ShadowCaster);
-            m_shadowPass.Sort(m_commands, m_renderItems);
-            m_shadowPass.RecordCascade(cascade, m_commands, context);
+            {
+                HE_PROFILE_BREAKDOWN(RenderBreakdownCategory::BuildSort);
+                m_shadowPass.Sort(m_commands, m_renderItems);
+            }
+            {
+                HE_PROFILE_BREAKDOWN(RenderBreakdownCategory::RecordSubmit);
+                HE_PROFILE_SCOPE("Shadow Cascade");
+                m_shadowPass.RecordCascade(cascade, m_commands, context);
+            }
         }
+        HE_PROFILE_BREAKDOWN(RenderBreakdownCategory::RecordSubmit);
         m_shadowPass.EndView(context);
     }
 
     // ビュー固有の可視列を作り直してから Forward と UI を記録する
     Matrix4x4_SIMD viewProjection;
     Matrix4x4_SIMD::Multiply(view.m_camera.m_view, view.m_camera.m_projection, viewProjection);
-    collect(viewProjection, RenderType::Forward);
-    m_forwardPass.Build(m_commands, m_renderItems);
-    m_forwardPass.Sort(m_commands, m_renderItems);
+    {
+        // 収集は不透明・透明共通なので、どちらの描画件数にも重ねて提出しない
+        HE_PROFILE_RENDER_STATS("Forward Visibility", RenderStatsKind::Pass);
+        collect(viewProjection, RenderType::Forward);
+    }
+    {
+        HE_PROFILE_BREAKDOWN(RenderBreakdownCategory::BuildSort);
+        m_forwardPass.Build(m_commands, m_renderItems);
+        m_forwardPass.Sort(m_commands, m_renderItems);
+    }
+
+    HE_PROFILE_BREAKDOWN(RenderBreakdownCategory::RecordSubmit);
     m_presentation.BeginDraw(m_frames.GetCommandList(), m_descriptors, *view.m_colorTarget);
     m_frames.BindLight(view.m_lightAddress);
-    m_forwardPass.Record(m_commands, context);
+    {
+        HE_PROFILE_SCOPE("Forward");
+        m_forwardPass.Record(m_commands, context);
+    }
     if (view.m_renderUI)
+    {
+        HE_PROFILE_SCOPE("UI");
         m_uiPass.Record(context);
+    }
 }
 
-bool DX12Backend::EndFrameInternal(std::size_t slotIndex, RenderTimings* timings)
+bool DX12Backend::EndFrameInternal(std::size_t slotIndex)
 {
     m_commands.clear();
     m_renderItems.clear();
@@ -466,7 +501,7 @@ bool DX12Backend::EndFrameInternal(std::size_t slotIndex, RenderTimings* timings
 
     auto* presentTarget = m_presentTarget ? m_presentation.FindTarget(m_presentTarget) : nullptr;
     const bool submitted = m_frames.EndDraw(m_device, m_presentation, m_descriptors,
-        m_presentMain, presentTarget, drawnTargets, m_rawOverlayHooks, slotIndex, timings);
+        m_presentMain, presentTarget, drawnTargets, m_rawOverlayHooks, slotIndex);
     m_views.clear();
     if (!submitted)
         m_IsInitialized = false;

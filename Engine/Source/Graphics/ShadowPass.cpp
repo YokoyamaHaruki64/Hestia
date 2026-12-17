@@ -11,6 +11,7 @@
 =============================================================================*/
 
 #include "pch.h"
+#include "Profiler/Profiler.h"
 #include "Graphics/ShadowPass.h"
 
 #include "Asset/MaterialShader.h"
@@ -185,6 +186,11 @@ namespace Hestia
         commandList->ClearDepthStencilView(dsv, D3D12_CLEAR_FLAG_DEPTH, 1.0f, 0, 0, nullptr);
         frames.BindLight(context.m_shadowLightAddresses[cascade]);
 
+#if HESTIA_PROFILE_COUNTERS
+        RenderCounters counters;
+        const bool countDraws = Profiler::IsRecordingRenderStats();
+#endif
+
         for (std::size_t index = 0; index < m_batches.size(); ++index)
         {
             const auto& batch = m_batches[index];
@@ -203,7 +209,15 @@ namespace Hestia
             const auto& subMesh = item.m_mesh->m_subMeshes[item.m_subMeshIndex];
             frames.DrawMesh(context.m_resources, *item.m_mesh, subMesh, pass.m_pipeline.m_topology,
                 pass.m_pipeline.m_requiredVertexStreams, static_cast<UINT>(batch.m_count));
+#if HESTIA_PROFILE_COUNTERS
+            if (countDraws)
+                counters.AddIndexedDraw(item.m_mesh->m_subMeshUniqueVertexCounts[item.m_subMeshIndex],
+                    subMesh.m_indexCount, pass.m_pipeline.m_topology == PrimitiveTopologyType::Triangle,
+                    static_cast<std::uint32_t>(batch.m_count));
+#endif
         }
+
+        HE_PROFILE_SUBMIT_RENDER(counters);
     }
 
     void ShadowPass::EndView(const RenderPassRecordContext& context)

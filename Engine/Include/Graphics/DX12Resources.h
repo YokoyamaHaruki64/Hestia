@@ -40,6 +40,10 @@ namespace Hestia
         bool UploadTexture(DX12Device& device, DX12Descriptors& descriptors, AssetHandle<Texture> handle,
             const TextureDesc& desc, const void* pixels, size_t rowPitch, size_t slicePitch);
         const DXMesh* GetMesh(AssetHandle<Mesh> handle) const { return m_gpuMeshes.Get(handle); }
+#if HESTIA_PROFILE_COUNTERS
+        /// @brief 検証済みMeshの各描画範囲について参照頂点の実数を返す
+        static std::vector<std::uint32_t> CountSubMeshVertices(const Mesh& mesh);
+#endif
         const DXTexture* GetTexture(AssetHandle<Texture> handle) const { return m_gpuTextures.Get(handle); }
         /// @brief 解決済み Texture の SRV インデックスを取得し、未解決時は fallback を使用する
         uint32_t ResolveTextureIndex(AssetHandle<Texture> handle, const DXTexture& fallback) const;

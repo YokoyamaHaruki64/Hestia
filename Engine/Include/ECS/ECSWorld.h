@@ -84,7 +84,7 @@ namespace Hestia
         /// @brief World初期化後、実行開始前にProcessを登録する。
         /// @note 同じFunctionはphaseに関係なく一度だけ登録でき、同phase内は登録順に実行する
         template<auto Function, class Components = void>
-        bool RegisterProcess(ECSProcessPhase phase)
+        bool RegisterProcess(ECSProcessPhase phase, std::string_view name = {})
         {
             const ECSProcessInvoke key = ProcessKey<Function>;
             if (!CanRegisterProcess(key))
@@ -92,7 +92,7 @@ namespace Hestia
 
             try
             {
-                auto created = ECSProcess::Create<Function, Components>(*m_registry, phase);
+                auto created = ECSProcess::Create<Function, Components>(*m_registry, phase, name);
                 if (!created)
                 {
                     Logger::Error("ECS Process registration failed: invalid or duplicate Component requirements");

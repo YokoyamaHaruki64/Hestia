@@ -11,6 +11,7 @@
 =============================================================================*/
 
 #include "pch.h"
+#include "Profiler/Profiler.h"
 #include "Graphics/SkyRenderPass.h"
 
 #include "Asset/MaterialShader.h"
@@ -22,6 +23,8 @@ namespace Hestia
 {
     void SkyRenderPass::Record(const RenderPassRecordContext& context)
     {
+        HE_PROFILE_SCOPE("Sky");
+
         // SkyTextureを使わないShaderも描けるよう、描画の可否はMaterialから判断する
         if (context.m_cameraClearMode != CameraClearMode::Sky)
             return;
@@ -48,5 +51,8 @@ namespace Hestia
         commandList->SetPipelineState(pipeline);
         commandList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         commandList->DrawInstanced(3, 1, 0, 0);
+
+        HE_PROFILE_RENDER_STATS("Sky", RenderStatsKind::Pass);
+        HE_PROFILE_SUBMIT_RENDER((RenderCounters{ 1, 1, 1, 1, 3 }));
     }
 }

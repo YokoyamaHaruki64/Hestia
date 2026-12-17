@@ -346,10 +346,10 @@ namespace Hestia
             {
                 ECSProcessFunctionTraits<decltype(&Process::Run)>::BuildRequirements(registry);
             }
-        bool RegisterProcess(ECSProcessPhase phase, [[maybe_unused]] std::string_view name)
+        bool RegisterProcess(ECSProcessPhase phase, std::string_view name)
         {
             // 型付きの Run を既存の Chunk 単位の実行経路へ登録する
-            if (!m_world.RegisterProcess<&Process::Run, typename ECSDetail::ProcessComponents<Process>::Type>(phase))
+            if (!m_world.RegisterProcess<&Process::Run, typename ECSDetail::ProcessComponents<Process>::Type>(phase, name))
                 return false;
 
 #if HESTIA_EDITOR || HESTIA_TEST

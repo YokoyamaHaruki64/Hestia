@@ -12,7 +12,7 @@
 
 #include "pch.h"
 #include "Engine.h"
-#include "Editor/Profiler.h"
+#include "Profiler/Profiler.h"
 
 #include <filesystem>
 #include <fstream>
@@ -178,6 +178,7 @@ namespace Hestia
             return false;
 
         m_logInitialized = true;
+        Profiler::Initialize();
         m_applicationAPI = applicationAPI;
 
         // AssetDB と DXC が共有するルートを、System 初期化前に確定する
@@ -206,9 +207,6 @@ namespace Hestia
 
         m_time.Initialize();
         m_timeInitialized = true;
-#if HESTIA_EDITOR
-        Profiler::Reset();
-#endif
 
         // Window の表示後に、メニューと外枠を除いた最初のクライアント寸法を使う
         RECT client{};
@@ -238,7 +236,6 @@ namespace Hestia
         }
         m_graphics.SetPresentTarget(nullptr);
         m_graphics.SetAutoSubmitGameCamera(false);
-        m_graphics.SetCollectTimings(true);
 
         if (!m_editor.LoadAssetBrowserIcons(m_sdkRoot / "EditorIcon" / "AssetBrowserIcons.png"))
         {
@@ -570,6 +567,8 @@ namespace Hestia
             return;
         }
 
+        if (target == EditorState::Play)
+            Profiler::Reset();
         m_editor.SetStatus(target, false);
         if (target == EditorState::Edit)
             m_editSceneGuid = {};
@@ -760,6 +759,7 @@ namespace Hestia
         if (m_logInitialized)
         {
             // 他の System の終了処理が記録できるよう、ログは最後に終了する
+            Profiler::Shutdown();
             m_logAPI.Finalize();
             m_log.Finalize();
             m_logInitialized = false;
@@ -801,12 +801,23 @@ namespace Hestia
 #endif
         if (m_timeInitialized)
         {
-            HESTIA_PROFILE_SCOPE(Profiler::Section::FixedUpdate);
+#if HESTIA_EDITOR
+            // 固定更新の初回から通常フレーム末尾まで同じIDを使う
+            if (m_profileFrameId == 0)
+            {
+                m_profileFrameId = ++m_nextProfileFrameId;
+                Profiler::BeginMainFrame(m_profileFrameId);
+            }
+#endif
+            HE_PROFILE_BREAKDOWN(MainBreakdownCategory::FixedUpdate);
             m_time.UpdateFixed(deltaTime);
             if (m_ecsInitialized)
                 ECSSystem::Run(ECSProcessPhase::FixedUpdate);
             if (m_gameRuntime != nullptr)
+            {
+                HE_PROFILE_SCOPE("Script Fixed Update");
                 m_gameRuntimeAPI->FixedUpdate(m_gameRuntime);
+            }
         }
     }
 
@@ -816,14 +827,19 @@ namespace Hestia
             return;
 
 #if HESTIA_EDITOR
-        // App の開始間隔は、描画・待機を終えた前フレームに対応する
-        Profiler::PublishPreviousFrame(deltaTime);
-#endif
-
-        // 通常更新から新しい寸法を参照できるよう、前フレームの表示サイズをここで反映する
-#if HESTIA_EDITOR
-        GraphicsSystem::ResizeScreen(m_editor.GetGameScreenSize());
         const bool updateGame = m_editorStep.ShouldUpdate(m_editor.GetEditorState());
+        if (updateGame && m_profileFrameId == 0)
+        {
+            // 固定更新がないフレームも画面サイズ反映前から計測する
+            m_profileFrameId = ++m_nextProfileFrameId;
+            Profiler::BeginMainFrame(m_profileFrameId);
+        }
+
+        // App の開始間隔は、描画・待機を終えた前フレームに対応する
+        Profiler::SetFrameInterval(std::exchange(m_previousProfileFrameId, 0), deltaTime);
+
+        // 通常更新から新しい寸法を参照できるよう、前フレームの表示サイズを反映する
+        GraphicsSystem::ResizeScreen(m_editor.GetGameScreenSize());
 #else
         constexpr bool updateGame = true;
 #endif
@@ -836,28 +852,38 @@ namespace Hestia
             if (updateGame)
             {
                 {
-                    HESTIA_PROFILE_SCOPE(Profiler::Section::ECS);
-                    ECSSystem::Run(ECSProcessPhase::FrameBegin);
-                    ECSSystem::Run(ECSProcessPhase::Update);
+                    HE_PROFILE_BREAKDOWN(MainBreakdownCategory::ECS);
+                    {
+                        HE_PROFILE_SCOPE("ECS FrameBegin");
+                        ECSSystem::Run(ECSProcessPhase::FrameBegin);
+                    }
+                    {
+                        HE_PROFILE_SCOPE("ECS Update");
+                        ECSSystem::Run(ECSProcessPhase::Update);
+                    }
                 }
                 if (m_gameRuntime != nullptr)
                 {
-                    HESTIA_PROFILE_SCOPE(Profiler::Section::Script);
+                    HE_PROFILE_BREAKDOWN(MainBreakdownCategory::Script);
+                    HE_PROFILE_SCOPE("Script Update");
                     m_gameRuntimeAPI->Update(m_gameRuntime);
                 }
                 {
-                    HESTIA_PROFILE_SCOPE(Profiler::Section::ECS);
+                    HE_PROFILE_BREAKDOWN(MainBreakdownCategory::ECS);
+                    HE_PROFILE_SCOPE("ECS LateUpdate");
                     ECSSystem::Run(ECSProcessPhase::LateUpdate);
                 }
                 if (m_gameRuntime != nullptr)
                 {
-                    HESTIA_PROFILE_SCOPE(Profiler::Section::Script);
+                    HE_PROFILE_BREAKDOWN(MainBreakdownCategory::Script);
+                    HE_PROFILE_SCOPE("Script LateUpdate");
                     m_gameRuntimeAPI->LateUpdate(m_gameRuntime);
                 }
             }
 
             // Edit と Pause でも最新の World を描画する
-            HESTIA_PROFILE_SCOPE(Profiler::Section::ECS);
+            HE_PROFILE_BREAKDOWN(MainBreakdownCategory::ECS);
+            HE_PROFILE_SCOPE("ECS PreRender");
             ECSSystem::Run(ECSProcessPhase::PreRender);
 
             // Transform と構造変更の反映が終わった時点で差分を確定する
@@ -866,28 +892,21 @@ namespace Hestia
 #if HESTIA_EDITOR
         // 固定更新でも使った Step は通常更新が終わってから消費する
         m_editorStep.FinishFrame();
-        m_graphics.SetCurrentFrameNumber(Profiler::GetCurrentFrameNumber());
+        m_graphics.SetCurrentFrameNumber(m_profileFrameId);
         {
             const HWND window = m_applicationAPI.GetWindowHandle();
             RECT client{};
             const bool mainVisible = window && !IsIconic(window) && GetClientRect(window, &client) &&
                 client.right > 0 && client.bottom > 0;
-            m_editor.PrepareFrame(m_graphics, mainVisible);
+            const auto profileStepFrameId = m_editor.GetEditorState() == EditorState::Pause ? m_profileFrameId : 0;
+            m_editor.PrepareFrame(m_graphics, mainVisible, profileStepFrameId);
         }
 #endif
 
         // PreRenderで収集した描画提出を記録
         m_graphics.Render();
-#if HESTIA_EDITOR
-        Profiler::AddSectionMilliseconds(Profiler::Section::RenderWait, m_graphics.TakeLastRenderWaitMs());
         {
-            RenderTimings timings{};
-            while (m_graphics.PopRenderTimings(timings))
-                Profiler::SubmitRenderTimings(timings);
-        }
-#endif
-        {
-            HESTIA_PROFILE_SCOPE(Profiler::Section::FrameEnd);
+            HE_PROFILE_BREAKDOWN(MainBreakdownCategory::FrameEnd);
 #if HESTIA_EDITOR
             // Editor の走査終了後、Script 通知と Scene 保存までにコマンドを反映する
             m_editor.ApplyPendingCommands();
@@ -931,7 +950,8 @@ namespace Hestia
             InputSystem::EndFrame();
         }
 #if HESTIA_EDITOR
-        Profiler::CompleteFrame();
+        Profiler::EndMainFrame();
+        m_previousProfileFrameId = std::exchange(m_profileFrameId, 0);
 #endif
     }
 }

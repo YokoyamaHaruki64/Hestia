@@ -11,6 +11,7 @@
 =============================================================================*/
 
 #include "pch.h"
+#include "Profiler/Profiler.h"
 #include "Graphics/ForwardRenderPass.h"
 
 #include "Graphics/DX12Frames.h"
@@ -104,9 +105,17 @@ void ForwardRenderPass::Record(std::span<const DrawCommand> commands, const Rend
 {
     // 不透明物で空を遮り、透明物は空を含む Color に重ねる
     const std::span<const DrawBatch> batches = m_batches;
-    RecordBatches(commands, batches.first(m_firstTransparentBatch), context);
+    {
+        HE_PROFILE_RENDER_STATS("Forward Opaque", RenderStatsKind::Pass);
+        HE_PROFILE_SCOPE("Forward Opaque");
+        RecordBatches(commands, batches.first(m_firstTransparentBatch), context);
+    }
     SkyRenderPass::Record(context);
-    RecordBatches(commands, batches.subspan(m_firstTransparentBatch), context);
+    {
+        HE_PROFILE_RENDER_STATS("Forward Transparent", RenderStatsKind::Pass);
+        HE_PROFILE_SCOPE("Forward Transparent");
+        RecordBatches(commands, batches.subspan(m_firstTransparentBatch), context);
+    }
 }
 
 void ForwardRenderPass::RecordBatches(std::span<const DrawCommand> commands, std::span<const DrawBatch> batches,
@@ -114,6 +123,11 @@ void ForwardRenderPass::RecordBatches(std::span<const DrawCommand> commands, std
 {
     auto& frames = context.m_frames;
     const auto& resources = context.m_resources;
+
+#if HESTIA_PROFILE_COUNTERS
+    RenderCounters counters;
+    const bool countDraws = Profiler::IsRecordingRenderStats();
+#endif
 
     // 指定された範囲の確定済みバッチを順番に記録
     for (const auto& batch : batches)
@@ -136,5 +150,13 @@ void ForwardRenderPass::RecordBatches(std::span<const DrawCommand> commands, std
         const auto& subMesh = item.m_mesh->m_subMeshes[item.m_subMeshIndex];
         frames.DrawMesh(resources, *item.m_mesh, subMesh, pass.m_pipeline.m_topology,
             pass.m_pipeline.m_requiredVertexStreams, static_cast<UINT>(batch.m_count));
+#if HESTIA_PROFILE_COUNTERS
+        if (countDraws)
+            counters.AddIndexedDraw(item.m_mesh->m_subMeshUniqueVertexCounts[item.m_subMeshIndex],
+                subMesh.m_indexCount, pass.m_pipeline.m_topology == PrimitiveTopologyType::Triangle,
+                static_cast<std::uint32_t>(batch.m_count));
+#endif
     }
+
+    HE_PROFILE_SUBMIT_RENDER(counters);
 }

@@ -591,8 +591,36 @@ bool DX12Resources::CreateMesh(DX12Device& device, const Mesh& mesh, DXMesh& res
     result.m_subMeshes.resize(mesh.GetSubMeshCount());
     for (std::size_t index = 0; index < result.m_subMeshes.size(); ++index)
         mesh.GetSubMesh(index, result.m_subMeshes[index]);
+#if HESTIA_PROFILE_COUNTERS
+    result.m_subMeshUniqueVertexCounts = CountSubMeshVertices(mesh);
+#endif
     return true;
 }
+
+#if HESTIA_PROFILE_COUNTERS
+std::vector<std::uint32_t> DX12Resources::CountSubMeshVertices(const Mesh& mesh)
+{
+    const auto count = mesh.GetSubMeshCount();
+    std::vector<std::uint32_t> result(count);
+
+    // 最後に頂点を数えた範囲を記録し、範囲ごとに作業配列を初期化せずに重複を除く
+    std::vector<std::size_t> lastRange(mesh.m_positions.size(), count);
+    for (std::size_t range = 0; range < count; ++range)
+    {
+        SubMesh subMesh{};
+        mesh.GetSubMesh(range, subMesh);
+        for (const auto vertex : std::span(mesh.m_indices).subspan(subMesh.m_firstIndex, subMesh.m_indexCount))
+        {
+            if (lastRange[vertex] != range)
+            {
+                lastRange[vertex] = range;
+                ++result[range];
+            }
+        }
+    }
+    return result;
+}
+#endif
 
 bool DX12Resources::UploadContextPool::Initialize(ComPtr<ID3D12Device> device)
 {

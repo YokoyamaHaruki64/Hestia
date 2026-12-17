@@ -35,10 +35,9 @@
 #include "Editor/Panel/HierarchyWindow.h"
 #include "Editor/Panel/InspectorWindow.h"
 #include "Editor/Panel/MaterialEditor.h"
-#include "Editor/Panel/PerformanceWindow.h"
+#include "Editor/Profiler/ProfilerWindow.h"
 #include "Editor/Panel/SceneWindow.h"
 #include "Editor/Panel/SettingsWindow.h"
-#include "Editor/Profiler.h"
 #include "Graphics/OverlayHook.h"
 #include "Graphics/RenderTarget.h"
 
@@ -110,7 +109,7 @@ namespace Hestia
         void Finalize();
         WindowMessageResult ProcessMessage(HWND window, UINT message, WPARAM wParam, LPARAM lParam);
         /// @brief カメラ提出と ImGui フレーム構築をメインスレッドで実行する
-        void PrepareFrame(GraphicsSystem& graphics, bool mainWindowVisible);
+        void PrepareFrame(GraphicsSystem& graphics, bool mainWindowVisible, std::uint64_t profileStepFrameId);
         /// @brief レンダースレッドのメイン CommandList へ UI と SRV 更新を記録する
         void RecordOverlay(const OverlayContext& context);
         /// @brief 切り離し済みマルチビューポートを描画する
@@ -203,7 +202,7 @@ namespace Hestia
         GameWindow m_gameWindow;
         SceneWindow m_sceneWindow;
         RenderTarget m_sceneTarget;
-        PerformanceWindow m_performance;
+        ProfilerWindow m_profilerWindow;
         ImTextureData m_assetBrowserIcons;
         AssetBrowser m_assetBrowser;
         MaterialEditor m_materialEditor;

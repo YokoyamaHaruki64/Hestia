@@ -15,6 +15,9 @@
 
 #include "ECS/ECSSystem.h"
 #include "Graphics/GraphicsSystem.h"
+#if HESTIA_PROFILE_COUNTERS
+#include "ECS/Component.h"
+#endif
 #include "Transform/TransformData.h"
 #include "Utility/Include/Math/H_SIMDMath.h"
 #include <algorithm>
@@ -219,9 +222,15 @@ namespace Hestia
             const auto& world = transforms[index].m_worldMatrix;
             const Vector3 position{ world[3][0], world[3][1], world[3][2] };
             const auto rotation = TransformAPIImpl::GetWorldRotation(entity.GetHandle());
-            GraphicsSystem::SetGameCamera(CameraConstants::FromPose(position, rotation, projection, shadowDistance,
-                camera.m_cascadeCount, camera.m_cascadeSplits),
-                camera.m_clearMode);
+            const auto constants = CameraConstants::FromPose(position, rotation, projection, shadowDistance,
+                camera.m_cascadeCount, camera.m_cascadeSplits);
+#if HESTIA_PROFILE_COUNTERS
+            const auto* name = ECSSystem::GetComponent<const Name>(entity.GetHandle());
+            GraphicsSystem::SetGameCamera(constants, camera.m_clearMode,
+                name && !name->m_value.empty() ? std::string_view(name->m_value) : "Camera");
+#else
+            GraphicsSystem::SetGameCamera(constants, camera.m_clearMode);
+#endif
         }
     }
 }

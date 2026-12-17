@@ -22,15 +22,6 @@ namespace Hestia
     class DX12Presentation;
     class RenderTarget;
 
-    /// @brief レンダースレッドが記録した1フレーム分の計測値
-    struct RenderTimings
-    {
-        std::uint64_t m_frameNumber = 0;
-        float m_drawCpuMs = 0.0f;
-        float m_overlayRenderMs = 0.0f;
-        float m_gpuWaitMs = 0.0f;
-    };
-
     /// @brief Overlay フックへ記録先と描画済みテクスチャ参照を一時貸与するコンテキスト
     class OverlayContext
     {

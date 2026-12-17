@@ -1255,6 +1255,7 @@ namespace Hestia
             try
             {
                 ScopedFlag runningProcess(m_isRunningProcess);
+                HE_PROFILE_SCOPE(process->GetName());
                 process->Run();
             }
             catch (...)

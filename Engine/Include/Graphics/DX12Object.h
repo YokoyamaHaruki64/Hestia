@@ -21,6 +21,9 @@
 
 #include <vector>
 #include <array>
+#include <string>
+
+#include "Profiler/ProfilerConfig.h"
 #include <cstdint>
 #include <cstddef>
 #include <optional>
@@ -88,6 +91,9 @@ namespace Hestia
         CameraConstants m_camera;
         CameraClearMode m_clearMode = CameraClearMode::ClearColor;
         bool m_renderUI = false;
+#if HESTIA_PROFILE_COUNTERS
+        std::string m_name;
+#endif
     };
 
     /// @brief b1 で GPU に渡す行列とワールド位置
@@ -105,6 +111,9 @@ namespace Hestia
         Vector3 m_direction; // 光の進行方向
         Vector3 m_color;
         float m_intensity;
+#if HESTIA_PROFILE_COUNTERS
+        std::string m_name;
+#endif
     };
 
     /// @brief ShadowCaster と Forward が同じビューで参照する照明定数
@@ -147,6 +156,9 @@ namespace Hestia
         D3D12_INDEX_BUFFER_VIEW m_indexView{};
         uint32_t m_vertexCount = 0;
         std::vector<SubMesh> m_subMeshes;
+#if HESTIA_PROFILE_COUNTERS
+        std::vector<std::uint32_t> m_subMeshUniqueVertexCounts;
+#endif
         Vector3 m_boundsCenter{};
         Vector3 m_boundsExtents{};
     };

@@ -11,6 +11,7 @@
 =============================================================================*/
 
 #include "pch.h"
+#include "Profiler/Profiler.h"
 #include "Graphics/DX12Frames.h"
 
 #include "Graphics/DX12Device.h"
@@ -24,7 +25,6 @@
 #include "Asset/MaterialShader.h"
 #include "Log/Logger.h"
 #include "D3DX12/d3dx12.h"
-#include <chrono>
 #include <cstring>
 
 using namespace Hestia;
@@ -101,7 +101,7 @@ bool DX12Frames::CreateConstants(ID3D12Device* device)
 }
 
 bool DX12Frames::BeginDraw(DX12Device& device, const DX12Pipelines& pipelines,
-    const DX12Descriptors& descriptors, bool hasViews, const PerFrameConstants& constants, RenderTimings* timings)
+    const DX12Descriptors& descriptors, bool hasViews, const PerFrameConstants& constants)
 {
     m_frameIndex = (m_frameIndex + 1) % DX12_FRAME_COUNT;
     FrameContext& frame = m_FrameContexts[m_frameIndex];
@@ -110,13 +110,10 @@ bool DX12Frames::BeginDraw(DX12Device& device, const DX12Pipelines& pipelines,
     // この Frame の前回の利用が終わるまで、Allocator や定数を書き換えない。
     if (frame.fenceValue != 0 && device.GetFence()->GetCompletedValue() < frame.fenceValue)
     {
-        const auto waitStart = std::chrono::steady_clock::now();
+        HE_PROFILE_BREAKDOWN(RenderBreakdownCategory::GPUWait);
         if (FAILED(device.GetFence()->SetEventOnCompletion(frame.fenceValue, device.GetFenceEvent())) ||
             WaitForSingleObject(device.GetFenceEvent(), INFINITE) != WAIT_OBJECT_0)
             return false;
-        if (timings)
-            timings->m_gpuWaitMs += std::chrono::duration<float, std::milli>(
-                std::chrono::steady_clock::now() - waitStart).count();
     }
 
     // PSO は描画する Pass ごとに設定するため、描画開始時は指定しない。
@@ -249,7 +246,7 @@ void DX12Frames::DrawMesh(const DX12Resources& resources, const DXMesh& mesh, co
 bool DX12Frames::EndDraw(DX12Device& device, DX12Presentation& presentation,
     const DX12Descriptors& descriptors, bool presentMain, DXRenderTarget* presentTarget,
     std::span<DXRenderTarget* const> drawnTargets, std::span<IOverlayHook* const> overlayHooks,
-    std::size_t slotIndex, RenderTimings* timings)
+    std::size_t slotIndex)
 {
     ID3D12GraphicsCommandList* commandList = m_FrameContexts[m_frameIndex].commandList.Get();
     const bool hasHooks = !overlayHooks.empty();
@@ -277,12 +274,10 @@ bool DX12Frames::EndDraw(DX12Device& device, DX12Presentation& presentation,
             slotIndex,
             &presentation
         };
-        const auto overlayStart = std::chrono::steady_clock::now();
+        HE_PROFILE_BREAKDOWN(RenderBreakdownCategory::OverlayRender);
+        HE_PROFILE_SCOPE("Record Main Overlay");
         for (auto* hook : overlayHooks)
             hook->RecordMain(context);
-        if (timings)
-            timings->m_overlayRenderMs += std::chrono::duration<float, std::milli>(
-                std::chrono::steady_clock::now() - overlayStart).count();
 
         if (presentMain)
             presentation.EndOverlayDraw(commandList);
@@ -290,34 +285,35 @@ bool DX12Frames::EndDraw(DX12Device& device, DX12Presentation& presentation,
     else if (presentMain && presentTarget)
         presentation.RecordBackBufferCopy(commandList, descriptors, *presentTarget, false);
 
-    // 失敗したコマンドリストを送らず、次フレームの記録も停止する
-    if (!CheckDX12Result(commandList->Close(), L"Failed to close frame command list."))
-        return false;
-
     {
-        const auto executeStart = std::chrono::steady_clock::now();
+        HE_PROFILE_BREAKDOWN(RenderBreakdownCategory::RecordSubmit);
+
+        // 失敗したコマンドリストを送らず、次フレームの記録も停止する
+        if (!CheckDX12Result(commandList->Close(), L"Failed to close frame command list."))
+            return false;
+
+        HE_PROFILE_SCOPE("Execute Command Lists");
         ID3D12CommandList* commandLists[] = { commandList };
         device.GetQueue()->ExecuteCommandLists(_countof(commandLists), commandLists);
-        if (timings)
-            timings->m_drawCpuMs += std::chrono::duration<float, std::milli>(
-                std::chrono::steady_clock::now() - executeStart).count();
     }
 
     // 同じフレームの外部出力処理も、完了を示す Signal より前に実行する
     if (hasHooks)
     {
-        const auto postStart = std::chrono::steady_clock::now();
+        HE_PROFILE_BREAKDOWN(RenderBreakdownCategory::OverlayRender);
+        HE_PROFILE_SCOPE("Submit Platform Windows");
         for (auto* hook : overlayHooks)
             hook->PostExecute();
-        if (timings)
-            timings->m_overlayRenderMs += std::chrono::duration<float, std::milli>(
-                std::chrono::steady_clock::now() - postStart).count();
     }
 
     // メイン画面の Present まで Queue へ積んでから、フレーム完了のフェンスを打つ
     bool presented = true;
     if (presentMain && (presentTarget || hasHooks))
+    {
+        HE_PROFILE_BREAKDOWN(RenderBreakdownCategory::OverlayRender);
+        HE_PROFILE_SCOPE("Present");
         presented = presentation.Present();
+    }
 
     // シグナルの送信
     const UINT64 fenceValue = device.NextFenceValue();

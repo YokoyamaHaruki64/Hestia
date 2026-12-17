@@ -21,12 +21,12 @@
 #include <array>
 #include <condition_variable>
 #include <cstddef>
-#include <deque>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <span>
 #include <thread>
+#include <string_view>
 #include <vector>
 #include "Utility/Include/WindowsHeaders.h"
 #include "Utility/Include/Math/Vector2.h"
@@ -62,7 +62,8 @@ namespace Hestia
 
         /// @brief ゲーム描画のカメラ定数と次の Render の背景モードをまとめて設定する
         /// @note カメラ定数は次の設定まで保持し、背景モードは Render ごとに ClearColor へ戻す
-        static void SetGameCamera(const CameraConstants& camera, CameraClearMode clearMode = CameraClearMode::ClearColor);
+        static void SetGameCamera(const CameraConstants& camera, CameraClearMode clearMode = CameraClearMode::ClearColor,
+            std::string_view name = "DefaultCamera");
 
         /// @brief 次の Render で使う平行光を提出する。最初の提出を採用する
         static void SubmitDirectionalLight(const DirectionalLightData& light);
@@ -81,6 +82,9 @@ namespace Hestia
         const RenderTarget* GetGameRenderTarget() const { return &m_gameTarget; }
         const CameraConstants& GetGameCamera() const { return m_gameCamera; }
         CameraClearMode GetGameClearMode() const { return m_cameraClearMode; }
+#if HESTIA_PROFILE_COUNTERS
+        std::string_view GetGameCameraName() const { return m_gameCameraName; }
+#endif
 
         /// @brief Mesh の頂点 Stream と Index を GPU へ登録
         bool UploadMesh(AssetHandle<Mesh> handle, const Mesh& mesh);
@@ -121,18 +125,14 @@ namespace Hestia
         ID3D12Device* GetInitDevice() const;
         ID3D12CommandQueue* GetInitCommandQueue() const;
 
-        void SetCollectTimings(bool enabled) { m_collectTimings = enabled; }
         void SetCurrentFrameNumber(std::uint64_t frameNumber) { m_currentFrameNumber = frameNumber; }
         std::size_t GetWriteSlotIndex() const { return m_writeIndex; }
-        float TakeLastRenderWaitMs() { return std::exchange(m_lastRenderWaitMs, 0.0f); }
-        bool PopRenderTimings(RenderTimings& out);
 
     private:
         struct FrameSlot
         {
             std::vector<std::unique_ptr<IRenderCommand>> m_commands;
             RenderFramePacket m_packet;
-            RenderTimings m_timings;
         };
 
         void EnqueueCommand(std::unique_ptr<IRenderCommand> command);
@@ -149,14 +149,14 @@ namespace Hestia
         std::thread m_renderThread;
 
         CameraConstants m_gameCamera;
+#if HESTIA_PROFILE_COUNTERS
+        std::string m_gameCameraName = "DefaultCamera";
+#endif
         std::optional<DirectionalLightData> m_directionalLight;
         CameraClearMode m_cameraClearMode = CameraClearMode::ClearColor;
         bool m_autoSubmitGameCamera = true;
-        bool m_collectTimings = false;
         std::uint64_t m_currentFrameNumber = 0;
-        float m_lastRenderWaitMs = 0.0f;
         AssetHandle<Texture> m_lastSkyTexture;
-        std::deque<RenderTimings> m_completedTimings;
         RenderTarget m_gameTarget;
         Vector2 m_screenSize;
 

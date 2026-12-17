@@ -11,6 +11,7 @@
 =============================================================================*/
 
 #include "pch.h"
+#include "Profiler/Profiler.h"
 #include "Graphics/RenderWorld.h"
 
 #include <algorithm>
@@ -416,6 +417,9 @@ namespace Hestia
 
         // 可視な行だけから描画情報を読み出す
         m_staticBounds.CullFrustum(frustum, m_visibleIndices);
+#if HESTIA_PROFILE_COUNTERS
+        const auto staticVisible = m_visibleIndices.size();
+#endif
         for (const auto index : m_visibleIndices)
         {
             const auto& worldMatrix = m_staticWorldMatrices[index];
@@ -456,5 +460,8 @@ namespace Hestia
                     return { nullptr, overrides };
                 });
         }
+
+        HE_PROFILE_SUBMIT_CULLING((CullingCounters{ m_staticBounds.Size(), staticVisible,
+            m_dynamicBounds.Size(), m_visibleIndices.size() }));
     }
 }

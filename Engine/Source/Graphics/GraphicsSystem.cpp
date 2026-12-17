@@ -11,6 +11,7 @@
 =============================================================================*/
 
 #include "pch.h"
+#include "Profiler/Profiler.h"
 #include "Graphics/GraphicsSystem.h"
 
 #include "Asset/AssetSystem.h"
@@ -20,7 +21,6 @@
 #include "Scene/SceneSystem.h"
 #include "Time/TimeSystem.h"
 #include <algorithm>
-#include <chrono>
 #include <cstring>
 #include <utility>
 
@@ -107,12 +107,10 @@ namespace Hestia
         {
             slot.m_commands.clear();
             slot.m_packet.Clear();
-            slot.m_timings = {};
         }
         m_writeIndex = 0;
         m_readIndex = DX12_FRAME_COUNT;
         m_stopRequested = false;
-        m_completedTimings.clear();
         m_directionalLight.reset();
         if (s_instance == this)
             s_instance = nullptr;
@@ -174,18 +172,6 @@ namespace Hestia
                 m_cv.wait(lock, [&] { return m_readIndex == DX12_FRAME_COUNT; });
             }
 
-            // 提出済み枠がすべて消化されて静止した状態で計測結果を回収する
-            if (m_collectTimings)
-            {
-                for (auto& slot : m_slots)
-                {
-                    if (slot.m_timings.m_frameNumber != 0)
-                    {
-                        m_completedTimings.push_back(slot.m_timings);
-                        slot.m_timings = {};
-                    }
-                }
-            }
         }
 
         if (waitForGpu)
@@ -204,16 +190,6 @@ namespace Hestia
         if (m_renderThread.joinable())
             return nullptr;
         return m_DX12Backend ? m_DX12Backend->GetCommandQueue() : nullptr;
-    }
-
-    bool GraphicsSystem::PopRenderTimings(RenderTimings& out)
-    {
-        if (m_completedTimings.empty())
-            return false;
-
-        out = m_completedTimings.front();
-        m_completedTimings.pop_front();
-        return true;
     }
 
     bool GraphicsSystem::SubmitDynamic(const Matrix4x4_SIMD& worldMatrix, AssetHandle<Mesh> mesh,
@@ -275,11 +251,15 @@ namespace Hestia
             s_instance->m_slots[s_instance->m_writeIndex].m_packet.m_cameras.push_back(submission);
     }
 
-    void GraphicsSystem::SetGameCamera(const CameraConstants& camera, CameraClearMode clearMode)
+    void GraphicsSystem::SetGameCamera(const CameraConstants& camera, CameraClearMode clearMode,
+        [[maybe_unused]] std::string_view name)
     {
         if (s_instance)
         {
             s_instance->m_gameCamera = camera;
+#if HESTIA_PROFILE_COUNTERS
+            s_instance->m_gameCameraName = name.empty() ? "DefaultCamera" : name;
+#endif
             s_instance->m_cameraClearMode = clearMode == CameraClearMode::Sky
                 ? CameraClearMode::Sky : CameraClearMode::ClearColor;
         }
@@ -399,7 +379,6 @@ namespace Hestia
         }
 
         auto& writeSlot = m_slots[m_writeIndex];
-        writeSlot.m_timings = {};
         writeSlot.m_packet.m_frameNumber = m_currentFrameNumber;
         writeSlot.m_packet.m_totalTime = TimeSystem::TotalTime();
         writeSlot.m_packet.m_light = std::exchange(m_directionalLight, std::nullopt);
@@ -411,35 +390,26 @@ namespace Hestia
             auto camera = m_gameCamera;
             camera.m_frustum.m_aspect = m_screenSize.x / m_screenSize.y;
             camera.m_projection = camera.m_frustum.ToMatrix();
-            writeSlot.m_packet.m_cameras.push_back({ &m_gameTarget, camera, clearMode, true });
+            auto& submission = writeSlot.m_packet.m_cameras.emplace_back(&m_gameTarget, camera, clearMode, true);
+#if HESTIA_PROFILE_COUNTERS
+            submission.m_name = m_gameCameraName;
+#else
+            (void)submission;
+#endif
         }
 
         // 現在枠を引き渡し、2枠とも満杯のときだけ空き枠ができるまで待機する
-        const auto waitStart = std::chrono::steady_clock::now();
-        bool waited = false;
-        {
-            std::unique_lock lock(m_mutex);
-            const std::size_t submitted = m_writeIndex;
-            m_writeIndex = (m_writeIndex + 1) % DX12_FRAME_COUNT;
-            if (m_readIndex == DX12_FRAME_COUNT)
-                m_readIndex = submitted;
-            m_cv.notify_one();
+        std::unique_lock lock(m_mutex);
+        const std::size_t submitted = m_writeIndex;
+        m_writeIndex = (m_writeIndex + 1) % DX12_FRAME_COUNT;
+        if (m_readIndex == DX12_FRAME_COUNT)
+            m_readIndex = submitted;
+        m_cv.notify_one();
 
-            if (m_writeIndex == m_readIndex)
-            {
-                waited = true;
-                m_cv.wait(lock, [&] { return m_writeIndex != m_readIndex; });
-            }
-        }
-        m_lastRenderWaitMs = waited
-            ? std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - waitStart).count()
-            : 0.0f;
-
-        // 空き枠になった過去フレームの計測結果を回収する
-        if (m_collectTimings && m_slots[m_writeIndex].m_timings.m_frameNumber != 0)
+        if (m_writeIndex == m_readIndex)
         {
-            m_completedTimings.push_back(m_slots[m_writeIndex].m_timings);
-            m_slots[m_writeIndex].m_timings = {};
+            HE_PROFILE_BREAKDOWN(MainBreakdownCategory::RenderWait);
+            m_cv.wait(lock, [&] { return m_writeIndex != m_readIndex; });
         }
     }
 
@@ -457,24 +427,26 @@ namespace Hestia
             }
 
             auto& slot = m_slots[readIndex];
-            m_DX12Backend->Update();
-
-            // 資源と Material を先に確定し、同種の更新は発行順に適用する
-            std::ranges::stable_sort(slot.m_commands, {}, &IRenderCommand::GetOrder);
-            for (auto& command : slot.m_commands)
+            Profiler::BeginRenderFrame(slot.m_packet.m_frameNumber);
             {
-                if (command)
-                {
-                    command->Execute(*m_DX12Backend);
-                    command.reset();
-                }
-            }
-            slot.m_commands.clear();
+                HE_PROFILE_BREAKDOWN(RenderBreakdownCategory::SyncCommands);
+                m_DX12Backend->Update();
 
-            RenderTimings* timings = m_collectTimings ? &slot.m_timings : nullptr;
-            if (timings)
-                *timings = { .m_frameNumber = slot.m_packet.m_frameNumber };
-            m_DX12Backend->RenderFrame(slot.m_packet, readIndex, timings);
+                // 資源と Material を先に確定し、同種の更新は発行順に適用する
+                std::ranges::stable_sort(slot.m_commands, {}, &IRenderCommand::GetOrder);
+                for (auto& command : slot.m_commands)
+                {
+                    if (command)
+                    {
+                        command->Execute(*m_DX12Backend);
+                        command.reset();
+                    }
+                }
+                slot.m_commands.clear();
+            }
+
+            m_DX12Backend->RenderFrame(slot.m_packet, readIndex);
+            Profiler::EndRenderFrame();
             slot.m_packet.Clear();
 
             {
