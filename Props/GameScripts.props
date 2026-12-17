@@ -35,9 +35,22 @@
       <AdditionalIncludeDirectories>$(GameGeneratedRoot)\Scripts;$(GameRepositoryRoot);$(HestiaRoot)GameCore\Include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
   </ItemDefinitionGroup>
-  <!-- 実行用 DLL のデバッガがリンク中の PDB を開かないよう、参照先を分ける。 -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Editor'">
+    <HestiaUtilityConfiguration>ReleaseIncremental</HestiaUtilityConfiguration>
+    <WholeProgramOptimization>false</WholeProgramOptimization>
+    <LinkIncremental>true</LinkIncremental>
+  </PropertyGroup>
+  <!-- SDK 利用側が Cpp.props で適用済みの最適化も、Editor の Game に限り差分リンク向けに戻す。 -->
   <ItemDefinitionGroup Condition="'$(Configuration)' == 'Editor'">
+    <ClCompile>
+      <WholeProgramOptimization>false</WholeProgramOptimization>
+    </ClCompile>
     <Link>
+      <LinkTimeCodeGeneration>Default</LinkTimeCodeGeneration>
+      <LinkTimeCodeGenerationObjectFile />
+      <OptimizeReferences>false</OptimizeReferences>
+      <EnableCOMDATFolding>false</EnableCOMDATFolding>
+      <!-- 実行用 DLL のデバッガがリンク中の PDB を開かないよう、参照先を分ける。 -->
       <AdditionalOptions>/PDBALTPATH:Game.pdb %(AdditionalOptions)</AdditionalOptions>
     </Link>
   </ItemDefinitionGroup>

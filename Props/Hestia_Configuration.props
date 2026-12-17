@@ -4,11 +4,12 @@
     <HestiaEditor>0</HestiaEditor>
     <HestiaEditor Condition="'$(Configuration)'=='Editor'">1</HestiaEditor>
     <HestiaDevelopment>1</HestiaDevelopment>
-    <HestiaDevelopment Condition="'$(Configuration)'=='Shipping' Or '$(Configuration)'=='Release'">0</HestiaDevelopment>
+    <HestiaDevelopment Condition="'$(Configuration)'=='Shipping' Or '$(Configuration)'=='Release' Or '$(Configuration)'=='ReleaseIncremental'">0</HestiaDevelopment>
     <HestiaTest>0</HestiaTest>
     <HestiaTest Condition="'$(Configuration)'=='Test'">1</HestiaTest>
     <HestiaLibraryConfiguration>Release</HestiaLibraryConfiguration>
     <HestiaLibraryConfiguration Condition="'$(Configuration)'=='Test' Or '$(Configuration)'=='Debug'">Debug</HestiaLibraryConfiguration>
+    <HestiaUtilityConfiguration>$(HestiaLibraryConfiguration)</HestiaUtilityConfiguration>
   </PropertyGroup>
   <ItemDefinitionGroup>
     <ClCompile>

@@ -15,7 +15,7 @@
       <PrecompiledHeaderFile>pch.h</PrecompiledHeaderFile>
     </ClCompile>
     <Link>
-      <AdditionalDependencies>$(HestiaLibDir)$(HestiaLibraryConfiguration)\Utility.lib;$(HestiaThirdPartyDir)Library\DirectXTex\DirectXTex_$(HestiaLibraryConfiguration).lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>$(HestiaLibDir)$(HestiaUtilityConfiguration)\Utility.lib;$(HestiaThirdPartyDir)Library\DirectXTex\DirectXTex_$(HestiaLibraryConfiguration).lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup />

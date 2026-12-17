@@ -21,7 +21,7 @@
       </_HestiaDevelopmentSymbols>
       <_HestiaDevelopmentRequired Include="@(_HestiaDevelopmentRuntime)" />
       <_HestiaDevelopmentRequired Include="$(HestiaLibDir)$(Configuration)\GameCore.lib" />
-      <_HestiaDevelopmentRequired Include="$(HestiaLibDir)$(HestiaLibraryConfiguration)\Utility.lib" />
+      <_HestiaDevelopmentRequired Include="$(HestiaLibDir)$(HestiaUtilityConfiguration)\Utility.lib" />
       <_HestiaDevelopmentRequired Include="$(HestiaThirdPartyDir)Library\DirectXTex\DirectXTex_$(HestiaLibraryConfiguration).lib" />
     </ItemGroup>
 
