@@ -17,6 +17,7 @@
 #include <dxcapi.h>
 
 #include "Asset/MaterialShaderParser.h"
+#include "Asset/Material.h"
 #include "Graphics/DX12Object.h"
 #include "Log/Logger.h"
 
@@ -74,7 +75,7 @@ namespace Hestia
                 const std::filesystem::path& path,
                 std::string_view source,
                 const std::string& entry,
-                const wchar_t* profile, // "vs_6_0" or "ps_6_0"
+                const wchar_t* profile, // "vs_6_6" or "ps_6_6"
                 CompiledShaderStage& stage,
                 const std::filesystem::path& builtinRoot
             )
@@ -182,103 +183,63 @@ namespace Hestia
             return false;
         }
 
-        bool GeneratePropertyDeclarations(
-            std::span<const ParsedMaterialShaderProperty> properties,
-            std::string& declarations)
-        {
-            // 全 Stage へ同一の宣言を挿入し、空の CBuffer は生成しない
-            std::string constants;
-            uint32_t textureSlot = 0;
+        constexpr std::string_view TEXTURE_INDEX_PREFIX = "__hestia_srv_";
 
-            for (const ParsedMaterialShaderProperty& property : properties)
+        std::string GeneratePropertyDeclarations(std::span<const ParsedMaterialShaderProperty> properties)
+        {
+            // Common.hlsl を読み込まない Shader も DXC 1.9 でコンパイルできるよう、関数経由で取得する
+            std::string declarations =
+                "Texture2D _HestiaGetTexture2D(uint index) { return ResourceDescriptorHeap[index]; }\n";
+            if (properties.empty())
+                return declarations;
+
+            // 数値と Texture の SRV インデックスを全 Stage 共通の CBuffer に配置する
+            declarations += "cbuffer PerMaterial : register(b" +
+                std::to_string(MATERIAL_CONSTANT_BUFFER_REGISTER) + ")\n{\n";
+            std::string textureMacros;
+            for (const auto& property : properties)
             {
-                // defaultValue が Texture の場合は SRV 宣言、そうでない場合は PerMaterial CBuffer に追加する
+                const auto& name = property.m_desc.m_name;
                 if (std::holds_alternative<AssetHandle<Texture>>(property.m_desc.m_defaultValue))
                 {
-                    if (textureSlot >= MAX_MATERIAL_TEXTURE)
-                        return false;
-
-                    declarations += "Texture2D " + property.m_desc.m_name + " : register(t" +
-                        std::to_string(textureSlot++) + ", space" +
-                        std::to_string(MATERIAL_TEXTURE_REGISTER_SPACE) + ");\n";
+                    const auto indexName = std::string(TEXTURE_INDEX_PREFIX) + name;
+                    declarations += "    uint " + indexName + ";\n";
+                    textureMacros += "#define " + name + " _HestiaGetTexture2D(" + indexName + ")\n";
                 }
-                else // CBufferに追加
-                    constants += "    " + property.m_hlslType + " " + property.m_desc.m_name + ";\n";
+                else
+                    declarations += "    " + property.m_hlslType + " " + name + ";\n";
             }
 
-            // 定数バッファが空でなければ宣言を追加
-            if (!constants.empty())
-            {
-                declarations += "cbuffer PerMaterial : register(b" +
-                    std::to_string(MATERIAL_CONSTANT_BUFFER_REGISTER) + ")\n{\n" + constants + "};\n";
-            }
-
-            return true;
+            declarations += "};\n" + textureMacros;
+            return declarations;
         }
 
-
         bool MergeMaterialReflection(ID3D12ShaderReflection& reflection,
-            std::span<MaterialPropertyDesc> properties, uint32_t& constantBufferSize, bool isInstancing)
+            std::span<MaterialPropertyDesc> properties, uint32_t& constantBufferSize)
         {
-
-            // Reflerction情報の取得
+            // Stage が参照する CBuffer のレジスタを検証する
             D3D12_SHADER_DESC shaderDesc{};
             if (FAILED(reflection.GetDesc(&shaderDesc)))
                 return FailMessage("Failed to get shader description");
 
-            // BoundResources : リソースバインディングの数。SRV/UAV/CBuffer/Samplerなどが含まれる
-            // CBufferのレジスタと、SRVのレジスタがMaterialShaderのPropertyに対応するかを検証する
             for (UINT index = 0; index < shaderDesc.BoundResources; ++index)
             {
                 D3D12_SHADER_INPUT_BIND_DESC binding{};
                 if (FAILED(reflection.GetResourceBindingDesc(index, &binding)))
                     return FailMessage("Failed to get resource binding description");
 
-                const std::string_view name(binding.Name);
-
-                // PerMaterial CBuffer のレジスタが一致するか確認
-                if (binding.Type == D3D_SIT_CBUFFER)
-                {
-                    // バッチ内で値が異なるため、インスタンス描画はPerObject CBVを使えない
-                    if (isInstancing && binding.Space == 0 && binding.BindPoint == 1)
-                        return FailMessage("Instanced Pass cannot use the PerObject constant buffer");
-
-                    const bool isMaterialSlot =
-                        binding.Space == 0 && binding.BindPoint == MATERIAL_CONSTANT_BUFFER_REGISTER;
-
-                    if (isMaterialSlot != (name == "PerMaterial"))
-                        return FailMessage("PerMaterial CBuffer register mismatch");
-                }
-
-                // TEXTURE以外、または MATERIAL_TEXTURE_REGISTER_SPACE 以外のSRVは無視
-                if (binding.Type != D3D_SIT_TEXTURE || binding.Space != MATERIAL_TEXTURE_REGISTER_SPACE)
+                if (binding.Type != D3D_SIT_CBUFFER)
                     continue;
 
-                // TexturePropertyの整合性チェック
-                // チェック内容はエラーメッセージ参照
-                const auto property = std::ranges::find(properties, name, &MaterialPropertyDesc::m_name);
-                if (property == properties.end())
-                    return FailMessage("Texture resource [ " + std::string(name) + " ] not found in MaterialShader properties");
+                // b4 は Root Signature から廃止し、旧シェーダーをロード時点で検出する
+                if (binding.Space == 0 && binding.BindPoint == 4)
+                    return FailMessage("b4 is no longer supported. Use Instances at t0.");
 
-                if (!std::holds_alternative<AssetHandle<Texture>>(property->m_defaultValue))
-                    return FailMessage("Property [ " + std::string(name) + " ] is not a Texture");
-
-                if (binding.Dimension != D3D_SRV_DIMENSION_TEXTURE2D)
-                    return FailMessage("Property [ " + std::string(name) + " ] is not a 2D Texture");
-
-                if (binding.BindCount != 1)
-                    return FailMessage("Property [ " + std::string(name) + " ] is an array, which is not supported");
-
-                if (binding.BindPoint >= MAX_MATERIAL_TEXTURE)
-                    return FailMessage("Property [ " + std::string(name) + " ] has a bind point that is out of bounds");
-
-                if (property->m_resourceSlot != UINT32_MAX && property->m_resourceSlot != binding.BindPoint)
-                    return FailMessage("Property [ " + std::string(name) + " ] has a bind point that does not match the existing slot");
-
-                property->m_resourceSlot = binding.BindPoint;
+                const bool isMaterialSlot =
+                    binding.Space == 0 && binding.BindPoint == MATERIAL_CONSTANT_BUFFER_REGISTER;
+                if (isMaterialSlot != (std::string_view(binding.Name) == "PerMaterial"))
+                    return FailMessage("PerMaterial CBuffer register mismatch");
             }
-
-            // CBufferのサイズと各PropertyのOffset/Size/行列方向を統合する
 
             // 未使用の CBuffer は Reflection に含まれないため、
             // GetResourceBindingDescByName("PerMaterial"...)が失敗した場合も成功扱い
@@ -308,20 +269,29 @@ namespace Hestia
                 if ((variableDesc.uFlags & D3D_SVF_USED) == 0)
                     continue;
 
-                // 整合性チェック
-                // offsetやsizeをUINT32_MAXや0で比較するのは、初期値のまま=未使用と判断し、失敗とみなさないため
+                // Texture は生成した uint 変数名、数値は Property 名と照合する
+                const std::string_view variableName(variableDesc.Name);
+                const auto property = std::ranges::find_if(properties, [variableName](const auto& candidate)
+                {
+                    if (std::holds_alternative<AssetHandle<Texture>>(candidate.m_defaultValue))
+                        return variableName.starts_with(TEXTURE_INDEX_PREFIX) &&
+                            variableName.substr(TEXTURE_INDEX_PREFIX.size()) == candidate.m_name;
 
-                const auto property = std::ranges::find(
-                    properties, std::string_view(variableDesc.Name), &MaterialPropertyDesc::m_name);
-
+                    return variableName == candidate.m_name;
+                });
                 if (property == properties.end())
-                    return FailMessage("Property [" + std::string(variableDesc.Name) + "] not found in MaterialShader properties");
+                    return FailMessage("Property [" + std::string(variableName) + "] not found in MaterialShader properties");
 
                 D3D12_SHADER_TYPE_DESC type{};
                 if (FAILED(variable->GetType()->GetDesc(&type)))
-                    return FailMessage("Failed to get type description for property [" + std::string(variableDesc.Name) + "]");
+                    return FailMessage("Failed to get type description for property [" + std::string(variableName) + "]");
 
-                if(property->m_offset != UINT32_MAX && property->m_offset != variableDesc.StartOffset)
+                if (std::holds_alternative<AssetHandle<Texture>>(property->m_defaultValue) &&
+                    (type.Class != D3D_SVC_SCALAR || type.Type != D3D_SVT_UINT || variableDesc.Size != sizeof(uint32_t)))
+                    return FailMessage("Texture index [" + std::string(variableName) + "] must be a 32-bit uint");
+
+                // 初回は未使用の初期値のままなので、記録済みの配置だけを比較する
+                if (property->m_offset != UINT32_MAX && property->m_offset != variableDesc.StartOffset)
                     return FailMessage("Property [" + std::string(variableDesc.Name) + "] has an offset that does not match the existing offset");
 
                 if (property->m_size != 0 && property->m_size != variableDesc.Size)
@@ -339,6 +309,40 @@ namespace Hestia
                 property->m_rowMajor = rowMajor;
             }
 
+            return true;
+        }
+
+        bool UsesInstanceId(ID3D12ShaderReflection& reflection, bool& declared)
+        {
+            D3D12_SHADER_DESC desc{};
+            if (FAILED(reflection.GetDesc(&desc)))
+                return false;
+
+            // 最適化によって未読になった入力は VS へ伝えない
+            for (UINT i = 0; i < desc.InputParameters; ++i)
+            {
+                D3D12_SIGNATURE_PARAMETER_DESC parameter{};
+                if (SUCCEEDED(reflection.GetInputParameterDesc(i, &parameter)) &&
+                    std::string_view(parameter.SemanticName) == "HESTIA_INSTANCE_ID")
+                {
+                    declared = true;
+                    return parameter.ReadWriteMask != 0;
+                }
+            }
+            return false;
+        }
+
+        bool VerifyInstanceBinding(ID3D12ShaderReflection& reflection, uint32_t stride, bool& usesInstances)
+        {
+            D3D12_SHADER_INPUT_BIND_DESC binding{};
+            if (FAILED(reflection.GetResourceBindingDescByName("Instances", &binding)))
+                return true;
+            if (binding.Type != D3D_SIT_STRUCTURED || binding.BindPoint != 0 || binding.Space != 0 ||
+                binding.NumSamples != stride)
+                return FailMessage("Instances at t0 has an incompatible StructuredBuffer stride (expected " +
+                    std::to_string(stride) + ", reflected " + std::to_string(binding.NumSamples) + ")");
+
+            usesInstances = true;
             return true;
         }
 
@@ -437,23 +441,39 @@ namespace Hestia
                 return fail("Forward Pass does not support ShadingModel");
         }
 
-        // 共通Property宣言とSHARED_HLSLを各Passへ追加する
-        std::string declarations;
-        if (!GeneratePropertyDeclarations(parsed.m_properties, declarations))
-            return fail("too many material textures for the DX12 root signature");
-
-        // DSLで検証済みのレイアウトを、全PassのHLSLで参照できるよう生成
-        const bool isInstancing = !parsed.m_instanceStructName.empty();
-        if (isInstancing)
+        // 全 Stage に同じ構造体を生成し、既定値を密な StructuredBuffer 配置で書く
+        Result compiled;
+        auto& layout = compiled.m_instanceLayout;
+        auto declarations = GeneratePropertyDeclarations(parsed.m_properties);
+        const auto name = parsed.m_instanceStructName.empty()
+            ? std::string_view("_HestiaInstanceData") : std::string_view(parsed.m_instanceStructName);
+        declarations += "struct " + std::string(name) + " { row_major float4x4 worldMatrix;";
+        for (const auto& field : parsed.m_instanceFields)
         {
-            const auto& name = parsed.m_instanceStructName;
-            declarations += "struct " + name + " { row_major float4x4 worldMatrix; float4 color; };\n";
-            declarations += "StructuredBuffer<" + name + "> Instances : register(t0, space" +
-                std::to_string(INSTANCE_BUFFER_REGISTER_SPACE) + ");\n";
+            const auto id = Material::MakePropertyID(field.m_name);
+            if (std::ranges::find(layout.m_fields, id, &InstanceFieldDesc::m_id) != layout.m_fields.end())
+                return fail("colliding instance property IDs");
+            const auto size = std::visit([](const auto& value) -> uint32_t
+            {
+                return std::is_same_v<std::decay_t<decltype(value)>, bool> ? 4u : sizeof(value);
+            }, field.m_defaultValue);
+            // Root SRV に使える StructuredBuffer は最大 2048 バイト
+            if (layout.m_stride + size > D3D12_REQ_MULTI_ELEMENT_STRUCTURE_SIZE_IN_BYTES)
+                return fail("instance stride exceeds the StructuredBuffer limit");
+
+            layout.m_fields.push_back({ id, field.m_name, field.m_defaultValue, layout.m_stride, size });
+            layout.m_stride += size;
+            declarations += " " + field.m_hlslType + " " + field.m_name + ";";
         }
+        declarations += " };\nStructuredBuffer<" + std::string(name) + "> Instances : register(t0);\n";
+        declarations += "static uint __hestia_instanceID;\n";
+        layout.m_defaultTemplate.resize(layout.m_stride);
+        const auto world = Matrix4x4::Identity();
+        std::memcpy(layout.m_defaultTemplate.data(), &world, sizeof(world));
+        for (const auto& field : layout.m_fields)
+            WriteInstanceField(layout.m_defaultTemplate.data() + field.m_offset, field.m_defaultValue);
 
         const std::string sharedSource = declarations + parsed.m_sharedHlsl + "\n";
-        Result compiled;
         compiled.m_properties.reserve(parsed.m_properties.size());
         for (const ParsedMaterialShaderProperty& property : parsed.m_properties)
             compiled.m_properties.push_back(property.m_desc);
@@ -469,29 +489,45 @@ namespace Hestia
             const std::string passSource = sharedSource + pass.m_hlsl;
             CompiledShaderStage vertex;
             CompiledShaderStage pixel;
-            if (!compiler.Compile(sourcePath, passSource, pass.m_vertexEntry, L"vs_6_0", vertex, builtinRoot) ||
-                (!pass.m_pixelEntry.empty() &&
-                    !compiler.Compile(sourcePath, passSource, pass.m_pixelEntry, L"ps_6_0", pixel, builtinRoot)))
-                return fail("could not compile or reflect Pass '" + pass.m_passDesc.m_info.m_name + "'");
+            bool forwardToPixel = false;
+            if (!pass.m_pixelEntry.empty())
+            {
+                // PS の Reflection を先に読み、ID が必要な場合にだけ VS から供給する
+                auto psSource = passSource;
+                if (!InsertInstanceId(psSource, pass.m_pixelEntry, false, false))
+                    return fail("pixel entry must be defined directly in the .matsh HLSL");
+                if (!compiler.Compile(sourcePath, psSource, pass.m_pixelEntry, L"ps_6_6", pixel, builtinRoot))
+                    return fail("could not compile pixel entry '" + pass.m_pixelEntry + "'");
+                bool declared = false;
+                forwardToPixel = UsesInstanceId(*pixel.m_reflection.Get(), declared);
+                if (declared && !forwardToPixel)
+                {
+                    pixel = {};
+                    if (!compiler.Compile(sourcePath, passSource, pass.m_pixelEntry, L"ps_6_6", pixel, builtinRoot))
+                        return fail("could not remove unused pixel instance ID");
+                }
+            }
+
+            auto vsSource = passSource;
+            if (!InsertInstanceId(vsSource, pass.m_vertexEntry, true, forwardToPixel))
+                return fail("vertex entry must be defined directly in the .matsh HLSL");
+            if (!compiler.Compile(sourcePath, vsSource, pass.m_vertexEntry, L"vs_6_6", vertex, builtinRoot))
+                return fail("could not compile vertex entry '" + pass.m_vertexEntry + "'");
 
             MaterialShaderPass passDesc = pass.m_passDesc;
             auto& pipeline = passDesc.m_pipeline;
             if (!CollectRequiredVertexStreams(*vertex.m_reflection.Get(), pipeline.m_requiredVertexStreams))
                 return fail("Pass vertex inputs do not match the Mesh streams");
 
-            // インスタンス描画では、全PassのVSが生成済みのBufferを読むことを確認
-            if (isInstancing)
-            {
-                D3D12_SHADER_INPUT_BIND_DESC binding{};
-                if (FAILED(vertex.m_reflection->GetResourceBindingDescByName("Instances", &binding)) ||
-                    binding.Type != D3D_SIT_STRUCTURED || binding.BindPoint != 0 ||
-                    binding.Space != INSTANCE_BUFFER_REGISTER_SPACE)
-                    return fail("Instanced Pass must read Instances in its vertex shader");
-            }
-
-            if (!MergeMaterialReflection(*vertex.m_reflection.Get(), compiled.m_properties, compiled.m_constantBufferSize, isInstancing) ||
+            // Stage ごとに実際のストライドを照合し、空や背景の Shader を識別する
+            if (!VerifyInstanceBinding(*vertex.m_reflection.Get(), layout.m_stride, compiled.m_usesInstances) ||
                 (pixel.m_reflection &&
-                    !MergeMaterialReflection(*pixel.m_reflection.Get(), compiled.m_properties, compiled.m_constantBufferSize, isInstancing)))
+                    !VerifyInstanceBinding(*pixel.m_reflection.Get(), layout.m_stride, compiled.m_usesInstances)))
+                return fail("incompatible Instances binding or StructuredBuffer stride");
+
+            if (!MergeMaterialReflection(*vertex.m_reflection.Get(), compiled.m_properties, compiled.m_constantBufferSize) ||
+                (pixel.m_reflection &&
+                    !MergeMaterialReflection(*pixel.m_reflection.Get(), compiled.m_properties, compiled.m_constantBufferSize)))
                 return fail("incompatible material bindings or constant buffer layout");
 
             CopyBytecode(*vertex.m_bytecode.Get(), pipeline.m_vertexShader);

@@ -13,9 +13,11 @@
 #ifndef _MESH_RENDERER_H_
 #define _MESH_RENDERER_H_
 
+#include "ECS/Component.h"
+#include "ECS/ECSProcessExecution.h"
 #include <cstddef>
 #include <vector>
-#include "Utility/Include/Math/Vector4.h"
+#include "Graphics/InstancePropertyBlock.h"
 #include "Serialize/SerializeFields.h"
 
 namespace Hestia
@@ -42,12 +44,17 @@ namespace Hestia
         RendererSettings m_settings;
         const Mesh* m_mesh = nullptr;
         std::vector<const Material*> m_materials; // SubMeshのMaterialSlotに対応
-        Vector4 m_instanceColor{ 1.0f, 1.0f, 1.0f, 1.0f };
+        InstancePropertyBlock m_instanceProperties;
 
         SERIALIZE_FIELDS(
             ("mesh", &MeshRenderer::GetMeshReference, &MeshRenderer::SetMeshReference)
             ("materials", &MeshRenderer::GetMaterialReferences, &MeshRenderer::SetMaterialReferences)
         )
+
+        /// @brief 個体別の上書き値を設定・解除する。生存中の MeshRenderer が対象
+        static bool SetInstanceProperty(EntityHandle entity, MaterialPropertyID id, const MaterialPropertyValue& value);
+        static bool RemoveInstanceProperty(EntityHandle entity, MaterialPropertyID id);
+        static bool ClearInstanceProperties(EntityHandle entity);
 
         /// @brief 現在の Mesh を保存・編集用の GUID で取得する
         static AssetGuid GetMeshReference(EntityHandle entity);
@@ -62,14 +69,16 @@ namespace Hestia
     class MeshRendererProcess
     {
     public:
-        /// @brief 計算済みのWorld行列を使い、Meshの描画を提出する
+        using Components = ComponentList<MeshRenderer>;
+
+        /// @brief 計算済みの World 行列を使い、Dynamic の Mesh だけを提出する
         /// @param count Chunk内の行数
         /// @param entities Entity列
         /// @param caches TransformCache列
         /// @param renderers MeshRenderer列
         /// @note PreRenderでTransformProcessの後に実行する
         static void Run(std::size_t count, const Entity* entities,
-            const TransformCache* caches, const MeshRenderer* renderers);
+            Read<TransformCache> caches, Read<MeshRenderer> renderers, Without<StaticTag>);
 
 #if HESTIA_EDITOR
         /// @brief Mesh と Material スロットを編集する Inspector を定義する

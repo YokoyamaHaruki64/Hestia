@@ -15,6 +15,7 @@
 
 #include "Editor/Panel/EditorWindow.h"
 #include <array>
+#include <vector>
 #include "Editor/Profiler.h"
 
 namespace Hestia
@@ -28,6 +29,8 @@ namespace Hestia
 
     private:
         std::array<bool, Profiler::SECTION_COUNT> m_visibleSeries{};
+        bool m_paused = false;
+        std::vector<Profiler::Frame> m_pausedFrames;
     };
 }
 

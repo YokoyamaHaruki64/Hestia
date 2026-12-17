@@ -1,4 +1,4 @@
-/*=============================================================================
+﻿/*=============================================================================
 
  File   : MeshRendererAPI.h
  Desc   : MeshRenderer の設定を Game へ公開する。
@@ -17,7 +17,7 @@
 #include <cstddef>
 
 #include "Engine/Include/API/EntityHandle.h"
-#include "Utility/Include/Math/Vector4.h"
+#include "Engine/Include/API/MaterialPropertyValue.h"
 #include "Engine/Include/API/AssetTypes.h"
 
 namespace Hestia
@@ -37,8 +37,9 @@ namespace Hestia
         std::size_t (*GetMaterialCount)(EntityHandle entity) noexcept;
         AssetHandle<Material> (*GetMaterial)(EntityHandle entity, std::size_t index) noexcept;
         bool (*SetMaterial)(EntityHandle entity, std::size_t index, AssetHandle<Material> material);
-        Vector4 (*GetInstanceColor)(EntityHandle entity) noexcept;
-        bool (*SetInstanceColor)(EntityHandle entity, const Vector4& color) noexcept;
+        bool (*SetInstanceProperty)(EntityHandle entity, MaterialPropertyID id, const MaterialPropertyValue& value);
+        bool (*RemoveInstanceProperty)(EntityHandle entity, MaterialPropertyID id);
+        bool (*ClearInstanceProperties)(EntityHandle entity);
     };
 
 #if defined(HESTIA_ENGINE_INTERNAL)

@@ -16,7 +16,10 @@
 #include "Graphics/DX12Object.h"
 #include "Graphics/GPUResourceStorage.h"
 #include <array>
+#include <cstddef>
+#include <memory>
 #include <queue>
+#include <unordered_map>
 #include <vector>
 
 namespace Hestia
@@ -38,6 +41,11 @@ namespace Hestia
             const TextureDesc& desc, const void* pixels, size_t rowPitch, size_t slicePitch);
         const DXMesh* GetMesh(AssetHandle<Mesh> handle) const { return m_gpuMeshes.Get(handle); }
         const DXTexture* GetTexture(AssetHandle<Texture> handle) const { return m_gpuTextures.Get(handle); }
+        /// @brief 解決済み Texture の SRV インデックスを取得し、未解決時は fallback を使用する
+        uint32_t ResolveTextureIndex(AssetHandle<Texture> handle, const DXTexture& fallback) const;
+        void SyncMaterial(const MaterialSyncData& data);
+        const DXMaterial* GetMaterial(const Material* key) const;
+        static MaterialSyncData BuildMaterialSyncData(const Material& material);
         const DXTexture& WhiteTexture() const { return m_whiteTexture; }
         const DXTexture& BlackTexture() const { return m_blackTexture; }
         const DXVertexBuffer& GetVertexBuffer(const DXMesh& mesh, VertexStream stream) const;
@@ -74,14 +82,15 @@ namespace Hestia
             void Finalize();
             // 完了した転送の Allocator と CommandList だけを再利用する。
             void ReleaseContext(UINT64 completedFenceValue);
-            bool GetFreeIndex(int& outIndex);
-            ComPtr<ID3D12GraphicsCommandList> GetResetCommandList(int index, UINT64 fenceValue);
+            bool GetFreeIndex(std::size_t& outIndex);
+            ComPtr<ID3D12GraphicsCommandList> GetResetCommandList(std::size_t index, UINT64 fenceValue);
         };
 
         DXTexture m_whiteTexture; // Material の Texture が未設定の場合に使う白 Texture
         DXTexture m_blackTexture; // System Texture が未設定の場合に使う黒 Texture
         GPUResourceStorage<Mesh, DXMesh> m_gpuMeshes;
         GPUResourceStorage<Texture, DXTexture> m_gpuTextures;
+        std::unordered_map<const Material*, std::unique_ptr<DXMaterial>> m_gpuMaterials;
         std::array<DXVertexBuffer, static_cast<size_t>(VertexStream::Count)> m_defaultStreamBuffers;
         std::array<size_t, static_cast<size_t>(VertexStream::Count)> m_defaultStreamCapacities{};
         UploadContextPool m_UploadContextPool;

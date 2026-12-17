@@ -37,6 +37,8 @@
 #include "DirectXTex/DirectXTex.h"
 #include "ECS/ECSSystem.h"
 #include "Graphics/DX12Object.h"
+#include "Graphics/DX12Support.h"
+#include "Graphics/GraphicsSystem.h"
 #include "Input/InputSystem.h"
 #include "Log/Logger.h"
 #include "Scene/SceneSystem.h"
@@ -98,6 +100,25 @@ namespace Hestia
             return answer;
         }
 
+        class EditorOverlayHook final : public IOverlayHook
+        {
+        public:
+            explicit EditorOverlayHook(Editor& editor) : m_editor(editor) {}
+
+            void RecordMain(const OverlayContext& context) override
+            {
+                m_editor.RecordOverlay(context);
+            }
+
+            void PostExecute() override
+            {
+                m_editor.PostExecuteOverlay();
+            }
+
+        private:
+            Editor& m_editor;
+        };
+
         std::string SelectAssetFile(WinFileSystem::DialogMode mode, const std::filesystem::path& root,
             std::span<const wchar_t* const> extensions)
         {
@@ -118,9 +139,96 @@ namespace Hestia
         }
     }
 
-    bool Editor::Initialize(HWND window, ID3D12Device* device, ID3D12CommandQueue* queue,
-        DXGI_FORMAT format, int framesInFlight)
+    struct ImGuiDrawDataCopy
     {
+        ImDrawData m_drawData{};
+
+        ImGuiDrawDataCopy() = default;
+        ~ImGuiDrawDataCopy() { Clear(); }
+        ImGuiDrawDataCopy(const ImGuiDrawDataCopy&) = delete;
+        ImGuiDrawDataCopy& operator=(const ImGuiDrawDataCopy&) = delete;
+        ImGuiDrawDataCopy(ImGuiDrawDataCopy&& other) noexcept : m_drawData(other.m_drawData)
+        {
+            other.m_drawData.CmdLists.Data = nullptr;
+            other.m_drawData.CmdLists.Size = 0;
+            other.m_drawData.CmdLists.Capacity = 0;
+            other.m_drawData.Clear();
+        }
+        ImGuiDrawDataCopy& operator=(ImGuiDrawDataCopy&& other) noexcept
+        {
+            if (this != &other)
+            {
+                Clear();
+                m_drawData = other.m_drawData;
+                other.m_drawData.CmdLists.Data = nullptr;
+                other.m_drawData.CmdLists.Size = 0;
+                other.m_drawData.CmdLists.Capacity = 0;
+                other.m_drawData.Clear();
+            }
+            return *this;
+        }
+
+        void Clear()
+        {
+            for (ImDrawList* list : m_drawData.CmdLists)
+                IM_DELETE(list);
+            m_drawData.CmdLists.clear();
+            m_drawData.Clear();
+        }
+
+        void CopyFrom(const ImDrawData* source)
+        {
+            Clear();
+            if (!source || !source->Valid)
+                return;
+
+            m_drawData.Valid = source->Valid;
+            m_drawData.FrameCount = source->FrameCount;
+            m_drawData.DisplayPos = source->DisplayPos;
+            m_drawData.DisplaySize = source->DisplaySize;
+            m_drawData.FramebufferScale = source->FramebufferScale;
+            m_drawData.OwnerViewport = nullptr;
+            m_drawData.Textures = nullptr;
+
+            for (const ImDrawList* sourceList : source->CmdLists)
+            {
+                ImDrawList* copy = sourceList->CloneOutput();
+                for (ImDrawCmd& cmd : copy->CmdBuffer)
+                    cmd.TexRef = ImTextureRef(cmd.GetTexID());
+                m_drawData.AddDrawList(copy);
+            }
+        }
+    };
+
+    struct ImGuiSubViewportSnapshot
+    {
+        ImGuiViewportFlags m_flags = 0;
+        void* m_rendererUserData = nullptr;
+        ImGuiDrawDataCopy m_drawData;
+    };
+
+    struct ImGuiFrameSnapshot
+    {
+        bool m_hasMain = false;
+        void* m_mainRendererUserData = nullptr;
+        ImGuiDrawDataCopy m_mainDrawData;
+        std::vector<ImGuiSubViewportSnapshot> m_subViewports;
+    };
+
+    struct ImGuiSnapshotStorage
+    {
+        std::array<ImGuiFrameSnapshot, DX12_FRAME_COUNT> m_frames;
+    };
+
+    Editor::Editor() = default;
+    Editor::~Editor() = default;
+
+    bool Editor::Initialize(HWND window, ID3D12Device* device, ID3D12CommandQueue* queue,
+        DXGI_FORMAT format, int framesInFlight, GraphicsSystem* graphics)
+    {
+        if (!device || !queue || !graphics)
+            return false;
+
         // Scene 用 Descriptor から独立させ、切り離したウィンドウとも同じ UI 用ヒープを使う
         D3D12_DESCRIPTOR_HEAP_DESC heapDesc{};
         heapDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
@@ -132,9 +240,16 @@ namespace Hestia
             return false;
         }
         m_srvStride = device->GetDescriptorHandleIncrementSize(heapDesc.Type);
-        // ヒープの先頭は Game と Scene の各 SRV に予約する
-        m_srvUsed[static_cast<std::size_t>(DX12View::Game)] = true;
-        m_srvUsed[static_cast<std::size_t>(DX12View::Scene)] = true;
+        // ヒープの先頭は Game と Scene の各 SRV に予約し、固定ハンドル確定後に Null SRV で初期化する
+        m_srvUsed[0] = true;
+        m_srvUsed[1] = true;
+        m_lastGameResource = nullptr;
+        m_lastSceneResource = nullptr;
+        const auto gpuStart = m_srvHeap->GetGPUDescriptorHandleForHeapStart();
+        m_gameSrv = gpuStart;
+        m_sceneSrv = { gpuStart.ptr + m_srvStride };
+        UpdateViewSrv(device, 0, nullptr, m_lastGameResource);
+        UpdateViewSrv(device, 1, nullptr, m_lastSceneResource);
 
         // メインの HWND に Win32 バックエンドを結び、外部ウィンドウの管理も委ねる
         IMGUI_CHECKVERSION();
@@ -167,7 +282,23 @@ namespace Hestia
             Finalize();
             return false;
         }
+
+        // マルチビューポートの破棄・サイズ変更は描画待ち後に回し、描画関数自体は保存してレンダー側で呼ぶ
+        auto& platformIO = ImGui::GetPlatformIO();
+        m_origCreateWindow = platformIO.Renderer_CreateWindow;
+        m_origSetWindowSize = platformIO.Renderer_SetWindowSize;
+        m_origDestroyWindow = platformIO.Renderer_DestroyWindow;
+        m_origRenderWindow = platformIO.Renderer_RenderWindow;
+        m_origSwapBuffers = platformIO.Renderer_SwapBuffers;
+        s_activeEditor = this;
+        platformIO.Renderer_CreateWindow = &Editor::WrappedCreateWindow;
+        platformIO.Renderer_SetWindowSize = &Editor::WrappedSetWindowSize;
+        platformIO.Renderer_DestroyWindow = &Editor::WrappedDestroyWindow;
+
+        m_snapshots = std::make_unique<ImGuiSnapshotStorage>();
         m_window = window;
+        m_graphics = graphics;
+        m_graphics->AddOverlayHook(std::make_unique<EditorOverlayHook>(*this));
         DragAcceptFiles(m_window, TRUE);
         return true;
     }
@@ -435,6 +566,24 @@ namespace Hestia
         const auto& io = ImGui::GetIO();
         if (io.BackendRendererUserData)
             ImGui_ImplDX12_Shutdown();
+
+        auto& platformIO = ImGui::GetPlatformIO();
+        if (m_origCreateWindow)
+            platformIO.Renderer_CreateWindow = m_origCreateWindow;
+        if (m_origSetWindowSize)
+            platformIO.Renderer_SetWindowSize = m_origSetWindowSize;
+        if (m_origDestroyWindow)
+            platformIO.Renderer_DestroyWindow = m_origDestroyWindow;
+        m_origCreateWindow = nullptr;
+        m_origSetWindowSize = nullptr;
+        m_origDestroyWindow = nullptr;
+        m_origRenderWindow = nullptr;
+        m_origSwapBuffers = nullptr;
+        if (s_activeEditor == this)
+            s_activeEditor = nullptr;
+
+        m_snapshots.reset();
+        m_activeSlotIndex = 0;
         if (m_assetBrowserIcons.RefCount != 0)
         {
             ImGui::UnregisterUserTexture(&m_assetBrowserIcons);
@@ -450,6 +599,11 @@ namespace Hestia
         // フォントなどの Descriptor がすべて返却されてからヒープを解放する
         m_srvHeap.Reset();
         m_srvUsed.fill(false);
+        m_graphics = nullptr;
+        m_lastGameResource = nullptr;
+        m_lastSceneResource = nullptr;
+        m_gameSrv = {};
+        m_sceneSrv = {};
         m_gameWindow = {};
         m_sceneWindow = {};
     }
@@ -491,11 +645,18 @@ namespace Hestia
         return { result != 0, result };
     }
 
-    D3D12_GPU_DESCRIPTOR_HANDLE Editor::SetViewTexture(ID3D12Device* device, DX12View kind, ID3D12Resource* color)
+    void Editor::UpdateViewSrv(ID3D12Device* device, std::size_t slot, ID3D12Resource* resource,
+        ID3D12Resource*& lastResource)
     {
-        // 描画済み Color は ImGui 上で不透明な映像として表示する
+        if (resource && resource == lastResource)
+            return;
+
+        // 初回は Null SRV を作成し、以後はリソースポインタが変わったときだけ張り替える
+        auto cpu = m_srvHeap->GetCPUDescriptorHandleForHeapStart();
+        cpu.ptr += static_cast<SIZE_T>(slot) * m_srvStride;
+
         D3D12_SHADER_RESOURCE_VIEW_DESC view{};
-        view.Format = color->GetDesc().Format;
+        view.Format = resource ? resource->GetDesc().Format : DXGI_FORMAT_R8G8B8A8_UNORM;
         view.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
         view.Shader4ComponentMapping = D3D12_ENCODE_SHADER_4_COMPONENT_MAPPING(
             D3D12_SHADER_COMPONENT_MAPPING_FROM_MEMORY_COMPONENT_0,
@@ -503,19 +664,63 @@ namespace Hestia
             D3D12_SHADER_COMPONENT_MAPPING_FROM_MEMORY_COMPONENT_2,
             D3D12_SHADER_COMPONENT_MAPPING_FORCE_VALUE_1);
         view.Texture2D.MipLevels = 1;
-        const auto offset = static_cast<SIZE_T>(kind) * m_srvStride;
-        auto cpu = m_srvHeap->GetCPUDescriptorHandleForHeapStart();
-        auto gpu = m_srvHeap->GetGPUDescriptorHandleForHeapStart();
-        cpu.ptr += offset;
-        gpu.ptr += offset;
-        device->CreateShaderResourceView(color, &view, cpu);
-        return gpu;
+        device->CreateShaderResourceView(resource, &view, cpu);
+        lastResource = resource;
     }
 
-    void Editor::Render(ID3D12GraphicsCommandList* commandList, D3D12_GPU_DESCRIPTOR_HANDLE gameSrv,
-        D3D12_GPU_DESCRIPTOR_HANDLE sceneSrv)
+    void Editor::WrappedCreateWindow(ImGuiViewport* viewport)
     {
-        // 主画面と切り離し先の DrawData を作る。グラフは確定済みのフレームを参照する
+        if (s_activeEditor && s_activeEditor->m_graphics)
+            s_activeEditor->m_graphics->Flush(true);
+        if (s_activeEditor && s_activeEditor->m_origCreateWindow)
+            s_activeEditor->m_origCreateWindow(viewport);
+    }
+
+    void Editor::WrappedSetWindowSize(ImGuiViewport* viewport, ImVec2 size)
+    {
+        if (s_activeEditor && s_activeEditor->m_graphics)
+            s_activeEditor->m_graphics->Flush(true);
+        if (s_activeEditor && s_activeEditor->m_origSetWindowSize)
+            s_activeEditor->m_origSetWindowSize(viewport, size);
+    }
+
+    void Editor::WrappedDestroyWindow(ImGuiViewport* viewport)
+    {
+        if (s_activeEditor && s_activeEditor->m_graphics)
+            s_activeEditor->m_graphics->Flush(true);
+        if (s_activeEditor && s_activeEditor->m_origDestroyWindow)
+            s_activeEditor->m_origDestroyWindow(viewport);
+    }
+
+    void Editor::PrepareFrame(GraphicsSystem& graphics, bool mainWindowVisible)
+    {
+        HESTIA_PROFILE_SCOPE(Profiler::Section::EditorUI);
+
+        // 表示中のビューに合わせてカメラと描画先のリサイズを Graphics へ提出する
+        auto gameCamera = graphics.GetGameCamera();
+        const auto screenSize = graphics.GetScreenSize();
+        if (screenSize.x > 0.0f && screenSize.y > 0.0f)
+        {
+            gameCamera.m_frustum.m_aspect = screenSize.x / screenSize.y;
+            gameCamera.m_projection = gameCamera.m_frustum.ToMatrix();
+        }
+        const auto clearMode = graphics.GetGameClearMode();
+        if (IsGameDisplayed(mainWindowVisible))
+            graphics.SubmitCamera({ graphics.GetGameRenderTarget(), gameCamera, clearMode, true });
+
+        if (const auto* scene = GetSceneView(mainWindowVisible))
+        {
+            if (m_sceneTarget.Resize(static_cast<int>(scene->m_size.x), static_cast<int>(scene->m_size.y)))
+            {
+                auto sceneCamera = scene->m_camera;
+                sceneCamera.m_shadowDistance = gameCamera.m_shadowDistance;
+                sceneCamera.m_cascadeCount = gameCamera.m_cascadeCount;
+                sceneCamera.m_cascadeEndFractions = gameCamera.m_cascadeEndFractions;
+                graphics.SubmitCamera({ &m_sceneTarget, sceneCamera, clearMode, false });
+            }
+        }
+
+        // 主画面と切り離し先の DrawData を構築する
         ImGui_ImplDX12_NewFrame();
         ImGui_ImplWin32_NewFrame();
         ImGui::NewFrame();
@@ -532,9 +737,9 @@ namespace Hestia
                 ImGui::DockBuilderSplitNode(dock->ID, ImGuiDir_Down, 0.28f, &browserDock, &gameDock);
         }
         ImGui::SetNextWindowDockID(gameDock, ImGuiCond_FirstUseEver);
-        m_gameWindow.Draw(gameSrv.ptr);
+        m_gameWindow.Draw(m_gameSrv.ptr);
         ImGui::SetNextWindowDockID(gameDock, ImGuiCond_FirstUseEver);
-        m_sceneWindow.Draw(sceneSrv.ptr);
+        m_sceneWindow.Draw(m_sceneSrv.ptr);
         if (m_fileMenuDatabase)
         {
             if (browserDock)
@@ -560,14 +765,114 @@ namespace Hestia
         const bool sceneInput = m_sceneWindow.HasCameraInput();
         InputSystem::SetEditorCapture(io.WantCaptureMouse || sceneInput, io.WantCaptureKeyboard || sceneInput);
 
-        // メインが最小化されていても、外部 Viewport 用の DrawData は上で構築する
-        if (!commandList)
+        // 切り離し済みプラットフォームウィンドウの位置・寸法・DrawData を確定する
+        ImGui::UpdatePlatformWindows();
+
+        // 動的テクスチャ更新がある場合のみ先に Flush してメインスレッドで Upload を完了する
+        auto& platformIO = ImGui::GetPlatformIO();
+        bool hasPendingTexture = false;
+        for (ImTextureData* texture : platformIO.Textures)
+        {
+            if (texture && texture->Status != ImTextureStatus_OK)
+            {
+                hasPendingTexture = true;
+                break;
+            }
+        }
+        if (hasPendingTexture)
+        {
+            graphics.Flush(true);
+            for (ImTextureData* texture : platformIO.Textures)
+            {
+                if (texture && texture->Status != ImTextureStatus_OK)
+                    ImGui_ImplDX12_UpdateTexture(texture);
+            }
+        }
+
+        if (!m_snapshots)
             return;
 
-        // メインの BackBuffer は描画側で設定済み
+        // 今回の書き込み枠へ全ビューポートの DrawData をディープコピーする
+        auto& snapshot = m_snapshots->m_frames[graphics.GetWriteSlotIndex()];
+        ImGuiViewport* mainViewport = ImGui::GetMainViewport();
+        ImDrawData* mainDrawData = ImGui::GetDrawData();
+        snapshot.m_hasMain = mainWindowVisible && mainDrawData && mainDrawData->Valid &&
+            mainViewport && mainViewport->RendererUserData;
+        if (snapshot.m_hasMain)
+        {
+            snapshot.m_mainRendererUserData = mainViewport->RendererUserData;
+            snapshot.m_mainDrawData.CopyFrom(mainDrawData);
+        }
+        else
+        {
+            snapshot.m_mainRendererUserData = nullptr;
+            snapshot.m_mainDrawData.Clear();
+        }
+
+        snapshot.m_subViewports.clear();
+        for (int index = 1; index < platformIO.Viewports.Size; ++index)
+        {
+            ImGuiViewport* viewport = platformIO.Viewports[index];
+            if (!viewport || (viewport->Flags & ImGuiViewportFlags_IsMinimized) ||
+                !viewport->DrawData || !viewport->DrawData->Valid || !viewport->RendererUserData)
+                continue;
+
+            auto& sub = snapshot.m_subViewports.emplace_back();
+            sub.m_flags = viewport->Flags;
+            sub.m_rendererUserData = viewport->RendererUserData;
+            sub.m_drawData.CopyFrom(viewport->DrawData);
+        }
+    }
+
+    void Editor::RecordOverlay(const OverlayContext& context)
+    {
+        if (!context.m_device || !m_graphics || !m_snapshots)
+            return;
+
+        m_activeSlotIndex = context.m_slotIndex;
+
+        // リサイズ等で RenderTarget のリソースが変わったときだけ予約 SRV スロットを張り替える
+        if (auto* gameColor = context.GetColor(m_graphics->GetGameRenderTarget()))
+            UpdateViewSrv(context.m_device, 0, gameColor, m_lastGameResource);
+        if (auto* sceneColor = context.GetColor(&m_sceneTarget))
+            UpdateViewSrv(context.m_device, 1, sceneColor, m_lastSceneResource);
+
+        auto& snapshot = m_snapshots->m_frames[m_activeSlotIndex];
+        if (!context.m_commandList || !snapshot.m_hasMain)
+            return;
+
+        ImGuiViewport proxy{};
+        proxy.RendererUserData = snapshot.m_mainRendererUserData;
+        snapshot.m_mainDrawData.m_drawData.OwnerViewport = &proxy;
+
+        // 3D Draw がなかったフレームも Bindless Root Signature を外してから ImGui のヒープへ切り替える
+        context.m_commandList->SetGraphicsRootSignature(nullptr);
         ID3D12DescriptorHeap* heaps[] = { m_srvHeap.Get() };
-        commandList->SetDescriptorHeaps(1, heaps);
-        ImGui_ImplDX12_RenderDrawData(ImGui::GetDrawData(), commandList);
+        context.m_commandList->SetDescriptorHeaps(1, heaps);
+        ImGui_ImplDX12_RenderDrawData(&snapshot.m_mainDrawData.m_drawData, context.m_commandList);
+        snapshot.m_mainDrawData.m_drawData.OwnerViewport = nullptr;
+    }
+
+    void Editor::PostExecuteOverlay()
+    {
+        if (!m_snapshots)
+            return;
+
+        auto& snapshot = m_snapshots->m_frames[m_activeSlotIndex];
+        for (auto& sub : snapshot.m_subViewports)
+        {
+            ImGuiViewport proxy{};
+            proxy.Flags = sub.m_flags;
+            proxy.RendererUserData = sub.m_rendererUserData;
+            sub.m_drawData.m_drawData.OwnerViewport = &proxy;
+            proxy.DrawData = &sub.m_drawData.m_drawData;
+
+            if (m_origRenderWindow)
+                m_origRenderWindow(&proxy, nullptr);
+            if (m_origSwapBuffers)
+                m_origSwapBuffers(&proxy, nullptr);
+            sub.m_drawData.m_drawData.OwnerViewport = nullptr;
+        }
     }
 
     void Editor::RequestAction(EditorRequest request)
@@ -679,24 +984,6 @@ namespace Hestia
             }
         }
         ImGui::End();
-    }
-
-    void Editor::RenderPlatformWindows()
-    {
-        ImGui::UpdatePlatformWindows();
-        ImGui::RenderPlatformWindowsDefault();
-    }
-
-    bool Editor::HasVisiblePlatformWindow() const
-    {
-        const auto& viewports = ImGui::GetPlatformIO().Viewports;
-        for (int index = 1; index < viewports.Size; ++index)
-        {
-            const auto window = static_cast<HWND>(viewports[index]->PlatformHandleRaw);
-            if (window && IsWindowVisible(window) && !IsIconic(window))
-                return true;
-        }
-        return false;
     }
 
     bool Editor::IsGameDisplayed(bool presentMain) const

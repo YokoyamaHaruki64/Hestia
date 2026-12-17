@@ -25,8 +25,16 @@ namespace Hestia
     class DX12Resources;
     class DX12Descriptors;
     class DX12Pipelines;
-    struct DX12ShadowMap;
+    struct DXMaterial;
+    struct DXRenderTarget;
     struct MaterialShaderPass;
+
+    /// @brief 描画Pass間で共有する描画先ターゲット
+    struct PassTargets
+    {
+        DXRenderTarget* m_color = nullptr;
+        DXRenderTarget* m_shadowMap = nullptr;
+    };
 
     using SortKey = std::uint64_t;
 
@@ -53,30 +61,13 @@ namespace Hestia
         const DX12Resources& m_resources;
         const DX12Descriptors& m_descriptors;
         DX12Pipelines& m_pipelines;
-        DX12View m_view;
+        PassTargets m_targets;
         const CameraConstants& m_camera;
         CameraClearMode m_cameraClearMode;
-        std::span<const RenderObjectData> m_renderObjects;
+        const DXMaterial* m_skyMaterial = nullptr;
+        std::span<const Matrix4x4_SIMD> m_worldMatrices;
         std::span<const RenderItem> m_renderItems;
-        const DX12ShadowMap* m_shadowMap; // 影を描くビューの資源を Record の間だけ借用
         std::array<D3D12_GPU_VIRTUAL_ADDRESS, 4> m_shadowLightAddresses;
-    };
-
-    /// @brief BackendがBuild、Sort、Recordの順で実行する論理的な描画段階
-    class IRenderPass
-    {
-    public:
-        virtual ~IRenderPass() = default;
-
-        /// @brief パスに渡された描画対象を処理し、比較に使うキーを生成する
-        virtual void Build(std::span<DrawCommand> commands, std::span<const RenderItem> items,
-            std::span<const RenderObjectData> objects) = 0;
-
-        /// @brief Build結果の順序とバッチ範囲を確定する
-        virtual void Sort(std::span<DrawCommand> commands, std::span<const RenderItem> items) = 0;
-
-        /// @brief Context の共有描画データと確定済みバッチから CommandList へ記録する
-        virtual void Record(std::span<const DrawCommand> commands, const RenderPassRecordContext& context) = 0;
     };
 }
 

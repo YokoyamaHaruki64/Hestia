@@ -104,6 +104,8 @@ namespace Hestia
         }
     }
 
+    std::vector<Material*> Material::s_dirtyMaterials;
+
     std::size_t Material::GetPackedConstantSize(const MaterialPropertyDesc& property)
     {
         return PackConstant(property.m_defaultValue, property.m_rowMajor).m_size;
@@ -111,8 +113,32 @@ namespace Hestia
 
     Material::~Material()
     {
+        if (m_dirty)
+            std::erase(s_dirtyMaterials, this);
+
         if (m_shader != nullptr)
             std::erase(m_shader->m_materials, this);
+    }
+
+    void Material::MarkDirty()
+    {
+        if (m_dirty)
+            return;
+
+        m_dirty = true;
+        s_dirtyMaterials.push_back(this);
+    }
+
+    std::vector<Material*> Material::ConsumeDirtyMaterials()
+    {
+        std::vector<Material*> dirty = std::move(s_dirtyMaterials);
+        s_dirtyMaterials.clear();
+        for (Material* material : dirty)
+        {
+            if (material != nullptr)
+                material->m_dirty = false;
+        }
+        return dirty;
     }
 
     void Material::OnShaderDestroyed()
@@ -121,6 +147,7 @@ namespace Hestia
         m_values.clear();
         m_constantBuffer.clear();
         ++m_valueRevision;
+        MarkDirty();
     }
 
     MaterialPropertyID Material::MakePropertyID(std::string_view name)
@@ -153,7 +180,8 @@ namespace Hestia
                 }
 
                 values.push_back(*value);
-                if (property.m_offset != UINT32_MAX)
+                // Texture の SRV インデックスは GPU 側の同期処理で解決する
+                if (property.m_offset != UINT32_MAX && !std::holds_alternative<AssetHandle<Texture>>(*value))
                 {
                     const PackedConstant packed = PackConstant(*value, property.m_rowMajor);
                     std::memcpy(constants.data() + property.m_offset, packed.m_bytes.data(), packed.m_size);
@@ -171,6 +199,7 @@ namespace Hestia
         m_values = std::move(values);
         m_constantBuffer = std::move(constants);
         ++m_valueRevision;
+        MarkDirty();
     }
 
     bool Material::SetProperty(MaterialPropertyID id, const MaterialPropertyValue& value)
@@ -206,6 +235,7 @@ namespace Hestia
 
         current = value;
         ++m_valueRevision;
+        MarkDirty();
         return true;
     }
 

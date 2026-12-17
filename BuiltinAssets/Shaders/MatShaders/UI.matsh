@@ -29,12 +29,17 @@ MaterialShader "Hestia/UI"
             float4 color    : COLOR0;
         };
 
-        Texture2D MainImage : register(t0, space3);
+        cbuffer DrawConstants : register(b5)
+        {
+            uint mainImageIndex;
+        };
+
+        #define MainImage GetTexture2D(mainImageIndex)
 
         UIOutput VSMain(UIInput input)
         {
             UIOutput output;
-            output.position = mul(mul(mul(float4(input.position, 1.0f), world), view), proj);
+            output.position = mul(mul(TransformLocalToWorld(input.position), view), proj);
             output.uv = input.uv;
             output.color = input.color;
             return output;

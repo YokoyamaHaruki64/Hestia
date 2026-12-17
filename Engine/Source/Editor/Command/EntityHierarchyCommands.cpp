@@ -190,6 +190,13 @@ namespace Hestia
             return EditorCommandResult::Expired;
         if (*previousParent == m_parent)
             return EditorCommandResult::NoChange;
+
+        // Dynamic親への移動でタグを失うEntityだけを記録する
+        if (m_parent.IsValid() && !ECSSystem::IsStatic(m_parent) && ECSSystem::IsStatic(m_entity))
+        {
+            m_clearedStatic = ECSSystem::CollectStaticChanges(ECSSystem::s_instance->m_world, m_entity, false);
+        }
+
         const auto* uiTransform = ECSSystem::GetComponent<UITransform>(m_entity);
         const bool reparented = uiTransform ? UITransformProcess::SetParent(m_entity, m_parent) :
             TransformProcess::SetParent(m_entity, m_parent, ParentMode::KeepWorld);
@@ -204,13 +211,35 @@ namespace Hestia
     {
         if (!m_previousParent)
             return EditorCommandResult::Rejected;
-        return RestoreParent(m_parent, *m_previousParent);
+        if (!m_clearedStatic.empty() && m_previousParent->IsValid() && !ECSSystem::IsStatic(*m_previousParent))
+            return EditorCommandResult::Expired;
+
+        const auto result = RestoreParent(m_parent, *m_previousParent);
+        if (result != EditorCommandResult::Applied || m_clearedStatic.empty())
+            return result;
+
+        // 元のStatic親へ戻してから、移動で解除されたタグだけを復元する
+        if (ECSSystem::ApplyStaticChanges(ECSSystem::s_instance->m_world, m_clearedStatic, true))
+            return EditorCommandResult::Applied;
+
+        RestoreParent(*m_previousParent, m_parent);
+        return EditorCommandResult::Expired;
     }
 
     EditorCommandResult ReparentEntityCmd::Redo()
     {
         if (!m_previousParent)
             return EditorCommandResult::Rejected;
+        // 移動先や部分木のStatic状態が変わった場合は、記録外のタグ解除を行わない
+        if (m_parent.IsValid() && !ECSSystem::IsStatic(m_parent) && ECSSystem::IsStatic(m_entity))
+        {
+            const auto cleared = ECSSystem::CollectStaticChanges(ECSSystem::s_instance->m_world, m_entity, false);
+            if (!std::ranges::is_permutation(cleared, m_clearedStatic))
+                return EditorCommandResult::Expired;
+        }
+        else if (!m_clearedStatic.empty())
+            return EditorCommandResult::Expired;
+
         return RestoreParent(*m_previousParent, m_parent);
     }
 
@@ -218,7 +247,8 @@ namespace Hestia
     {
         return m_previousParent && history.ResolveEntity(m_entity) &&
             (!m_parent.IsValid() || history.ResolveEntity(m_parent)) &&
-            (!m_previousParent->IsValid() || history.ResolveEntity(*m_previousParent));
+            (!m_previousParent->IsValid() || history.ResolveEntity(*m_previousParent)) &&
+            std::ranges::all_of(m_clearedStatic, [&](EntityHandle& entity) { return history.ResolveEntity(entity); });
     }
 
     std::optional<EntityHandle> ReparentEntityCmd::ReadParent() const

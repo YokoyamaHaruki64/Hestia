@@ -13,14 +13,31 @@
 #include "pch.h"
 #include "Asset/MaterialShader.h"
 
+#include <cstring>
+
 #include "Asset/Material.h"
 #include "Log/Logger.h"
 
 namespace Hestia
 {
+    void WriteInstanceField(std::byte* out, const MaterialPropertyValue& value)
+    {
+        std::visit([out](const auto& field)
+        {
+            using T = std::decay_t<decltype(field)>;
+            if constexpr (std::is_same_v<T, bool>)
+            {
+                const uint32_t encoded = field ? 1u : 0u;
+                std::memcpy(out, &encoded, sizeof(encoded));
+            }
+            else if constexpr (!std::is_same_v<T, AssetHandle<Texture>>)
+                std::memcpy(out, &field, sizeof(field));
+        }, value);
+    }
+
     std::unique_ptr<MaterialShader> MaterialShader::Create(
         std::string name, std::vector<MaterialPropertyDesc> properties,
-        uint32_t constantBufferSize, std::vector<MaterialShaderPass> passes, bool isInstancing)
+        uint32_t constantBufferSize, std::vector<MaterialShaderPass> passes, InstanceLayout layout, bool usesInstances)
     {
         if (name.empty())
         {
@@ -47,7 +64,6 @@ namespace Hestia
         auto shader = std::unique_ptr<MaterialShader>(new MaterialShader());
         shader->m_propertyIndices.reserve(properties.size());
         std::vector<std::pair<uint32_t, uint32_t>> constantRanges;
-        std::unordered_set<uint32_t> resourceSlots;
 
         // 共通レイアウトを受け取る境界で Property 名と配置を検証
         for (std::size_t index = 0; index < properties.size(); ++index)
@@ -60,19 +76,15 @@ namespace Hestia
                 return nullptr;
             }
 
-            const bool isTexture = std::holds_alternative<AssetHandle<Texture>>(property.m_defaultValue);
-            if (property.m_resourceSlot != UINT32_MAX &&
-                (!isTexture || !resourceSlots.insert(property.m_resourceSlot).second))
-            {
-                Logger::Error("MaterialShader has an invalid or duplicate texture slot");
-                return nullptr;
-            }
-
             if (property.m_offset == UINT32_MAX)
                 continue;
 
-            const std::size_t packedSize = Material::GetPackedConstantSize(property);
-            if (isTexture || property.m_size < packedSize || property.m_offset > constantBufferSize ||
+            // Texture の配置には GPU 同期時に uint32_t の SRV インデックスを書き込む
+            const bool isTexture = std::holds_alternative<AssetHandle<Texture>>(property.m_defaultValue);
+            const bool validSize = isTexture
+                ? property.m_size == sizeof(uint32_t) && property.m_offset % sizeof(uint32_t) == 0
+                : property.m_size >= Material::GetPackedConstantSize(property);
+            if (!validSize || property.m_offset > constantBufferSize ||
                 property.m_size > constantBufferSize - property.m_offset)
             {
                 Logger::Error("MaterialShader property exceeds the constant buffer layout");
@@ -97,7 +109,15 @@ namespace Hestia
         shader->m_properties = std::move(properties);
         shader->m_constantBufferSize = constantBufferSize;
         shader->m_passes = std::move(passes);
-        shader->m_isInstancing = isInstancing;
+        // CPU 上だけで作る Shader も、既定の World 行列を同じ形式で保持する
+        if (layout.m_defaultTemplate.empty())
+        {
+            const auto identity = Matrix4x4::Identity();
+            layout.m_defaultTemplate.resize(layout.m_stride);
+            std::memcpy(layout.m_defaultTemplate.data(), &identity, sizeof(identity));
+        }
+        shader->m_instanceLayout = std::move(layout);
+        shader->m_usesInstances = usesInstances;
         return shader;
     }
 

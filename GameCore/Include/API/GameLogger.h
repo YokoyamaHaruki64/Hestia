@@ -48,14 +48,6 @@ namespace HestiaGame
                 s_api->Error(message, source);
         }
 
-        /// @brief Fatal レベルで記録する。
-        static void Fatal(std::string_view message,
-            const std::source_location& source = std::source_location::current())
-        {
-            if (s_api != nullptr && s_api->Fatal != nullptr)
-                s_api->Fatal(message, source);
-        }
-
     private:
         friend class Detail::GameRuntime;
 

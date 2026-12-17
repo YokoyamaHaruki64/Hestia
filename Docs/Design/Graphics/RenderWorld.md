@@ -1,0 +1,276 @@
+# `RenderWorld`とカリングの設計（Phase 3）
+
+## 目的とスコープ
+
+Phase 1（[レンダースレッド分離](RenderThread.md)）・Phase 2（[Bindless移行](Bindless.md)）および完了済みの[ECSクエリ改修・`StaticTag`](../ECS.md)を前提とする**Phase 3**の契約を定める。UI提出経路を3D描画から分離したうえで、レンダースレッド専有の`RenderWorld`（Hot / Cold分離、Static SparseSet＋Dynamicフラット列）とSSE4.2による6平面フラスタムカリング、およびStaticエンティティのDirty差分同期を導入する。
+
+### 後続フェーズへの引き継ぎ（Phase 3スコープ外）
+
+- **自由定義`[InstancedStruct]`と通常描画の統合**：シェーダーごとの任意インスタンス構造体（`worldMatrix`先頭自動挿入・`FETCH_INSTANCE_DATA`・`InstancePropertyBlock`）および通常描画（`PerObjectBuffer`）との統合整理は[自由定義InstancedStructと自動インスタンシングの設計](InstancedStruct.md)で定める。`RenderWorld`には将来カスタムバイト列を保持できる拡張余地を残す。
+- **Dynamic列の差分同期化**：Phase 3では毎フレームフラット提出とし、さらなる削減が必要になった段階の最適化余地として残す。
+- **Static側Material配列のコンパクション化**：Phase 3では`std::vector<std::vector<const DXMaterial*>>`で実装し、将来メモリ効率や断片化を詰める段階になったら`RenderWorld`内部を共有フラット配列＋コンパクションへ差し替える（公開契約は変更不要）。
+- **Copy Queue導入**：Phase 4として`DX12Resources`内部で完結させる形で検討する。
+
+## UI提出経路の分離と3パスの具象保持
+
+2D矩形UIを3D描画パイプラインから切り離し、`RenderData`・`RendererKind`・型消去`void* context`・`UIRenderContext`・`RenderObjectData`を撤去する。3Dのオブジェクト定数は既存の`InstanceConstants`（80バイト：`m_worldMatrix`＋`m_color`）へ統一する。
+
+- **UI専用提出経路**：`RenderFramePacket::m_uiItems`（`std::vector<UIDrawItem>`）と`GraphicsSystem::SubmitUI`を設け、`UIImageProcess`は3D経由せず`UIDrawItem`を直接提出する。
+- **3パスの具象保持**：UI分離とShadowのカスケード別カリングにより3パスの段階が異なるため、仮想配列`IRenderPass`（`m_passes`・`PassIndex`）を廃止し、`DX12Backend`が`ShadowPass`・`ForwardRenderPass`・`UIRenderPass`を具象メンバとして直接保持する。
+- **`UIRenderPass`**：`Prepare(std::span<const UIDrawItem>, const DX12Resources&, const Material*)`でフレーム1回だけ`m_priority`による安定ソートとGPUリソース解決を行い、`m_renderUI == true`のビューのみ`Record(const RenderPassRecordContext&)`を実行する。
+- **`ShadowPass`**：カスケードごとにカリング範囲が異なるため、ビュー共通の遷移・Viewport設定を行う`BeginView` / `EndView`と、カスケード単位の`Sort` / `RecordCascade(std::size_t cascade, ...)`へ分離する。
+
+## コマンド実行前のカテゴリ優先度ソート
+
+Static同期コマンドとResourceアップロード・Material同期コマンドの発行順依存を断つため、`IRenderCommand`に優先度`RenderCommandOrder`を設ける。
+
+| 優先度 | `RenderCommandOrder`値 | 主なコマンド |
+| --- | --- | --- |
+| `0` | `ResourceUpload` | `UploadMeshCommand`・`UploadTextureCommand` |
+| `1` | `MaterialSync` | `SyncMaterialCommand`・`SetSkyTextureCommand` |
+| `2` | `WorldMutation` | `ClearStaticRenderablesCommand`・`UpsertStaticRenderableCommand`・`RemoveStaticRenderableCommand` |
+| `3` | `Presentation` | `ResizeBackBufferCommand`・`ResizeRenderTargetCommand`・`SetPresentTargetCommand` |
+
+- `GraphicsSystem::RenderThreadMain`はフレーム先頭のコマンド消化前に`std::ranges::stable_sort`を実行し、カテゴリ間を優先度順に並べ替えたうえで同一カテゴリ内の発行順（例：同一Entityへの更新→削除、Clear→一括登録）を保持する。
+
+## `RenderWorld`（レンダースレッド専有・Hot / Cold分離）
+
+### Hot / Cold分離とDX12解決済みポインタ保持
+
+カリングで毎フレーム全件走査するAABBと、カリング通過後にのみ参照する描画データを分離する。
+
+- **Hot（SoA）**：`BoundsSoA`は16バイトアライン`float`配列6本（`m_centerX`・`m_centerY`・`m_centerZ`・`m_extentX`・`m_extentY`・`m_extentZ`）を持ち、確保長を4の倍数に切り上げてSSE4.2の4体同時判定を行う。末尾ブロックの端数1〜3体はビットマスク`mask &= (1u << remain) - 1u`で除外し、誤通過を防ぐ。
+- **Cold（AoS＋DX12解決済みポインタ）**：`DXMesh*`は[GPUResourceStorage](../../../Engine/Include/Graphics/GPUResourceStorage.h)、`DXMaterial*`は[DX12Resources](../../../Engine/Include/Graphics/DX12Resources.h)内の`std::unique_ptr`管理により`Finalize()`までアドレスが不変である。Static列は登録・更新時（`UpsertStatic`）に1回だけ、Dynamic列はフレーム開始時の展開時に1回だけ`DXMesh*`・`DXMaterial*`へ解決して保持し、ビュー・カスケードごとの`std::unordered_map`検索をゼロにする。
+- **Pass振り分けの非キャッシュ**：`DXMaterial::m_shader`はEditor操作で差し替わり得るため、Pass振り分け結果までは永続キャッシュせず、`CollectVisible`時に解決済み`DXMaterial::m_shader`から振り分ける。
+- **GPUなしテスト容易性**：`RenderWorld`が保持するのは前方宣言可能な`const DXMesh*`・`const DXMaterial*`のみとし、D3D12 APIを一切呼ばない。`BoundsSoA`・`FrustumPlanes`・`RenderWorld`はGPUデバイスなしで単体テストできる構造を保つ。
+
+### Static列（SparseSet・`With<StaticTag>`）
+
+`EntityHandle::m_index`（下位30ビット）を索引とするSparseSetでStaticオブジェクトを永続管理する。
+
+- `m_staticSparse`（`[entity.m_index] -> denseIndex`、未登録は`UINT32_MAX`）と`m_staticEntities`（世代照合およびswap-and-pop時の逆引き用）により、検索・更新・削除をすべて$O(1)$配列アクセスで行う。
+- 同じ`denseIndex`で`m_staticBounds`（`BoundsSoA`）・`m_staticMeshes`（`const DXMesh*`）・`m_staticMaterials`（`std::vector<std::vector<const DXMaterial*>>`、SubMesh順に解決済み）・`m_staticTransforms`（`InstanceConstants` 80バイト）を並列保持し、削除時はswap-and-popで密配列を維持する。
+
+### Dynamic列（毎フレーム全入替・フラット提出）
+
+- `MeshRendererProcess`に`using Components = ComponentList<MeshRenderer>;`と`Without<StaticTag>`を適用し、DynamicのChunkのみを走査する。
+- メイン側は1オブジェクトごとの`std::vector<const Material*>`確保を廃止し、`RenderFramePacket::m_dynamicSubmissions`（`DynamicRenderSubmission`）と共有フラット配列`RenderFramePacket::m_dynamicMaterials`（`m_materialOffset`・`m_materialCount`）へ予約容量を再利用して書き込む。
+- レンダースレッド側はフレーム開始時に`BeginDynamicFrame`→`PushDynamic`を呼び、`BoundsSoA`・`DynamicEntry`・共有フラット`m_dynamicMaterials`・`m_dynamicTransforms`へ展開する。
+
+### 可視分パック展開（案1・`RenderObjectRef`なし）
+
+- `RenderWorld::CollectVisible(frustum, targetRenderType, outObjects, outItems, outCommands)`はStatic列・Dynamic列をカリングし、可視かつ`targetRenderType`のPassを持つオブジェクトのみを`outObjects`（`InstanceConstants` 80バイト）・`outItems`（`RenderItem`）・`outCommands`（`DrawCommand` 24バイト）へ詰める。
+- Passの`Sort`対象は24バイトの`DrawCommand`のまま維持し、Pass側へ`RenderObjectRef`を持ち込まない。
+
+## Static Dirty集約と依存方向（コールバック配線）
+
+ECSとGraphicsの相互依存を防ぐため、既存の`m_entityActiveChanged`と同じ汎用コールバック機構で通知を一方向に保つ。
+
+```text
+ECSWorld / ECSSystem ──(汎用コールバック通知)──▶ Engineで配線 ──▶ StaticRenderSync
+TransformProcess     ──(m_worldDirty更新時)────┘                        │
+MeshRenderer         ──(Setterから直接)─────────────────────────────────┘
+                                                                        ▼
+                                                          PreRender末尾でECSから読み取り
+                                                          GraphicsSystem::Enqueue*Static()
+```
+
+- **`ECSWorld` / `ECSSystem`**：`MeshRenderer`・`GraphicsSystem`へ依存せず、汎用コールバック`SetStaticEntityChangedCallback(void* context, void (*callback)(void*, EntityHandle))`を持つ。`SetStatic`・`SetActive`・`DestroyEntity`・Component着脱で対象がStatic（またはStatic解除直後）の時に発火する。
+- **`TransformProcess::UpdateWorld`**：実際に`m_worldDirty`を再計算したEntityが`StaticTag`を持つ時のみ同コールバックを発火する（通常フレームは`m_worldDirty == false`で追加コストなし）。
+- **`MeshRenderer`**：`SetMeshReference`・`SetMaterialReferences`・色・Active等の変更入口から`StaticRenderSync::MarkDirty(entity)`を呼ぶ。
+- **`Engine`**：初期化時にECSコールバックを`StaticRenderSync::MarkDirty`へ配線し、Scene切替・クリア時に`StaticRenderSync::MarkWorldReset()`を呼ぶ。
+- **`StaticRenderSync`**：Dirtyな`EntityHandle`を重複除去して保持し、`PreRender`（`TransformProcess`直後・`GraphicsSystem::Render()`前）に`ECSWorld`から最新状態を読み取って`GraphicsSystem::EnqueueUpsertStatic` / `EnqueueRemoveStatic` / `EnqueueClearStatic`を投入する（`GraphicsSystem`もECS非依存）。
+
+## MeshローカルAABBとSSE4.2 6平面フラスタムカリング
+
+- **ローカルAABB**：`Mesh::ComputeBounds()`でロード・登録時に`m_positions`から`m_boundsCenter`・`m_boundsExtents`を1回算出し、`UploadMesh`時に`DXMesh`へコピーする。
+- **ワールドAABB（Arvo法）**：`BoundsSoA::TransformBounds`が`worldMatrix`で中心を変換し、`worldMatrix`上位3×3要素の絶対値で半サイズを変換してワールドAABBを求める（Staticは登録・更新時のみ、Dynamicはフレーム開始時に算出）。
+- **共通6平面抽出とSSE4.2カリング**：`FrustumPlanes::FromViewProjection`が左手系深度`[0, 1]`の任意の`view * projection`行列からGribb-Hartmann法で正規化ワールド空間6平面（Left / Right / Bottom / Top / Near / Far）を抽出し、`BoundsSoA::CullFrustum`で4体同時判定する。
+- **全ビュー・全カスケード共用**：Gameカメラ・Sceneカメラ・ShadowMap各カスケード（`FrameView::m_shadowViewProjections[cascade]`、`ShadowPass::FitViewProjection`が生成する光源側余白込みの行列）のすべてで同じカリング関数を呼び、可視オブジェクトのみを描画する。
+
+## 主要ヘッダ契約
+
+### [AssetData.h](../../../Engine/Include/Asset/AssetData.h)
+
+```cpp
+struct Mesh
+{
+    // 既存メンバに加えてローカルAABBを保持
+    Vector3 m_boundsCenter{};
+    Vector3 m_boundsExtents{};
+    void ComputeBounds();
+};
+```
+
+### [DX12Object.h](../../../Engine/Include/Graphics/DX12Object.h)
+
+```cpp
+struct DXMesh
+{
+    // 既存メンバに加えてローカルAABBを保持
+    Vector3 m_boundsCenter{};
+    Vector3 m_boundsExtents{};
+};
+
+struct DynamicRenderSubmission
+{
+    Matrix4x4_SIMD m_worldMatrix = Matrix4x4_SIMD::Identity();
+    Vector4 m_instanceColor{ 1.0f, 1.0f, 1.0f, 1.0f };
+    AssetHandle<Mesh> m_mesh;
+    uint32_t m_materialOffset = 0;
+    uint32_t m_materialCount = 0;
+};
+
+struct StaticRenderableData
+{
+    EntityHandle m_entity;
+    Matrix4x4_SIMD m_worldMatrix = Matrix4x4_SIMD::Identity();
+    Vector4 m_instanceColor{ 1.0f, 1.0f, 1.0f, 1.0f };
+    AssetHandle<Mesh> m_mesh;
+    std::vector<const Material*> m_materials;
+};
+
+struct UIDrawItem
+{
+    Matrix4x4_SIMD m_worldMatrix = Matrix4x4_SIMD::Identity();
+    Matrix4x4_SIMD m_projection = Matrix4x4_SIMD::Identity();
+    Vector4 m_color{ 1.0f, 1.0f, 1.0f, 1.0f };
+    AssetHandle<Mesh> m_mesh;
+    const Material* m_material = nullptr;
+    AssetHandle<Texture> m_mainImage;
+    std::int32_t m_priority = 0;
+};
+
+struct RenderFramePacket
+{
+    std::uint64_t m_frameNumber = 0;
+    float m_totalTime = 0.0f;
+    std::vector<CameraSubmission> m_cameras;
+    std::optional<DirectionalLightData> m_light;
+    const Material* m_skyMaterial = nullptr;
+    std::vector<DynamicRenderSubmission> m_dynamicSubmissions;
+    std::vector<const Material*> m_dynamicMaterials;
+    std::vector<UIDrawItem> m_uiItems;
+
+    void Clear();
+};
+```
+
+### `RenderWorld.h`（新規）
+
+```cpp
+struct FrustumPlanes
+{
+    std::array<float, 6> m_nx{};
+    std::array<float, 6> m_ny{};
+    std::array<float, 6> m_nz{};
+    std::array<float, 6> m_d{};
+
+    static FrustumPlanes FromViewProjection(const Matrix4x4_SIMD& viewProjection);
+};
+
+class BoundsSoA
+{
+public:
+    void Clear();
+    void Reserve(std::size_t capacity);
+    void PushBack(const Vector3& center, const Vector3& extents);
+    void Set(std::size_t index, const Vector3& center, const Vector3& extents);
+    void SwapAndPop(std::size_t index);
+    std::size_t Size() const { return m_size; }
+
+    void CullFrustum(const FrustumPlanes& frustum, std::vector<uint32_t>& outIndices) const;
+    static void TransformBounds(const Vector3& localCenter, const Vector3& localExtents,
+        const Matrix4x4_SIMD& worldMatrix, Vector3& outWorldCenter, Vector3& outWorldExtents);
+
+private:
+    std::size_t m_size = 0; // 16Bアライン配列6本（確保長は4の倍数）
+};
+
+class RenderWorld
+{
+public:
+    void UpsertStatic(EntityHandle entity, const DXMesh* mesh,
+        std::vector<const DXMaterial*> subMeshMaterials,
+        const Matrix4x4_SIMD& worldMatrix, const Vector4& instanceColor);
+    void RemoveStatic(EntityHandle entity);
+    void ClearStatic();
+
+    void BeginDynamicFrame(std::size_t estimatedCount, std::size_t estimatedMaterialCount);
+    void PushDynamic(const DXMesh* mesh, std::span<const DXMaterial* const> subMeshMaterials,
+        const Matrix4x4_SIMD& worldMatrix, const Vector4& instanceColor);
+    void ClearDynamic();
+
+    void CollectVisible(const FrustumPlanes& frustum, RenderType targetRenderType,
+        std::vector<InstanceConstants>& outObjects,
+        std::vector<RenderItem>& outItems,
+        std::vector<DrawCommand>& outCommands) const;
+
+    std::size_t StaticCount() const { return m_staticBounds.Size(); }
+    std::size_t DynamicCount() const { return m_dynamicBounds.Size(); }
+    void Clear();
+};
+```
+
+### [RenderCommand.h](../../../Engine/Include/Graphics/RenderCommand.h)
+
+```cpp
+enum class RenderCommandOrder : std::uint8_t
+{
+    ResourceUpload = 0,
+    MaterialSync   = 1,
+    WorldMutation  = 2,
+    Presentation   = 3,
+};
+
+class IRenderCommand
+{
+public:
+    virtual ~IRenderCommand() = default;
+    virtual RenderCommandOrder GetOrder() const = 0;
+    virtual void Execute(DX12Backend& backend) = 0;
+};
+// WorldMutationコマンド: UpsertStaticRenderableCommand, RemoveStaticRenderableCommand, ClearStaticRenderablesCommand
+```
+
+### 3パス（`ShadowPass`・`ForwardRenderPass`・`UIRenderPass`）と[GraphicsSystem.h](../../../Engine/Include/Graphics/GraphicsSystem.h)
+
+- `RenderPassRecordContext::m_renderObjects`は`std::span<const InstanceConstants>`へ変更する。
+- `ShadowPass`は`BeginView`・`Sort`・`RecordCascade`・`EndView`、`ForwardRenderPass`は`Build`・`Sort`・`Record`、`UIRenderPass`は`Prepare`・`Record`を具象メソッドとして持つ。
+- `GraphicsSystem`は`Submit(RenderData)`を廃止し、以下を公開する。
+
+```cpp
+static bool SubmitDynamic(const Matrix4x4_SIMD& worldMatrix, const Vector4& instanceColor,
+    AssetHandle<Mesh> mesh, std::span<const Material* const> materials);
+static bool SubmitUI(const UIDrawItem& item);
+
+static void EnqueueUpsertStatic(StaticRenderableData data);
+static void EnqueueRemoveStatic(EntityHandle entity);
+static void EnqueueClearStatic();
+```
+
+## 検証と成立条件
+
+- `BuildSolution.cmd`による全3構成（Editor / Development / Shipping x64）のビルドが通ること。
+- 自動テスト（`ECSTests`・`TransformTests`、`AssetGraphicsTests`、`DX12BackendIntegration`、およびコマンド優先度ソート・UI分離・MeshローカルAABB・Arvo法・6平面抽出・SSE4.2カリング・Static SparseSet差分同期テスト）が全件通過すること。
+- Editor・Game両構成で3D（Static / Dynamic混在・PBR / Unlit / Instancing / Shadow / Sky）・UI・ImGuiマルチビューポートが正常に描画され、視野外オブジェクトが適切にカリングされること、およびD3D12 Debug Layerのエラー・警告が発生しないこと。
+
+## 関連リンク
+
+- [設計方針](../../DesignPrinciples.md)
+- [全体設計](../../Architecture.md)
+- [最低デバイス要件](../SystemRequirements.md)
+- [ECSの設計](../ECS.md)
+- [レンダースレッド分離の設計](RenderThread.md)
+- [Bindless移行の設計](Bindless.md)
+- [自由定義InstancedStructと自動インスタンシングの設計](InstancedStruct.md)
+- [RenderPass](../RenderPass.md)
+- [ShadowMap](../ShadowMap.md)
+- [UIシステム](../UI/README.md)
+- [AssetData](../../../Engine/Include/Asset/AssetData.h)
+- [DX12Object](../../../Engine/Include/Graphics/DX12Object.h)
+- [RenderCommand](../../../Engine/Include/Graphics/RenderCommand.h)
+- [GraphicsSystem](../../../Engine/Include/Graphics/GraphicsSystem.h)
+- [MeshRenderer](../../../Engine/Source/Graphics/MeshRenderer.cpp)
+- [UIProcess](../../../Engine/Source/UI/UIProcess.cpp)
+- [ShadowPass](../../../Engine/Source/Graphics/ShadowPass.cpp)

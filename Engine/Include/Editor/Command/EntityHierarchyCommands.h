@@ -91,6 +91,7 @@ namespace Hestia
         EntityHandle m_entity;
         EntityHandle m_parent;
         std::optional<EntityHandle> m_previousParent;
+        std::vector<EntityHandle> m_clearedStatic;
     };
 
     /// @brief Prefab を配置し、Undo で生成した階層を取り除く

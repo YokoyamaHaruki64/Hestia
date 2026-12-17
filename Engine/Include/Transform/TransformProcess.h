@@ -13,6 +13,7 @@
 #ifndef _TRANSFORM_PROCESS_H_
 #define _TRANSFORM_PROCESS_H_
 
+#include "ECS/ECSProcessExecution.h"
 #include <cstddef>
 #include <span>
 
@@ -36,8 +37,8 @@ namespace Hestia
 
     public:
         /// @brief PreRenderでdirtyな行を更新する。inactiveも対象
-        static void Run(size_t count, const Entity* entities, Transform* transforms,
-            TransformCache* caches, const TransformHierarchy* hierarchies);
+        static void Run(size_t count, const Entity* entities, Write<Transform> transforms,
+            Write<TransformCache> caches, Read<TransformHierarchy> hierarchies);
 
 #if HESTIA_EDITOR
         /// @brief 親基準の Local TRS を編集する Inspector を定義する
@@ -74,7 +75,7 @@ namespace Hestia
         static ECSWorld* Resolve(EntityHandle handle) noexcept;
         static void MarkWorldDirty(ECSWorld& world, Transform& transform,
             const TransformHierarchy& hierarchy);
-        static void UpdateWorld(ECSWorld& world, Transform& transform,
+        static void UpdateWorld(ECSWorld& world, EntityHandle handle, Transform& transform,
             TransformCache& cache, const TransformHierarchy& hierarchy);
         static const Matrix4x4_SIMD& EnsureWorld(ECSWorld& world, EntityHandle handle);
         static Quaternion WorldRotation(ECSWorld& world, EntityHandle handle);
@@ -94,7 +95,7 @@ namespace Hestia
     };
 
     // Test用のProcess。Transformを回転させるだけで、子孫への伝播は行わない
-    void MoveTransform(size_t count, const Entity* entities, Transform* transforms);
+    void MoveTransform(size_t count, const Entity* entities, Write<Transform> transforms);
 
 }
 

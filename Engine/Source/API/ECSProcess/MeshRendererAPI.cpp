@@ -1,4 +1,4 @@
-/*=============================================================================
+﻿/*=============================================================================
 
  File   : MeshRendererAPI.cpp
  Desc   : EntityHandle から MeshRenderer を解決し、描画設定を読み書きする。
@@ -16,6 +16,7 @@
 #include "Asset/AssetSystem.h"
 #include "ECS/ECSSystem.h"
 #include "Graphics/MeshRenderer.h"
+#include "Graphics/StaticRenderSync.h"
 #include "Log/Logger.h"
 
 #include <format>
@@ -53,6 +54,8 @@ namespace Hestia
         if (ref && !mesh)
             Logger::Error(std::format("Missing Mesh '{}' on Entity {}", AssetMetadata::FormatGuid(ref), entity.m_index));
         renderer->m_mesh = mesh;
+        if (ECSSystem::IsStatic(entity))
+            StaticRenderSync::MarkDirty(entity);
         return true;
     }
 
@@ -88,6 +91,8 @@ namespace Hestia
             materials.push_back(material);
         }
         renderer->m_materials = std::move(materials);
+        if (ECSSystem::IsStatic(entity))
+            StaticRenderSync::MarkDirty(entity);
         return true;
     }
 
@@ -107,6 +112,8 @@ namespace Hestia
                     return false;
 
                 renderer->m_active = active;
+                if (ECSSystem::IsStatic(entity))
+                    StaticRenderSync::MarkDirty(entity);
                 return true;
             },
             .GetMesh = [](EntityHandle entity) noexcept
@@ -129,6 +136,8 @@ namespace Hestia
                     return false;
 
                 renderer->m_mesh = asset;
+                if (ECSSystem::IsStatic(entity))
+                    StaticRenderSync::MarkDirty(entity);
                 return true;
             },
             .GetMaterialCount = [](EntityHandle entity) noexcept -> std::size_t
@@ -167,22 +176,13 @@ namespace Hestia
                 }
 
                 materials[index] = asset;
+                if (ECSSystem::IsStatic(entity))
+                    StaticRenderSync::MarkDirty(entity);
                 return true;
             },
-            .GetInstanceColor = [](EntityHandle entity) noexcept
-            {
-                const auto* renderer = ResolveMeshRenderer(entity);
-                return renderer != nullptr ? renderer->m_instanceColor : Vector4{ 1.0f, 1.0f, 1.0f, 1.0f };
-            },
-            .SetInstanceColor = [](EntityHandle entity, const Vector4& color) noexcept
-            {
-                auto* renderer = ResolveMeshRenderer(entity);
-                if (renderer == nullptr)
-                    return false;
-
-                renderer->m_instanceColor = color;
-                return true;
-            },
+            .SetInstanceProperty = &MeshRenderer::SetInstanceProperty,
+            .RemoveInstanceProperty = &MeshRenderer::RemoveInstanceProperty,
+            .ClearInstanceProperties = &MeshRenderer::ClearInstanceProperties,
         };
     }
 }

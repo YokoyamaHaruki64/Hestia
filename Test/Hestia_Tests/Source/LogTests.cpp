@@ -372,7 +372,7 @@ namespace
         m_api.Log("日本語\n次の行", source);
         m_api.Warning("literal\\ntext", source);
         m_api.Error("error", source);
-        m_api.Fatal("fatal", source);
+        Hestia::Logger::Fatal("fatal", source);
         for (int index = 0; index < 100; ++index)
         {
             Hestia::Logger::Log("record-" + std::to_string(index) + "-end", source);

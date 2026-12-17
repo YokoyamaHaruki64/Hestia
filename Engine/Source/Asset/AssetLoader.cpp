@@ -104,12 +104,16 @@ namespace Hestia
         if (!handle.IsValid())
             return {};
 
-        if (!m_graphics->UploadTexture(
+        auto pixelOwner = std::make_shared<DirectX::ScratchImage>(
+            uploadImage == sourceImage ? std::move(decodedImage) : std::move(convertedImage));
+        const DirectX::Image* ownedImage = pixelOwner->GetImage(0, 0, 0);
+        if (ownedImage == nullptr || !m_graphics->UploadTexture(
             handle,
             textureDesc,
-            uploadImage->pixels,
-            uploadImage->rowPitch,
-            uploadImage->slicePitch))
+            ownedImage->pixels,
+            ownedImage->rowPitch,
+            ownedImage->slicePitch,
+            std::move(pixelOwner)))
             Logger::Error("Texture was cached on CPU but GPU upload failed");
 
         return handle;

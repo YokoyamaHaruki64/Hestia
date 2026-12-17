@@ -79,7 +79,7 @@ namespace Hestia
             return;
         }
 
-        // Signatureを正規化し、検索とLayout列の順序を統一する
+        // Signatureを正規化し、型の検索順序を統一する
         std::sort(m_signature.m_types.begin(), m_signature.m_types.end());
         if (std::adjacent_find(m_signature.m_types.begin(),
             m_signature.m_types.end()) != m_signature.m_types.end())
@@ -96,11 +96,15 @@ namespace Hestia
         for (ComponentTypeId type : m_signature.m_types)
         {
             const ComponentInfo* info = registry.GetInfo(type);
-            if (info == nullptr || info->size == 0 || info->alignment == 0)
+            if (info == nullptr || info->alignment == 0)
             {
                 Logger::Error("Archetype contains an unknown ComponentTypeId");
                 return;
             }
+
+            // Tagは署名だけに残し、Chunkの列を割り当てない
+            if (info->size == 0)
+                continue;
 
             m_layout.m_components.push_back({ type, 0, info });
             m_layout.m_alignment = std::max(m_layout.m_alignment, info->alignment);

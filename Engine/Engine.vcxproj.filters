@@ -203,13 +203,25 @@
     <ClCompile Include="Source\Graphics\GraphicsSystem.cpp">
       <Filter>_Source\Graphics</Filter>
     </ClCompile>
+    <ClCompile Include="Source\Graphics\RenderTarget.cpp">
+      <Filter>_Source\Graphics</Filter>
+    </ClCompile>
     <ClCompile Include="Source\Graphics\MeshRenderer.cpp">
+      <Filter>_Source\Graphics</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Graphics\InstancePropertyBlock.cpp">
       <Filter>_Source\Graphics</Filter>
     </ClCompile>
     <ClCompile Include="Source\Graphics\Camera.cpp">
       <Filter>_Source\Graphics</Filter>
     </ClCompile>
     <ClCompile Include="Source\Graphics\DirectionalLight.cpp">
+      <Filter>_Source\Graphics</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Graphics\RenderWorld.cpp">
+      <Filter>_Source\Graphics</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Graphics\StaticRenderSync.cpp">
       <Filter>_Source\Graphics</Filter>
     </ClCompile>
     <ClCompile Include="Source\Graphics\ShadowPass.cpp">
@@ -415,6 +427,15 @@
     <ClInclude Include="Include\Graphics\DX12Support.h">
       <Filter>_Include\Graphics</Filter>
     </ClInclude>
+    <ClInclude Include="Include\Graphics\RenderTarget.h">
+      <Filter>_Include\Graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\Graphics\OverlayHook.h">
+      <Filter>_Include\Graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\Graphics\RenderCommand.h">
+      <Filter>_Include\Graphics</Filter>
+    </ClInclude>
     <ClInclude Include="Include\Graphics\DX12Device.h">
       <Filter>_Include\Graphics</Filter>
     </ClInclude>
@@ -454,10 +475,19 @@
     <ClInclude Include="Include\Graphics\MeshRenderer.h">
       <Filter>_Include\Graphics</Filter>
     </ClInclude>
+    <ClInclude Include="Include\Graphics\InstancePropertyBlock.h">
+      <Filter>_Include\Graphics</Filter>
+    </ClInclude>
     <ClInclude Include="Include\Graphics\Camera.h">
       <Filter>_Include\Graphics</Filter>
     </ClInclude>
     <ClInclude Include="Include\Graphics\DirectionalLight.h">
+      <Filter>_Include\Graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\Graphics\RenderWorld.h">
+      <Filter>_Include\Graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\Graphics\StaticRenderSync.h">
       <Filter>_Include\Graphics</Filter>
     </ClInclude>
     <ClInclude Include="Include\Graphics\ShadowPass.h">

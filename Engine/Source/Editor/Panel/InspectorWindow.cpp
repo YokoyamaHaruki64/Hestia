@@ -308,9 +308,19 @@ namespace Hestia
         // 選択を変えたフレームに別 Entity の入力欄へ編集状態を持ち越さない
         ImGui::PushID(static_cast<int>(entity.m_index));
         ImGui::PushID(static_cast<int>(entity.m_generation));
+
+        // Checkbox の内部ラベルは共通なので、項目ごとに ID を分ける
+        ImGui::PushID("Active");
         bool active = slot->m_chunk->GetEntity(slot->m_row)->IsActive();
         if (InspectorUI::Checkbox("Active", active, nullptr, InspectorItemFlags::None).m_changed)
             commands.EnqueueSceneEdit(std::make_unique<SetEntityActiveCmd>(entity, active));
+        ImGui::PopID();
+
+        ImGui::PushID("Static");
+        bool isStatic = ECSSystem::IsStatic(entity);
+        if (InspectorUI::Checkbox("Static", isStatic, nullptr, InspectorItemFlags::None).m_changed)
+            commands.EnqueueSceneEdit(std::make_unique<SetEntityStaticCmd>(entity, isStatic));
+        ImGui::PopID();
 
         // Entity の共通設定も型付き Layout で描画する
         m_commonLayout.DrawUI(entity, commands);

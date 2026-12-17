@@ -19,13 +19,12 @@
 namespace Hestia
 {
     /// @brief Forward の描画をソートし、不透明描画、Sky、透明描画の順に記録する
-    class ForwardRenderPass final : public IRenderPass
+    class ForwardRenderPass final
     {
     public:
-        void Build(std::span<DrawCommand> commands, std::span<const RenderItem> items,
-            std::span<const RenderObjectData> objects) override;
-        void Sort(std::span<DrawCommand> commands, std::span<const RenderItem> items) override;
-        void Record(std::span<const DrawCommand> commands, const RenderPassRecordContext& context) override;
+        void Build(std::span<DrawCommand> commands, std::span<const RenderItem> items);
+        void Sort(std::span<DrawCommand> commands, std::span<const RenderItem> items);
+        void Record(std::span<const DrawCommand> commands, const RenderPassRecordContext& context);
 
     private:
         void RecordBatches(std::span<const DrawCommand> commands, std::span<const DrawBatch> batches,
@@ -33,7 +32,6 @@ namespace Hestia
 
         std::vector<DrawBatch> m_batches;
         std::size_t m_firstTransparentBatch = 0;
-        std::vector<InstanceConstants> m_instances; // バッチごとのUpload用作業領域
     };
 }
 

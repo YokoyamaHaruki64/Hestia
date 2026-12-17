@@ -13,6 +13,7 @@
 #ifndef _ECS_PROCESS_EXECUTION_H_
 #define _ECS_PROCESS_EXECUTION_H_
 
+#include <algorithm>
 #include <cassert>
 #include <cstddef>
 #include <optional>
@@ -37,96 +38,178 @@ namespace Hestia
         FixedUpdate,
     };
 
-    // @brief Process関数が要求するComponentの型とアクセス種別
+    /// @brief Chunk内のComponent列を借用する
+    template<class T>
+    class ComponentColumn
+    {
+    public:
+        explicit ComponentColumn(T* data) noexcept : m_data(data) {}
+
+        /// @brief 指定行のComponentを取得する
+        T& operator[](size_t row) const noexcept { return m_data[row]; }
+
+        /// @brief Chunk内で連続する列の先頭を取得する
+        T* Data() const noexcept { return m_data; }
+
+    private:
+        T* m_data;
+    };
+
+    template<class T>
+    using Read = ComponentColumn<const T>;
+
+    template<class T>
+    using Write = ComponentColumn<T>;
+
+    /// @brief 実行に必要なComponent。列の借用は行わない
+    template<class T>
+    struct With {};
+
+    /// @brief 実行対象から除くComponent
+    template<class T>
+    struct Without {};
+
+    /// @brief Processに所属するComponent型の一覧
+    template<class... Ts>
+    struct ComponentList {};
+
     enum class ECSComponentAccess
     {
         Read,
         Write,
+        With,
+        Without,
     };
 
-    // @brief Process関数が要求するComponentの型とアクセス種別
     struct ECSProcessComponent
     {
-        ComponentTypeId m_type = 0;
-        ECSComponentAccess m_access = ECSComponentAccess::Read;
+        ComponentTypeId m_type;
+        ECSComponentAccess m_access;
     };
 
-    /// @brief ProcessをChunkと列番号で呼び出す共通入口
+    /// @brief ProcessをChunkとRun引数順の列番号で呼び出す共通入口
     using ECSProcessInvoke = void (*)(Chunk&, std::span<const size_t>);
 
-    /// @brief void(size_t, const Entity*, Components*...)形式の関数をProcessへ接続するTraits
-    /// @note 関数はfree関数またはstatic関数とし、const Component*をReadとして扱う
+    namespace ECSDetail
+    {
+        template<class Argument>
+        struct QueryArgument;
+
+        template<class T>
+        struct QueryArgument<ComponentColumn<T>>
+        {
+            using Component = std::remove_const_t<T>;
+            static constexpr ECSComponentAccess ACCESS = std::is_const_v<T>
+                ? ECSComponentAccess::Read : ECSComponentAccess::Write;
+            static constexpr bool USES_COLUMN = true;
+
+            static ComponentColumn<T> Resolve(Chunk& chunk, size_t column) noexcept
+            {
+                return ComponentColumn<T>(static_cast<T*>(chunk.GetElement(column, 0)));
+            }
+        };
+
+        template<class T>
+        struct QueryArgument<With<T>>
+        {
+            using Component = T;
+            static constexpr ECSComponentAccess ACCESS = ECSComponentAccess::With;
+            static constexpr bool USES_COLUMN = false;
+
+            static With<T> Resolve(Chunk&, size_t) noexcept { return {}; }
+        };
+
+        template<class T>
+        struct QueryArgument<Without<T>>
+        {
+            using Component = T;
+            static constexpr ECSComponentAccess ACCESS = ECSComponentAccess::Without;
+            static constexpr bool USES_COLUMN = false;
+
+            static Without<T> Resolve(Chunk&, size_t) noexcept { return {}; }
+        };
+
+        template<class T>
+        concept QueryParameter = requires { typename QueryArgument<T>::Component; };
+
+        template<class Process, class = void>
+        struct ProcessComponents
+        {
+            using Type = void;
+        };
+
+        template<class Process>
+        struct ProcessComponents<Process, std::void_t<typename Process::Components>>
+        {
+            using Type = typename Process::Components;
+        };
+    }
+
+    /// @brief RunのRead / Write / With / WithoutをChunk単位の呼び出しに接続する
     template<class FunctionType>
     struct ECSProcessFunctionTraits;
 
-    // 固定形式に対応する特殊化
-    template<class... Components>
-    struct ECSProcessFunctionTraits<void (*)(size_t, const Entity*, Components*...)>
+    template<ECSDetail::QueryParameter... Args>
+    struct ECSProcessFunctionTraits<void (*)(size_t, const Entity*, Args...)>
     {
-        /// @note const Component*はRead、それ以外のComponent*はWriteとして登録する
-        /// Invoke対象にはinactiveや破棄予約中を含む全rowが渡るため、必要に応じてIsActiveで除外する
+        /// @note Inactiveや破棄予約中を含む全行を渡す
         template<auto Function>
         static void Invoke(Chunk& chunk, std::span<const size_t> columnIndices)
         {
-            // make_index_sequenceでComponentsの数だけの整数列を生成し、InvokeImplに渡す
-            InvokeImpl<Function>(chunk, columnIndices,
-                std::make_index_sequence<sizeof...(Components)>{});
+            assert(columnIndices.size() == sizeof...(Args));
+            InvokeImpl<Function>(chunk, columnIndices, std::index_sequence_for<Args...>{});
         }
 
-        /// @brief Process関数が要求するComponent型とアクセス種別を取得する
-        /// @param registry ComponentRegistryの参照
-        /// @return 要求するComponent型とアクセス種別の配列
-        static std::optional<std::vector<ECSProcessComponent>> BuildComponents(
+        /// @brief Runの引数順にComponentの実行条件を取得する
+        /// @return 未登録型、重複、またはTag列の要求があれば空
+        static std::optional<std::vector<ECSProcessComponent>> BuildRequirements(
             const ComponentRegistry& registry)
         {
             std::vector<ECSProcessComponent> result;
-            result.reserve(sizeof...(Components));
-
-            if (!(AppendComponent<Components>(registry, result) && ...))
+            result.reserve(sizeof...(Args));
+            if (!(AppendRequirement<Args>(registry, result) && ...))
                 return std::nullopt;
 
             return result;
         }
 
     private:
-        template<class T>
-        static bool AppendComponent(const ComponentRegistry& registry,
-            std::vector<ECSProcessComponent>& components)
+        template<class Arg>
+        static bool AppendRequirement(const ComponentRegistry& registry,
+            std::vector<ECSProcessComponent>& requirements)
         {
-            using Component = std::remove_const_t<T>;
-            static_assert(!std::is_same_v<Component, Entity>);  // EntityはProcess関数の引数として固定で渡されるため、Componentとして登録しない
-            static_assert(!std::is_pointer_v<Component>);       // Component型を見るためポインタは弾く
-
-            const auto id = registry.GetId<Component>();
-            if (!id)
+            using Argument = ECSDetail::QueryArgument<Arg>;
+            const auto id = registry.GetId<typename Argument::Component>();
+            if (!id || (Argument::USES_COLUMN && registry.GetInfo(*id)->size == 0))
             {
-                Logger::Error("ECS Process requires an unregistered Component");
+                Logger::Error("ECS Process requires an unregistered Component or a Tag column");
                 return false;
             }
 
-            components.push_back({ *id, std::is_const_v<T>
-                ? ECSComponentAccess::Read : ECSComponentAccess::Write });
+            // WithとWithoutの矛盾も、同一型への重複要求として拒否する
+            if (std::ranges::find(requirements, *id, &ECSProcessComponent::m_type) != requirements.end())
+            {
+                Logger::Error("ECS Process has a duplicate Component requirement");
+                return false;
+            }
+
+            requirements.push_back({ *id, Argument::ACCESS });
             return true;
         }
 
         template<auto Function, size_t... Indices>
-        static void InvokeImpl(Chunk& chunk,
-            std::span<const size_t> columnIndices,
+        static void InvokeImpl(Chunk& chunk, std::span<const size_t> columnIndices,
             std::index_sequence<Indices...>)
         {
-            assert(columnIndices.size() == sizeof...(Components));
-
             const std::span<const Entity> entities = chunk.GetEntities();
-            // SoA列はrow 0から連続するため、Entity数を各Component列の要素数として渡す
             Function(entities.size(), entities.data(),
-                static_cast<Components*>(chunk.GetElement(columnIndices[Indices], 0))...);
+                ECSDetail::QueryArgument<Args>::Resolve(chunk, columnIndices[Indices])...);
         }
     };
 
-    // noexcept版の特殊化
-    template<class... Components>
-    struct ECSProcessFunctionTraits<void (*)(size_t, const Entity*, Components*...) noexcept>
-        : ECSProcessFunctionTraits<void (*)(size_t, const Entity*, Components*...)>
+    template<ECSDetail::QueryParameter... Args>
+    struct ECSProcessFunctionTraits<void (*)(size_t, const Entity*, Args...) noexcept>
+        : ECSProcessFunctionTraits<void (*)(size_t, const Entity*, Args...)>
     {
     };
 

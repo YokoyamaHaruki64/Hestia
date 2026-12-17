@@ -47,6 +47,8 @@ namespace Hestia
             AddProcess,
             RemoveProcess,
             CancelCreate,
+            AddTag,
+            RemoveTag,
         };
 
         // 構造変更要求の内容
@@ -56,6 +58,7 @@ namespace Hestia
             ECSProcessInvoke m_process = nullptr;
             ChangeKind m_kind = ChangeKind::Create;
             std::vector<ComponentTypeId> m_componentTypes;
+            ComponentTypeId m_tag = 0;
         };
 
         struct SpatialComponentTypes
@@ -80,7 +83,7 @@ namespace Hestia
 
         /// @brief World初期化後、実行開始前にProcessを登録する。
         /// @note 同じFunctionはphaseに関係なく一度だけ登録でき、同phase内は登録順に実行する
-        template<auto Function>
+        template<auto Function, class Components = void>
         bool RegisterProcess(ECSProcessPhase phase)
         {
             const ECSProcessInvoke key = ProcessKey<Function>;
@@ -89,7 +92,7 @@ namespace Hestia
 
             try
             {
-                auto created = ECSProcess::Create<Function>(*m_registry, phase);
+                auto created = ECSProcess::Create<Function, Components>(*m_registry, phase);
                 if (!created)
                 {
                     Logger::Error("ECS Process registration failed: invalid or duplicate Component requirements");
@@ -133,9 +136,15 @@ namespace Hestia
         /// @return 設定を受理した場合はtrue、生成待ち・破棄予約済み・無効Handleはfalse
         bool SetActive(EntityHandle handle, bool active);
 
+        /// @brief Static の変更を通知する。空の Handle は World 全消去を表す
+        /// @note 構造変更中にも呼ぶため、通知先は Handle の記録のみ行う
+        void SetStaticEntityChangedCallback(void* context, void (*callback)(void*, EntityHandle)) noexcept;
+        /// @brief World 行列の確定時、Static の場合だけ変更を通知する
+        void NotifyStaticEntityChanged(EntityHandle handle) const;
+
         /// @brief Componentへの非所有ポインタを取得する。
         /// @param handle 対象EntityのHandle
-        /// @return Componentへの非所有ポインタ。無効Handle・生成待ち・Component不在・構造変更中はnullptr
+        /// @return Componentへの非所有ポインタ。無効Handle・生成待ち・Component不在・Tag・構造変更中はnullptr
         /// @note 返すポインタは構造変更で無効になるため、長期保持にはHandleを使う
         template<class T>
         T* GetComponent(EntityHandle handle) noexcept
@@ -156,7 +165,37 @@ namespace Hestia
             return static_cast<T*>(slot->m_chunk->GetElement(column, slot->m_row));
         }
 
-        /// @brief Processが要求するComponent構成を追加する。
+        /// @brief 生存中のEntityの署名にTagが含まれていればtrue
+        /// @note Process内で予約した変更は反映後に見える
+        template<class T>
+        bool HasTag(EntityHandle handle) const
+        {
+            static_assert(std::is_empty_v<T>);
+            const auto id = m_registry->GetId<T>();
+            return id && HasTag(handle, *id);
+        }
+
+        /// @brief Entityの署名にTagを追加する。Process内では反映を予約する
+        /// @return 成功または予約済み: true / 無効な対象またはTag: false
+        template<class T>
+        bool AddTag(EntityHandle handle)
+        {
+            static_assert(std::is_empty_v<T>);
+            const auto id = m_registry->GetId<T>();
+            return id && ChangeTag(handle, *id, ChangeKind::AddTag);
+        }
+
+        /// @brief Entityの署名からTagを取り除く。Process内では反映を予約する
+        /// @return 成功または予約済み: true / 無効な対象またはTag: false
+        template<class T>
+        bool RemoveTag(EntityHandle handle)
+        {
+            static_assert(std::is_empty_v<T>);
+            const auto id = m_registry->GetId<T>();
+            return id && ChangeTag(handle, *id, ChangeKind::RemoveTag);
+        }
+
+        /// @brief Processの所属Component構成を追加する。
         /// @param handle 対象EntityのHandle
         /// @param process 登録済みProcessの共通入口
         /// @note 既存値を維持し、Process実行中は現在のProcess完了後に反映する
@@ -219,7 +258,12 @@ namespace Hestia
         bool ConstructEntity(EntityHandle handle, EntitySlot& slot, Archetype& archetype);
 
         // 構造変更要求を反映し、生成時はComponent型ID列の所有権を引き取る
-        void ApplyChange(ChangeRequest request);
+        bool ApplyChange(ChangeRequest request);
+
+        bool HasTag(EntityHandle handle, ComponentTypeId tag) const;
+        bool HasStaticTag(const Archetype& archetype) const;
+        bool ChangeTag(EntityHandle handle, ComponentTypeId tag, ChangeKind kind);
+        bool ApplyTagChange(EntitySlot& slot, ComponentTypeId tag, bool add);
 
         // ApplyChangeのComponent追加・削除処理
         void ApplyComponentChange(
@@ -244,6 +288,7 @@ namespace Hestia
         const ComponentRegistry* m_registry = nullptr;
         size_t m_chunkByteSize = 16 * 1024;
         std::optional<ComponentTypeId> m_nameType;
+        std::optional<ComponentTypeId> m_staticTagType;
 
         std::vector<ComponentTypeId> m_requiredTypes;
         std::optional<SpatialComponentTypes> m_spatialTypes;
@@ -261,6 +306,8 @@ namespace Hestia
         std::vector<EntityHandle> m_pendingDestroy;     // 保留中の破棄予約済みEntity
         std::vector<EntityHandle> m_searchResults;      // Game に一時貸し出しする検索結果
 
+        void* m_staticEntityChangedContext = nullptr;
+        void (*m_staticEntityChanged)(void*, EntityHandle) = nullptr;
         void* m_entityActiveChangedContext = nullptr;
         void (*m_entityActiveChanged)(void*, EntityHandle, bool) = nullptr;
 

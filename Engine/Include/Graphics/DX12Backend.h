@@ -20,9 +20,17 @@
 #include "Graphics/DX12Resources.h"
 #include "Graphics/DX12Pipelines.h"
 #include "Graphics/DX12Frames.h"
-#include "Graphics/IRenderPass.h"
+#include "Graphics/ForwardRenderPass.h"
+#include "Graphics/RenderWorld.h"
+#include "Graphics/ShadowPass.h"
+#include "Graphics/UIRenderPass.h"
 #include "Graphics/Camera.h"
+#include "Graphics/OverlayHook.h"
+#include "Graphics/RenderTarget.h"
+#include <memory>
 #include <optional>
+#include <span>
+#include <vector>
 
 #pragma comment(lib, "d3d12.lib")
 #pragma comment(lib, "dxgi.lib")
@@ -30,47 +38,49 @@
 
 namespace Hestia
 {
-    class Editor;
-
     /// @brief GraphicsSystem からの要求を受け、各機能クラスの初期化順と連携を管理する。
     class DX12Backend
     {
-        enum PassIndex : std::size_t
-        {
-            ShadowCaster,
-            Forward,
-            UI,
-            Count
-        };
-
         struct FrameView
         {
-            DX12View m_view;
+            const RenderTarget* m_target = nullptr;
+            DXRenderTarget* m_colorTarget = nullptr;
+            DXRenderTarget* m_shadowMap = nullptr;
             CameraConstants m_camera;
             CameraClearMode m_clearMode;
+            bool m_renderUI = false;
             D3D12_GPU_VIRTUAL_ADDRESS m_cameraAddress = 0;
             D3D12_GPU_VIRTUAL_ADDRESS m_lightAddress = 0;
             std::array<D3D12_GPU_VIRTUAL_ADDRESS, 4> m_shadowLightAddresses{};
-            const DX12ShadowMap* m_shadowMap = nullptr;
+            std::array<Matrix4x4_SIMD, 4> m_shadowViewProjections{};
         };
 
         bool m_IsInitialized = false;
         HWND m_window = nullptr;
         SIZE m_clientSize{};
         bool m_presentMain = false;
+        RenderTarget m_fallbackTarget{ 1600, 900 };
+        const RenderTarget* m_gameTarget = &m_fallbackTarget;
+        const RenderTarget* m_presentTarget = &m_fallbackTarget;
+        const Material* m_missingMaterial = nullptr;
+        AssetHandle<Texture> m_skyTexture;
+        const DXMaterial* m_skyMaterial = nullptr;
         DX12Device m_device;
         DX12Descriptors m_descriptors;
         DX12Presentation m_presentation;
         DX12Resources m_resources;
         DX12Pipelines m_pipelines;
         DX12Frames m_frames;
-#if HESTIA_EDITOR
-        Editor* m_editor = nullptr; // Engine が所有する Editor を初期化成功から終了まで借用する
-#endif
-        std::vector<std::unique_ptr<IRenderPass>> m_passes;
-        std::vector<std::vector<DrawCommand>> m_passCommands; // m_passes と同じ添字で対応
+        std::vector<std::unique_ptr<IOverlayHook>> m_overlayHooks;
+        std::vector<IOverlayHook*> m_rawOverlayHooks;
+        ShadowPass m_shadowPass;
+        ForwardRenderPass m_forwardPass;
+        UIRenderPass m_uiPass;
+        RenderWorld m_world;
+        std::vector<const DXMaterial*> m_resolvedMaterials;
+        std::vector<DrawCommand> m_commands;
         std::vector<FrameView> m_views;
-        std::vector<RenderObjectData> m_renderObjects;
+        std::vector<Matrix4x4_SIMD> m_worldMatrices;
         std::vector<RenderItem> m_renderItems;
 
     public:
@@ -82,13 +92,36 @@ namespace Hestia
             Finalize();
         };
 
-        bool Initialize(HWND hWnd, int width, int height, Editor* editor = nullptr);
+        void SetGameTarget(const RenderTarget* target)
+        {
+            m_gameTarget = target ? target : &m_fallbackTarget;
+            m_presentTarget = m_gameTarget;
+        }
+        void SetPresentTarget(const RenderTarget* target) { m_presentTarget = target; }
+        void SetMissingMaterial(const Material* material) { m_missingMaterial = material; }
+        void SyncMaterial(const MaterialSyncData& data) { m_resources.SyncMaterial(data); }
+        /// @brief 資源と Material の同期後に永続描画列を更新する
+        void UpsertStatic(const StaticRenderableData& data);
+        void RemoveStatic(EntityHandle entity) { m_world.RemoveStatic(entity); }
+        void ClearStatic() { m_world.ClearStatic(); }
+        void SetSkyTexture(AssetHandle<Texture> handle) { m_skyTexture = handle; }
+        void AddOverlayHook(std::unique_ptr<IOverlayHook> hook);
+        void ClearOverlayHooks();
+
+        bool Initialize(HWND hWnd, int width, int height, Vector2 initialGameSize = {});
         void Finalize();
         void Update();
+        bool ResizeBackBuffer(int width, int height);
         bool ResizeScreen(int width, int height);
+        bool ResizeRenderTarget(const RenderTarget* target, int width, int height);
+        bool WaitForGPU() { return m_device.WaitForGPU(); }
+
+        /// @brief カメラ提出一覧を受け取り、1フレーム分の描画・オーバーレイ・Presentを実行する
+        void RenderFrame(RenderFramePacket& packet, std::size_t slotIndex, RenderTimings* timings);
 
         /// @brief 描画先の表示状態とカメラ定数を確定してフレームの記録を開始する
-        bool BeginDraw(std::vector<RenderData>& renderData, const CameraConstants& gameCamera,
+        /// @pre packet は EndDraw まで変更せず保持する
+        bool BeginDraw(const RenderFramePacket& packet, const CameraConstants& gameCamera,
             CameraClearMode clearMode = CameraClearMode::ClearColor,
             const std::optional<DirectionalLightData>& directionalLight = {});
 
@@ -96,20 +129,9 @@ namespace Hestia
         void EndDraw();
 
         /// @brief CPU Mesh の Stream と Index を Default Heap Buffer へ登録
-        /// @param handle CPU Mesh と共有する Handle
-        /// @param mesh 登録する Mesh の Stream と Index
-        /// @note Handle、Mesh 内容、重複登録を実行時に確認する
-        /// @return 成功: true / 無効または不一致 Handle・不正 Mesh・重複 Handle・GPU 作成失敗: false
         bool UploadMesh(AssetHandle<Mesh> handle, const Mesh& mesh);
 
         /// @brief RGBA8 Texture を作成して画素を同じ Direct Queue へ送信
-        /// @param handle CPU Texture と共有する Handle
-        /// @param desc 画像寸法、Format、Mip 数
-        /// @param pixels 先頭 Mip の画素データ
-        /// @param rowPitch 1 行のバイト数
-        /// @param slicePitch 画素データ全体のバイト数
-        /// @return 成功: true / 無効 Handle・不正 pitch・未初期化・重複 Handle・GPU 作成失敗: false
-        /// @note 復帰前に画素を Upload Resource へコピーし、Fence 完了まで同 Resource を保持
         bool UploadTexture(
             AssetHandle<Texture> handle,
             const TextureDesc& desc,
@@ -127,10 +149,20 @@ namespace Hestia
             return m_device.GetDevice();
         }
 
-    private:
-        void ResolveSubmissions(std::span<const RenderData> submissions);
-        void RecordView(const FrameView& view);
+        ID3D12CommandQueue* GetCommandQueue()
+        {
+            return m_device.GetQueue();
+        }
 
+    private:
+        bool BeginFrameInternal(std::span<const CameraSubmission> cameras, const RenderFramePacket& packet,
+            const std::optional<DirectionalLightData>& directionalLight, float totalTime, RenderTimings* timings);
+        void RecordFrameInternal(RenderTimings* timings);
+        bool EndFrameInternal(std::size_t slotIndex, RenderTimings* timings);
+        void ResolveMaterials(const DXMesh& mesh, std::span<const Material* const> slots,
+            std::vector<const DXMaterial*>& materials) const;
+        void ResolveSubmissions(const RenderFramePacket& packet);
+        void RecordView(const FrameView& view);
     };
 }
 

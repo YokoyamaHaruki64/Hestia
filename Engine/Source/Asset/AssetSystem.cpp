@@ -283,6 +283,10 @@ namespace Hestia
         if (s_instance != this)
             return;
 
+        // レンダースレッドが借用中の CPU Asset を破棄前に消化させる
+        if (m_graphics != nullptr)
+            m_graphics->Flush(false);
+
         // 借用元の Material を先に破棄して Shader の逆索引を解除
         GetStorage<Material>() = {};
 
@@ -649,6 +653,8 @@ namespace Hestia
 
         if constexpr (std::is_same_v<T, Mesh>)
             OnRegistered(handle, registered);
+        else if constexpr (std::is_same_v<T, Material>)
+            registered.MarkDirty();
         return handle;
     }
 
@@ -662,6 +668,11 @@ namespace Hestia
         {
             if (handle.IsValid())
                 s_instance->OnRegistered(handle, registered);
+        }
+        else if constexpr (std::is_same_v<T, Material>)
+        {
+            if (handle.IsValid())
+                registered.MarkDirty();
         }
         return handle;
     }
@@ -680,6 +691,8 @@ namespace Hestia
 
     void AssetSystem::OnRegistered(AssetHandle<Mesh> handle, Mesh& mesh)
     {
+        // Loader と実行時登録の合流点で、アップロードの予約前に確定する
+        mesh.ComputeBounds();
         if (m_graphics == nullptr || !m_graphics->UploadMesh(handle, mesh))
             Logger::Error("Mesh was cached on CPU but GPU upload failed");
     }

@@ -192,7 +192,7 @@ namespace Hestia
 #endif
 
     void CameraProcess::Run(std::size_t count, const Entity* entities,
-        const TransformCache* transforms, CameraComponent* cameras)
+        Read<TransformCache> transforms, Write<CameraComponent> cameras)
     {
         for (std::size_t index = 0; index < count; ++index)
         {

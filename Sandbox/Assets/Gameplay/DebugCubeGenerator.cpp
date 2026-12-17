@@ -75,7 +75,7 @@ void DebugCubeGenerator::OnStart(EntityHandle)
         auto renderer = World::GetProcess<MeshRenderer>(cube);
         if (!transform.SetLocalPosition(position) || !transform.SetLocalScale({ m_scale, m_scale, m_scale }) ||
             !transform.SetLocalRotation(rotation) || !World::AddProcess<MeshRenderer>(cube) ||
-            !renderer.SetMesh(mesh) || !renderer.SetMaterial(0, material) || !renderer.SetInstanceColor(color))
+            !renderer.SetMesh(mesh) || !renderer.SetMaterial(0, material) || !renderer.SetInstanceProperty("color", color))
         {
             World::DestroyEntity(cube);
             Logger::Error("DebugCubeGenerator: could not configure Cube " + std::to_string(index));

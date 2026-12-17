@@ -34,20 +34,12 @@ MaterialShader "Hestia/DefaultPBR"
 
         VertexOutput VSMain(float3 position : POSITION, float3 normal : NORMAL, float2 uv : TEXCOORD0)
         {
-            const float4 worldPosition = mul(float4(position, 1.0f), world);
-
-            // 非一様スケールでも法線が面に直交するよう、逆転置と同じ方向に変換する
-            const float3 axisX = world[0].xyz;
-            const float3 axisY = world[1].xyz;
-            const float3 axisZ = world[2].xyz;
-            const float3 adjX = cross(axisY, axisZ);
-            const float3x3 cofactors = float3x3(adjX, cross(axisZ, axisX), cross(axisX, axisY));
-            const float orientation = dot(axisX, adjX) < 0.0f ? -1.0f : 1.0f;
+            const float4 worldPosition = TransformLocalToWorld(position);
 
             VertexOutput output;
             output.position = mul(mul(worldPosition, view), proj);
             output.worldPosition = worldPosition.xyz;
-            output.normal = mul(normal, cofactors) * orientation;
+            output.normal = TransformLocalNormalToWorld(normal);
             output.uv = uv;
             return output;
         }
@@ -97,7 +89,7 @@ MaterialShader "Hestia/DefaultPBR"
 
         float4 ShadowVS(float3 position : POSITION) : SV_POSITION
         {
-            return TransformToShadowClip(mul(float4(position, 1.0f), world));
+            return TransformToShadowClip(TransformLocalToWorld(position));
         }
         HLSL_END
     }

@@ -13,6 +13,8 @@
 #include "pch.h"
 #include "Graphics/DX12Resources.h"
 
+#include "Asset/Material.h"
+#include "Asset/MaterialShader.h"
 #include "Graphics/DX12Device.h"
 #include "Graphics/DX12Descriptors.h"
 #include "Graphics/DX12Support.h"
@@ -26,6 +28,63 @@ using namespace Hestia;
 bool DX12Resources::Initialize(ID3D12Device* device)
 {
     return m_UploadContextPool.Initialize(device);
+}
+
+uint32_t DX12Resources::ResolveTextureIndex(AssetHandle<Texture> handle, const DXTexture& fallback) const
+{
+    const auto* texture = GetTexture(handle);
+    return texture ? texture->m_srvIndex : fallback.m_srvIndex;
+}
+
+void DX12Resources::SyncMaterial(const MaterialSyncData& data)
+{
+    if (!data.m_key)
+        return;
+
+    auto& entry = m_gpuMaterials[data.m_key];
+    if (!entry)
+        entry = std::make_unique<DXMaterial>();
+
+    entry->m_shader = data.m_shader;
+    entry->m_sortIndex = data.m_sortIndex;
+    entry->m_constantBuffer = data.m_constantBuffer;
+
+    // MaterialShader が検証済みの配置へ永続 SRV インデックスを書き込む
+    for (const auto& texture : data.m_textures)
+    {
+        const auto srvIndex = ResolveTextureIndex(texture.m_handle, m_whiteTexture);
+        std::memcpy(entry->m_constantBuffer.data() + texture.m_offset, &srvIndex, sizeof(srvIndex));
+    }
+}
+
+const DXMaterial* DX12Resources::GetMaterial(const Material* key) const
+{
+    if (!key)
+        return nullptr;
+
+    const auto found = m_gpuMaterials.find(key);
+    return found != m_gpuMaterials.end() ? found->second.get() : nullptr;
+}
+
+MaterialSyncData DX12Resources::BuildMaterialSyncData(const Material& material)
+{
+    MaterialSyncData data{};
+    data.m_key = &material;
+    data.m_shader = material.GetShader();
+    data.m_sortIndex = material.GetHandle().m_index;
+    // 数値のパック済みデータと、Shader が実際に参照する Texture の Handle を転送する
+    const auto bytes = material.GetConstantBuffer();
+    data.m_constantBuffer.assign(bytes.begin(), bytes.end());
+    if (data.m_shader)
+    {
+        for (const auto& property : data.m_shader->GetProperties())
+        {
+            if (property.m_offset != UINT32_MAX &&
+                std::holds_alternative<AssetHandle<Texture>>(property.m_defaultValue))
+                data.m_textures.push_back({ property.m_offset, material.GetTexture(property.m_name) });
+        }
+    }
+    return data;
 }
 
 void DX12Resources::Update(const DX12Device& device)
@@ -47,6 +106,7 @@ void DX12Resources::Finalize()
     // GPU の完了後に登録済み Asset と代替資源をまとめて解放する。
     m_gpuMeshes.Clear();
     m_gpuTextures.Clear();
+    m_gpuMaterials.clear();
     m_defaultStreamBuffers = {};
     m_defaultStreamCapacities.fill(0);
     m_whiteTexture = {};
@@ -115,7 +175,7 @@ bool DX12Resources::UploadBufferToDefault(
     uploadResource->Unmap(0, nullptr);
 
     // 同じ Queue へ転送を記録する。Allocator の使用期間をフェンス番号に対応付ける。
-    int contextIndex = -1;
+    std::size_t contextIndex = 0;
     if (!m_UploadContextPool.GetFreeIndex(contextIndex))
         return false;
 
@@ -364,7 +424,7 @@ bool DX12Resources::UploadTextureResource(
     if (!CheckDX12Result(hr, L"Failed to create texture upload resource."))
         return false;
 
-    int contextIndex = -1;
+    std::size_t contextIndex = 0;
     if (!m_UploadContextPool.GetFreeIndex(contextIndex))
         return false;
 
@@ -416,7 +476,7 @@ bool DX12Resources::UploadTextureResource(
     srvDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
     srvDesc.Texture2D.MostDetailedMip = 0;
     srvDesc.Texture2D.MipLevels = desc.m_mipLevels;
-    return descriptors.CreateShaderResourceView(device.GetDevice(), texture.m_resource.Get(), texture.m_masterSRVIndex, &srvDesc);
+    return descriptors.CreateShaderResourceView(device.GetDevice(), texture.m_resource.Get(), texture.m_srvIndex, &srvDesc);
 }
 
 bool DX12Resources::CreateWhiteTexture(DX12Device& device, DX12Descriptors& descriptors)
@@ -524,6 +584,9 @@ bool DX12Resources::CreateMesh(DX12Device& device, const Mesh& mesh, DXMesh& res
         return false;
 
     result.m_vertexCount = static_cast<uint32_t>(vertexCount);
+    result.m_boundsCenter = mesh.m_boundsCenter;
+    result.m_boundsExtents = mesh.m_boundsExtents;
+
     // CPU Mesh と同じ描画範囲を GPU Mesh に保持。SubMesh 未指定時は Slot 0 にまとめる
     result.m_subMeshes.resize(mesh.GetSubMeshCount());
     for (std::size_t index = 0; index < result.m_subMeshes.size(); ++index)
@@ -563,9 +626,9 @@ void DX12Resources::UploadContextPool::ReleaseContext(UINT64 completedFenceValue
     }
 }
 
-bool DX12Resources::UploadContextPool::GetFreeIndex(int& outIndex)
+bool DX12Resources::UploadContextPool::GetFreeIndex(std::size_t& outIndex)
 {
-    for (int i = 0; i < contexts.size(); ++i)
+    for (std::size_t i = 0; i < contexts.size(); ++i)
     {
         if (contexts[i].isFree)
         {
@@ -582,9 +645,9 @@ bool DX12Resources::UploadContextPool::GetFreeIndex(int& outIndex)
     return true;
 }
 
-ComPtr<ID3D12GraphicsCommandList> DX12Resources::UploadContextPool::GetResetCommandList(int index, UINT64 fenceValue)
+ComPtr<ID3D12GraphicsCommandList> DX12Resources::UploadContextPool::GetResetCommandList(std::size_t index, UINT64 fenceValue)
 {
-    if (index < 0 || index >= contexts.size())
+    if (index >= contexts.size())
         return nullptr;
 
     if (FAILED(contexts[index].allocator->Reset()) ||

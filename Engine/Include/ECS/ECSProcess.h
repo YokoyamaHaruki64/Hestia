@@ -46,35 +46,33 @@ namespace Hestia
 
         /// @brief 関数型から条件・共通入口を作成する
         /// @return 作成成功時はProcess、要求Componentが未登録または重複する場合は空
-        template<auto Function>
+        template<auto Function, class Components = void>
         static std::optional<ECSProcess> Create(const ComponentRegistry& registry,
             ECSProcessPhase phase)
         {
-            // 要求するComponent型の判定用
             using Traits = ECSProcessFunctionTraits<decltype(Function)>;
+            auto requirements = Traits::BuildRequirements(registry);
+            if (!requirements)
+                return std::nullopt;
 
             ECSProcess process;
             process.m_phase = phase;
-            auto components = Traits::BuildComponents(registry);
-            if (!components)
-                return std::nullopt;
-            process.m_components = std::move(*components);
+            process.m_requirements = std::move(*requirements);
+            process.m_invoke = &Traits::template Invoke<Function>;
 
-            // 引数順を保ったまま、const違いも同じComponent IDとして重複を拒否する
-            for (size_t i = 0; i < process.m_components.size(); ++i)
+            // 所属の指定を省略した場合は列を使うComponentを所属とする
+            if constexpr (std::is_void_v<Components>)
             {
-                for (size_t j = 0; j < i; ++j)
+                for (const auto& requirement : process.m_requirements)
                 {
-                    if (process.m_components[i].m_type == process.m_components[j].m_type)
-                    {
-                        Logger::Error("ECS Process has a duplicate Component requirement");
-                        return std::nullopt;
-                    }
+                    if (requirement.m_access == ECSComponentAccess::Read ||
+                        requirement.m_access == ECSComponentAccess::Write)
+                        process.m_components.push_back(requirement.m_type);
                 }
             }
+            else if (!process.SetComponents(registry, Components{}))
+                return std::nullopt;
 
-            // 共通入口を登録する
-            process.m_invoke = &Traits::template Invoke<Function>;
             return process;
         }
 
@@ -84,15 +82,20 @@ namespace Hestia
         /// @brief World検索に使う共通入口を取得する。
         ECSProcessInvoke GetInvoke() const noexcept { return m_invoke; }
 
-        /// @brief Component要求とアクセス種別を取得する。
-        std::span<const ECSProcessComponent> GetComponents() const noexcept { return m_components; }
+        /// @brief 所属するComponent型を取得する
+        std::span<const ComponentTypeId> GetComponents() const noexcept { return m_components; }
 
-        /// @brief ArchetypeがProcessの要求Componentをすべて含むか確認する
-        /// @return すべて含む: true / 不足がある: false
-        bool MatchesArchetype(const Archetype& archetype) const noexcept;
+        /// @brief Runが要求するComponentとアクセス種別を引数順で取得する
+        std::span<const ECSProcessComponent> GetRequirements() const noexcept { return m_requirements; }
 
-        /// @brief 一致するArchetypeと列対応を登録する
-        /// @pre MatchesArchetypeがtrueを返すArchetypeを渡す
+        /// @brief Runの実行条件をすべて満たすArchetypeならtrue
+        bool CanExecute(const Archetype& archetype) const noexcept;
+
+        /// @brief 所属Componentをすべて含むArchetypeならtrue
+        bool IsIncludedIn(const Archetype& archetype) const noexcept;
+
+        /// @brief 実行対象のArchetypeと列対応を登録する
+        /// @pre CanExecuteがtrueを返すArchetypeを渡す
         void RegisterArchetype(Archetype& archetype);
 
         /// @brief 指定Archetypeへの対応を取り消す。
@@ -102,8 +105,25 @@ namespace Hestia
         void Run();
 
     private:
+        template<class... Ts>
+        bool SetComponents(const ComponentRegistry& registry, ComponentList<Ts...>)
+        {
+            m_components.reserve(sizeof...(Ts));
+            const auto append = [this, &registry](auto type)
+            {
+                const auto id = registry.GetId<typename decltype(type)::type>();
+                if (!id || std::ranges::find(m_components, *id) != m_components.end())
+                    return false;
+
+                m_components.push_back(*id);
+                return true;
+            };
+            return (append(std::type_identity<Ts>{}) && ...);
+        }
+
         ECSProcessPhase m_phase = ECSProcessPhase::Update;  // 実行タイミング
-        std::vector<ECSProcessComponent> m_components;      // Processが要求するComponentとアクセス種別
+        std::vector<ECSProcessComponent> m_requirements;
+        std::vector<ComponentTypeId> m_components;
         std::vector<ECSProcessArchetype> m_archetypes;      // Processが実行対象とするArchetypeと列対応のキャッシュ
         ECSProcessInvoke m_invoke = nullptr;                // 実行関数の共通入口
     };

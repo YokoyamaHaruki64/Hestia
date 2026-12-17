@@ -100,9 +100,13 @@
     <ClCompile Include="Source\Graphics\DX12MaterialPipeline.cpp" />
     <ClCompile Include="Source\Graphics\DXMaterialShaderCompiler.cpp" />
     <ClCompile Include="Source\Graphics\GraphicsSystem.cpp" />
+    <ClCompile Include="Source\Graphics\RenderTarget.cpp" />
     <ClCompile Include="Source\Graphics\MeshRenderer.cpp" />
+    <ClCompile Include="Source\Graphics\InstancePropertyBlock.cpp" />
     <ClCompile Include="Source\Graphics\Camera.cpp" />
     <ClCompile Include="Source\Graphics\DirectionalLight.cpp" />
+    <ClCompile Include="Source\Graphics\RenderWorld.cpp" />
+    <ClCompile Include="Source\Graphics\StaticRenderSync.cpp" />
     <ClCompile Include="Source\Graphics\ShadowPass.cpp" />
     <ClCompile Include="Source\Time\TimeSystem.cpp" />
     <ClCompile Include="Source\API\TimeAPI.cpp" />
@@ -175,6 +179,8 @@
     <ClInclude Include="Include\Graphics\DX12Resources.h" />
     <ClInclude Include="Include\Graphics\DX12Frames.h" />
     <ClInclude Include="Include\Graphics\IRenderPass.h" />
+    <ClInclude Include="Include\Graphics\OverlayHook.h" />
+    <ClInclude Include="Include\Graphics\RenderCommand.h" />
     <ClInclude Include="Include\Graphics\ForwardRenderPass.h" />
     <ClInclude Include="Include\Graphics\UIRenderPass.h" />
     <ClInclude Include="Include\Graphics\SkyRenderPass.h" />
@@ -182,9 +188,13 @@
     <ClInclude Include="Include\Graphics\DX12Object.h" />
     <ClInclude Include="Include\Graphics\DXMaterialShaderCompiler.h" />
     <ClInclude Include="Include\Graphics\GraphicsSystem.h" />
+    <ClInclude Include="Include\Graphics\RenderTarget.h" />
     <ClInclude Include="Include\Graphics\MeshRenderer.h" />
+    <ClInclude Include="Include\Graphics\InstancePropertyBlock.h" />
     <ClInclude Include="Include\Graphics\Camera.h" />
     <ClInclude Include="Include\Graphics\DirectionalLight.h" />
+    <ClInclude Include="Include\Graphics\RenderWorld.h" />
+    <ClInclude Include="Include\Graphics\StaticRenderSync.h" />
     <ClInclude Include="Include\Graphics\ShadowPass.h" />
     <ClInclude Include="Include\Graphics\GPUResourceStorage.h" />
     <ClInclude Include="Include\Time\TimeData.h" />

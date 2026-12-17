@@ -44,6 +44,7 @@
     <ClCompile Include="Source\EngineTests.cpp" />
     <ClCompile Include="Source\AssetTests.cpp" />
     <ClCompile Include="Source\AssetGraphicsTests.cpp" />
+    <ClCompile Include="Source\RenderWorldTests.cpp" />
     <ClCompile Include="Source\TimeTests.cpp" />
     <ClCompile Include="Source\LogTests.cpp" />
     <ClCompile Include="Source\ECSTests.cpp" />

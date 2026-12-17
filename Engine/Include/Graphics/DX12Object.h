@@ -23,8 +23,13 @@
 #include <array>
 #include <cstdint>
 #include <cstddef>
+#include <optional>
+#include <span>
 
+#include "API/EntityHandle.h"
 #include "Asset/AssetData.h"
+#include "Graphics/Camera.h"
+#include "Graphics/InstancePropertyBlock.h"
 #include "Utility/Include/Math/Matrix4x4_SIMD.h"
 #include "Utility/Include/Math/Vector3.h"
 #include "Utility/Include/Math/Vector4.h"
@@ -35,28 +40,57 @@ namespace Hestia
 {
     class Material;
     class MaterialShader;
+    class RenderTarget;
 
-    static constexpr uint32_t MATERIAL_CONSTANT_BUFFER_REGISTER = 2;
-    static constexpr uint32_t MATERIAL_TEXTURE_REGISTER_SPACE = 1;
-    static constexpr uint32_t INSTANCE_BUFFER_REGISTER_SPACE = 2;
-    static constexpr int MAX_MATERIAL_TEXTURE = 16;
+    inline constexpr uint32_t MATERIAL_CONSTANT_BUFFER_REGISTER = 3;
 
     struct DXTexture
     {
         ComPtr<ID3D12Resource> m_resource;
-        uint32_t m_masterSRVIndex = UINT32_MAX;
+        uint32_t m_srvIndex = UINT32_MAX;
+    };
+
+    /// @brief レンダースレッド専有の同期済み Material 表現
+    struct DXMaterial
+    {
+        const MaterialShader* m_shader = nullptr;
+        uint32_t m_sortIndex = 0;
+        std::vector<std::byte> m_constantBuffer;
+    };
+
+    struct MaterialTextureSync
+    {
+        uint32_t m_offset;
+        AssetHandle<Texture> m_handle;
+    };
+
+    /// @brief メインスレッドからレンダースレッドへ送る Material 同期データ
+    struct MaterialSyncData
+    {
+        const Material* m_key = nullptr;
+        const MaterialShader* m_shader = nullptr;
+        uint32_t m_sortIndex = 0;
+        std::vector<std::byte> m_constantBuffer;
+        std::vector<MaterialTextureSync> m_textures;
     };
 
     struct PerFrameConstants
     {
         float m_time;
+        uint32_t m_skyTextureIndex;
+    };
+    static_assert(sizeof(PerFrameConstants) == 8 && offsetof(PerFrameConstants, m_skyTextureIndex) == 4);
+
+    /// @brief カメラの描画先と設定をフレームへ提出するデータ
+    struct CameraSubmission
+    {
+        const RenderTarget* m_target = nullptr;
+        CameraConstants m_camera;
+        CameraClearMode m_clearMode = CameraClearMode::ClearColor;
+        bool m_renderUI = false;
     };
 
-    enum class DX12View { Game, Scene, Count };
-
-    using DX12ViewTextures = std::array<D3D12_GPU_DESCRIPTOR_HANDLE, static_cast<std::size_t>(DX12View::Count)>;
-
-    /// @brief b3 で GPU に渡す行列とワールド位置
+    /// @brief b1 で GPU に渡す行列とワールド位置
     struct CameraShaderConstants
     {
         Matrix4x4_SIMD m_view = Matrix4x4_SIMD::Identity();
@@ -88,25 +122,17 @@ namespace Hestia
         std::array<float, 4> m_cascadeWorldTexelSizes{};
         std::uint32_t m_cascadeCount = 0;
         std::uint32_t m_cascadeIndex = 0;
+        std::uint32_t m_shadowMapIndex = UINT32_MAX;
     };
     static_assert(sizeof(LightConstants) == 352 && offsetof(LightConstants, m_direction) == 256 &&
         offsetof(LightConstants, m_color) == 272 && offsetof(LightConstants, m_lightPadding) == 284 &&
         offsetof(LightConstants, m_cascadeFarDistances) == 288 &&
         offsetof(LightConstants, m_cascadeBlendStarts) == 304 &&
         offsetof(LightConstants, m_cascadeWorldTexelSizes) == 320 &&
-        offsetof(LightConstants, m_cascadeCount) == 336 && offsetof(LightConstants, m_cascadeIndex) == 340);
+        offsetof(LightConstants, m_cascadeCount) == 336 && offsetof(LightConstants, m_cascadeIndex) == 340 &&
+        offsetof(LightConstants, m_shadowMapIndex) == 344);
 
-    struct PerObjectConstants
-    {
-        Matrix4x4_SIMD worldMatrix;
-    };
-
-    struct InstanceConstants
-    {
-        Matrix4x4_SIMD m_worldMatrix;
-        Vector4 m_color;
-    };
-    static_assert(sizeof(InstanceConstants) == 80 && offsetof(InstanceConstants, m_color) == 64);
+    static_assert(sizeof(Matrix4x4_SIMD) == 64);
 
     struct DXVertexBuffer
     {
@@ -121,45 +147,41 @@ namespace Hestia
         D3D12_INDEX_BUFFER_VIEW m_indexView{};
         uint32_t m_vertexCount = 0;
         std::vector<SubMesh> m_subMeshes;
+        Vector3 m_boundsCenter{};
+        Vector3 m_boundsExtents{};
     };
 
-    enum class RendererKind : std::uint8_t
+    /// @brief Material Slot はフレーム共有配列の範囲で表す
+    struct DynamicRenderSubmission
     {
-        None,
-        Mesh,
-        UI
+        Matrix4x4_SIMD m_worldMatrix = Matrix4x4_SIMD::Identity();
+        AssetHandle<Mesh> m_mesh;
+        uint32_t m_materialOffset = 0;
+        uint32_t m_materialCount = 0;
+        uint32_t m_overrideOffset = 0;
+        uint32_t m_overrideCount = 0;
     };
 
-    /// @brief 1オブジェクト分の描画提出
-    /// @note Mesh と Material は非所有参照。提出の消費まで参照先を維持する
-    struct RenderData
+    /// @brief ECS の構造変更に依存しない Static の更新値。Material は AssetSystem から借用
+    struct StaticRenderableData
     {
-        Matrix4x4_SIMD worldMatrix = Matrix4x4_SIMD::Identity();
-        const Mesh* mesh = nullptr;
-
-        /// @brief SubMesh の MaterialSlot に対応する Material の配列
-        /// @note 範囲外または空の Slot は描画前に代替 Material へ解決する
-        std::vector<const Material*> materials;
-        Vector4 instanceColor{ 1.0f, 1.0f, 1.0f, 1.0f };
-        RendererKind rendererKind = RendererKind::None;
-        /// @brief Renderer 固有データ。UI の場合は UIRenderContext を指す
-        void* context = nullptr;
+        EntityHandle m_entity;
+        Matrix4x4_SIMD m_worldMatrix = Matrix4x4_SIMD::Identity();
+        AssetHandle<Mesh> m_mesh;
+        std::vector<const Material*> m_materials;
+        std::vector<InstancePropertyOverride> m_overrides;
     };
 
-    struct UIRenderContext
+    /// @brief Canvas の投影と画像を含む矩形 UI の提出値
+    struct UIDrawItem
     {
-        Matrix4x4_SIMD projection = Matrix4x4_SIMD::Identity();
-        AssetHandle<Texture> mainImage;
-        std::int32_t priority = 0;
-    };
-
-    /// @brief 描画対象の Renderer ごとにフレーム内で共有する値
-    struct RenderObjectData
-    {
-        Matrix4x4_SIMD m_worldMatrix;
-        Vector4 m_instanceColor;
-        RendererKind m_rendererKind;
-        void* m_context;
+        Matrix4x4_SIMD m_worldMatrix = Matrix4x4_SIMD::Identity();
+        Matrix4x4_SIMD m_projection = Matrix4x4_SIMD::Identity();
+        Vector4 m_color{ 1.0f, 1.0f, 1.0f, 1.0f };
+        AssetHandle<Mesh> m_mesh;
+        const Material* m_material = nullptr;
+        AssetHandle<Texture> m_mainImage;
+        std::int32_t m_priority = 0;
     };
 
     /// @brief 各 Pass が共有する解決済みの SubMesh
@@ -167,10 +189,39 @@ namespace Hestia
     struct RenderItem
     {
         const DXMesh* m_mesh;
-        const Material* m_material;
+        const DXMaterial* m_material;
         const MaterialShader* m_shader;
         std::size_t m_subMeshIndex;
         std::size_t m_objectIndex;
+        const std::byte* m_packedInstance = nullptr;
+        std::span<const InstancePropertyOverride> m_overrides{};
+    };
+
+    /// @brief メインスレッドからレンダースレッドへ受け渡す 1 フレーム分の値データ
+    struct RenderFramePacket
+    {
+        std::uint64_t m_frameNumber = 0;
+        float m_totalTime = 0.0f;
+        std::vector<CameraSubmission> m_cameras;
+        std::optional<DirectionalLightData> m_light;
+        const Material* m_skyMaterial = nullptr;
+        std::vector<DynamicRenderSubmission> m_dynamicSubmissions;
+        std::vector<const Material*> m_dynamicMaterials;
+        std::vector<InstancePropertyOverride> m_dynamicOverrides;
+        std::vector<UIDrawItem> m_uiItems;
+
+        void Clear()
+        {
+            m_frameNumber = 0;
+            m_totalTime = 0.0f;
+            m_cameras.clear();
+            m_light.reset();
+            m_skyMaterial = nullptr;
+            m_dynamicSubmissions.clear();
+            m_dynamicMaterials.clear();
+            m_dynamicOverrides.clear();
+            m_uiItems.clear();
+        }
     };
 
 }

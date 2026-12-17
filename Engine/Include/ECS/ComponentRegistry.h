@@ -102,51 +102,60 @@ namespace Hestia
                 info.name.assign(name);
 
                 info.id = HashName(name);
-                info.size = sizeof(Component);
-                info.alignment = alignof(Component);
+                // 空のComponentは署名にだけ保持するため、列と値の操作を登録しない
+                if constexpr (std::is_empty_v<Component>)
+                {
+                    info.size = 0;
+                    info.alignment = 1;
+                }
+                else
+                {
+                    info.size = sizeof(Component);
+                    info.alignment = alignof(Component);
 
-                // デフォルトコンストラクタ、デストラクタ、ムーブコンストラクタを登録する
-                info.construct = [](void* destination)
-                {
-                    ::new (destination) Component();
-                };
-                info.destroy = [](void* object) noexcept
-                {
-                    static_cast<Component*>(object)->~Component();
-                };
-                info.moveConstruct = [](void* destination, void* source) noexcept
-                {
-                    ::new (destination) Component(std::move(*static_cast<Component*>(source)));
-                };
+                    // デフォルトコンストラクタ、デストラクタ、ムーブコンストラクタを登録する
+                    info.construct = [](void* destination)
+                    {
+                        ::new (destination) Component();
+                    };
+                    info.destroy = [](void* object) noexcept
+                    {
+                        static_cast<Component*>(object)->~Component();
+                    };
+                    info.moveConstruct = [](void* destination, void* source) noexcept
+                    {
+                        ::new (destination) Component(std::move(*static_cast<Component*>(source)));
+                    };
 
 #if HESTIA_EDITOR || HESTIA_TEST
-                // Inspector 専用の値も含め、コピー可能な型を削除履歴に保持する
-                if constexpr (std::is_copy_constructible_v<Component>)
-                {
-                    info.capture = [](const void* source) -> std::shared_ptr<const void>
+                    // Inspector 専用の値も含め、コピー可能な型を削除履歴に保持する
+                    if constexpr (std::is_copy_constructible_v<Component>)
                     {
-                        return std::make_shared<Component>(*static_cast<const Component*>(source));
-                    };
-                    info.copyConstruct = [](void* destination, const void* source)
-                    {
-                        ::new (destination) Component(*static_cast<const Component*>(source));
-                    };
-                }
+                        info.capture = [](const void* source) -> std::shared_ptr<const void>
+                        {
+                            return std::make_shared<Component>(*static_cast<const Component*>(source));
+                        };
+                        info.copyConstruct = [](void* destination, const void* source)
+                        {
+                            ::new (destination) Component(*static_cast<const Component*>(source));
+                        };
+                    }
 #endif
 
-                // コンパイル時に組み立てた最終リストから、登録時に各フィールドの記述子を構築する
-                if constexpr (requires { Component::SerializeFields(); })
-                {
-                    constexpr auto fields = Component::SerializeFields();
-                    // std::applyはtuple内の構築ラムダをmakeField...に展開し、この処理を1回呼ぶ
-                    std::apply([&info](const auto&... makeField)
+                    // コンパイル時に組み立てた最終リストから、登録時に各フィールドの記述子を構築する
+                    if constexpr (requires { Component::SerializeFields(); })
                     {
-                        // sizeof...は構築ラムダの個数。先にvectorの容量を確保する
-                        info.serializeFields.reserve(sizeof...(makeField));
+                        constexpr auto fields = Component::SerializeFields();
+                        // std::applyはtuple内の構築ラムダをmakeField...に展開し、この処理を1回呼ぶ
+                        std::apply([&info](const auto&... makeField)
+                        {
+                            // sizeof...は構築ラムダの個数。先にvectorの容量を確保する
+                            info.serializeFields.reserve(sizeof...(makeField));
 
-                        // カンマの畳み込みで、各makeField()の結果を宣言順に追加する
-                        (info.serializeFields.push_back(makeField()), ...);
-                    }, fields.fields);
+                            // カンマの畳み込みで、各makeField()の結果を宣言順に追加する
+                            (info.serializeFields.push_back(makeField()), ...);
+                        }, fields.fields);
+                    }
                 }
 
                 return Store<Component>(std::move(info));

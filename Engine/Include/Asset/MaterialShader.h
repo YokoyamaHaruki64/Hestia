@@ -122,6 +122,28 @@ namespace Hestia
         ShaderPassInfo m_info;
     };
 
+    /// @brief StructuredBuffer のカスタムフィールドの型・既定値・配置
+    struct InstanceFieldDesc
+    {
+        MaterialPropertyID m_id = 0;
+        std::string m_name;
+        MaterialPropertyValue m_defaultValue;
+        uint32_t m_offset = 0;
+        uint32_t m_size = 0;
+    };
+
+    /// @brief 先頭64バイトの World 行列と、密に配置されたカスタムフィールド
+    struct InstanceLayout
+    {
+        uint32_t m_stride = 64;
+        std::vector<InstanceFieldDesc> m_fields;
+        std::vector<std::byte> m_defaultTemplate;
+    };
+
+    /// @brief StructuredBuffer 用に数値を密に書き込む。行列は行優先
+    /// @pre Texture を渡さず、out に対応するフィールド全体の領域を確保する
+    void WriteInstanceField(std::byte* out, const MaterialPropertyValue& value);
+
     /// @brief Material の共通スキーマと Pass 定義を所有する CPU Asset。
     class MaterialShader
     {
@@ -132,13 +154,14 @@ namespace Hestia
         /// @param properties Property と各 Pass の Reflection を統合済みの配置
         /// @param constantBufferSize 共通 CBuffer のバイト数。CBV 用の余白は含めない
         /// @param passes CPU 上の Pass 定義。スキーマだけを使う場合は空
-        /// @param isInstancing 全Passがインスタンスデータのレイアウトを使うか
+        /// @param layout インスタンスストライドと既定値。省略時は World 行列のみ
+        /// @param usesInstances いずれかの Stage が Instances を参照するか
         /// @return 構築済み Shader。名前、Property ID、配置が不正なら nullptr
         static std::unique_ptr<MaterialShader> Create(
             std::string name,
             std::vector<MaterialPropertyDesc> properties,
             uint32_t constantBufferSize,
-            std::vector<MaterialShaderPass> passes, bool isInstancing = false);
+            std::vector<MaterialShaderPass> passes, InstanceLayout layout = {}, bool usesInstances = false);
 
         /// @brief 参照中の Material を切り離して Shader を破棄する。
         ~MaterialShader();
@@ -158,8 +181,10 @@ namespace Hestia
         /// @brief 宣言順の Pass 定義。Shader の寿命内で有効。
         std::span<const MaterialShaderPass> GetPasses() const { return m_passes; }
 
-        /// @brief Shaderがインスタンス描画用のレイアウトを持つか
-        bool IsInstancing() const noexcept { return m_isInstancing; }
+        /// @brief いずれかの Stage が Instances を実際に参照するか
+        bool UsesInstances() const noexcept { return m_usesInstances; }
+        /// @brief Shader の全 Pass が共有する不変のインスタンスレイアウト
+        const InstanceLayout& GetInstanceLayout() const noexcept { return m_instanceLayout; }
 
         /// @brief 共通 CBuffer のバイト数。
         uint32_t GetConstantBufferSize() const { return m_constantBufferSize; }
@@ -182,7 +207,8 @@ namespace Hestia
         std::unordered_map<MaterialPropertyID, std::size_t> m_propertyIndices;  // PropertyID から m_properties のindexへの逆索引
         uint32_t m_constantBufferSize = 0;              // CBufferのバイト数
         std::vector<MaterialShaderPass> m_passes;       // Pass定義の配列
-        bool m_isInstancing = false;
+        InstanceLayout m_instanceLayout;
+        bool m_usesInstances = false;
         std::vector<Material*> m_materials;             // このShaderを参照するMaterialの逆索引
     };
 }

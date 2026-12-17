@@ -14,10 +14,35 @@
 #include "Graphics/DX12Device.h"
 
 #include "Graphics/DX12Support.h"
+#include "Log/Logger.h"
 
 #include <dxgidebug.h>
 
 using namespace Hestia;
+
+namespace
+{
+    bool TryCreateQualifiedDevice(IDXGIAdapter* adapter, ComPtr<ID3D12Device>& outDevice)
+    {
+        // Feature Level 12_0・Shader Model 6.6・Resource Binding Tier 3 をすべて満たす候補だけ採用する
+        ComPtr<ID3D12Device> candidate;
+        if (FAILED(D3D12CreateDevice(adapter, D3D_FEATURE_LEVEL_12_0, IID_PPV_ARGS(candidate.GetAddressOf()))))
+            return false;
+
+        D3D12_FEATURE_DATA_SHADER_MODEL shaderModel{ D3D_SHADER_MODEL_6_6 };
+        if (FAILED(candidate->CheckFeatureSupport(D3D12_FEATURE_SHADER_MODEL, &shaderModel, sizeof(shaderModel))) ||
+            shaderModel.HighestShaderModel < D3D_SHADER_MODEL_6_6)
+            return false;
+
+        D3D12_FEATURE_DATA_D3D12_OPTIONS options{};
+        if (FAILED(candidate->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS, &options, sizeof(options))) ||
+            options.ResourceBindingTier < D3D12_RESOURCE_BINDING_TIER_3)
+            return false;
+
+        outDevice = std::move(candidate);
+        return true;
+    }
+}
 
 bool DX12Device::CreateDevice(ComPtr<IDXGIFactory7>& dxgiFactory)
 {
@@ -40,49 +65,35 @@ bool DX12Device::CreateDevice(ComPtr<IDXGIFactory7>& dxgiFactory)
     hr = CreateDXGIFactory1(IID_PPV_ARGS(dxgiFactory.GetAddressOf()));
     if (!CheckDX12Result(hr, L"Failed to create DXGI factory.")) return false;
 
-    ComPtr<IDXGIAdapter4> adapter;
-    bool foundSoftwareAdapter = false;
-
-    // 従来どおり高性能順にアダプタを確認し、最初のハードウェア候補を選ぶ。
-    for( UINT i = 0; 
-        dxgiFactory->EnumAdapterByGpuPreference(i, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE, IID_PPV_ARGS(adapter.GetAddressOf())) != DXGI_ERROR_NOT_FOUND; i++)
+    // 高性能順にハードウェアアダプタを検査し、最低要件を満たす最初の候補を選ぶ
+    for (UINT i = 0;; ++i)
     {
+        ComPtr<IDXGIAdapter4> adapter;
+        if (FAILED(dxgiFactory->EnumAdapterByGpuPreference(
+            i, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE, IID_PPV_ARGS(adapter.GetAddressOf()))))
+            break;
+
         DXGI_ADAPTER_DESC3 desc{};
         adapter->GetDesc3(&desc);
         if (desc.Flags & DXGI_ADAPTER_FLAG3_SOFTWARE)
-        {
-            foundSoftwareAdapter = true;
             continue;
-        }
 
-        // デバイスの作成
-        hr = D3D12CreateDevice(
-            adapter.Get(), 
-            D3D_FEATURE_LEVEL_11_0,
-            IID_PPV_ARGS(m_Device.GetAddressOf()));
-
-        if (!CheckDX12Result(hr, L"Failed to create D3D12 device.")) return false;
-
-        break;
+        if (TryCreateQualifiedDevice(adapter.Get(), m_Device))
+            break;
     }
 
-    if(!m_Device)
+    // 有効なハードウェアがない場合は、テスト・ヘッドレス検証向けに WARP を同条件で検査する
+    if (!m_Device)
     {
-        if(foundSoftwareAdapter)
-        {
-            // ソフトウェアアダプタを使用する
-            hr = D3D12CreateDevice(
-                nullptr, 
-                D3D_FEATURE_LEVEL_11_0,
-                IID_PPV_ARGS(m_Device.GetAddressOf()));
+        ComPtr<IDXGIAdapter4> warpAdapter;
+        if (SUCCEEDED(dxgiFactory->EnumWarpAdapter(IID_PPV_ARGS(warpAdapter.GetAddressOf()))))
+            TryCreateQualifiedDevice(warpAdapter.Get(), m_Device);
+    }
 
-            if (!CheckDX12Result(hr, L"Failed to create D3D12 device.")) return false;
-        }
-        else
-        {
-            MessageBox(nullptr, L"Failed to find a suitable GPU.", L"Error", MB_OK);
-            return false;
-        }
+    if (!m_Device)
+    {
+        Logger::Fatal("No Direct3D 12 adapter meets the minimum requirements (Feature Level 12_0, Shader Model 6.6, Resource Binding Tier 3).");
+        return false;
     }
 
     return true;

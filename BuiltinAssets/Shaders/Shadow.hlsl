@@ -1,7 +1,7 @@
 #ifndef _HESTIA_SHADOW_HLSL_
 #define _HESTIA_SHADOW_HLSL_
 
-cbuffer LightBuffer : register(b4)
+cbuffer LightBuffer : register(b2)
 {
     float4x4 shadowViewProjections[4];
     float3 lightDirection;
@@ -13,10 +13,11 @@ cbuffer LightBuffer : register(b4)
     float4 shadowCascadeWorldTexelSizes;
     uint shadowCascadeCount;
     uint shadowCascadeIndex;
-    uint2 shadowPadding;
+    uint shadowMapIndex;
+    uint shadowPadding;
 };
 
-Texture2DArray<float> ShadowMap : register(t0, space4);
+#define ShadowMap GetTexture2DArrayFloat(shadowMapIndex)
 SamplerComparisonState ShadowComparisonSampler : register(s5);
 
 float4 TransformToShadowClip(float4 worldPosition)

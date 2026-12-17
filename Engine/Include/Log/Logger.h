@@ -51,9 +51,10 @@ namespace Hestia
         static void Error(std::string_view message,
             const std::source_location& source = std::source_location::current());
 
-        /// @brief Fatal の重要度で記録する。強制終了や同期 flush は行わない。
+        /// @brief Fatal の重要度で記録し、非テスト構成ではエラーダイアログを表示する。
         /// @param message UTF-8 の本文(コピー)
         /// @param source 呼び出し元で取得した位置。
+        /// @note 終了判断は呼び出し元が行う。
         static void Fatal(std::string_view message,
             const std::source_location& source = std::source_location::current());
 

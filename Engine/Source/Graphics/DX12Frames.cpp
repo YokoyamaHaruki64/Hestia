@@ -16,17 +16,15 @@
 #include "Graphics/DX12Device.h"
 #include "Graphics/DX12Descriptors.h"
 #include "Graphics/DX12Presentation.h"
-#include "Editor/Profiler.h"
-#if HESTIA_EDITOR
-#include "Editor/Editor.h"
-#endif
 #include "Graphics/DX12Pipelines.h"
 #include "Graphics/DX12Resources.h"
-#include "Asset/Material.h"
+#include "Graphics/OverlayHook.h"
+#include "Graphics/IRenderPass.h"
+#include "Graphics/RenderWorld.h"
 #include "Asset/MaterialShader.h"
-#include "Time/TimeSystem.h"
 #include "Log/Logger.h"
 #include "D3DX12/d3dx12.h"
+#include <chrono>
 #include <cstring>
 
 using namespace Hestia;
@@ -35,16 +33,6 @@ namespace
 {
     constexpr UINT Align256(UINT size) { return (size + 255) & ~255u; }
     constexpr UINT FRAME_CONSTANTS_SIZE = Align256(sizeof(PerFrameConstants));
-}
-
-bool DX12Frames::CreateVisibleHeaps(ID3D12Device* device, const DX12Descriptors& descriptors)
-{
-    for (auto& frame : m_FrameContexts)
-    {
-        if (!descriptors.CreateVisibleHeap(device, frame.srvVisibleHeap))
-            return false;
-    }
-    return true;
 }
 
 bool DX12Frames::CreateCommandLists(ID3D12Device* device)
@@ -112,7 +100,8 @@ bool DX12Frames::CreateConstants(ID3D12Device* device)
     return true;
 }
 
-bool DX12Frames::BeginDraw(DX12Device& device, const DX12Pipelines& pipelines, bool hasViews)
+bool DX12Frames::BeginDraw(DX12Device& device, const DX12Pipelines& pipelines,
+    const DX12Descriptors& descriptors, bool hasViews, const PerFrameConstants& constants, RenderTimings* timings)
 {
     m_frameIndex = (m_frameIndex + 1) % DX12_FRAME_COUNT;
     FrameContext& frame = m_FrameContexts[m_frameIndex];
@@ -121,10 +110,13 @@ bool DX12Frames::BeginDraw(DX12Device& device, const DX12Pipelines& pipelines, b
     // この Frame の前回の利用が終わるまで、Allocator や定数を書き換えない。
     if (frame.fenceValue != 0 && device.GetFence()->GetCompletedValue() < frame.fenceValue)
     {
-        HESTIA_PROFILE_SCOPE(Profiler::Section::GPUWait);
+        const auto waitStart = std::chrono::steady_clock::now();
         if (FAILED(device.GetFence()->SetEventOnCompletion(frame.fenceValue, device.GetFenceEvent())) ||
             WaitForSingleObject(device.GetFenceEvent(), INFINITE) != WAIT_OBJECT_0)
             return false;
+        if (timings)
+            timings->m_gpuWaitMs += std::chrono::duration<float, std::milli>(
+                std::chrono::steady_clock::now() - waitStart).count();
     }
 
     // PSO は描画する Pass ごとに設定するため、描画開始時は指定しない。
@@ -132,18 +124,16 @@ bool DX12Frames::BeginDraw(DX12Device& device, const DX12Pipelines& pipelines, b
         FAILED(frame.commandList->Reset(frame.commandAllocator.Get(), nullptr)))
         return false;
 
-    // 3D ビューがなければ UI だけを記録する
+    // ビューがなければ Present とオーバーレイだけを記録する
     if (!hasViews)
         return true;
 
-    // VisibleSRVHeapの設定
-    ID3D12DescriptorHeap* heaps[] = { frame.srvVisibleHeap.Get() };
+    // Bindless の Root Signature を設定する前に共通ヒープをバインドする
+    ID3D12DescriptorHeap* heaps[] = { descriptors.GetShaderVisibleHeap() };
     cmd->SetDescriptorHeaps(1, heaps);
-
-    // RootSignatureの設定
     cmd->SetGraphicsRootSignature(pipelines.GetRootSignature());
 
-    // Fence が完了した領域へ全ビュー共通の時刻を書き込む
+    // Fence が完了した領域へ全ビュー共通の定数を書き込む
     void* pData;
     if (FAILED(frame.perFrameCB->Map(0, nullptr, &pData)))
     {
@@ -151,17 +141,14 @@ bool DX12Frames::BeginDraw(DX12Device& device, const DX12Pipelines& pipelines, b
         return false;
     }
 
-    const PerFrameConstants perFrame{ TimeSystem::TotalTime() };
-    std::memcpy(pData, &perFrame, sizeof(perFrame));
+    std::memcpy(pData, &constants, sizeof(constants));
     frame.perFrameCB->Unmap(0, nullptr);
 
     cmd->SetGraphicsRootConstantBufferView(static_cast<UINT>(DX12RootParameterIndex::PerFrameCBV),
         frame.perFrameCB->GetGPUVirtualAddress());
 
-    // Fence完了済みのHeapとUpload領域を再利用し、今フレームのMaterialを再取得する
+    // 今フレームの Material 定数を転送するため Upload 領域を再利用する
     frame.m_materialBindings.clear();
-    frame.m_uiTextureBindings.clear();
-    frame.visibleSRVCount = 0;
     frame.drawDataOffset = 0;
     return true;
 }
@@ -176,36 +163,65 @@ void DX12Frames::BindLight(D3D12_GPU_VIRTUAL_ADDRESS address)
     GetCommandList()->SetGraphicsRootConstantBufferView(static_cast<UINT>(DX12RootParameterIndex::LightCBV), address);
 }
 
-void DX12Frames::BindShadowMap(ID3D12Device* device, const DX12Descriptors& descriptors, DX12View view, UINT srvIndex)
+bool DX12Frames::BindInstances(ID3D12Device* device, const InstanceLayout& layout,
+    std::span<const DrawCommand> commands, std::span<const RenderItem> items, std::span<const Matrix4x4_SIMD> worldMatrices)
 {
-    // 同じフレーム内で他のビューが記録済みの Descriptor を上書きしない
-    auto& frame = Current();
-    const UINT slot = DX12_SYSTEM_TEXTURE_COUNT + DX12_MAX_MATERIAL_COUNT * MAX_MATERIAL_TEXTURE +
-        DX12_MAX_UI_TEXTURE_COUNT + static_cast<UINT>(view);
-    const auto offset = static_cast<SIZE_T>(descriptors.GetSRVIncrementSize()) * slot;
-    auto destination = frame.srvVisibleHeap->GetCPUDescriptorHandleForHeapStart();
-    destination.ptr += offset;
+    const auto stride = layout.m_stride;
+    if (commands.empty() || stride == 0 || commands.size() > DRAW_DATA_PAGE_SIZE / stride)
+        return false;
 
-    // 影が無効なビューも Shader と同じ型の null SRV をバインドする
-    if (srvIndex != UINT32_MAX)
+    // 一時バッファを介さず Upload ページへ直接書き込み、0 埋めと二重コピーを省く
+    const auto allocation = AllocateDrawData(device, stride * commands.size());
+    if (!allocation.m_mapped)
+        return false;
+
+    auto* destination = allocation.m_mapped;
+    if (layout.m_fields.empty())
     {
-        device->CopyDescriptorsSimple(1, destination, descriptors.GetSRVHandle(srvIndex),
-            D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+        for (const auto& command : commands)
+        {
+            const auto index = items[command.m_renderItemIndex].m_objectIndex;
+            std::memcpy(destination, &worldMatrices[index], sizeof(Matrix4x4_SIMD));
+            destination += stride;
+        }
     }
     else
     {
-        D3D12_SHADER_RESOURCE_VIEW_DESC srv{};
-        srv.Format = DX12_SHADOW_SRV_FORMAT;
-        srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2DARRAY;
-        srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-        srv.Texture2DArray.MipLevels = 1;
-        srv.Texture2DArray.ArraySize = 4;
-        device->CreateShaderResourceView(nullptr, &srv, destination);
+        // Write-Combined メモリへの重複書き込みを避けるため、可視 Dynamic のパックだけ作業領域を通す
+        alignas(16) std::byte stackStaging[256];
+        std::vector<std::byte> heapStaging;
+        std::byte* staging = stackStaging;
+        if (stride > sizeof(stackStaging))
+        {
+            heapStaging.resize(stride);
+            staging = heapStaging.data();
+        }
+
+        const std::size_t tailSize = stride > sizeof(Matrix4x4_SIMD) ? stride - sizeof(Matrix4x4_SIMD) : 0;
+        for (const auto& command : commands)
+        {
+            const auto& item = items[command.m_renderItemIndex];
+            if (item.m_packedInstance)
+                std::memcpy(destination, item.m_packedInstance, stride);
+            else if (!item.m_overrides.empty())
+            {
+                RenderWorld::PackInstance(staging, layout, worldMatrices[item.m_objectIndex], item.m_overrides);
+                std::memcpy(destination, staging, stride);
+            }
+            else
+            {
+                std::memcpy(destination, &worldMatrices[item.m_objectIndex], sizeof(Matrix4x4_SIMD));
+                if (tailSize > 0)
+                    std::memcpy(destination + sizeof(Matrix4x4_SIMD),
+                        layout.m_defaultTemplate.data() + sizeof(Matrix4x4_SIMD), tailSize);
+            }
+            destination += stride;
+        }
     }
 
-    auto gpuHandle = frame.srvVisibleHeap->GetGPUDescriptorHandleForHeapStart();
-    gpuHandle.ptr += offset;
-    GetCommandList()->SetGraphicsRootDescriptorTable(static_cast<UINT>(DX12RootParameterIndex::ShadowMapSRV), gpuHandle);
+    GetCommandList()->SetGraphicsRootShaderResourceView(
+        static_cast<UINT>(DX12RootParameterIndex::InstancesSRV), allocation.m_gpuAddress);
+    return true;
 }
 
 void DX12Frames::DrawMesh(const DX12Resources& resources, const DXMesh& mesh, const SubMesh& range,
@@ -230,77 +246,78 @@ void DX12Frames::DrawMesh(const DX12Resources& resources, const DXMesh& mesh, co
     commandList->DrawIndexedInstanced(range.m_indexCount, instanceCount, range.m_firstIndex, 0, 0);
 }
 
-bool DX12Frames::BindSystemTexture(ID3D12Device* device, const DX12Resources& resources,
-    const DX12Descriptors& descriptors, AssetHandle<Texture> handle)
-{
-    auto& frame = Current();
-    const auto& fallback = resources.BlackTexture();
-    if (!device || !frame.srvVisibleHeap || !fallback.m_resource ||
-        fallback.m_masterSRVIndex == UINT32_MAX)
-        return false;
-
-    // 解決に失敗した Texture は黒へ置き換え、同じ固定長の System table を使う
-    const auto* texture = resources.GetTexture(handle);
-    const UINT textureIndex = texture ? texture->m_masterSRVIndex : fallback.m_masterSRVIndex;
-    if (textureIndex == UINT32_MAX)
-        return false;
-
-    const UINT increment = descriptors.GetSRVIncrementSize();
-    auto destination = frame.srvVisibleHeap->GetCPUDescriptorHandleForHeapStart();
-    for (UINT slot = 0; slot < DX12_SYSTEM_TEXTURE_COUNT; ++slot)
-    {
-        const UINT sourceIndex = slot == 0 ? textureIndex : fallback.m_masterSRVIndex;
-        device->CopyDescriptorsSimple(1, destination, descriptors.GetSRVHandle(sourceIndex),
-            D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-        destination.ptr += increment;
-    }
-
-    auto gpuHandle = frame.srvVisibleHeap->GetGPUDescriptorHandleForHeapStart();
-    frame.commandList->SetGraphicsRootDescriptorTable(
-        static_cast<UINT>(DX12RootParameterIndex::PerSystemSRV), gpuHandle);
-    return true;
-}
-
 bool DX12Frames::EndDraw(DX12Device& device, DX12Presentation& presentation,
-    [[maybe_unused]] const DX12Descriptors& descriptors, bool presentMain,
-    [[maybe_unused]] Editor* editor, [[maybe_unused]] const DX12ViewTextures& viewTextures)
+    const DX12Descriptors& descriptors, bool presentMain, DXRenderTarget* presentTarget,
+    std::span<DXRenderTarget* const> drawnTargets, std::span<IOverlayHook* const> overlayHooks,
+    std::size_t slotIndex, RenderTimings* timings)
 {
     ID3D12GraphicsCommandList* commandList = m_FrameContexts[m_frameIndex].commandList.Get();
+    const bool hasHooks = !overlayHooks.empty();
 
-#if HESTIA_EDITOR
-    // 各ビューの Color を ImGui の入力にし、メインが表示中なら BackBuffer に UI を描く
-    if (editor)
+    // 出力先ターゲットとオーバーレイフックの組み合わせに応じて BackBuffer を準備する
+    if (hasHooks)
     {
-        HESTIA_PROFILE_SCOPE(Profiler::Section::EditorUI);
-        presentation.BeginEditorDraw(commandList, descriptors, viewTextures, presentMain);
-        editor->Render(presentMain ? commandList : nullptr, viewTextures[static_cast<std::size_t>(DX12View::Game)],
-            viewTextures[static_cast<std::size_t>(DX12View::Scene)]);
+        presentation.TransitionTargetsForOverlay(commandList, drawnTargets);
+        D3D12_CPU_DESCRIPTOR_HANDLE backBufferRtv{};
         if (presentMain)
-            presentation.EndEditorDraw(commandList);
+        {
+            if (presentTarget)
+            {
+                presentation.RecordBackBufferCopy(commandList, descriptors, *presentTarget, true);
+                backBufferRtv = presentation.GetCurrentBackBufferRtv(descriptors);
+            }
+            else
+                backBufferRtv = presentation.PrepareBackBufferForOverlay(commandList, descriptors, true);
+        }
+
+        const OverlayContext context{
+            device.GetDevice(),
+            presentMain ? commandList : nullptr,
+            backBufferRtv,
+            slotIndex,
+            &presentation
+        };
+        const auto overlayStart = std::chrono::steady_clock::now();
+        for (auto* hook : overlayHooks)
+            hook->RecordMain(context);
+        if (timings)
+            timings->m_overlayRenderMs += std::chrono::duration<float, std::milli>(
+                std::chrono::steady_clock::now() - overlayStart).count();
+
+        if (presentMain)
+            presentation.EndOverlayDraw(commandList);
     }
-    else
-#endif
-        presentation.RecordBackBufferCopy(commandList);
+    else if (presentMain && presentTarget)
+        presentation.RecordBackBufferCopy(commandList, descriptors, *presentTarget, false);
 
     // 失敗したコマンドリストを送らず、次フレームの記録も停止する
     if (!CheckDX12Result(commandList->Close(), L"Failed to close frame command list."))
         return false;
 
     {
-        // 送信時間は GPU フェンス待ちや Present と切り分ける
-        HESTIA_PROFILE_SCOPE(Profiler::Section::DrawCPU);
+        const auto executeStart = std::chrono::steady_clock::now();
         ID3D12CommandList* commandLists[] = { commandList };
         device.GetQueue()->ExecuteCommandLists(_countof(commandLists), commandLists);
+        if (timings)
+            timings->m_drawCpuMs += std::chrono::duration<float, std::milli>(
+                std::chrono::steady_clock::now() - executeStart).count();
     }
 
-#if HESTIA_EDITOR
-    // 同じフレームの外部 Window の描画も、完了を示す Signal より前に送る
-    if (editor)
+    // 同じフレームの外部出力処理も、完了を示す Signal より前に実行する
+    if (hasHooks)
     {
-        HESTIA_PROFILE_SCOPE(Profiler::Section::EditorUI);
-        editor->RenderPlatformWindows();
+        const auto postStart = std::chrono::steady_clock::now();
+        for (auto* hook : overlayHooks)
+            hook->PostExecute();
+        if (timings)
+            timings->m_overlayRenderMs += std::chrono::duration<float, std::milli>(
+                std::chrono::steady_clock::now() - postStart).count();
     }
-#endif
+
+    // メイン画面の Present まで Queue へ積んでから、フレーム完了のフェンスを打つ
+    bool presented = true;
+    if (presentMain && (presentTarget || hasHooks))
+        presented = presentation.Present();
 
     // シグナルの送信
     const UINT64 fenceValue = device.NextFenceValue();
@@ -308,20 +325,17 @@ bool DX12Frames::EndDraw(DX12Device& device, DX12Presentation& presentation,
         return false;
     m_FrameContexts[m_frameIndex].fenceValue = device.LastFenceValue();
 
-    if (presentMain)
-        presentation.Present();
-
-    return true;
+    return presented;
 }
 
-D3D12_GPU_VIRTUAL_ADDRESS DX12Frames::UploadDrawData(ID3D12Device* device, std::span<const std::byte> bytes)
+DX12Frames::DrawDataAllocation DX12Frames::AllocateDrawData(ID3D12Device* device, std::size_t byteSize)
 {
     // CBVとインスタンスSRVで同じフレーム領域を使い、各開始アドレスを256バイトに揃える
-    constexpr std::size_t pageSize = 1u << 20;
-    if (bytes.size() > pageSize)
-        return 0;
+    constexpr auto pageSize = DRAW_DATA_PAGE_SIZE;
+    if (byteSize == 0 || byteSize > pageSize)
+        return {};
 
-    const auto size = Align256(static_cast<UINT>(std::max<std::size_t>(bytes.size(), 1)));
+    const auto size = Align256(static_cast<UINT>(byteSize));
     auto& frame = m_FrameContexts[m_frameIndex];
     auto offset = frame.drawDataOffset;
     if (offset % pageSize + size > pageSize)
@@ -338,23 +352,34 @@ D3D12_GPU_VIRTUAL_ADDRESS DX12Frames::UploadDrawData(ID3D12Device* device, std::
         const HRESULT createResult = device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc,
             D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(page.resource.GetAddressOf()));
         if (!CheckDX12Result(createResult, L"Failed to create frame draw data buffer."))
-            return 0;
+            return {};
 
         const HRESULT mapResult = page.resource->Map(0, &readRange, &mappedData);
         if (!CheckDX12Result(mapResult, L"Failed to map frame draw data buffer."))
-            return 0;
+            return {};
         page.mappedData = static_cast<std::byte*>(mappedData);
         frame.drawDataPages.push_back(std::move(page));
     }
 
-    // CPU 側のパック済みデータを転送し、次の Draw が上書きしないように進める
+    // 末尾パディングをゼロクリアし、次の Draw が上書きしないように進める
     const auto& page = frame.drawDataPages[offset / pageSize];
     auto* destination = page.mappedData + offset % pageSize;
-    if (!bytes.empty())
-        std::memcpy(destination, bytes.data(), bytes.size());
-    std::memset(destination + bytes.size(), 0, size - bytes.size());
+    std::memset(destination + byteSize, 0, size - byteSize);
     frame.drawDataOffset = offset + size;
-    return page.resource->GetGPUVirtualAddress() + offset % pageSize;
+    return { destination, page.resource->GetGPUVirtualAddress() + offset % pageSize };
+}
+
+D3D12_GPU_VIRTUAL_ADDRESS DX12Frames::UploadDrawData(ID3D12Device* device, std::span<const std::byte> bytes)
+{
+    const auto allocation = AllocateDrawData(device, std::max<std::size_t>(bytes.size(), 1));
+    if (!allocation.m_mapped)
+        return 0;
+
+    if (!bytes.empty())
+        std::memcpy(allocation.m_mapped, bytes.data(), bytes.size());
+    else
+        *allocation.m_mapped = std::byte{ 0 };
+    return allocation.m_gpuAddress;
 }
 
 void DX12Frames::Finalize()
@@ -365,11 +390,8 @@ void DX12Frames::Finalize()
         frame.commandList.Reset();
         frame.commandAllocator.Reset();
         frame.perFrameCB.Reset();
-        frame.srvVisibleHeap.Reset();
         frame.fenceValue = 0;
-        frame.visibleSRVCount = 0;
         frame.m_materialBindings.clear();
-        frame.m_uiTextureBindings.clear();
         for (auto& page : frame.drawDataPages)
             page.resource->Unmap(0, nullptr);
         frame.drawDataPages.clear();
@@ -378,103 +400,30 @@ void DX12Frames::Finalize()
     m_frameIndex = 0;
 }
 
-bool DX12Frames::BindMaterial(ID3D12Device* device, const DX12Resources& resources,
-    const DX12Descriptors& descriptors, const Material& material)
+bool DX12Frames::BindMaterial(ID3D12Device* device, const DXMaterial& material)
 {
-    // 既に記録したMaterialはHeapが満杯になった後も同じ領域を使える
+    // このフレームでの初回利用時に Material 定数を確保する
     auto& frame = Current();
     auto binding = frame.m_materialBindings.find(&material);
     if (binding == frame.m_materialBindings.end())
     {
-        if (frame.visibleSRVCount >= DX12_MAX_MATERIAL_COUNT)
-            return false;
-
-        // このフレームでの初回利用時にMaterial定数を確保する
-        const auto bytes = material.GetConstantBuffer();
+        const std::span<const std::byte> bytes = material.m_constantBuffer;
         if (bytes.size() > D3D12_REQ_CONSTANT_BUFFER_ELEMENT_COUNT * 16u)
         {
             Logger::Error("Material constant buffer exceeds the DX12 limit");
             return false;
         }
+
         const auto address = UploadDrawData(device, bytes);
         if (address == 0)
             return false;
 
-        // ReflectionのスロットにTextureを割り当て、空きは白Textureで埋める
-        std::array<int, MAX_MATERIAL_TEXTURE> slots;
-        slots.fill(static_cast<int>(resources.WhiteTexture().m_masterSRVIndex));
-        for (const auto& property : material.GetShader()->GetProperties())
-        {
-            if (property.m_resourceSlot >= MAX_MATERIAL_TEXTURE)
-                continue;
-            if (const auto* texture = resources.GetTexture(material.GetTexture(property.m_name)))
-                slots[property.m_resourceSlot] = static_cast<int>(texture->m_masterSRVIndex);
-        }
-        const auto textures = CopyMaterialTextures(device, descriptors, slots);
-        binding = frame.m_materialBindings.emplace(&material, MaterialBinding{ address, textures }).first;
+        binding = frame.m_materialBindings.emplace(&material, address).first;
     }
 
-    // System Textureは専用領域を用意するまで同じテーブルを参照する
-    const auto& data = binding->second;
+    // SRV インデックスを含む定数を全 Pass で同じ Root CBV から読む
     frame.commandList->SetGraphicsRootConstantBufferView(
-        static_cast<UINT>(DX12RootParameterIndex::PerMaterialCBV), data.m_constants);
-    frame.commandList->SetGraphicsRootDescriptorTable(
-        static_cast<UINT>(DX12RootParameterIndex::PerMaterialSRV), data.m_textures);
+        static_cast<UINT>(DX12RootParameterIndex::PerMaterialCBV), binding->second);
     return true;
 }
 
-bool DX12Frames::BindMainImage(ID3D12Device* device, const DX12Resources& resources,
-    const DX12Descriptors& descriptors, AssetHandle<Texture> handle)
-{
-    auto& frame = Current();
-    const auto* texture = resources.GetTexture(handle);
-    const uint32_t srvIndex = texture ? texture->m_masterSRVIndex : resources.WhiteTexture().m_masterSRVIndex;
-    auto binding = frame.m_uiTextureBindings.find(srvIndex);
-    if (binding == frame.m_uiTextureBindings.end())
-    {
-        // Material 用固定領域の後ろへ、SRV ごとに一度だけ UI descriptor を複製
-        if (frame.m_uiTextureBindings.size() >= DX12_MAX_UI_TEXTURE_COUNT)
-            return false;
-
-        const UINT increment = descriptors.GetSRVIncrementSize();
-        const UINT slot = DX12_SYSTEM_TEXTURE_COUNT + DX12_MAX_MATERIAL_COUNT * MAX_MATERIAL_TEXTURE +
-            static_cast<UINT>(frame.m_uiTextureBindings.size());
-        auto destination = frame.srvVisibleHeap->GetCPUDescriptorHandleForHeapStart();
-        destination.ptr += static_cast<SIZE_T>(increment) * slot;
-        device->CopyDescriptorsSimple(1, destination, descriptors.GetSRVHandle(srvIndex),
-            D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-
-        auto gpuHandle = frame.srvVisibleHeap->GetGPUDescriptorHandleForHeapStart();
-        gpuHandle.ptr += static_cast<UINT64>(increment) * slot;
-        binding = frame.m_uiTextureBindings.emplace(srvIndex, gpuHandle).first;
-    }
-
-    frame.commandList->SetGraphicsRootDescriptorTable(
-        static_cast<UINT>(DX12RootParameterIndex::UITextureSRV), binding->second);
-    return true;
-}
-
-D3D12_GPU_DESCRIPTOR_HANDLE DX12Frames::CopyMaterialTextures(ID3D12Device* device, const DX12Descriptors& descriptors,
-    const std::array<int, MAX_MATERIAL_TEXTURE>& slots)
-{
-    // 前の Draw が読むテーブルを残し、現在の Frame の空き範囲へコピーする。
-    auto& frame = Current();
-    const UINT increment = descriptors.GetSRVIncrementSize();
-    const UINT offset = increment * (DX12_SYSTEM_TEXTURE_COUNT +
-        frame.visibleSRVCount * MAX_MATERIAL_TEXTURE);
-    auto destination = frame.srvVisibleHeap->GetCPUDescriptorHandleForHeapStart();
-    destination.ptr += offset;
-
-    for (const auto slot : slots)
-    {
-        device->CopyDescriptorsSimple(1, destination, descriptors.GetSRVHandle(slot),
-            D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-        destination.ptr += increment;
-    }
-
-    // 後続のDrawからも参照できるようテーブルの先頭を返す
-    auto gpuHandle = frame.srvVisibleHeap->GetGPUDescriptorHandleForHeapStart();
-    gpuHandle.ptr += offset;
-    ++frame.visibleSRVCount;
-    return gpuHandle;
-}

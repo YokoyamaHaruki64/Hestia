@@ -18,6 +18,7 @@
 #include <string>
 #include <vector>
 
+#include "Utility/Include/Math/Vector3.h"
 #include "Engine/Include/API/AssetTypes.h"
 #include "Engine/Include/Serialize/SerializedEntity.h"
 
@@ -105,6 +106,11 @@ namespace Hestia
         std::vector<ColorVertex> m_colors;
         std::vector<uint32_t> m_indices;
         std::vector<SubMesh> m_subMeshes;
+        Vector3 m_boundsCenter{};
+        Vector3 m_boundsExtents{};
+
+        /// @brief 登録時に全頂点からローカル AABB を確定する。空の Mesh は原点の点とする
+        void ComputeBounds();
 
         /// @brief 必須 Stream、属性長、Index、GPU Buffer サイズ、SubMesh の範囲を検証する
         /// @return 全ての Mesh 契約を満たす場合: true。
@@ -142,6 +148,31 @@ namespace Hestia
         }
 
         return false;
+    }
+
+    inline void Mesh::ComputeBounds()
+    {
+        if (m_positions.empty())
+        {
+            m_boundsCenter = {};
+            m_boundsExtents = {};
+            return;
+        }
+
+        // 原点を含まない Mesh も最初の頂点を基準に範囲を求める
+        const auto& first = m_positions.front().m_position;
+        Vector3 minimum{ first[0], first[1], first[2] };
+        Vector3 maximum = minimum;
+        for (const auto& vertex : m_positions)
+        {
+            const auto& p = vertex.m_position;
+            const Vector3 position{ p[0], p[1], p[2] };
+            minimum = Vector3::ComponentMin(minimum, position);
+            maximum = Vector3::ComponentMax(maximum, position);
+        }
+
+        m_boundsCenter = (minimum + maximum) * 0.5f;
+        m_boundsExtents = (maximum - minimum) * 0.5f;
     }
 
     inline bool Mesh::IsValid() const

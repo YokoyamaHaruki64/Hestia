@@ -19,6 +19,8 @@
 
 #include "API/SceneAPI.h"
 #include "Graphics/Camera.h"
+#include "Graphics/DX12Support.h"
+#include "Graphics/StaticRenderSync.h"
 #include "Input/InputSystem.h"
 #include "Scene/SceneSystem.h"
 #include "Utility/Include/StringUtils.h"
@@ -216,12 +218,11 @@ namespace Hestia
             Finalize();
             return false;
         }
+        Vector2 initialGameSize{};
 #if HESTIA_EDITOR
-        const bool graphicsReady = m_graphics.Initialize(window, client.right, client.bottom, &m_editor);
-#else
-        const bool graphicsReady = m_graphics.Initialize(window, client.right, client.bottom);
+        initialGameSize = m_editor.GetGameScreenSize();
 #endif
-        if (!graphicsReady)
+        if (!m_graphics.Initialize(window, client.right, client.bottom, initialGameSize))
         {
             Finalize();
             return false;
@@ -229,6 +230,16 @@ namespace Hestia
         m_graphicsInitialized = true;
 
 #if HESTIA_EDITOR
+        if (!m_editor.Initialize(window, m_graphics.GetInitDevice(), m_graphics.GetInitCommandQueue(),
+            DXGI_FORMAT_R8G8B8A8_UNORM, DX12_FRAME_COUNT, &m_graphics))
+        {
+            Finalize();
+            return false;
+        }
+        m_graphics.SetPresentTarget(nullptr);
+        m_graphics.SetAutoSubmitGameCamera(false);
+        m_graphics.SetCollectTimings(true);
+
         if (!m_editor.LoadAssetBrowserIcons(m_sdkRoot / "EditorIcon" / "AssetBrowserIcons.png"))
         {
             Finalize();
@@ -250,6 +261,9 @@ namespace Hestia
         }
         m_assetsInitialized = true;
 
+        if (const auto* missing = AssetSystem::Get(AssetSystem::Load<Material>("Materials/MissingMaterial.material")))
+            m_graphics.SetMissingMaterial(missing);
+
         m_logAPI.Initialize(&m_log);
         m_timeAPI.Initialize(&m_time);
         m_timeAPIInitialized = true;
@@ -262,6 +276,16 @@ namespace Hestia
             return false;
         }
         m_ecsInitialized = true;
+
+        // Scene 復元開始前に配線し、World 全消去と個別更新の順序を維持する
+        StaticRenderSync::MarkWorldReset();
+        ECSSystem::SetStaticEntityChangedCallback(nullptr, [](void*, EntityHandle entity)
+        {
+            if (entity.IsValid())
+                StaticRenderSync::MarkDirty(entity);
+            else
+                StaticRenderSync::MarkWorldReset();
+        });
 
 #if HESTIA_EDITOR
         // ECS に登録された Handle を使い、初回描画前に Inspector の定義を構築する
@@ -291,7 +315,16 @@ namespace Hestia
 
 #if HESTIA_EDITOR
         m_editor.RegisterFileMenu(m_applicationAPI, m_assets.GetDatabase(), m_editSceneGuid);
+        // 初期化中は Application から WM_SIZE が届かないため、メニュー追加後のクライアント寸法を BackBuffer へ反映する
+        if (GetClientRect(window, &client))
+        {
+            const int width = IsIconic(window) ? 0 : client.right;
+            const int height = IsIconic(window) ? 0 : client.bottom;
+            m_graphics.OnWindowResized(width, height);
+        }
 #endif
+        // 初期化と既定 Scene の登録完了後に常駐レンダースレッドを起動する
+        m_graphics.StartRenderThread();
         return true;
     }
 
@@ -659,6 +692,13 @@ namespace Hestia
         if (m_gameBuildProcess)
             CloseHandle(std::exchange(m_gameBuildProcess, nullptr));
 #endif
+        // Facade や Asset を解放する前に、描画中のキューとオーバーレイを静止させる
+        if (m_graphicsInitialized)
+        {
+            m_graphics.Flush(true);
+            m_graphics.ClearOverlayHooks();
+        }
+
         // Facade の参照先を解放する前に Game を終了する
         UnloadGame();
         SceneSystem::Finalize();
@@ -669,6 +709,8 @@ namespace Hestia
 #if HESTIA_EDITOR
             m_editor.ClearProcessInspectors();
 #endif
+            ECSSystem::SetStaticEntityChangedCallback(nullptr, nullptr);
+            StaticRenderSync::MarkWorldReset();
             m_ecs.Finalize();
             m_ecsInitialized = false;
         }
@@ -678,6 +720,15 @@ namespace Hestia
             m_assetAPI.Finalize();
             m_assetAPIInitialized = false;
         }
+
+        if (m_graphicsInitialized)
+        {
+            m_graphics.StopRenderThread();
+            m_graphics.ClearOverlayHooks();
+        }
+#if HESTIA_EDITOR
+        m_editor.Finalize();
+#endif
 
         // Graphicsが保持する描画提出の借用参照をAssetの解放前に解除
         if (m_graphicsInitialized)
@@ -717,6 +768,17 @@ namespace Hestia
 
     WindowMessageResult Engine::ProcessMessage(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
     {
+        if (message == WM_SIZE && hwnd == m_applicationAPI.GetWindowHandle() && m_graphicsInitialized)
+        {
+            const int width = wParam == SIZE_MINIMIZED ? 0 : static_cast<int>(LOWORD(lParam));
+            const int height = wParam == SIZE_MINIMIZED ? 0 : static_cast<int>(HIWORD(lParam));
+            m_graphics.OnWindowResized(width, height);
+#if !HESTIA_EDITOR
+            if (width > 0 && height > 0)
+                GraphicsSystem::ResizeScreen({ static_cast<float>(width), static_cast<float>(height) });
+#endif
+        }
+
 #if HESTIA_EDITOR
         // メイン HWND の UI が処理した結果は、既存の Engine API を通して App に返す
         const auto editorResult = m_editor.ProcessMessage(hwnd, message, wParam, lParam);
@@ -763,10 +825,6 @@ namespace Hestia
         GraphicsSystem::ResizeScreen(m_editor.GetGameScreenSize());
         const bool updateGame = m_editorStep.ShouldUpdate(m_editor.GetEditorState());
 #else
-        const HWND window = m_applicationAPI.GetWindowHandle();
-        RECT client{};
-        if (!IsIconic(window) && GetClientRect(window, &client))
-            GraphicsSystem::ResizeScreen({ static_cast<float>(client.right), static_cast<float>(client.bottom) });
         constexpr bool updateGame = true;
 #endif
         if (updateGame)
@@ -801,14 +859,33 @@ namespace Hestia
             // Edit と Pause でも最新の World を描画する
             HESTIA_PROFILE_SCOPE(Profiler::Section::ECS);
             ECSSystem::Run(ECSProcessPhase::PreRender);
+
+            // Transform と構造変更の反映が終わった時点で差分を確定する
+            StaticRenderSync::PreRender();
         }
 #if HESTIA_EDITOR
         // 固定更新でも使った Step は通常更新が終わってから消費する
         m_editorStep.FinishFrame();
+        m_graphics.SetCurrentFrameNumber(Profiler::GetCurrentFrameNumber());
+        {
+            const HWND window = m_applicationAPI.GetWindowHandle();
+            RECT client{};
+            const bool mainVisible = window && !IsIconic(window) && GetClientRect(window, &client) &&
+                client.right > 0 && client.bottom > 0;
+            m_editor.PrepareFrame(m_graphics, mainVisible);
+        }
 #endif
 
         // PreRenderで収集した描画提出を記録
         m_graphics.Render();
+#if HESTIA_EDITOR
+        Profiler::AddSectionMilliseconds(Profiler::Section::RenderWait, m_graphics.TakeLastRenderWaitMs());
+        {
+            RenderTimings timings{};
+            while (m_graphics.PopRenderTimings(timings))
+                Profiler::SubmitRenderTimings(timings);
+        }
+#endif
         {
             HESTIA_PROFILE_SCOPE(Profiler::Section::FrameEnd);
 #if HESTIA_EDITOR

@@ -202,6 +202,7 @@ namespace Hestia
             bool ReadTuple(std::array<float, Count>& values);
 
             // Propertyの読み取り
+            bool ReadInstanceFields(std::vector<ParsedInstanceField>& fields);
             bool ReadProperties(std::vector<ParsedMaterialShaderProperty>& properties);
             bool ReadPropertyDefault(std::string_view type, ParsedMaterialShaderProperty& property);
 
@@ -476,6 +477,50 @@ namespace Hestia
             else
                 return Fail(m_token, "unsupported property type '" + std::string(type) + "'");
 
+            return true;
+        }
+
+        bool Parser::ReadInstanceFields(std::vector<ParsedInstanceField>& fields)
+        {
+            if (!Expect("{"))
+                return false;
+
+            // 数値型だけを許し、既定値の構文は Material Property と共有する
+            while (!Consume("}"))
+            {
+                constexpr std::array<std::string_view, 8> types{
+                    "bool", "int", "float", "float2", "float3", "float4", "float3x3", "float4x4" };
+                const Token type = m_token;
+                const auto found = std::ranges::find(types, type.m_text);
+                if (found == types.end())
+                    return Fail(type, "unsupported instance field type");
+                Advance();
+
+                const Token name = m_token;
+                if (!IsIdentifier(name.m_text) || name.m_text == "worldMatrix")
+                    return Fail(name, "expected an instance field identifier other than reserved worldMatrix");
+                if (std::ranges::any_of(fields, [&](const auto& field) { return field.m_name == name.m_text; }))
+                    return Fail(name, "duplicate instance field name");
+                Advance();
+
+                ParsedMaterialShaderProperty property;
+                if (Consume("="))
+                {
+                    if (!ReadPropertyDefault(type.m_text, property))
+                        return false;
+                }
+                else
+                {
+                    // CPP の一部の型にある固有の既定値を避け、DSL のゼロ初期化を守る
+                    constexpr std::array<MaterialPropertyValue, 8> zeros{
+                        false, int32_t{}, 0.0f, Vector2{}, Vector3{}, Vector4{}, Matrix3x3{}, Matrix4x4{} };
+                    property.m_desc.m_defaultValue = zeros[found - types.begin()];
+                }
+
+                if (!Expect(";"))
+                    return false;
+                fields.push_back({ std::string(name.m_text), std::string(type.m_text), property.m_desc.m_defaultValue });
+            }
             return true;
         }
 
@@ -952,7 +997,7 @@ namespace Hestia
                 }
                 else if (Consume("["))
                 {
-                    // 初版のCPU側レイアウトと一致する宣言を一つだけ受け付ける
+                    // Shader直下にカスタム構造体を一つだけ受け付ける
                     if (!shader.m_instanceStructName.empty())
                         return Fail(token, "duplicate InstancedStruct");
                     if (!Expect("InstancedStruct") || !Expect("]") || !Expect("struct"))
@@ -961,8 +1006,7 @@ namespace Hestia
                         return Fail(m_token, "expected an instance struct name");
                     shader.m_instanceStructName = m_token.m_text;
                     Advance();
-                    if (!Expect("{") || !Expect("float4x4") || !Expect("worldMatrix") || !Expect(";") ||
-                        !Expect("float4") || !Expect("color") || !Expect(";") || !Expect("}"))
+                    if (!ReadInstanceFields(shader.m_instanceFields))
                         return false;
                     Consume(";");
                 }
@@ -1016,6 +1060,106 @@ namespace Hestia
             }
             return true;
         }
+    }
+
+    bool InsertInstanceId(std::string& source, std::string_view entry, bool vertexStage, bool forwardToPixel)
+    {
+        std::size_t parametersEnd = std::string::npos;
+        std::size_t functionBody = std::string::npos;
+        std::size_t voidParameter = std::string::npos;
+        bool hasParameters = false;
+        std::string instanceId;
+
+        // コメントを読み飛ばし、プロトタイプや関数内の呼び出しを定義から区別する
+        int braces = 0;
+        for (auto token = ReadToken(source, 0); token.m_kind != TokenKind::End && token.m_kind != TokenKind::Invalid;
+            token = ReadToken(source, token.End()))
+        {
+            if (token.m_text == "{")
+                ++braces;
+            else if (token.m_text == "}")
+                --braces;
+            if (braces != 0 || token.m_text != entry)
+                continue;
+
+            const auto open = ReadToken(source, token.End());
+            if (open.m_text != "(")
+                continue;
+
+            const auto first = ReadToken(source, open.End());
+            int parentheses = 1;
+            Token previous = open;
+            std::string explicitId;
+            auto parameter = first;
+            for (; parameter.m_kind != TokenKind::End && parameter.m_kind != TokenKind::Invalid;
+                parameter = ReadToken(source, parameter.End()))
+            {
+                if (parameter.m_text == "(")
+                    ++parentheses;
+                else if (parameter.m_text == ")" && --parentheses == 0)
+                    break;
+                else if (vertexStage && parentheses == 1 && parameter.m_text == ":")
+                {
+                    const auto semantic = ReadToken(source, parameter.End());
+                    if (_stricmp(std::string(semantic.m_text).c_str(), "SV_InstanceID") == 0)
+                        explicitId = previous.m_text;
+                }
+                previous = parameter;
+            }
+            if (parentheses != 0)
+                return false;
+
+            // 戻り値セマンティクスを飛ばして直後の定義本体を確認する
+            auto body = ReadToken(source, parameter.End());
+            if (body.m_text == ":")
+                body = ReadToken(source, ReadToken(source, body.End()).End());
+            if (body.m_text != "{")
+                continue;
+            if (functionBody != std::string::npos)
+                return false;
+
+            parametersEnd = parameter.m_offset;
+            functionBody = body.End();
+            hasParameters = first.m_text != ")" && !(first.m_text == "void" && previous.m_offset == first.m_offset);
+            if (!hasParameters && first.m_text == "void")
+                voidParameter = first.m_offset;
+            instanceId = std::move(explicitId);
+        }
+        if (functionBody == std::string::npos)
+            return false;
+
+        // 後ろから挿入して元のソース位置と改行を保つ
+        std::string parameters;
+        const auto appendParameter = [&](std::string_view value)
+        {
+            if (hasParameters || !parameters.empty())
+                parameters += ", ";
+            parameters += value;
+        };
+
+        if (!vertexStage)
+        {
+            instanceId = "__hestia_in_id";
+            appendParameter("nointerpolation uint __hestia_in_id : HESTIA_INSTANCE_ID");
+        }
+        else if (instanceId.empty())
+        {
+            instanceId = "__hestia_sv_id";
+            appendParameter("uint __hestia_sv_id : SV_InstanceID");
+        }
+
+        std::string assignment = " __hestia_instanceID = " + instanceId + "; ";
+        if (vertexStage && forwardToPixel)
+        {
+            appendParameter("out nointerpolation uint __hestia_out_id : HESTIA_INSTANCE_ID");
+            assignment += "__hestia_out_id = " + instanceId + "; ";
+        }
+
+        source.insert(functionBody, assignment);
+        source.insert(parametersEnd, parameters);
+        if (voidParameter != std::string::npos)
+            source.replace(voidParameter, 4, "    ");
+        return true;
     }
 
     bool ParseMaterialShader(std::string_view source, ParsedMaterialShader& out, std::string& error)

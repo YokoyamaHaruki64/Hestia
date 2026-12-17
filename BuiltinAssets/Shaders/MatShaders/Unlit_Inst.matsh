@@ -7,8 +7,7 @@ MaterialShader "Hestia/Unlit_Inst"
     [InstancedStruct]
     struct InstanceData
     {
-        float4x4 worldMatrix;
-        float4 color;
+        float4 color = (1, 1, 1, 1);
     };
 
     SHARED_HLSL_BEGIN
@@ -25,18 +24,15 @@ MaterialShader "Hestia/Unlit_Inst"
         {
             float4 position : SV_POSITION;
             float3 worldPosition : TEXCOORD0;
-            float4 color : COLOR;
         };
 
-        VertexOutput VSMain(float3 position : POSITION, uint instanceID : SV_InstanceID)
+        VertexOutput VSMain(float3 position : POSITION)
         {
-            InstanceData instance = Instances[instanceID];
-            float4 worldPosition = mul(float4(position, 1.0f), instance.worldMatrix);
+            float4 worldPosition = TransformLocalToWorld(position);
 
             VertexOutput output;
             output.position = mul(mul(worldPosition, view), proj);
             output.worldPosition = worldPosition.xyz;
-            output.color = instance.color;
             return output;
         }
 
@@ -45,7 +41,8 @@ MaterialShader "Hestia/Unlit_Inst"
             // 面ごとの色差でデバッグ立方体の形状を確認しやすくする
             float3 normal = normalize(cross(ddx(input.worldPosition), ddy(input.worldPosition)));
             float shade = 0.45f + 0.55f * abs(dot(normal, normalize(float3(-0.4f, 0.7f, -0.6f))));
-            return float4(input.color.rgb * shade, input.color.a);
+            const float4 color = FETCH_INSTANCE_DATA().color;
+            return float4(color.rgb * shade, color.a);
         }
         HLSL_END
     }

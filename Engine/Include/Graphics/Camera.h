@@ -13,6 +13,7 @@
 #ifndef _CAMERA_H_
 #define _CAMERA_H_
 
+#include "ECS/ECSProcessExecution.h"
 #include <cstddef>
 #include <cstdint>
 #include <array>
@@ -111,7 +112,7 @@ namespace Hestia
     public:
         /// @brief Transform 更新後に有効な Camera の視点とクリアモードを Graphics へ渡す
         static void Run(std::size_t count, const Entity* entities,
-            const TransformCache* transforms, CameraComponent* cameras);
+            Read<TransformCache> transforms, Write<CameraComponent> cameras);
 
 #if HESTIA_EDITOR
         /// @brief 投影、背景、影の設定を編集する Inspector を定義する

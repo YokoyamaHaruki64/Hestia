@@ -73,6 +73,25 @@ namespace Hestia
         std::optional<bool> m_before;
     };
 
+    /// @brief Static切り替えの影響を受けるEntityを一括で編集する
+    class SetEntityStaticCmd final : public IEditorCommand
+    {
+    public:
+        /// @brief 対象Entityと入力されたStaticを保持する
+        SetEntityStaticCmd(EntityHandle entity, bool isStatic);
+        EditorCommandResult Execute() override;
+        EditorCommandResult Undo() override;
+        EditorCommandResult Redo() override;
+
+    private:
+        bool ResolveEntities(const EditorCommandHistory& history) override;
+        EditorCommandResult Apply(bool isStatic);
+
+        EntityHandle m_entity;
+        bool m_after;
+        std::vector<EntityHandle> m_changed; // 変更前の値は全件で !m_after
+    };
+
     /// @brief Process の要求を満たすために必要な Component だけを追加する
     class AddProcessCmd final : public IEditorCommand
     {

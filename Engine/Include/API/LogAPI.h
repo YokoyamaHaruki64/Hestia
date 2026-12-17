@@ -46,11 +46,6 @@ namespace Hestia
         /// @param message UTF-8 の本文。
         /// @param source Game の呼び出し元で取得した位置。
         void (*Error)(std::string_view message, const std::source_location& source) = nullptr;
-
-        /// @brief Logger::Fatal へ本文と位置をそのまま渡す。
-        /// @param message UTF-8 の本文。
-        /// @param source Game の呼び出し元で取得した位置。
-        void (*Fatal)(std::string_view message, const std::source_location& source) = nullptr;
     };
 }
 

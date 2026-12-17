@@ -18,18 +18,14 @@
 namespace Hestia
 {
     inline constexpr int DX12_FRAME_COUNT = 2;
-    inline constexpr int DX12_MAX_MATERIAL_COUNT = 1 << 15;
-    inline constexpr UINT DX12_SYSTEM_TEXTURE_COUNT = 16;
-    inline constexpr UINT DX12_MAX_UI_TEXTURE_COUNT = 2048;
     inline constexpr UINT DX12_SHADOW_MAP_SIZE = 2048;
     inline constexpr DXGI_FORMAT DX12_SHADOW_DEPTH_FORMAT = DXGI_FORMAT_D32_FLOAT;
     inline constexpr DXGI_FORMAT DX12_SHADOW_SRV_FORMAT = DXGI_FORMAT_R32_FLOAT;
 
-    // 共通 Root Signature で使用する CBV と Descriptor Table の位置。
+    // 共通 Root Signature のパラメータ位置
     enum class DX12RootParameterIndex
     {
-        PerFrameCBV, PerObjectCBV, PerMaterialCBV, CameraCBV, PerSystemSRV, PerMaterialSRV,
-        InstancesSRV, UITextureSRV, LightCBV, ShadowMapSRV, Count
+        PerFrameCBV, CameraCBV, LightCBV, PerMaterialCBV, DrawConstants, InstancesSRV, Count
     };
 
     inline bool CheckDX12Result(HRESULT hr, const wchar_t* message)

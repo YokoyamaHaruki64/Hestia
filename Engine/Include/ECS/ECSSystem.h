@@ -19,6 +19,7 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <type_traits>
 #include <vector>
 
 #include "API/ECSProcessAPI.h"
@@ -72,6 +73,8 @@ namespace Hestia
         friend class TransformProcess;
         friend class EntityHierarchy;
         friend class UITransformProcess;
+        friend class SetEntityStaticCmd;
+        friend class ReparentEntityCmd;
 
     public:
         ECSSystem();
@@ -99,6 +102,10 @@ namespace Hestia
         /// @param callback 通知関数。nullptrを指定すると接続を解除する
         static void SetEntityActiveChangedCallback(void* context,
             void (*callback)(void*, EntityHandle, bool)) noexcept;
+
+        /// @brief Static の更新と解除を通知する。空 Handle は Scene 全消去、nullptr は切断
+        /// @note 通知中は ECS に再入せず、反映は PreRender まで遅延する
+        static void SetStaticEntityChangedCallback(void* context, void (*callback)(void*, EntityHandle)) noexcept;
 
         /// @brief 初期化中にComponent型と決定的な名前を登録する。
         /// @param name Component IDの生成に使うUTF-8名
@@ -226,6 +233,13 @@ namespace Hestia
         /// @return 設定を受理した場合はtrue、操作できないEntityはfalse
         static bool SetActive(EntityHandle handle, bool active);
 
+        /// @brief ONは対象・祖先・子孫をStaticに、OFFは対象・子孫をDynamicにする
+        /// @return 反映成功または変更なし: true / 無効な対象や即時変更できない状態: false
+        static bool SetStatic(EntityHandle handle, bool isStatic);
+
+        /// @brief 生存中のEntityがStaticTagを持つ場合にtrue
+        static bool IsStatic(EntityHandle handle);
+
         /// @brief Handleに対応するComponentを借用する。
         /// @param handle 対象EntityのHandle
         /// @return Componentへの非所有ポインタ。Entity無効またはComponent不在ではnullptr
@@ -234,6 +248,35 @@ namespace Hestia
         static T* GetComponent(EntityHandle handle) noexcept
         {
             return s_instance == nullptr ? nullptr : s_instance->m_world.GetComponent<T>(handle);
+        }
+
+        /// @brief 生存中のEntityに指定Tagがあればtrue
+        template<class T>
+        static bool HasTag(EntityHandle handle)
+        {
+            return s_instance && s_instance->m_world.HasTag<T>(handle);
+        }
+
+        /// @brief Tagを追加する。Process内では反映を予約する
+        /// @note StaticTagの変更は階層を即時に更新できるときにSetStaticで行う
+        template<class T>
+        static bool AddTag(EntityHandle handle)
+        {
+            if constexpr (std::is_same_v<std::remove_cv_t<T>, StaticTag>)
+                return SetStatic(handle, true);
+            else
+                return s_instance && s_instance->m_world.AddTag<T>(handle);
+        }
+
+        /// @brief Tagを取り除く。Process内では反映を予約する
+        /// @note StaticTagの変更は階層を即時に更新できるときにSetStaticで行う
+        template<class T>
+        static bool RemoveTag(EntityHandle handle)
+        {
+            if constexpr (std::is_same_v<std::remove_cv_t<T>, StaticTag>)
+                return SetStatic(handle, false);
+            else
+                return s_instance && s_instance->m_world.RemoveTag<T>(handle);
         }
 
         /// @brief EntityにProcess要求Componentを追加する。
@@ -288,6 +331,12 @@ namespace Hestia
             const Vector3* position = nullptr, const Quaternion* rotation = nullptr, const Vector3* scale = nullptr,
             std::vector<SceneScriptAttachment>* sceneScripts = nullptr,
             std::vector<EntityHandle>* entities = nullptr);
+        static bool SetStatic(ECSWorld& world, EntityHandle handle, bool isStatic,
+            std::vector<EntityHandle>* changed = nullptr);
+        static std::vector<EntityHandle> CollectStaticChanges(ECSWorld& world, EntityHandle handle, bool isStatic);
+        static bool ApplyStaticChanges(ECSWorld& world, std::span<const EntityHandle> entities, bool isStatic);
+        bool NormalizeStaticHierarchy(EntityHandle root);
+
         EntityHandle FailPrefabNode(EntityHandle handle, std::string_view reason);
         /// @brief Initialize中に標準Componentを登録してWorldを初期化する
         bool RegisterECS();
@@ -295,12 +344,12 @@ namespace Hestia
         template<class Process>
             requires requires(const ComponentRegistry& registry)
             {
-                ECSProcessFunctionTraits<decltype(&Process::Run)>::BuildComponents(registry);
+                ECSProcessFunctionTraits<decltype(&Process::Run)>::BuildRequirements(registry);
             }
         bool RegisterProcess(ECSProcessPhase phase, [[maybe_unused]] std::string_view name)
         {
             // 型付きの Run を既存の Chunk 単位の実行経路へ登録する
-            if (!m_world.RegisterProcess<&Process::Run>(phase))
+            if (!m_world.RegisterProcess<&Process::Run, typename ECSDetail::ProcessComponents<Process>::Type>(phase))
                 return false;
 
 #if HESTIA_EDITOR || HESTIA_TEST

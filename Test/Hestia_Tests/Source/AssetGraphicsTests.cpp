@@ -14,6 +14,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <filesystem>
@@ -30,6 +31,7 @@
 #include "Graphics/DX12Backend.h"
 #include "Graphics/DXMaterialShaderCompiler.h"
 #include "Graphics/GraphicsSystem.h"
+#include "Graphics/RenderCommand.h"
 #include "Time/TimeSystem.h"
 
 namespace
@@ -240,6 +242,8 @@ namespace
         const auto meshHandle = meshes.Register("GraphicsTestPlane", plane.release());
         const auto* mesh = meshes.Get(meshHandle);
         ASSERT_NE(mesh, nullptr);
+        EXPECT_EQ(mesh->m_boundsCenter, Vector3::Zero());
+        EXPECT_EQ(mesh->m_boundsExtents, (Vector3{ 0.5f, 0.5f, 0.0f }));
 
         // 実行時に Sprite をロードし、各フレームで同じ Material の Texture を切り替える。
         auto* shader = Hestia::AssetSystem::Get(
@@ -255,27 +259,48 @@ namespace
         planeTransform.Scale(64.0f, 64.0f, 1.0f);
         planeTransform.Translate(0.0f, 0.0f, 1.0f);
 
-        const Hestia::RenderData draw{
-            .worldMatrix = planeTransform,
-            .mesh = mesh,
-            .materials = { material },
+        const std::array<const Hestia::Material*, 1> materials{ material };
+        const auto submit = [&]
+        {
+            return Hestia::GraphicsSystem::SubmitDynamic(planeTransform, meshHandle, materials);
         };
-        ASSERT_TRUE(Hestia::GraphicsSystem::Submit(draw));
+
+        // UI は独立した投影で、同じフレームに 3D と混在できる
+        ASSERT_TRUE(Hestia::GraphicsSystem::SubmitUI({ .m_mesh = meshHandle, .m_material = material, .m_priority = -1 }));
+        ASSERT_TRUE(submit());
         m_graphics.Render();
 
         ASSERT_TRUE(material->SetTexture("_BaseMap", textureHandle));
-        ASSERT_TRUE(Hestia::GraphicsSystem::Submit(draw));
+        ASSERT_TRUE(submit());
         m_graphics.Render();
 
         Hestia::AssetHandle<Hestia::Texture> missingTexture;
         missingTexture.m_index = 0xfffffffeu;
         missingTexture.m_generation = 1;
         ASSERT_TRUE(material->SetTexture("_BaseMap", missingTexture));
-        ASSERT_TRUE(Hestia::GraphicsSystem::Submit(draw));
+        ASSERT_TRUE(submit());
         m_graphics.Render();
 
-        Hestia::RenderData invalidMeshDraw{};
-        EXPECT_FALSE(Hestia::GraphicsSystem::Submit(invalidMeshDraw));
+        EXPECT_FALSE(Hestia::GraphicsSystem::SubmitDynamic(planeTransform, {}, materials));
+        EXPECT_FALSE(Hestia::GraphicsSystem::SubmitUI({}));
+    }
+
+    TEST(RenderCommandOrderTests, ResolvesResourcesBeforeMaterialsAndPreservesPresentationOrder)
+    {
+        using namespace Hestia;
+
+        std::vector<std::unique_ptr<IRenderCommand>> commands;
+        commands.push_back(std::make_unique<ResizeBackBufferCommand>(640, 480));
+        const auto* firstResize = commands.back().get();
+        commands.push_back(std::make_unique<SyncMaterialCommand>(MaterialSyncData{}));
+        commands.push_back(std::make_unique<ResizeBackBufferCommand>(800, 600));
+        commands.push_back(std::make_unique<UploadMeshCommand>(AssetHandle<Mesh>{}, nullptr));
+
+        std::ranges::stable_sort(commands, {}, &IRenderCommand::GetOrder);
+        EXPECT_EQ(commands[0]->GetOrder(), RenderCommandOrder::ResourceUpload);
+        EXPECT_EQ(commands[1]->GetOrder(), RenderCommandOrder::MaterialSync);
+        EXPECT_EQ(commands[2].get(), firstResize);
+        EXPECT_EQ(commands[3]->GetOrder(), RenderCommandOrder::Presentation);
     }
 
     TEST(DX12BackendIntegration, DrawsForwardSubMeshWithDefaultNormalTangentStream)
@@ -326,7 +351,8 @@ MaterialShader "Test/ForwardSubMesh"
         ASSERT_TRUE(Hestia::DXMaterialShaderCompiler::Compile(
             std::filesystem::absolute("ForwardSubMesh.matsh"), parsed, compiled, error)) << error;
         auto shader = Hestia::MaterialShader::Create(std::move(parsed.m_name),
-            std::move(compiled.m_properties), compiled.m_constantBufferSize, std::move(compiled.m_passes));
+            std::move(compiled.m_properties), compiled.m_constantBufferSize, std::move(compiled.m_passes),
+            std::move(compiled.m_instanceLayout), compiled.m_usesInstances);
         ASSERT_NE(shader, nullptr);
         const auto shaderHandle = Hestia::AssetSystem::Register("TestForwardShader", shader.release());
         ASSERT_TRUE(shaderHandle.IsValid());
@@ -341,10 +367,55 @@ MaterialShader "Test/ForwardSubMesh"
         mesh.m_handle = { 0, 1 };
         mesh.m_indices = { 0, 0, 0, 2, 1, 3 }; // Slot 0 の範囲を描いてもピクセルは出ない
         mesh.m_subMeshes = { { 0, 3, 0 }, { 3, 3, 1 } };
+        mesh.ComputeBounds();
         ASSERT_TRUE(backend->UploadMesh(mesh.m_handle, mesh));
-        std::vector<Hestia::RenderData> draws = {
-            { .mesh = &mesh, .materials = { nullptr, registeredMaterial } }
-        };
+        Hestia::RenderFramePacket draws;
+        draws.m_dynamicMaterials = { nullptr, registeredMaterial };
+        draws.m_dynamicSubmissions.push_back({ .m_mesh = mesh.m_handle, .m_materialCount = 2 });
+
+        // 画面外の Dynamic は GPU へ渡さず、AABB の一部が入る Static は残す
+        draws.m_dynamicSubmissions.push_back({ .m_worldMatrix = Matrix4x4_SIMD::Translation(-2, 0, 0),
+            .m_mesh = mesh.m_handle, .m_materialCount = 2 });
+        backend->SyncMaterial(Hestia::DX12Resources::BuildMaterialSyncData(*registeredMaterial));
+        backend->UpsertStatic({ .m_entity = { 5, 1 }, .m_worldMatrix = Matrix4x4_SIMD::Translation(1.25f, 0, 0),
+            .m_mesh = mesh.m_handle, .m_materials = { registeredMaterial, registeredMaterial } });
+
+        // 同じバッチにカスタム値の既定・上書きを並べ、64バイトの描画とも同じビューで記録する
+        Hestia::ParsedMaterialShader customParsed;
+        ASSERT_TRUE(Hestia::ParseMaterialShader(R"(
+MaterialShader "Test/CustomBatch"
+{
+    RenderType = Forward;
+    Cull = None;
+    ZTest = Off;
+    [InstancedStruct] struct Instance { float depth = 0.5; };
+    Pass "Forward"
+    {
+        HLSL_BEGIN
+        #pragma vertex Vertex
+        #pragma pixel Pixel
+        float4 Vertex(float3 position : POSITION) : SV_Position
+        {
+            return float4(position.xy, Instances[__hestia_instanceID].depth, 1);
+        }
+        float4 Pixel() : SV_Target0 { return float4(1, 1, 1, 1); }
+        HLSL_END
+    }
+})", customParsed, error)) << error;
+        Hestia::DXMaterialShaderCompiler::Result customCompiled;
+        ASSERT_TRUE(Hestia::DXMaterialShaderCompiler::Compile(std::filesystem::absolute("CustomBatch.matsh"),
+            customParsed, customCompiled, error)) << error;
+        const auto customShader = Hestia::MaterialShader::Create(std::move(customParsed.m_name),
+            std::move(customCompiled.m_properties), customCompiled.m_constantBufferSize, std::move(customCompiled.m_passes),
+            std::move(customCompiled.m_instanceLayout), customCompiled.m_usesInstances);
+        ASSERT_NE(customShader, nullptr);
+        Hestia::Material customMaterial;
+        customMaterial.SetShader(customShader.get());
+        draws.m_dynamicMaterials.insert(draws.m_dynamicMaterials.end(), { nullptr, &customMaterial });
+        draws.m_dynamicOverrides.push_back({ Hestia::Material::MakePropertyID("depth"), 2.0f });
+        draws.m_dynamicSubmissions.push_back({ .m_mesh = mesh.m_handle, .m_materialOffset = 2, .m_materialCount = 2 });
+        draws.m_dynamicSubmissions.push_back({
+            .m_mesh = mesh.m_handle, .m_materialOffset = 2, .m_materialCount = 2, .m_overrideCount = 1 });
 
         // GPU の統計を読み戻し、PSO の作成だけでなく実際の描画を確認
         auto* device = backend->GetDevice();
@@ -376,7 +447,7 @@ MaterialShader "Test/ForwardSubMesh"
         void* data = nullptr;
         ASSERT_TRUE(SUCCEEDED(readback->Map(0, &readRange, &data)));
         const auto& statistics = *static_cast<const D3D12_QUERY_DATA_PIPELINE_STATISTICS*>(data);
-        EXPECT_EQ(statistics.IAPrimitives, 2u);
+        EXPECT_EQ(statistics.IAPrimitives, 8u); // 可視な通常2件とカスタム2件がそれぞれ2三角形
         EXPECT_GT(statistics.PSInvocations, 0u);
         const D3D12_RANGE writtenRange{ 0, 0 };
         readback->Unmap(0, &writtenRange);
@@ -441,13 +512,10 @@ MaterialShader "Test/ForwardSubMesh"
             worldMatrix.Scale(64.0f, 64.0f, 1.0f);
             worldMatrix.Translate(0.0f, 0.0f, 1.0f);
 
-            std::vector<Hestia::RenderData> renderData = {
-                {
-                    .worldMatrix = worldMatrix,
-                    .mesh = &mesh,
-                    .materials = { material },
-                }
-            };
+            Hestia::RenderFramePacket renderData;
+            renderData.m_dynamicMaterials = { material };
+            renderData.m_dynamicSubmissions.push_back({
+                .m_worldMatrix = worldMatrix, .m_mesh = mesh.m_handle, .m_materialCount = 1 });
 
             if (!backend->BeginDraw(renderData, Hestia::CameraConstants{}))
                 return false;

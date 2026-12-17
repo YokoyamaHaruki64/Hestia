@@ -13,12 +13,14 @@
 #include "pch.h"
 #include "Graphics/MeshRenderer.h"
 
+#include "Asset/AssetData.h"
 #include "Graphics/GraphicsSystem.h"
+#include "ECS/ECSSystem.h"
+#include "Graphics/StaticRenderSync.h"
 #include "Transform/TransformData.h"
 
 #if HESTIA_EDITOR
 #include <algorithm>
-#include "Asset/AssetData.h"
 #include "Editor/InspectorBuilder.h"
 #endif
 
@@ -61,8 +63,48 @@ namespace Hestia
     }
 #endif
 
+    bool MeshRenderer::SetInstanceProperty(EntityHandle entity, MaterialPropertyID id, const MaterialPropertyValue& value)
+    {
+        const auto* owner = ECSSystem::GetEntity(entity);
+        auto* renderer = owner && !owner->IsDestroy() ? ECSSystem::GetComponent<MeshRenderer>(entity) : nullptr;
+        if (!renderer || !renderer->m_instanceProperties.SetProperty(id, value))
+            return false;
+
+        if (ECSSystem::IsStatic(entity))
+            StaticRenderSync::MarkDirty(entity);
+        return true;
+    }
+
+    bool MeshRenderer::RemoveInstanceProperty(EntityHandle entity, MaterialPropertyID id)
+    {
+        const auto* owner = ECSSystem::GetEntity(entity);
+        auto* renderer = owner && !owner->IsDestroy() ? ECSSystem::GetComponent<MeshRenderer>(entity) : nullptr;
+        if (!renderer || !renderer->m_instanceProperties.Remove(id))
+            return false;
+
+        if (ECSSystem::IsStatic(entity))
+            StaticRenderSync::MarkDirty(entity);
+        return true;
+    }
+
+    bool MeshRenderer::ClearInstanceProperties(EntityHandle entity)
+    {
+        const auto* owner = ECSSystem::GetEntity(entity);
+        auto* renderer = owner && !owner->IsDestroy() ? ECSSystem::GetComponent<MeshRenderer>(entity) : nullptr;
+        if (!renderer)
+            return false;
+
+        if (!renderer->m_instanceProperties.IsEmpty())
+        {
+            renderer->m_instanceProperties.Clear();
+            if (ECSSystem::IsStatic(entity))
+                StaticRenderSync::MarkDirty(entity);
+        }
+        return true;
+    }
+
     void MeshRendererProcess::Run(std::size_t count, const Entity* entities,
-        const TransformCache* caches, const MeshRenderer* renderers)
+        Read<TransformCache> caches, Read<MeshRenderer> renderers, Without<StaticTag>)
     {
         for (std::size_t index = 0; index < count; ++index)
         {
@@ -72,13 +114,8 @@ namespace Hestia
                 continue;
 
             // Chunkの移動後も記録できるよう、行列とSlot配列は描画キューへコピー
-            GraphicsSystem::Submit({
-                .worldMatrix = caches[index].m_worldMatrix,
-                .mesh = renderer.m_mesh,
-                .materials = renderer.m_materials,
-                .instanceColor = renderer.m_instanceColor,
-                .rendererKind = RendererKind::Mesh,
-            });
+            GraphicsSystem::SubmitDynamic(caches[index].m_worldMatrix, renderer.m_mesh->m_handle,
+                renderer.m_materials, renderer.m_instanceProperties.GetOverrides());
         }
     }
 }
