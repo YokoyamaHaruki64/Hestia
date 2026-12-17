@@ -468,7 +468,8 @@ namespace Hestia
         std::wstring command = L"\"" + msbuild.wstring() + L"\" \"" + project.wstring() + L"\""
             L" /t:Build /m /nr:false /nologo /p:Configuration=Editor /p:Platform=x64"
             L" /p:BuildProjectReferences=false /p:HestiaEditorReload=true"
-            L" /flp:LogFile=EditorGameBuild.log;Verbosity=normal;Encoding=UTF-8";
+            L" /flp:LogFile=EditorGameBuild.log;Verbosity=normal;Encoding=UTF-8"
+            L" /bl:EditorGameBuild.binlog";
         STARTUPINFOW startup{ sizeof(STARTUPINFOW) };
         PROCESS_INFORMATION process{};
         if (!CreateProcessW(msbuild.c_str(), command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW,
