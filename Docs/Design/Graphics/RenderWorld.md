@@ -53,9 +53,9 @@ Static同期コマンドとResourceアップロード・Material同期コマン�
 
 ### Dynamic列（毎フレーム全入替・フラット提出）
 
-- `MeshRendererProcess`に`using Components = ComponentList<MeshRenderer>;`と`Without<StaticTag>`を適用し、DynamicのChunkのみを走査する。
-- メイン側は1オブジェクトごとの`std::vector<const Material*>`確保を廃止し、`RenderFramePacket::m_dynamicSubmissions`（`DynamicRenderSubmission`）と共有フラット配列`RenderFramePacket::m_dynamicMaterials`（`m_materialOffset`・`m_materialCount`）へ予約容量を再利用して書き込む。
-- レンダースレッド側はフレーム開始時に`BeginDynamicFrame`→`PushDynamic`を呼び、`BoundsSoA`・`DynamicEntry`・共有フラット`m_dynamicMaterials`・`m_dynamicTransforms`へ展開する。
+- `MeshRendererProcess`に`using Components = ComponentList<MeshRenderer, WorldBounds>;`と`Without<StaticTag>`を適用し、DynamicのChunkのみを走査する。
+- メイン側は1オブジェクトごとの`std::vector<const Material*>`確保を廃止し、`RenderFramePacket::m_dynamicSubmissions`（`DynamicRenderSubmission`）と共有フラット配列`RenderFramePacket::m_dynamicMaterials`（`m_materialOffset`・`m_materialCount`）へ`WorldBounds`の値とともに書き込む。
+- レンダースレッド側はフレーム開始時に`BeginDynamicFrame`→`PushDynamic`を呼び、受け取ったワールドAABB・`DynamicEntry`・共有フラット`m_dynamicMaterials`・`m_dynamicTransforms`へ展開する。
 
 ### 可視分パック展開（案1・`RenderObjectRef`なし）
 
@@ -81,10 +81,28 @@ MeshRenderer         ──(Setterから直接)───────────
 - **`Engine`**：初期化時にECSコールバックを`StaticRenderSync::MarkDirty`へ配線し、Scene切替・クリア時に`StaticRenderSync::MarkWorldReset()`を呼ぶ。
 - **`StaticRenderSync`**：Dirtyな`EntityHandle`を重複除去して保持し、`PreRender`（`TransformProcess`直後・`GraphicsSystem::Render()`前）に`ECSWorld`から最新状態を読み取って`GraphicsSystem::EnqueueUpsertStatic` / `EnqueueRemoveStatic` / `EnqueueClearStatic`を投入する（`GraphicsSystem`もECS非依存）。
 
+## ECS側`WorldBounds`と`WorldBoundsProcess`
+
+ワールドAABBの算出責務はメインスレッド側（ECS）へ置き、`RenderWorld`は計算済みのワールドAABBを受け取ってSoA格納とSSE4.2カリングに専念する。
+
+- **ファイル配置とデータ構造**：`Engine/Include/Graphics/WorldBounds.h` / `Engine/Source/Graphics/WorldBounds.cpp`へ分離する。
+  ```cpp
+  struct WorldBounds
+  {
+      Vector3 m_center{};
+      Vector3 m_extents{};
+      uint32_t m_transformVersion = 0;
+      const Mesh* m_sourceMesh = nullptr;
+  };
+  ```
+- **自動着脱**：`MeshRendererProcess`の所属構成を`using Components = ComponentList<MeshRenderer, WorldBounds>;`とし、`AddProcess` / `RemoveProcess`で自動着脱する。
+- **`WorldBoundsProcess`（`PreRender`・Static / Dynamic両方対象）**：`ECSSystem`が`TransformProcess`の直後へ内部Process（Inspector非表示）として登録し、`Read<TransformCache>`・`Read<TransformVersion>`・`Read<MeshRenderer>`・`Write<WorldBounds>`を走査する。`bounds.m_transformVersion != version.m_value || bounds.m_sourceMesh != renderer.m_mesh`の時のみスカラーArvo法で再計算して世代と`m_sourceMesh`を更新する（`m_mesh == nullptr`時はゼロ化）。
+- **オンデマンド確定と既存`.scene`移行**：`TransformProcess::EnsureWorld`と同等に`EnsureWorldBounds`ヘルパを用意し、任意のタイミングで最新AABBを確定できるようにする。既存の`.scene`アセットはランタイムで自動補完せず、移行時に一時パッチスクリプトで`TransformVersion`・`WorldBounds`を付与してスクリプト自体は削除する。
+
 ## MeshローカルAABBとSSE4.2 6平面フラスタムカリング
 
-- **ローカルAABB**：`Mesh::ComputeBounds()`でロード・登録時に`m_positions`から`m_boundsCenter`・`m_boundsExtents`を1回算出し、`UploadMesh`時に`DXMesh`へコピーする。
-- **ワールドAABB（Arvo法）**：`BoundsSoA::TransformBounds`が`worldMatrix`で中心を変換し、`worldMatrix`上位3×3要素の絶対値で半サイズを変換してワールドAABBを求める（Staticは登録・更新時のみ、Dynamicはフレーム開始時に算出）。
+- **ローカルAABB**：`Mesh::ComputeBounds()`でロード・登録時に`m_positions`から`m_boundsCenter`・`m_boundsExtents`を1回算出し、`Mesh`のみに保持する（`DXMesh`には持たせない）。
+- **ワールドAABB（Arvo法）**：ECS側の`WorldBoundsProcess`が`worldMatrix`で中心を変換し、`worldMatrix`上位3×3要素の絶対値で半サイズを変換して`WorldBounds`へ格納する（`RenderWorld`内では`TransformBounds`を呼ばない）。
 - **共通6平面抽出とSSE4.2カリング**：`FrustumPlanes::FromViewProjection`が左手系深度`[0, 1]`の任意の`view * projection`行列からGribb-Hartmann法で正規化ワールド空間6平面（Left / Right / Bottom / Top / Near / Far）を抽出し、`BoundsSoA::CullFrustum`で4体同時判定する。
 - **全ビュー・全カスケード共用**：Gameカメラ・Sceneカメラ・ShadowMap各カスケード（`FrameView::m_shadowViewProjections[cascade]`、`ShadowPass::FitViewProjection`が生成する光源側余白込みの行列）のすべてで同じカリング関数を呼び、可視オブジェクトのみを描画する。
 
@@ -107,15 +125,19 @@ struct Mesh
 ```cpp
 struct DXMesh
 {
-    // 既存メンバに加えてローカルAABBを保持
-    Vector3 m_boundsCenter{};
-    Vector3 m_boundsExtents{};
+    // ローカルAABBはCPU側Meshのみに保持し、DXMeshへは複製しない
+    std::array<DXVertexBuffer, static_cast<size_t>(VertexStream::Count)> m_streams;
+    ComPtr<ID3D12Resource> m_indexBuffer;
+    D3D12_INDEX_BUFFER_VIEW m_indexView{};
+    uint32_t m_vertexCount = 0;
+    std::vector<SubMesh> m_subMeshes;
 };
 
 struct DynamicRenderSubmission
 {
     Matrix4x4_SIMD m_worldMatrix = Matrix4x4_SIMD::Identity();
-    Vector4 m_instanceColor{ 1.0f, 1.0f, 1.0f, 1.0f };
+    Vector3 m_boundsCenter{};
+    Vector3 m_boundsExtents{};
     AssetHandle<Mesh> m_mesh;
     uint32_t m_materialOffset = 0;
     uint32_t m_materialCount = 0;
@@ -125,7 +147,8 @@ struct StaticRenderableData
 {
     EntityHandle m_entity;
     Matrix4x4_SIMD m_worldMatrix = Matrix4x4_SIMD::Identity();
-    Vector4 m_instanceColor{ 1.0f, 1.0f, 1.0f, 1.0f };
+    Vector3 m_boundsCenter{};
+    Vector3 m_boundsExtents{};
     AssetHandle<Mesh> m_mesh;
     std::vector<const Material*> m_materials;
 };
@@ -192,13 +215,13 @@ class RenderWorld
 public:
     void UpsertStatic(EntityHandle entity, const DXMesh* mesh,
         std::vector<const DXMaterial*> subMeshMaterials,
-        const Matrix4x4_SIMD& worldMatrix, const Vector4& instanceColor);
+        const Matrix4x4_SIMD& worldMatrix, const Vector3& boundsCenter, const Vector3& boundsExtents);
     void RemoveStatic(EntityHandle entity);
     void ClearStatic();
 
     void BeginDynamicFrame(std::size_t estimatedCount, std::size_t estimatedMaterialCount);
     void PushDynamic(const DXMesh* mesh, std::span<const DXMaterial* const> subMeshMaterials,
-        const Matrix4x4_SIMD& worldMatrix, const Vector4& instanceColor);
+        const Matrix4x4_SIMD& worldMatrix, const Vector3& boundsCenter, const Vector3& boundsExtents);
     void ClearDynamic();
 
     void CollectVisible(const FrustumPlanes& frustum, RenderType targetRenderType,
@@ -240,8 +263,8 @@ public:
 - `GraphicsSystem`は`Submit(RenderData)`を廃止し、以下を公開する。
 
 ```cpp
-static bool SubmitDynamic(const Matrix4x4_SIMD& worldMatrix, const Vector4& instanceColor,
-    AssetHandle<Mesh> mesh, std::span<const Material* const> materials);
+static bool SubmitDynamic(const Matrix4x4_SIMD& worldMatrix, const Vector3& boundsCenter,
+    const Vector3& boundsExtents, AssetHandle<Mesh> mesh, std::span<const Material* const> materials);
 static bool SubmitUI(const UIDrawItem& item);
 
 static void EnqueueUpsertStatic(StaticRenderableData data);
