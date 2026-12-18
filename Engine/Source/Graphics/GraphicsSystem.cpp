@@ -416,6 +416,9 @@ namespace Hestia
 
     void GraphicsSystem::RenderThreadMain()
     {
+        // 描画処理のスレッドを識別できるようにする
+        SetThreadDescription(GetCurrentThread(), L"Render");
+
         for (;;)
         {
             std::size_t readIndex = DX12_FRAME_COUNT;

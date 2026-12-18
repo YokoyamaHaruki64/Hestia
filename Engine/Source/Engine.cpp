@@ -654,7 +654,6 @@ namespace Hestia
 #if HESTIA_EDITOR
         m_editor.BindScriptRuntime(runtimeAPI, m_gameRuntime);
 #endif
-        Logger::Log("GameRuntime initialized");
         return true;
     }
 
@@ -669,7 +668,6 @@ namespace Hestia
         {
             m_gameRuntimeAPI->Destroy(m_gameRuntime);
             m_gameRuntime = nullptr;
-            Logger::Log("GameRuntime finalized");
         }
 
         // DLL 内の関数テーブルへの参照をアンロード前に解除する

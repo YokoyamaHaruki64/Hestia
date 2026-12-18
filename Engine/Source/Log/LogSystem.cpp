@@ -169,6 +169,9 @@ namespace Hestia
 
     void LogSystem::Run()
     {
+        // ログ処理のスレッドを識別できるようにする
+        SetThreadDescription(GetCurrentThread(), L"Log");
+
         // 受付中または残件がある限り、DrainしてProcessする
         while (m_storage.IsAccepting() || !m_storage.IsEmpty())
         {
