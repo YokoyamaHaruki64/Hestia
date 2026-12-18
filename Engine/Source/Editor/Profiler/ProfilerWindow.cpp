@@ -29,7 +29,6 @@ namespace Hestia
         };
 
         constexpr double LIVE_UPDATE_SECONDS = 0.225;
-        constexpr std::uint64_t DEFAULT_FRAME_COUNT = 240;
     }
 
     ProfilerWindow::ProfilerWindow() : EditorWindow(EditorWindowKind::Performance, "Performance")
@@ -62,14 +61,12 @@ namespace Hestia
         if (newest == 0)
             return;
 
-        const auto count = m_view.m_viewStart == 0 ? DEFAULT_FRAME_COUNT : m_view.GetCount();
-        // 収集開始直後は履歴件数とともに範囲を広げる
-        const auto liveCount = m_view.m_viewStart == oldest && count < DEFAULT_FRAME_COUNT
-            ? DEFAULT_FRAME_COUNT : count;
+        // 計測開始時から履歴容量の幅を取り、Liveでは常に最新フレームを右端に置く
+        const auto count = m_view.m_viewStart == 0 ? HISTORY_SIZE : m_view.GetCount();
         if (state == EditorState::Play && m_view.m_followLive)
         {
-            m_view.SetRange(static_cast<std::int64_t>(newest) - static_cast<std::int64_t>(liveCount) + 1,
-                liveCount, oldest, newest);
+            m_view.SetRange(static_cast<std::int64_t>(newest) - static_cast<std::int64_t>(count) + 1,
+                count, oldest, newest);
         }
         else
             m_view.SetRange(static_cast<std::int64_t>(m_view.m_viewStart), count, oldest, newest);

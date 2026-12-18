@@ -14,10 +14,67 @@
 #include "Editor/Profiler/ProfilerGraphHelper.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstdio>
 
 namespace Hestia
 {
+    namespace
+    {
+        void DrawFrameBudgetGuides(ImDrawList& draw, ImVec2 origin, ImVec2 size, float upperLimitMs)
+        {
+            // ラベルが重なる場合は60・120・30 FPSを優先する
+            constexpr std::array fpsThresholds{ 60, 120, 30, 5000, 2000, 1000, 500, 240, 5 };
+            struct GuideBounds
+            {
+                float m_top;
+                float m_bottom;
+            };
+            std::array<GuideBounds, fpsThresholds.size()> drawnGuides{};
+            std::size_t drawnCount = 0;
+            const ImVec2 end{ origin.x + size.x, origin.y + size.y };
+            const float textHeight = ImGui::GetTextLineHeight();
+            constexpr float minGap = 4.0f;
+
+            // 軸の下端10%を空け、表示スケールに対して小さすぎる予算線を省く
+            const float lowerGuideMs = upperLimitMs * 0.1f;
+            for (const auto fps : fpsThresholds)
+            {
+                const float budgetMs = 1000.0f / static_cast<float>(fps);
+                if (budgetMs < lowerGuideMs || budgetMs > upperLimitMs)
+                    continue;
+
+                // 線はフレーム予算の実値に置き、線とラベルの両方が収まる高さで間引く
+                const float y = end.y - budgetMs / upperLimitMs * size.y;
+                const float labelY = std::max(origin.y + 1.0f, y - textHeight - 2.0f);
+                const GuideBounds bounds{ std::min(y, labelY - 1.0f), std::max(y, labelY + textHeight + 1.0f) };
+                if (std::ranges::any_of(std::span(drawnGuides).first(drawnCount), [&](const GuideBounds& previous)
+                {
+                    return bounds.m_top < previous.m_bottom + minGap && bounds.m_bottom + minGap > previous.m_top;
+                }))
+                    continue;
+
+                drawnGuides[drawnCount++] = bounds;
+                const auto lineColor = fps == 60 ? IM_COL32(221, 229, 240, 160) : IM_COL32(221, 229, 240, 105);
+                draw.AddLine({ origin.x, y }, { end.x, y }, lineColor);
+
+                // 棒や折れ線が透ける半透明の背景を敷き、予算は小数第2位まで表示する
+                char label[32];
+                std::snprintf(label, sizeof(label), "%.2fms(%dFPS)", budgetMs, fps);
+                const float textWidth = ImGui::CalcTextSize(label).x;
+                if (textWidth + 8.0f <= size.x)
+                {
+                    const float labelX = origin.x + 5.0f;
+                    draw.AddRectFilled({ labelX - 2.0f, labelY - 1.0f },
+                        { labelX + textWidth + 2.0f, labelY + textHeight + 1.0f },
+                        ImGui::GetColorU32(IM_COL32(16, 20, 27, 166)));
+                    draw.AddText({ labelX, labelY }, ImGui::GetColorU32(ImGuiCol_Text), label);
+                }
+            }
+        }
+    }
+
     void ProfilerGraphHelper::UpdateCache(int pixels, ProfilerGraphStyle style, std::span<const ProfilerSeries> series,
         std::uint32_t visibleMask, const Profiler::ReadHistory& history, const ProfilerViewState& view)
     {
@@ -31,7 +88,7 @@ namespace Hestia
             m_first = view.m_viewStart;
             m_last = view.m_viewEnd;
             m_pixels = pixels;
-            const auto count = view.GetCount();
+            const auto count = view.GetHistorySpan();
             const auto columns = std::min<std::uint64_t>(count, pixels);
             m_buckets.resize(static_cast<std::size_t>(columns));
             for (std::uint64_t i = 0; i < columns; ++i)
@@ -101,16 +158,16 @@ namespace Hestia
             stackedMax = std::max(stackedMax, bucket.m_peakTotal);
         }
 
-        // Overviewは基準時間のガイドを含む既存の共通スケールを使う
+        // Y軸は表示中の計測値から決め、予算線のために上限を広げない
+        constexpr float headroom = 1.1f;
         if (style == ProfilerGraphStyle::Overview)
         {
             const float maximum = *std::max_element(m_upperLimits.begin(), m_upperLimits.end());
-            m_upperLimits.fill(std::max(20.0f, maximum));
+            m_upperLimits.fill(maximum > 0.0f ? maximum * headroom : 1.0f);
             return;
         }
 
         // Breakdownの上端には余白を取り、全フレームがゼロの場合も有効な範囲を保つ
-        constexpr float headroom = 1.1f;
         if (style == ProfilerGraphStyle::StackedBars)
         {
             m_upperLimits.fill(stackedMax > 0.0f ? stackedMax * headroom : 1.0f);
@@ -133,17 +190,6 @@ namespace Hestia
         const float frameWidth = size.x / static_cast<float>(m_last - m_first + 1);
         const auto toX = [&](std::uint64_t id) { return origin.x + static_cast<float>(id - m_first) * frameWidth; };
         const auto toY = [&](float value, std::size_t i) { return end.y - value / m_upperLimits[i] * size.y; };
-
-        if (style == ProfilerGraphStyle::Overview)
-        {
-            for (const float guide : { 8.33f, 16.67f })
-            {
-                const float y = toY(guide, 0);
-                draw.AddLine({ origin.x, y }, { end.x, y }, IM_COL32(125, 138, 150, 100));
-                draw.AddText({ origin.x + 4.0f, y - ImGui::GetTextLineHeight() }, IM_COL32(205, 215, 220, 255),
-                    guide < 10.0f ? "8.33 ms" : "16.67 ms");
-            }
-        }
 
         if (style == ProfilerGraphStyle::StackedBars)
         {
@@ -220,23 +266,30 @@ namespace Hestia
         const auto oldest = history.GetOldestFrameId();
         const auto newest = history.GetNewestFrameId();
 
-        // ホイールはカーソル下のフレームを起点にし、ドラッグはフレーム単位で横へ送る
+        // Ctrl+ホイールでカーソル下を拡大縮小し、通常のホイールは縦スクロールへ渡す
         if (ImGui::IsItemActivated())
         {
             m_dragging = false;
             m_dragRemainder = 0.0f;
         }
-        if (hovered && ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY) && io.MouseWheel != 0.0f)
+        if (hovered && io.KeyCtrl && ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY) && io.MouseWheel != 0.0f)
         {
             const auto count = view.GetCount();
             const auto total = newest - oldest + 1;
             const auto nextCount = static_cast<std::uint64_t>(std::lround(std::clamp(
                 static_cast<float>(count) * std::pow(1.25f, -io.MouseWheel),
-                static_cast<float>(std::min<std::uint64_t>(8, total)), static_cast<float>(total))));
-            const auto shift = std::lround(fraction * (static_cast<float>(count) - static_cast<float>(nextCount)));
-            view.SetRange(static_cast<std::int64_t>(view.m_viewStart) + shift, nextCount, oldest, newest);
-            view.m_followLive = false;
+                static_cast<float>(std::min<std::uint64_t>(8, total)), static_cast<float>(HISTORY_SIZE))));
+            if (nextCount != count)
+            {
+                // 履歴の左に空白があるときも、空白込みの横軸でカーソル位置を保つ
+                const auto blankOffset = static_cast<std::int64_t>(nextCount - std::min(nextCount, total))
+                    - static_cast<std::int64_t>(count - view.GetHistorySpan());
+                const auto shift = std::lround(fraction * (static_cast<float>(count) - static_cast<float>(nextCount)));
+                view.SetRange(static_cast<std::int64_t>(view.m_viewStart) + shift + blankOffset, nextCount, oldest, newest);
+                view.m_followLive = false;
+            }
         }
+        // ドラッグはフレーム単位で履歴を横へ送る
         if (ImGui::IsItemActive() && ImGui::IsMouseDragging(ImGuiMouseButton_Left))
         {
             m_dragging = true;
@@ -247,13 +300,24 @@ namespace Hestia
             view.m_followLive = false;
         }
 
-        UpdateCache(std::max(1, static_cast<int>(size.x)), style, series, visibleMask, history, view);
-        const auto offset = std::min(static_cast<std::uint64_t>(fraction * view.GetCount()), view.GetCount() - 1);
-        const auto cursorFrame = m_first + offset;
-        const auto bucket = std::lower_bound(m_buckets.begin(), m_buckets.end(), cursorFrame,
-            [](const Bucket& item, std::uint64_t frameId) { return item.m_lastFrameId < frameId; });
-        const auto hoverFrame = style != ProfilerGraphStyle::StackedBars && history.Find(cursorFrame)
-            ? cursorFrame : bucket->m_peakFrameId;
+        // 右寄せした履歴のピクセル幅に合わせて集約し、左の空白にはフレームを割り当てない
+        const auto count = view.GetCount();
+        const auto historySpan = view.GetHistorySpan();
+        const auto blankCount = count - historySpan;
+        const float frameWidth = size.x / static_cast<float>(count);
+        const float historyWidth = frameWidth * static_cast<float>(historySpan);
+        const ImVec2 historyOrigin{ origin.x + frameWidth * static_cast<float>(blankCount), origin.y };
+        UpdateCache(std::max(1, static_cast<int>(historyWidth)), style, series, visibleMask, history, view);
+        const auto offset = std::min(static_cast<std::uint64_t>(fraction * count), count - 1);
+        std::uint64_t hoverFrame = 0;
+        if (offset >= blankCount)
+        {
+            const auto cursorFrame = m_first + (offset - blankCount);
+            const auto bucket = std::lower_bound(m_buckets.begin(), m_buckets.end(), cursorFrame,
+                [](const Bucket& item, std::uint64_t frameId) { return item.m_lastFrameId < frameId; });
+            hoverFrame = style != ProfilerGraphStyle::StackedBars && history.Find(cursorFrame)
+                ? cursorFrame : bucket->m_peakFrameId;
+        }
         if (hovered)
             view.m_nextHoveredFrameId = hoverFrame;
 
@@ -269,20 +333,21 @@ namespace Hestia
         const ImVec2 end{ origin.x + size.x, origin.y + size.y };
         draw.AddRectFilled(origin, end, ImGui::GetColorU32(ImGuiCol_FrameBg));
         draw.PushClipRect(origin, end, true);
-        DrawSeries(draw, origin, size, style, series, visibleMask);
+        DrawSeries(draw, historyOrigin, { historyWidth, size.y }, style, series, visibleMask);
         const auto highlight = [&](std::uint64_t frameId, ImU32 color)
         {
             if (frameId < m_first || frameId > m_last)
                 return;
-            const float frameWidth = size.x / static_cast<float>(view.GetCount());
-            const float x = origin.x + static_cast<float>(frameId - m_first) * frameWidth;
+            const float x = historyOrigin.x + static_cast<float>(frameId - m_first) * frameWidth;
             draw.AddRectFilled({ x, origin.y }, { x + std::max(1.0f, frameWidth), end.y }, color);
         };
         highlight(hovered ? hoverFrame : view.m_hoveredFrameId, IM_COL32(255, 255, 255, 42));
         highlight(view.m_selectedFrameId, IM_COL32(255, 255, 255, 88));
+        if (style == ProfilerGraphStyle::Overview || style == ProfilerGraphStyle::StackedBars)
+            DrawFrameBudgetGuides(draw, origin, size, m_upperLimits[0]);
         draw.PopClipRect();
 
-        if (hovered && !m_dragging && ImGui::BeginItemTooltip())
+        if (hovered && offset >= blankCount && !m_dragging && ImGui::BeginItemTooltip())
         {
             if (const auto* frame = history.Find(hoverFrame))
             {
