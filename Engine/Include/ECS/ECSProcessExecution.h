@@ -83,8 +83,8 @@ namespace Hestia
 
     struct ECSProcessComponent
     {
-        ComponentTypeId m_type;
-        ECSComponentAccess m_access;
+        ComponentTypeId type;
+        ECSComponentAccess access;
     };
 
     /// @brief ProcessをChunkとRun引数順の列番号で呼び出す共通入口
@@ -187,7 +187,7 @@ namespace Hestia
             }
 
             // WithとWithoutの矛盾も、同一型への重複要求として拒否する
-            if (std::ranges::find(requirements, *id, &ECSProcessComponent::m_type) != requirements.end())
+            if (std::ranges::find(requirements, *id, &ECSProcessComponent::type) != requirements.end())
             {
                 Logger::Error("ECS Process has a duplicate Component requirement");
                 return false;

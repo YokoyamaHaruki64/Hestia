@@ -194,7 +194,7 @@ bool Window::ExecuteMenuCommand(WORD id) const
         return false;
 
     const auto command = m_menuCommands[id - 1];
-    command.m_execute(command.m_context);
+    command.execute(command.context);
     return true;
 }
 

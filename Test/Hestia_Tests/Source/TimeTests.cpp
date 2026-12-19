@@ -160,7 +160,7 @@ namespace
         time.Update(0.5f);
         EXPECT_FLOAT_EQ(api.TimeScale(), 0.5f);
         EXPECT_FLOAT_EQ(api.TotalTime(), 0.75f);
-        EXPECT_FLOAT_EQ(data.m_totalTime, 0.75f);
+        EXPECT_FLOAT_EQ(data.totalTime, 0.75f);
         api.Finalize();
         time.Finalize();
     }

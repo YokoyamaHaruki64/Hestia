@@ -21,13 +21,13 @@ Engine と各 System が API を所有する。GameRuntime は Script の初期�
 
 | `GameEngineAPI` のメンバ | Game 側の窓口 | 呼び出し方 |
 | --- | --- | --- |
-| `m_time` | `HestiaGame::Time` | Getter は Engine が所有する `TimeData` を読む。`SetTimeScale` は Engine の関数ポインタを呼ぶ |
-| `m_entity` | `HestiaGame::World` | Entity の生成・破棄、Active、名前・タグ、検索、Process の追加・検索を `EntityAPI` の関数ポインタで呼ぶ |
-| `m_ecsProcess` | `World` と `Transform`／`MeshRenderer` | `World` が Facade 型に対応する登録を取得し、Facade は個別操作の関数ポインタを呼ぶ |
-| `m_log` | `HestiaGame::Logger` | `LogAPI` の `Log`／`Warning`／`Error`／`Fatal` を直接呼ぶ。Game 側の Facade が呼び出し位置を補う |
-| `m_asset` | `HestiaGame::Assets` | `AssetAPI::GetOperations<T>()` で Mesh・Texture・Prefab のテーブルを選ぶ。Material の取得は `LoadMaterial(path)` を使う。未接続時の戻り値と `Register` が受け取る所有権は Facade が扱う |
-| `m_scene` | `HestiaGame::Scene` | `SceneAPI` 経由で確定済みの名前・パスを取得し、切り替えを予約する。 [Game への公開](../SceneSystem.md#game-への公開) |
-| `m_input` | `HestiaGame::Input` | キーボード・マウスの入力状態を読み、カーソルの表示・移動範囲を設定する。 [InputSystem の設計](../InputSystem.md) |
+| `time` | `HestiaGame::Time` | Getter は Engine が所有する `TimeData` を読む。`SetTimeScale` は Engine の関数ポインタを呼ぶ |
+| `entity` | `HestiaGame::World` | Entity の生成・破棄、Active、名前・タグ、検索、Process の追加・検索を `EntityAPI` の関数ポインタで呼ぶ |
+| `ecsProcess` | `World` と `Transform`／`MeshRenderer` | `World` が Facade 型に対応する登録を取得し、Facade は個別操作の関数ポインタを呼ぶ |
+| `log` | `HestiaGame::Logger` | `LogAPI` の `Log`／`Warning`／`Error`／`Fatal` を直接呼ぶ。Game 側の Facade が呼び出し位置を補う |
+| `asset` | `HestiaGame::Assets` | `AssetAPI::GetOperations<T>()` で Mesh・Texture・Prefab のテーブルを選ぶ。Material の取得は `LoadMaterial(path)` を使う。未接続時の戻り値と `Register` が受け取る所有権は Facade が扱う |
+| `scene` | `HestiaGame::Scene` | `SceneAPI` 経由で確定済みの名前・パスを取得し、切り替えを予約する。 [Game への公開](../SceneSystem.md#game-への公開) |
+| `input` | `HestiaGame::Input` | キーボード・マウスの入力状態を読み、カーソルの表示・移動範囲を設定する。 [InputSystem の設計](../InputSystem.md) |
 
 `World` の Script 操作は GameRuntime 内で処理する。複数 Entity の検索結果は Engine の作業配列から借用し、`World` が Handle を Game 側の配列へコピーしてから借用を終了する。 [World](./World.md) ・ [GameRuntime の型と API](../../Implementation/GameRuntime/Types.md)
 

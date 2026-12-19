@@ -45,12 +45,12 @@ namespace Hestia
     {
         enum class Type : std::uint8_t { Perspective, Orthographic };
 
-        Type m_type = Type::Perspective;
-        float m_fovY = 0.8f;            // ラジアン
-        float m_aspect = 1.777777777f;  // 16:9
-        float m_nearZ = 0.2f;
-        float m_farZ = 1000.0f;
-        float m_orthographicHeight = 2.0f;
+        Type type = Type::Perspective;
+        float fovY = 0.8f;            // ラジアン
+        float aspect = 1.777777777f;  // 16:9
+        float nearZ = 0.2f;
+        float farZ = 1000.0f;
+        float orthographicHeight = 2.0f;
 
         /// @brief 投影範囲とアスペクト比が有効かを判定する
         bool IsValid() const;
@@ -62,15 +62,15 @@ namespace Hestia
     /// @brief CPU の描画処理へ渡すカメラの姿勢、投影・影設定、描画用行列
     struct CameraConstants
     {
-        Matrix4x4_SIMD m_view = Matrix4x4_SIMD::Identity();
-        Matrix4x4_SIMD m_projection = Matrix4x4_SIMD::Identity();
-        Vector3 m_position{};
-        Quaternion m_rotation;
-        CameraProjection m_frustum{ .m_type = CameraProjection::Type::Orthographic,
-            .m_aspect = 1.0f, .m_nearZ = 0.0f, .m_farZ = 1.0f };
-        float m_shadowDistance = 50.0f;
-        std::uint32_t m_cascadeCount = 1;
-        std::array<float, 4> m_cascadeEndFractions{ 1.0f }; // 影の描画区間内での各カスケードの終端
+        Matrix4x4_SIMD view = Matrix4x4_SIMD::Identity();
+        Matrix4x4_SIMD projection = Matrix4x4_SIMD::Identity();
+        Vector3 position{};
+        Quaternion rotation;
+        CameraProjection frustum{ .type = CameraProjection::Type::Orthographic,
+            .aspect = 1.0f, .nearZ = 0.0f, .farZ = 1.0f };
+        float shadowDistance = 50.0f;
+        std::uint32_t cascadeCount = 1;
+        std::array<float, 4> cascadeEndFractions{ 1.0f }; // 影の描画区間内での各カスケードの終端
 
         /// @brief 同じワールド姿勢と投影設定から描画用の行列を用意する
         /// @pre rotation は単位 Quaternion、projection は有効
@@ -83,22 +83,22 @@ namespace Hestia
     /// @brief ゲームカメラの透視投影と背景の設定を保持する
     struct CameraComponent
     {
-        float m_fov = CameraProjection{}.m_fovY / Math::DEG2RAD;
-        float m_nearZ = CameraProjection{}.m_nearZ;
-        float m_farZ = CameraProjection{}.m_farZ;
-        float m_shadowDistance = 50.0f;
-        std::uint32_t m_cascadeCount = 1;
-        Vector4 m_cascadeSplits{ 0.25f, 0.25f, 0.25f, 0.25f };
-        CameraClearMode m_clearMode = CameraClearMode::ClearColor;
+        float fov = CameraProjection{}.fovY / Math::DEG2RAD;
+        float nearZ = CameraProjection{}.nearZ;
+        float farZ = CameraProjection{}.farZ;
+        float shadowDistance = 50.0f;
+        std::uint32_t cascadeCount = 1;
+        Vector4 cascadeSplits{ 0.25f, 0.25f, 0.25f, 0.25f };
+        CameraClearMode clearMode = CameraClearMode::ClearColor;
 
         SERIALIZE_FIELDS(
             ("clearMode", &CameraComponent::GetClearMode, &CameraComponent::SetClearMode)
-            ("fov", &CameraComponent::m_fov)
-            ("nearZ", &CameraComponent::m_nearZ)
-            ("farZ", &CameraComponent::m_farZ)
-            ("shadowDistance", &CameraComponent::m_shadowDistance)
-            ("cascadeCount", &CameraComponent::m_cascadeCount)
-            ("cascadeSplits", &CameraComponent::m_cascadeSplits)
+            ("fov", &CameraComponent::fov)
+            ("nearZ", &CameraComponent::nearZ)
+            ("farZ", &CameraComponent::farZ)
+            ("shadowDistance", &CameraComponent::shadowDistance)
+            ("cascadeCount", &CameraComponent::cascadeCount)
+            ("cascadeSplits", &CameraComponent::cascadeSplits)
         )
 
         /// @brief 背景モードを保存・編集用の整数で取得する

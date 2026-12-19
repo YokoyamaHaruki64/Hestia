@@ -61,10 +61,10 @@ namespace Hestia
 
         struct WindowTransition
         {
-            std::optional<EditorWindowKind> m_from;
-            std::optional<EditorWindowKind> m_to;
-            EditorWindowState m_sourceState;
-            bool m_clearHierarchySelection = false;
+            std::optional<EditorWindowKind> from;
+            std::optional<EditorWindowKind> to;
+            EditorWindowState sourceState;
+            bool clearHierarchySelection = false;
         };
 
         constexpr auto ANY_WINDOW = std::nullopt;
@@ -142,39 +142,39 @@ namespace Hestia
 
     struct ImGuiDrawDataCopy
     {
-        ImDrawData m_drawData{};
+        ImDrawData drawData{};
 
         ImGuiDrawDataCopy() = default;
         ~ImGuiDrawDataCopy() { Clear(); }
         ImGuiDrawDataCopy(const ImGuiDrawDataCopy&) = delete;
         ImGuiDrawDataCopy& operator=(const ImGuiDrawDataCopy&) = delete;
-        ImGuiDrawDataCopy(ImGuiDrawDataCopy&& other) noexcept : m_drawData(other.m_drawData)
+        ImGuiDrawDataCopy(ImGuiDrawDataCopy&& other) noexcept : drawData(other.drawData)
         {
-            other.m_drawData.CmdLists.Data = nullptr;
-            other.m_drawData.CmdLists.Size = 0;
-            other.m_drawData.CmdLists.Capacity = 0;
-            other.m_drawData.Clear();
+            other.drawData.CmdLists.Data = nullptr;
+            other.drawData.CmdLists.Size = 0;
+            other.drawData.CmdLists.Capacity = 0;
+            other.drawData.Clear();
         }
         ImGuiDrawDataCopy& operator=(ImGuiDrawDataCopy&& other) noexcept
         {
             if (this != &other)
             {
                 Clear();
-                m_drawData = other.m_drawData;
-                other.m_drawData.CmdLists.Data = nullptr;
-                other.m_drawData.CmdLists.Size = 0;
-                other.m_drawData.CmdLists.Capacity = 0;
-                other.m_drawData.Clear();
+                drawData = other.drawData;
+                other.drawData.CmdLists.Data = nullptr;
+                other.drawData.CmdLists.Size = 0;
+                other.drawData.CmdLists.Capacity = 0;
+                other.drawData.Clear();
             }
             return *this;
         }
 
         void Clear()
         {
-            for (ImDrawList* list : m_drawData.CmdLists)
+            for (ImDrawList* list : drawData.CmdLists)
                 IM_DELETE(list);
-            m_drawData.CmdLists.clear();
-            m_drawData.Clear();
+            drawData.CmdLists.clear();
+            drawData.Clear();
         }
 
         void CopyFrom(const ImDrawData* source)
@@ -183,42 +183,42 @@ namespace Hestia
             if (!source || !source->Valid)
                 return;
 
-            m_drawData.Valid = source->Valid;
-            m_drawData.FrameCount = source->FrameCount;
-            m_drawData.DisplayPos = source->DisplayPos;
-            m_drawData.DisplaySize = source->DisplaySize;
-            m_drawData.FramebufferScale = source->FramebufferScale;
-            m_drawData.OwnerViewport = nullptr;
-            m_drawData.Textures = nullptr;
+            drawData.Valid = source->Valid;
+            drawData.FrameCount = source->FrameCount;
+            drawData.DisplayPos = source->DisplayPos;
+            drawData.DisplaySize = source->DisplaySize;
+            drawData.FramebufferScale = source->FramebufferScale;
+            drawData.OwnerViewport = nullptr;
+            drawData.Textures = nullptr;
 
             for (const ImDrawList* sourceList : source->CmdLists)
             {
                 ImDrawList* copy = sourceList->CloneOutput();
                 for (ImDrawCmd& cmd : copy->CmdBuffer)
                     cmd.TexRef = ImTextureRef(cmd.GetTexID());
-                m_drawData.AddDrawList(copy);
+                drawData.AddDrawList(copy);
             }
         }
     };
 
     struct ImGuiSubViewportSnapshot
     {
-        ImGuiViewportFlags m_flags = 0;
-        void* m_rendererUserData = nullptr;
-        ImGuiDrawDataCopy m_drawData;
+        ImGuiViewportFlags flags = 0;
+        void* rendererUserData = nullptr;
+        ImGuiDrawDataCopy drawData;
     };
 
     struct ImGuiFrameSnapshot
     {
-        bool m_hasMain = false;
-        void* m_mainRendererUserData = nullptr;
-        ImGuiDrawDataCopy m_mainDrawData;
-        std::vector<ImGuiSubViewportSnapshot> m_subViewports;
+        bool hasMain = false;
+        void* mainRendererUserData = nullptr;
+        ImGuiDrawDataCopy mainDrawData;
+        std::vector<ImGuiSubViewportSnapshot> subViewports;
     };
 
     struct ImGuiSnapshotStorage
     {
-        std::array<ImGuiFrameSnapshot, DX12_FRAME_COUNT> m_frames;
+        std::array<ImGuiFrameSnapshot, DX12_FRAME_COUNT> frames;
     };
 
     Editor::Editor() = default;
@@ -431,7 +431,7 @@ namespace Hestia
 
         // Pause中は実行結果の保存でStopの復元元を上書きしない
         const auto* target = choosePath ? m_fileMenuDatabase->FindByPath(path) : nullptr;
-        if (m_state == EditorState::Pause && target && target->m_guid == *m_playSourceSceneGuid)
+        if (m_state == EditorState::Pause && target && target->guid == *m_playSourceSceneGuid)
         {
             Logger::Warning("Choose a different file to save the paused Scene: " + path);
             return false;
@@ -525,15 +525,15 @@ namespace Hestia
         // ECS が発行した Handle を使い、定義がある Process の Layout を一度構築する
         for (const auto& process : processes)
         {
-            if (process.m_buildInspector)
-                m_processInspectors.try_emplace(process.m_handle.m_index,
-                    ProcessInspector{ std::string{ process.m_name }, process.m_buildInspector(InspectorBuilder{ *this }) });
+            if (process.buildInspector)
+                m_processInspectors.try_emplace(process.handle.index,
+                    ProcessInspector{ std::string{ process.name }, process.buildInspector(InspectorBuilder{ *this }) });
         }
     }
 
     ProcessInspector* Editor::FindProcessInspector(ProcessHandle process) noexcept
     {
-        const auto entry = m_processInspectors.find(process.m_index);
+        const auto entry = m_processInspectors.find(process.index);
         return entry == m_processInspectors.end() ? nullptr : &entry->second;
     }
 
@@ -702,30 +702,30 @@ namespace Hestia
         const auto screenSize = graphics.GetScreenSize();
         if (screenSize.x > 0.0f && screenSize.y > 0.0f)
         {
-            gameCamera.m_frustum.m_aspect = screenSize.x / screenSize.y;
-            gameCamera.m_projection = gameCamera.m_frustum.ToMatrix();
+            gameCamera.frustum.aspect = screenSize.x / screenSize.y;
+            gameCamera.projection = gameCamera.frustum.ToMatrix();
         }
         const auto clearMode = graphics.GetGameClearMode();
         if (IsGameDisplayed(mainWindowVisible))
         {
             CameraSubmission submission{ graphics.GetGameRenderTarget(), gameCamera, clearMode, true };
 #if HESTIA_PROFILE_COUNTERS
-            submission.m_name = graphics.GetGameCameraName();
+            submission.name = graphics.GetGameCameraName();
 #endif
             graphics.SubmitCamera(submission);
         }
 
         if (const auto* scene = GetSceneView(mainWindowVisible))
         {
-            if (m_sceneTarget.Resize(static_cast<int>(scene->m_size.x), static_cast<int>(scene->m_size.y)))
+            if (m_sceneTarget.Resize(static_cast<int>(scene->size.x), static_cast<int>(scene->size.y)))
             {
-                auto sceneCamera = scene->m_camera;
-                sceneCamera.m_shadowDistance = gameCamera.m_shadowDistance;
-                sceneCamera.m_cascadeCount = gameCamera.m_cascadeCount;
-                sceneCamera.m_cascadeEndFractions = gameCamera.m_cascadeEndFractions;
+                auto sceneCamera = scene->camera;
+                sceneCamera.shadowDistance = gameCamera.shadowDistance;
+                sceneCamera.cascadeCount = gameCamera.cascadeCount;
+                sceneCamera.cascadeEndFractions = gameCamera.cascadeEndFractions;
                 CameraSubmission submission{ &m_sceneTarget, sceneCamera, clearMode, false };
 #if HESTIA_PROFILE_COUNTERS
-                submission.m_name = "Scene";
+                submission.name = "Scene";
 #endif
                 graphics.SubmitCamera(submission);
             }
@@ -836,23 +836,23 @@ namespace Hestia
 
         // 今回の書き込み枠へ全ビューポートの DrawData をディープコピーする
         HE_PROFILE_SCOPE("Snapshot Copy");
-        auto& snapshot = m_snapshots->m_frames[graphics.GetWriteSlotIndex()];
+        auto& snapshot = m_snapshots->frames[graphics.GetWriteSlotIndex()];
         ImGuiViewport* mainViewport = ImGui::GetMainViewport();
         ImDrawData* mainDrawData = ImGui::GetDrawData();
-        snapshot.m_hasMain = mainWindowVisible && mainDrawData && mainDrawData->Valid &&
+        snapshot.hasMain = mainWindowVisible && mainDrawData && mainDrawData->Valid &&
             mainViewport && mainViewport->RendererUserData;
-        if (snapshot.m_hasMain)
+        if (snapshot.hasMain)
         {
-            snapshot.m_mainRendererUserData = mainViewport->RendererUserData;
-            snapshot.m_mainDrawData.CopyFrom(mainDrawData);
+            snapshot.mainRendererUserData = mainViewport->RendererUserData;
+            snapshot.mainDrawData.CopyFrom(mainDrawData);
         }
         else
         {
-            snapshot.m_mainRendererUserData = nullptr;
-            snapshot.m_mainDrawData.Clear();
+            snapshot.mainRendererUserData = nullptr;
+            snapshot.mainDrawData.Clear();
         }
 
-        snapshot.m_subViewports.clear();
+        snapshot.subViewports.clear();
         for (int index = 1; index < platformIO.Viewports.Size; ++index)
         {
             ImGuiViewport* viewport = platformIO.Viewports[index];
@@ -860,40 +860,40 @@ namespace Hestia
                 !viewport->DrawData || !viewport->DrawData->Valid || !viewport->RendererUserData)
                 continue;
 
-            auto& sub = snapshot.m_subViewports.emplace_back();
-            sub.m_flags = viewport->Flags;
-            sub.m_rendererUserData = viewport->RendererUserData;
-            sub.m_drawData.CopyFrom(viewport->DrawData);
+            auto& sub = snapshot.subViewports.emplace_back();
+            sub.flags = viewport->Flags;
+            sub.rendererUserData = viewport->RendererUserData;
+            sub.drawData.CopyFrom(viewport->DrawData);
         }
     }
 
     void Editor::RecordOverlay(const OverlayContext& context)
     {
-        if (!context.m_device || !m_graphics || !m_snapshots)
+        if (!context.device || !m_graphics || !m_snapshots)
             return;
 
-        m_activeSlotIndex = context.m_slotIndex;
+        m_activeSlotIndex = context.slotIndex;
 
         // リサイズ等で RenderTarget のリソースが変わったときだけ予約 SRV スロットを張り替える
         if (auto* gameColor = context.GetColor(m_graphics->GetGameRenderTarget()))
-            UpdateViewSrv(context.m_device, 0, gameColor, m_lastGameResource);
+            UpdateViewSrv(context.device, 0, gameColor, m_lastGameResource);
         if (auto* sceneColor = context.GetColor(&m_sceneTarget))
-            UpdateViewSrv(context.m_device, 1, sceneColor, m_lastSceneResource);
+            UpdateViewSrv(context.device, 1, sceneColor, m_lastSceneResource);
 
-        auto& snapshot = m_snapshots->m_frames[m_activeSlotIndex];
-        if (!context.m_commandList || !snapshot.m_hasMain)
+        auto& snapshot = m_snapshots->frames[m_activeSlotIndex];
+        if (!context.commandList || !snapshot.hasMain)
             return;
 
         ImGuiViewport proxy{};
-        proxy.RendererUserData = snapshot.m_mainRendererUserData;
-        snapshot.m_mainDrawData.m_drawData.OwnerViewport = &proxy;
+        proxy.RendererUserData = snapshot.mainRendererUserData;
+        snapshot.mainDrawData.drawData.OwnerViewport = &proxy;
 
         // 3D Draw がなかったフレームも Bindless Root Signature を外してから ImGui のヒープへ切り替える
-        context.m_commandList->SetGraphicsRootSignature(nullptr);
+        context.commandList->SetGraphicsRootSignature(nullptr);
         ID3D12DescriptorHeap* heaps[] = { m_srvHeap.Get() };
-        context.m_commandList->SetDescriptorHeaps(1, heaps);
-        ImGui_ImplDX12_RenderDrawData(&snapshot.m_mainDrawData.m_drawData, context.m_commandList);
-        snapshot.m_mainDrawData.m_drawData.OwnerViewport = nullptr;
+        context.commandList->SetDescriptorHeaps(1, heaps);
+        ImGui_ImplDX12_RenderDrawData(&snapshot.mainDrawData.drawData, context.commandList);
+        snapshot.mainDrawData.drawData.OwnerViewport = nullptr;
     }
 
     void Editor::PostExecuteOverlay()
@@ -901,20 +901,20 @@ namespace Hestia
         if (!m_snapshots)
             return;
 
-        auto& snapshot = m_snapshots->m_frames[m_activeSlotIndex];
-        for (auto& sub : snapshot.m_subViewports)
+        auto& snapshot = m_snapshots->frames[m_activeSlotIndex];
+        for (auto& sub : snapshot.subViewports)
         {
             ImGuiViewport proxy{};
-            proxy.Flags = sub.m_flags;
-            proxy.RendererUserData = sub.m_rendererUserData;
-            sub.m_drawData.m_drawData.OwnerViewport = &proxy;
-            proxy.DrawData = &sub.m_drawData.m_drawData;
+            proxy.Flags = sub.flags;
+            proxy.RendererUserData = sub.rendererUserData;
+            sub.drawData.drawData.OwnerViewport = &proxy;
+            proxy.DrawData = &sub.drawData.drawData;
 
             if (m_origRenderWindow)
                 m_origRenderWindow(&proxy, nullptr);
             if (m_origSwapBuffers)
                 m_origSwapBuffers(&proxy, nullptr);
-            sub.m_drawData.m_drawData.OwnerViewport = nullptr;
+            sub.drawData.drawData.OwnerViewport = nullptr;
         }
     }
 
@@ -1037,7 +1037,7 @@ namespace Hestia
     const SceneViewRequest* Editor::GetSceneView(bool presentMain) const
     {
         const auto& request = m_sceneWindow.GetRequest();
-        return request && IsViewportDisplayed(request->m_viewportId, presentMain) ? &*request : nullptr;
+        return request && IsViewportDisplayed(request->viewportId, presentMain) ? &*request : nullptr;
     }
 
     bool Editor::IsViewportDisplayed(unsigned int viewportId, bool presentMain) const
@@ -1058,11 +1058,11 @@ namespace Hestia
         // Win32 の確認は ImGui の描画を終えてから出し、同意を得た操作だけ予約する
         if (auto request = m_assetBrowser.TakeDeleteRequest(); request && CanEditScene())
         {
-            auto message = L"Move this item to the Recycle Bin?\n\n" + PathFromUtf8(request->m_path).wstring();
-            if (request->m_folder)
+            auto message = L"Move this item to the Recycle Bin?\n\n" + PathFromUtf8(request->path).wstring();
+            if (request->folder)
                 message += L"\n\nAll files and folders inside will also be moved.";
             if (MessageBoxW(m_window, message.c_str(), L"Delete Asset", MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES)
-                m_commands.Enqueue(std::move(request->m_command), "Delete Asset");
+                m_commands.Enqueue(std::move(request->command), "Delete Asset");
         }
         const auto revision = m_fileMenuDatabase ? m_fileMenuDatabase->GetRevision() : 0;
         m_commands.ApplyPending([this](AssetGuid guid)
@@ -1211,8 +1211,8 @@ namespace Hestia
         // 遷移元と先から、表示状態と選択解除の方針をまとめて得る
         const auto rule = std::ranges::find_if(WINDOW_TRANSITIONS, [&](const auto& entry)
         {
-            return (!entry.m_from || (m_activeWindow && entry.m_from == m_activeWindow->m_kind)) &&
-                (!entry.m_to || (next && entry.m_to == next->m_kind));
+            return (!entry.from || (m_activeWindow && entry.from == m_activeWindow->m_kind)) &&
+                (!entry.to || (next && entry.to == next->m_kind));
         });
 
         // Inspector から準選択中のパネルに戻るときは、その対象を保ったまま Select に戻す
@@ -1221,11 +1221,11 @@ namespace Hestia
             previousSemi->SetState(EditorWindowState::None);
         if (m_activeWindow)
         {
-            m_activeWindow->SetState(rule->m_sourceState);
-            if (rule->m_sourceState == EditorWindowState::SemiSelect)
+            m_activeWindow->SetState(rule->sourceState);
+            if (rule->sourceState == EditorWindowState::SemiSelect)
                 m_semiSelectedWindow = m_activeWindow;
         }
-        if (rule->m_clearHierarchySelection)
+        if (rule->clearHierarchySelection)
             m_hierarchy.ResetSelection();
         if (next)
             next->SetState(EditorWindowState::Select);

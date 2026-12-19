@@ -50,158 +50,158 @@ namespace Hestia
 
     struct ScopeEvent
     {
-        const char* m_name = "";
-        ProfileClock::time_point m_start{};
-        ProfileClock::time_point m_end{};
-        std::uint16_t m_parentIndex = NO_PARENT_SCOPE;
-        std::uint16_t m_depth = 0;
-        std::uint8_t m_section = NO_BREAKDOWN_SECTION;
+        const char* name = "";
+        ProfileClock::time_point start{};
+        ProfileClock::time_point end{};
+        std::uint16_t parentIndex = NO_PARENT_SCOPE;
+        std::uint16_t depth = 0;
+        std::uint8_t section = NO_BREAKDOWN_SECTION;
     };
 
     struct RenderCounters
     {
-        std::uint64_t m_drawCalls = 0;
-        std::uint64_t m_batches = 0;
-        std::uint64_t m_instances = 0;
-        std::uint64_t m_triangles = 0;
-        std::uint64_t m_vertices = 0;
+        std::uint64_t drawCalls = 0;
+        std::uint64_t batches = 0;
+        std::uint64_t instances = 0;
+        std::uint64_t triangles = 0;
+        std::uint64_t vertices = 0;
 
         /// @brief 記録済みの1バッチをインスタンス数込みで加算する
         void AddIndexedDraw(std::uint32_t vertices, std::uint32_t indices, bool triangles, std::uint32_t instances)
         {
-            ++m_drawCalls;
-            ++m_batches;
-            m_instances += instances;
-            m_vertices += static_cast<std::uint64_t>(vertices) * instances;
+            ++drawCalls;
+            ++batches;
+            this->instances += instances;
+            this->vertices += static_cast<std::uint64_t>(vertices) * instances;
             if (triangles)
-                m_triangles += static_cast<std::uint64_t>(indices / 3) * instances;
+                this->triangles += static_cast<std::uint64_t>(indices / 3) * instances;
         }
     };
 
     struct CullingCounters
     {
-        std::uint64_t m_staticCandidates = 0;
-        std::uint64_t m_staticVisible = 0;
-        std::uint64_t m_dynamicCandidates = 0;
-        std::uint64_t m_dynamicVisible = 0;
+        std::uint64_t staticCandidates = 0;
+        std::uint64_t staticVisible = 0;
+        std::uint64_t dynamicCandidates = 0;
+        std::uint64_t dynamicVisible = 0;
     };
 
     struct RenderStats
     {
-        std::string m_name;
-        RenderStatsKind m_kind = RenderStatsKind::Pass;
-        std::size_t m_parentIndex = NO_RENDER_STATS;
-        std::uintptr_t m_targetKey = 0;
-        RenderCounters m_render;
-        CullingCounters m_culling;
+        std::string name;
+        RenderStatsKind kind = RenderStatsKind::Pass;
+        std::size_t parentIndex = NO_RENDER_STATS;
+        std::uintptr_t targetKey = 0;
+        RenderCounters render;
+        CullingCounters culling;
     };
 
     template<class Category>
     struct ThreadFrameRecord
     {
-        ProfileClock::time_point m_start{};
-        ProfileClock::time_point m_end{};
-        std::array<float, static_cast<std::size_t>(Category::Count)> m_breakdown{};
-        std::vector<ScopeEvent> m_scopes;
-        float m_totalMs = 0.0f;
-        float m_workMs = 0.0f;
+        ProfileClock::time_point start{};
+        ProfileClock::time_point end{};
+        std::array<float, static_cast<std::size_t>(Category::Count)> breakdown{};
+        std::vector<ScopeEvent> scopes;
+        float totalMs = 0.0f;
+        float workMs = 0.0f;
     };
 
     struct GpuScopeEvent
     {
-        const char* m_name;
-        double m_startMs;
-        double m_endMs;
-        std::uint16_t m_parentIndex;
-        std::uint16_t m_depth;
-        std::uint8_t m_section;
+        const char* name;
+        double startMs;
+        double endMs;
+        std::uint16_t parentIndex;
+        std::uint16_t depth;
+        std::uint8_t section;
     };
 
     struct GpuFrameRecord
     {
-        std::array<float, static_cast<std::size_t>(GpuBreakdownCategory::Count)> m_breakdown{};
-        std::vector<GpuScopeEvent> m_scopes;
-        float m_totalMs = 0.0f;
-        float m_workMs = 0.0f;
+        std::array<float, static_cast<std::size_t>(GpuBreakdownCategory::Count)> breakdown{};
+        std::vector<GpuScopeEvent> scopes;
+        float totalMs = 0.0f;
+        float workMs = 0.0f;
     };
 
     struct MemoryStats
     {
-        std::uint64_t m_ramWorkingSetBytes = 0;
-        std::uint64_t m_ramPrivateBytes = 0;
-        std::uint64_t m_vramUsageBytes = 0;
-        std::uint64_t m_vramBudgetBytes = 0;
-        std::uint64_t m_gpuMeshCount = 0;
-        std::uint64_t m_gpuTextureCount = 0;
-        std::uint64_t m_gpuMaterialCount = 0;
-        std::uint64_t m_psoCount = 0;
-        std::uint64_t m_renderTargetCount = 0;
-        std::uint64_t m_shadowMapCount = 0;
-        std::uint64_t m_uploadBufferBytes = 0;
+        std::uint64_t ramWorkingSetBytes = 0;
+        std::uint64_t ramPrivateBytes = 0;
+        std::uint64_t vramUsageBytes = 0;
+        std::uint64_t vramBudgetBytes = 0;
+        std::uint64_t gpuMeshCount = 0;
+        std::uint64_t gpuTextureCount = 0;
+        std::uint64_t gpuMaterialCount = 0;
+        std::uint64_t psoCount = 0;
+        std::uint64_t renderTargetCount = 0;
+        std::uint64_t shadowMapCount = 0;
+        std::uint64_t uploadBufferBytes = 0;
     };
 
     struct ArchetypeStats
     {
-        const char* m_label = "";
-        std::size_t m_entityCount = 0;
-        std::size_t m_chunkCount = 0;
-        std::size_t m_chunkCapacity = 0;
-        std::size_t m_chunkByteSize = 0;
+        const char* label = "";
+        std::size_t entityCount = 0;
+        std::size_t chunkCount = 0;
+        std::size_t chunkCapacity = 0;
+        std::size_t chunkByteSize = 0;
 
         /// @brief Archetypeが確保済みの全Chunkに格納できるEntity数を返す
-        std::size_t GetCapacity() const { return m_chunkCount * m_chunkCapacity; }
+        std::size_t GetCapacity() const { return chunkCount * chunkCapacity; }
 
         /// @brief 確保済みの全Chunkに対するEntityの充填率を返す
         double GetFillRate() const
         {
             const auto capacity = GetCapacity();
-            return capacity ? 100.0 * m_entityCount / capacity : 0.0;
+            return capacity ? 100.0 * entityCount / capacity : 0.0;
         }
 
         /// @brief 確保済みの全Chunkの容量をバイト単位で返す
-        std::size_t GetMemoryBytes() const { return m_chunkCount * m_chunkByteSize; }
+        std::size_t GetMemoryBytes() const { return chunkCount * chunkByteSize; }
     };
 
     struct EcsStats
     {
-        std::size_t m_entityCount = 0;
-        std::size_t m_archetypeCount = 0;
-        std::size_t m_chunkCount = 0;
-        std::size_t m_chunkMemoryBytes = 0;
-        std::size_t m_createdCount = 0;
-        std::size_t m_destroyedCount = 0;
-        std::size_t m_archetypeMoveCount = 0;
-        std::vector<ArchetypeStats> m_archetypes;
+        std::size_t entityCount = 0;
+        std::size_t archetypeCount = 0;
+        std::size_t chunkCount = 0;
+        std::size_t chunkMemoryBytes = 0;
+        std::size_t createdCount = 0;
+        std::size_t destroyedCount = 0;
+        std::size_t archetypeMoveCount = 0;
+        std::vector<ArchetypeStats> archetypes;
     };
 
     struct LiveStats
     {
-        std::uint64_t m_frameId = 0;
-        ProfileRecordMode m_mode = ProfileRecordMode::Off;
-        float m_frameTimeMs = 0.0f;
-        float m_mainWorkMs = 0.0f;
-        float m_renderWorkMs = 0.0f;
-        std::optional<float> m_gpuWorkMs;
-        std::optional<MemoryStats> m_memory;
-        RenderCounters m_render;
-        CullingCounters m_culling;
-        std::uint64_t m_shadowDrawCalls = 0;
-        bool m_hasView = false;
+        std::uint64_t frameId = 0;
+        ProfileRecordMode mode = ProfileRecordMode::Off;
+        float frameTimeMs = 0.0f;
+        float mainWorkMs = 0.0f;
+        float renderWorkMs = 0.0f;
+        std::optional<float> gpuWorkMs;
+        std::optional<MemoryStats> memory;
+        RenderCounters render;
+        CullingCounters culling;
+        std::uint64_t shadowDrawCalls = 0;
+        bool hasView = false;
     };
 
     struct FrameRecord
     {
-        std::uint64_t m_frameId = 0;
-        std::uint8_t m_validFlags = 0;
-        float m_frameTimeMs = 0.0f;
-        ThreadFrameRecord<MainBreakdownCategory> m_main;
-        ThreadFrameRecord<RenderBreakdownCategory> m_render;
-        GpuFrameRecord m_gpu;
-        MemoryStats m_memory;
-        EcsStats m_ecs;
-        std::vector<RenderStats> m_renderStats;
-        RenderCounters m_renderTotal;
-        CullingCounters m_cullingTotal;
+        std::uint64_t frameId = 0;
+        std::uint8_t validFlags = 0;
+        float frameTimeMs = 0.0f;
+        ThreadFrameRecord<MainBreakdownCategory> main;
+        ThreadFrameRecord<RenderBreakdownCategory> render;
+        GpuFrameRecord gpu;
+        MemoryStats memory;
+        EcsStats ecs;
+        std::vector<RenderStats> renderStats;
+        RenderCounters renderTotal;
+        CullingCounters cullingTotal;
 
         /// @brief MainとRenderが提出済みか返す
         bool IsComplete() const { return Has(FrameValidFlags::Complete); }
@@ -213,7 +213,7 @@ namespace Hestia
         bool Has(FrameValidFlags flags) const
         {
             const auto mask = static_cast<std::uint8_t>(flags);
-            return (m_validFlags & mask) == mask;
+            return (validFlags & mask) == mask;
         }
     };
 }

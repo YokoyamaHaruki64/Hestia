@@ -30,17 +30,17 @@ namespace Hestia
     {
         struct DrawMaterialProperty
         {
-            const MaterialPropertyDesc& m_property;
-            std::size_t& m_serial;
-            std::size_t m_drag = 0;
-            bool m_editable;
+            const MaterialPropertyDesc& property;
+            std::size_t& serial;
+            std::size_t drag = 0;
+            bool editable;
 
             bool TrackDrag(bool changed)
             {
                 if (ImGui::IsItemActivated())
-                    ++m_serial;
+                    ++serial;
                 if (changed)
-                    m_drag = m_serial;
+                    drag = serial;
                 return changed;
             }
 
@@ -48,9 +48,9 @@ namespace Hestia
             bool operator()(int32_t& value) { return TrackDrag(ImGui::DragInt("##Value", &value)); }
             bool operator()(float& value)
             {
-                if (m_property.m_range)
+                if (property.range)
                 {
-                    const auto [minimum, maximum] = *m_property.m_range;
+                    const auto [minimum, maximum] = *property.range;
                     if (minimum == maximum)
                     {
                         ImGui::Text("%.3f", value);
@@ -88,7 +88,7 @@ namespace Hestia
             bool operator()(AssetHandle<Texture>& value)
             {
                 auto guid = AssetSystem::GetReference(value);
-                if (!DrawAssetReference(guid, AssetType::Texture, m_editable, true))
+                if (!DrawAssetReference(guid, AssetType::Texture, editable, true))
                     return false;
                 const auto texture = guid ? AssetSystem::Load<Texture>(guid) : AssetHandle<Texture>{};
                 if (guid && !texture.IsValid())
@@ -106,7 +106,7 @@ namespace Hestia
         if (const auto request = std::exchange(m_openRequest, std::nullopt))
         {
             const auto* info = database.FindByGuid(*request);
-            if (info && info->m_type == AssetType::Material)
+            if (info && info->type == AssetType::Material)
             {
                 m_material = *request;
                 m_raiseViewportPending = true;
@@ -139,10 +139,10 @@ namespace Hestia
 
             if (const auto* info = database.FindByGuid(m_material))
             {
-                const auto name = PathToUtf8(PathFromUtf8(info->m_path).stem());
+                const auto name = PathToUtf8(PathFromUtf8(info->path).stem());
                 ImGui::Text("Name: %s", name.c_str());
                 if (const auto* material = AssetSystem::Get(AssetSystem::Load<Material>(m_material)))
-                    DrawProperties(*material, commands, editing && !info->m_builtin);
+                    DrawProperties(*material, commands, editing && !info->builtin);
             }
         }
         ImGui::End();
@@ -168,13 +168,13 @@ namespace Hestia
         ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthStretch, 0.65f);
         for (const auto& property : shader->GetProperties())
         {
-            const auto id = Material::MakePropertyID(property.m_name);
+            const auto id = Material::MakePropertyID(property.name);
             auto value = *material.FindPropertyValue(id);
-            ImGui::PushID(property.m_name.c_str());
+            ImGui::PushID(property.name.c_str());
             ImGui::TableNextRow();
             ImGui::TableSetColumnIndex(0);
             ImGui::AlignTextToFramePadding();
-            ImGui::TextUnformatted(property.m_displayName.empty() ? property.m_name.c_str() : property.m_displayName.c_str());
+            ImGui::TextUnformatted(property.displayName.empty() ? property.name.c_str() : property.displayName.c_str());
             ImGui::TableSetColumnIndex(1);
             ImGui::SetNextItemWidth(-1.0f);
 
@@ -183,7 +183,7 @@ namespace Hestia
             DrawMaterialProperty draw{ property, m_dragSerial, 0, editable };
             if (std::visit(draw, value))
                 commands.EnqueueMaterialEdit(std::make_unique<SetMaterialPropertyCmd>(m_material, id, std::move(value)),
-                    draw.m_drag);
+                    draw.drag);
             ImGui::EndDisabled();
             ImGui::PopID();
         }

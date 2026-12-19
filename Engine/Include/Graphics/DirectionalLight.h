@@ -29,12 +29,12 @@ namespace Hestia
     /// @brief World Rotation のローカル +Z へ光を当てる平行光
     struct DirectionalLight
     {
-        Vector3 m_color{ 1.0f, 1.0f, 1.0f };
-        float m_intensity = 2.5f;
+        Vector3 color{ 1.0f, 1.0f, 1.0f };
+        float intensity = 2.5f;
 
         SERIALIZE_FIELDS(
-            ("color", &DirectionalLight::m_color)
-            ("intensity", &DirectionalLight::m_intensity)
+            ("color", &DirectionalLight::color)
+            ("intensity", &DirectionalLight::intensity)
         )
     };
 

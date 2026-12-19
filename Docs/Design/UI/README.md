@@ -111,7 +111,7 @@ Editor で UI の親を変更する際は、初版では Position と Rotation �
 ```cpp
 const auto drawWorld = Matrix4x4_SIMD::Translation(0.5f, -0.5f, 0.0f)
     * Matrix4x4_SIMD::Scaling(size.x, -size.y, 1.0f)
-    * cache.m_worldMatrix;
+    * cache.worldMatrix;
 ```
 
 頂点シェーダーは `position * drawWorld * projection` の順で変換する。正射影は Canvas の論理解像度を範囲とする。

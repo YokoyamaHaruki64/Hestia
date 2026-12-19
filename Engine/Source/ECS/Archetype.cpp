@@ -48,16 +48,16 @@ namespace Hestia
                 return false;
 
             size_t end = capacity * sizeof(Entity);
-            for (const ComponentLayout& component : layout.m_components)
+            for (const ComponentLayout& component : layout.components)
             {
                 size_t offset = 0;
-                if (!AlignUp(end, component.m_info->alignment, offset))
+                if (!AlignUp(end, component.info->alignment, offset))
                     return false;
 
-                if (capacity > std::numeric_limits<size_t>::max() / component.m_info->size)
+                if (capacity > std::numeric_limits<size_t>::max() / component.info->size)
                     return false;
 
-                const size_t bytes = capacity * component.m_info->size;
+                const size_t bytes = capacity * component.info->size;
                 if (offset > byteSize || bytes > byteSize - offset)
                     return false;
 
@@ -73,27 +73,27 @@ namespace Hestia
         : m_registry(&registry),
           m_signature(std::move(signature))
     {
-        if (chunkByteSize == 0 || m_signature.m_types.empty())
+        if (chunkByteSize == 0 || m_signature.types.empty())
         {
             Logger::Error("Invalid Archetype layout settings");
             return;
         }
 
         // Signatureを正規化し、型の検索順序を統一する
-        std::sort(m_signature.m_types.begin(), m_signature.m_types.end());
-        if (std::adjacent_find(m_signature.m_types.begin(),
-            m_signature.m_types.end()) != m_signature.m_types.end())
+        std::sort(m_signature.types.begin(), m_signature.types.end());
+        if (std::adjacent_find(m_signature.types.begin(),
+            m_signature.types.end()) != m_signature.types.end())
         {
             Logger::Error("Archetype contains duplicate ComponentTypeId");
             return;
         }
 
-        m_layout.m_byteSize = chunkByteSize;
-        m_layout.m_alignment = alignof(Entity);
-        m_layout.m_components.reserve(m_signature.m_types.size());
+        m_layout.byteSize = chunkByteSize;
+        m_layout.alignment = alignof(Entity);
+        m_layout.components.reserve(m_signature.types.size());
 
         // Registryの型情報をLayoutへ並べ、Chunk全体で必要な最大アラインメントを求める
-        for (ComponentTypeId type : m_signature.m_types)
+        for (ComponentTypeId type : m_signature.types)
         {
             const ComponentInfo* info = registry.GetInfo(type);
             if (info == nullptr || info->alignment == 0)
@@ -106,8 +106,8 @@ namespace Hestia
             if (info->size == 0)
                 continue;
 
-            m_layout.m_components.push_back({ type, 0, info });
-            m_layout.m_alignment = std::max(m_layout.m_alignment, info->alignment);
+            m_layout.components.push_back({ type, 0, info });
+            m_layout.alignment = std::max(m_layout.alignment, info->alignment);
         }
 
         // Entity列と各SoA列のpaddingを含め、Chunkに収まる最大row数を探す
@@ -129,19 +129,19 @@ namespace Hestia
             return;
         }
 
-        m_layout.m_capacity = lower;
+        m_layout.capacity = lower;
         size_t end = lower * sizeof(Entity);
 
         // 決定したrow数で各SoA列の最終offsetを確定する
-        for (ComponentLayout& component : m_layout.m_components)
+        for (ComponentLayout& component : m_layout.components)
         {
-            if (!AlignUp(end, component.m_info->alignment, component.m_offset))
+            if (!AlignUp(end, component.info->alignment, component.offset))
             {
                 Logger::Error("Chunk layout overflow");
                 return;
             }
 
-            end = component.m_offset + lower * component.m_info->size;
+            end = component.offset + lower * component.info->size;
         }
 
         m_isValid = true;
@@ -190,16 +190,16 @@ namespace Hestia
 
     size_t Archetype::FindColumn(ComponentTypeId id) const noexcept
     {
-        const auto it = std::lower_bound(m_layout.m_components.begin(),
-            m_layout.m_components.end(), id,
+        const auto it = std::lower_bound(m_layout.components.begin(),
+            m_layout.components.end(), id,
             [](const ComponentLayout& component, ComponentTypeId value)
             {
-                return component.m_type < value;
+                return component.type < value;
             });
 
-        if (it == m_layout.m_components.end() || it->m_type != id)
-            return m_layout.m_components.size();
+        if (it == m_layout.components.end() || it->type != id)
+            return m_layout.components.size();
 
-        return static_cast<size_t>(it - m_layout.m_components.begin());
+        return static_cast<size_t>(it - m_layout.components.begin());
     }
 }

@@ -76,17 +76,17 @@ namespace Hestia
         void RecordRecreatedEntities(std::span<const EntityHandle> previous, std::span<const EntityHandle> current);
         struct Entry
         {
-            std::unique_ptr<IEditorCommand> m_command;
-            std::size_t m_dragId = 0;
-            std::string m_name;
-            std::optional<AssetGuid> m_saveTarget;
-            EditorCommandResult (*m_continue)(IEditorCommand&, const IEditorCommand&, bool&) = nullptr;
+            std::unique_ptr<IEditorCommand> command;
+            std::size_t dragId = 0;
+            std::string name;
+            std::optional<AssetGuid> saveTarget;
+            EditorCommandResult (*continueEdit)(IEditorCommand&, const IEditorCommand&, bool&) = nullptr;
         };
 
         struct DragOperation
         {
-            std::size_t m_id = 0;
-            decltype(Entry::m_continue) m_continue = nullptr;
+            std::size_t id = 0;
+            decltype(Entry::continueEdit) continueEdit = nullptr;
             bool operator==(const DragOperation&) const noexcept = default;
         };
 

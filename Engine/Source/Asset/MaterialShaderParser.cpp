@@ -37,11 +37,11 @@ namespace Hestia
         // 元のソースを参照し、字句の位置をエラーの行番号と HLSL の切り出しに使う
         struct Token
         {
-            TokenKind m_kind = TokenKind::End;
-            std::string_view m_text;
-            std::size_t m_offset = 0;
+            TokenKind kind = TokenKind::End;
+            std::string_view text;
+            std::size_t offset = 0;
 
-            std::size_t End() const { return m_offset + m_text.size(); }
+            std::size_t End() const { return offset + text.size(); }
         };
 
         // 先頭文字が識別子の開始文字か判定する。C++などと同じルールで、先頭は英字かアンダースコア
@@ -163,16 +163,16 @@ namespace Hestia
         // State類のkey=valueの設定を保持する
         struct StateAssignment
         {
-            Token m_key;
-            Token m_value;
+            Token key;
+            Token value;
         };
 
         // Shader 全体の設定を読み終えるまで、Pass 固有の上書きと診断位置を保持
         struct PendingPass
         {
-            ParsedMaterialShaderPass m_result;
-            std::vector<StateAssignment> m_overrides;
-            Token m_start;
+            ParsedMaterialShaderPass result;
+            std::vector<StateAssignment> overrides;
+            Token start;
         };
 
         // 次の字句を1個保持し、DSL の各ブロックを読み進める
@@ -300,17 +300,17 @@ namespace Hestia
         {
             // 行番号は offset までの改行の数 + 1。字句が閉じていない場合は EOF までの行数になる
             // TokenKind::Invalid はコメントや引用符が閉じていない場合に返されるため、reasonを使わずに固定メッセージを返す
-            const auto line = std::ranges::count(m_source.substr(0, token.m_offset), '\n') + 1;
+            const auto line = std::ranges::count(m_source.substr(0, token.offset), '\n') + 1;
             m_error = "Line " +
                 std::to_string(line) + ": " +
-                (token.m_kind == TokenKind::Invalid ? "unterminated comment or quoted string" : std::string(reason));
+                (token.kind == TokenKind::Invalid ? "unterminated comment or quoted string" : std::string(reason));
 
             return false;
         }
 
         bool Parser::Consume(std::string_view text)
         {
-            if (m_token.m_text != text)
+            if (m_token.text != text)
                 return false;
             Advance();
             return true;
@@ -324,11 +324,11 @@ namespace Hestia
 
         bool Parser::ReadString(std::string& value)
         {
-            if (m_token.m_kind != TokenKind::Quoted || m_token.m_text.front() != '"')
+            if (m_token.kind != TokenKind::Quoted || m_token.text.front() != '"')
                 return Fail(m_token, "expected a double-quoted string");
 
             // 引用符を除いた中身を返す取得
-            const auto text = m_token.m_text.substr(1, m_token.m_text.size() - 2);
+            const auto text = m_token.text.substr(1, m_token.text.size() - 2);
 
             // DSLの文字列は1行に収める必要がある。改行を含む場合はエラー
             if (text.find_first_of("\r\n") != std::string_view::npos)
@@ -352,7 +352,7 @@ namespace Hestia
         template<class T>
         bool Parser::ReadNumber(T& value)
         {
-            auto text = m_token.m_text;
+            auto text = m_token.text;
             if (text.starts_with('+'))
                 text.remove_prefix(1);
             if constexpr (std::is_same_v<T, float>)
@@ -360,8 +360,8 @@ namespace Hestia
                 if (text.ends_with('f') || text.ends_with('F'))
                     text.remove_suffix(1);
             }
-            if (m_token.m_kind != TokenKind::Word || text.empty() ||
-                (m_token.m_text.starts_with('+') && text.starts_with('-')))
+            if (m_token.kind != TokenKind::Word || text.empty() ||
+                (m_token.text.starts_with('+') && text.starts_with('-')))
                 return Fail(m_token, "expected a numeric literal");
 
             // リテラル全体が対象型に変換できる場合だけ採用
@@ -393,8 +393,8 @@ namespace Hestia
 
         bool Parser::ReadPropertyDefault(std::string_view type, ParsedMaterialShaderProperty& property)
         {
-            auto& value = property.m_desc.m_defaultValue;
-            auto& hlslType = property.m_hlslType;
+            auto& value = property.desc.defaultValue;
+            auto& hlslType = property.hlslType;
 
             // DSL 名を CPU の値型と HLSL の宣言型へ対応付ける
             if (type == "Bool" || type == "bool")
@@ -472,7 +472,7 @@ namespace Hestia
             {
                 hlslType = "Texture2D";
                 value.emplace<AssetHandle<Texture>>();
-                return ReadString(property.m_textureName);
+                return ReadString(property.textureName);
             }
             else
                 return Fail(m_token, "unsupported property type '" + std::string(type) + "'");
@@ -491,22 +491,22 @@ namespace Hestia
                 constexpr std::array<std::string_view, 8> types{
                     "bool", "int", "float", "float2", "float3", "float4", "float3x3", "float4x4" };
                 const Token type = m_token;
-                const auto found = std::ranges::find(types, type.m_text);
+                const auto found = std::ranges::find(types, type.text);
                 if (found == types.end())
                     return Fail(type, "unsupported instance field type");
                 Advance();
 
                 const Token name = m_token;
-                if (!IsIdentifier(name.m_text) || name.m_text == "worldMatrix")
+                if (!IsIdentifier(name.text) || name.text == "worldMatrix")
                     return Fail(name, "expected an instance field identifier other than reserved worldMatrix");
-                if (std::ranges::any_of(fields, [&](const auto& field) { return field.m_name == name.m_text; }))
+                if (std::ranges::any_of(fields, [&](const auto& field) { return field.name == name.text; }))
                     return Fail(name, "duplicate instance field name");
                 Advance();
 
                 ParsedMaterialShaderProperty property;
                 if (Consume("="))
                 {
-                    if (!ReadPropertyDefault(type.m_text, property))
+                    if (!ReadPropertyDefault(type.text, property))
                         return false;
                 }
                 else
@@ -514,12 +514,12 @@ namespace Hestia
                     // CPP の一部の型にある固有の既定値を避け、DSL のゼロ初期化を守る
                     constexpr std::array<MaterialPropertyValue, 8> zeros{
                         false, int32_t{}, 0.0f, Vector2{}, Vector3{}, Vector4{}, Matrix3x3{}, Matrix4x4{} };
-                    property.m_desc.m_defaultValue = zeros[found - types.begin()];
+                    property.desc.defaultValue = zeros[found - types.begin()];
                 }
 
                 if (!Expect(";"))
                     return false;
-                fields.push_back({ std::string(name.m_text), std::string(type.m_text), property.m_desc.m_defaultValue });
+                fields.push_back({ std::string(name.text), std::string(type.text), property.desc.defaultValue });
             }
             return true;
         }
@@ -533,23 +533,23 @@ namespace Hestia
             {
                 // Property の識別子と表示用の宣言を取得
                 const Token name = m_token;
-                if (!IsIdentifier(name.m_text))
+                if (!IsIdentifier(name.text))
                     return Fail(name, "expected a property identifier");
-                if (std::ranges::any_of(properties, [&](const auto& property) { return property.m_desc.m_name == name.m_text; }))
+                if (std::ranges::any_of(properties, [&](const auto& property) { return property.desc.name == name.text; }))
                     return Fail(name, "duplicate property name");
                 Advance();
 
                 std::string displayName;
                 if (!Expect("(") || !ReadString(displayName) || !Expect(","))
                     return false;
-                if (m_token.m_kind != TokenKind::Word)
+                if (m_token.kind != TokenKind::Word)
                     return Fail(m_token, "expected a property type");
-                const auto type = m_token.m_text;
+                const auto type = m_token.text;
                 Advance();
 
                 ParsedMaterialShaderProperty property;
-                property.m_desc.m_name = name.m_text;
-                property.m_desc.m_displayName = std::move(displayName);
+                property.desc.name = name.text;
+                property.desc.displayName = std::move(displayName);
 
                 // Range は値型を float のまま保ち、入力欄に使う端点も記録する
                 if (type == "Range")
@@ -560,7 +560,7 @@ namespace Hestia
                         return false;
                     if (range[0] > range[1])
                         return Fail(rangeStart, "Range minimum exceeds its maximum");
-                    property.m_desc.m_range = range;
+                    property.desc.range = range;
                 }
 
                 if (!Expect(")") || !Expect("=") || !ReadPropertyDefault(type, property))
@@ -575,16 +575,16 @@ namespace Hestia
         {
             // key = value; の構文と同一スコープ内の重複を確認し、型への変換は設定の適用時に行う
             const Token key = m_token;
-            if (!IsIdentifier(key.m_text))
+            if (!IsIdentifier(key.text))
                 return Fail(key, "expected a render-state setting");
-            if (std::ranges::any_of(settings, [&](const auto& setting) { return setting.m_key.m_text == key.m_text; }))
-                return Fail(key, "duplicate setting '" + std::string(key.m_text) + "'");
+            if (std::ranges::any_of(settings, [&](const auto& setting) { return setting.key.text == key.text; }))
+                return Fail(key, "duplicate setting '" + std::string(key.text) + "'");
             Advance();
             if (!Expect("="))
                 return false;
 
             const Token value = m_token;
-            if (value.m_kind != TokenKind::Word)
+            if (value.kind != TokenKind::Word)
                 return Fail(value, "expected a setting value");
             Advance();
             if (!Expect(";"))
@@ -599,26 +599,26 @@ namespace Hestia
         {
             for (const auto& [text, value] : choices)
             {
-                if (setting.m_value.m_text == text)
+                if (setting.value.text == text)
                 {
                     out = value;
                     return true;
                 }
             }
-            return Fail(setting.m_value, "unsupported value for '" + std::string(setting.m_key.m_text) + "'");
+            return Fail(setting.value, "unsupported value for '" + std::string(setting.key.text) + "'");
         }
 
         bool Parser::ApplySetting(const StateAssignment& setting, ParsedMaterialShaderPass& pass)
         {
-            const auto key = setting.m_key.m_text;
-            const auto value = setting.m_value.m_text;
+            const auto key = setting.key.text;
+            const auto value = setting.value.text;
 
-            auto& info = pass.m_passDesc.m_info;
-            auto& pipeline = pass.m_passDesc.m_pipeline;
+            auto& info = pass.passDesc.info;
+            auto& pipeline = pass.passDesc.pipeline;
 
             // RenderTypeの設定
             if (key == "RenderType")
-                return SetChoice(setting, info.m_renderType, RENDER_TYPE_CHOICES);
+                return SetChoice(setting, info.renderType, RENDER_TYPE_CHOICES);
 
             // 名前付き Queue を基準値へ変換し、整数または名前に続く差分を解決する
             if (key == "RenderQueue")
@@ -637,14 +637,14 @@ namespace Hestia
                     const auto* end = digits.data() + digits.size();
                     const auto result = std::from_chars(digits.data(), end, number);
                     if (result.ec != std::errc{} || result.ptr != end || number > static_cast<unsigned int>(RenderQueue::Max))
-                        return Fail(setting.m_value, "invalid RenderQueue value");
+                        return Fail(setting.value, "invalid RenderQueue value");
                     const bool subtract = hasName && value[offset] == '-';
                     queue += subtract ? -static_cast<int>(number) : static_cast<int>(number);
                 }
 
                 if (queue < 0 || queue > static_cast<int>(RenderQueue::Max))
-                    return Fail(setting.m_value, "RenderQueue is outside 0..5000");
-                info.m_renderQueue = static_cast<std::uint16_t>(queue);
+                    return Fail(setting.value, "RenderQueue is outside 0..5000");
+                info.renderQueue = static_cast<std::uint16_t>(queue);
                 return true;
             }
 
@@ -652,37 +652,37 @@ namespace Hestia
             if (key == "ShadingModel")
             {
                 if (!IsIdentifier(value))
-                    return Fail(setting.m_value, "expected a ShadingModel identifier");
-                pass.m_shadingModel = value;
+                    return Fail(setting.value, "expected a ShadingModel identifier");
+                pass.shadingModel = value;
                 return true;
             }
 
             // PipelineStateの設定
             if (key == "Fill")
-                return SetChoice(setting, pipeline.m_rasterizer.m_fill, FILL_CHOICES);
+                return SetChoice(setting, pipeline.rasterizer.fill, FILL_CHOICES);
 
             if (key == "Cull")
-                return SetChoice(setting, pipeline.m_rasterizer.m_cull, CULL_CHOICES);
+                return SetChoice(setting, pipeline.rasterizer.cull, CULL_CHOICES);
 
             if (key == "Blend")
-                return SetChoice(setting, pipeline.m_blend, BLEND_CHOICES);
+                return SetChoice(setting, pipeline.blend, BLEND_CHOICES);
 
             if (key == "Topology")
-                return SetChoice(setting, pipeline.m_topology, TOPOLOGY_CHOICES);
+                return SetChoice(setting, pipeline.topology, TOPOLOGY_CHOICES);
 
             if (key == "ZWrite" || key == "Zwrite")
-                return SetChoice(setting, pipeline.m_depthStencil.m_depthWrite, ON_OFF_CHOICES);
+                return SetChoice(setting, pipeline.depthStencil.depthWrite, ON_OFF_CHOICES);
 
             if (key == "ZTest")
             {
-                pipeline.m_depthStencil.m_depthTest = value != "Off";
+                pipeline.depthStencil.depthTest = value != "Off";
                 if (value == "Off" || value == "On")
                     return true;
 
-                return SetChoice(setting, pipeline.m_depthStencil.m_depthFunc, DEPTH_COMPARE_CHOICES);
+                return SetChoice(setting, pipeline.depthStencil.depthFunc, DEPTH_COMPARE_CHOICES);
             }
 
-            return Fail(setting.m_key, "unsupported setting '" + std::string(key) + "'");
+            return Fail(setting.key, "unsupported setting '" + std::string(key) + "'");
         }
 
         bool Parser::SameLine(std::size_t start, std::size_t end) const
@@ -695,17 +695,17 @@ namespace Hestia
             // 行頭の '#' から、DSL が扱う pragma の部分だけを字句解析する
             const auto hashEnd = hashOffset + 1;
             m_token = ReadToken(m_source, hashEnd);
-            if (!SameLine(hashEnd, m_token.m_offset) || !Consume("pragma"))
+            if (!SameLine(hashEnd, m_token.offset) || !Consume("pragma"))
                 return true;
 
-            if (!SameLine(hashEnd, m_token.m_offset))
+            if (!SameLine(hashEnd, m_token.offset))
                 return true;
 
             // pragma の種類を判定
             const Token directive = m_token;
-            if (directive.m_text != "vertex" &&
-                directive.m_text != "pixel" &&
-                directive.m_text != "surface")
+            if (directive.text != "vertex" &&
+                directive.text != "pixel" &&
+                directive.text != "surface")
                 return true;
 
             if (pass == nullptr)
@@ -714,31 +714,31 @@ namespace Hestia
             Advance();
 
             // 重複判定。ここで初めてEntryが設定されるため、emptyかどうかで重複を判定できる
-            std::string* entry = &pass->m_vertexEntry;
-            if (directive.m_text == "pixel")
-                entry = &pass->m_pixelEntry;
-            else if (directive.m_text == "surface")
-                entry = &pass->m_surfaceEntry;
+            std::string* entry = &pass->vertexEntry;
+            if (directive.text == "pixel")
+                entry = &pass->pixelEntry;
+            else if (directive.text == "surface")
+                entry = &pass->surfaceEntry;
 
             if (!entry->empty())
                 return Fail(directive, "duplicate shader entry pragma");
 
             // エントリーポイントの識別子を取得し、同じ行に続く字句がないことを確認する
-            if (!SameLine(directive.End(), m_token.m_offset) || !IsIdentifier(m_token.m_text))
+            if (!SameLine(directive.End(), m_token.offset) || !IsIdentifier(m_token.text))
                 return Fail(m_token, "expected a shader entry identifier on the pragma line");
 
             // エントリーポイントを設定し、空白化する範囲の終端を返す
-            *entry = m_token.m_text;
+            *entry = m_token.text;
             stripEnd = m_token.End();
 
             Advance();
 
             // 入力末尾と HLSL 終了マーカーは ReadHlsl 側で処理する
-            if (m_token.m_kind == TokenKind::End || m_token.m_text == "HLSL_END")
+            if (m_token.kind == TokenKind::End || m_token.text == "HLSL_END")
                 return true;
 
             // 同じ行に続く字句がある場合はエラー
-            if (SameLine(stripEnd, m_token.m_offset))
+            if (SameLine(stripEnd, m_token.offset))
                 return Fail(m_token, "unexpected token after shader entry");
 
             return true;
@@ -805,7 +805,7 @@ namespace Hestia
                 if (c == '#')
                 {
                     // ReadTokenでコメントなどを読み飛ばし、offsetが一致する場合行頭にあると判定する
-                    if (ReadToken(m_source, lineStart).m_offset != offset)
+                    if (ReadToken(m_source, lineStart).offset != offset)
                         continue;
 
                     std::size_t stripEnd = 0;
@@ -845,19 +845,19 @@ namespace Hestia
 
         bool Parser::ReadPass(PendingPass& pass)
         {
-            pass.m_start = m_token;
+            pass.start = m_token;
             Advance();
 
             // Pass 名は任意。名前付きの場合は識別子または文字列で受ける
-            auto& name = pass.m_result.m_passDesc.m_info.m_name;
-            if (m_token.m_kind == TokenKind::Quoted)
+            auto& name = pass.result.passDesc.info.name;
+            if (m_token.kind == TokenKind::Quoted)
             {
                 if (!ReadString(name))
                     return false;
             }
-            else if (IsIdentifier(m_token.m_text))
+            else if (IsIdentifier(m_token.text))
             {
-                name = m_token.m_text;
+                name = m_token.text;
                 Advance();
             }
 
@@ -872,33 +872,33 @@ namespace Hestia
                 // PassにはHLSLブロックとStateのみが入る
 
                 // Pass内のHLSLは1つだけ許可する
-                if (m_token.m_text == "HLSL_BEGIN")
+                if (m_token.text == "HLSL_BEGIN")
                 {
                     if (hasHlsl)
                         return Fail(m_token, "duplicate HLSL block in Pass");
 
                     hasHlsl = true;
 
-                    if (!ReadHlsl("HLSL_END", pass.m_result.m_hlsl, &pass.m_result))
+                    if (!ReadHlsl("HLSL_END", pass.result.hlsl, &pass.result))
                         return false;
                 }
-                else if (!ReadSetting(pass.m_overrides))
+                else if (!ReadSetting(pass.overrides))
                     return false;
             }
 
-            return hasHlsl || Fail(pass.m_start, "Pass requires an HLSL block");
+            return hasHlsl || Fail(pass.start, "Pass requires an HLSL block");
         }
 
         bool Parser::ResolvePass(const ParsedMaterialShaderPass& defaults, PendingPass& pass)
         {
             // Shader 共通の既定値をコピーし、Pass 固有の値を優先
-            auto& result = pass.m_result;
-            result.m_passDesc.m_pipeline = defaults.m_passDesc.m_pipeline;
-            result.m_passDesc.m_info.m_renderType = defaults.m_passDesc.m_info.m_renderType;
-            result.m_passDesc.m_info.m_renderQueue = defaults.m_passDesc.m_info.m_renderQueue;
-            result.m_shadingModel = defaults.m_shadingModel;
+            auto& result = pass.result;
+            result.passDesc.pipeline = defaults.passDesc.pipeline;
+            result.passDesc.info.renderType = defaults.passDesc.info.renderType;
+            result.passDesc.info.renderQueue = defaults.passDesc.info.renderQueue;
+            result.shadingModel = defaults.shadingModel;
 
-            for (const auto& setting : pass.m_overrides)
+            for (const auto& setting : pass.overrides)
             {
                 if (!ApplySetting(setting, result))
                     return false;
@@ -907,19 +907,19 @@ namespace Hestia
             // 出力先に応じて必要なエントリーポイントを検証
 
             // VertexShaderは必須
-            if (result.m_vertexEntry.empty())
-                return Fail(pass.m_start, "Pass requires '#pragma vertex'");
+            if (result.vertexEntry.empty())
+                return Fail(pass.start, "Pass requires '#pragma vertex'");
 
             // GBuffer は Surface、Forward は Pixel を要求する。深度のみの ShadowCaster は Pixel を省略できる
-            if (result.m_passDesc.m_info.m_renderType == RenderType::GBuffer)
+            if (result.passDesc.info.renderType == RenderType::GBuffer)
             {
-                if (result.m_surfaceEntry.empty() || !result.m_pixelEntry.empty())
-                    return Fail(pass.m_start, "GBuffer Pass requires '#pragma surface' as its pixel entry");
+                if (result.surfaceEntry.empty() || !result.pixelEntry.empty())
+                    return Fail(pass.start, "GBuffer Pass requires '#pragma surface' as its pixel entry");
             }
-            else if (!result.m_surfaceEntry.empty())
-                return Fail(pass.m_start, "Only GBuffer Pass accepts '#pragma surface'");
-            else if (result.m_passDesc.m_info.m_renderType == RenderType::Forward && result.m_pixelEntry.empty())
-                return Fail(pass.m_start, "Pass requires '#pragma pixel' as its pixel entry");
+            else if (!result.surfaceEntry.empty())
+                return Fail(pass.start, "Only GBuffer Pass accepts '#pragma surface'");
+            else if (result.passDesc.info.renderType == RenderType::Forward && result.pixelEntry.empty())
+                return Fail(pass.start, "Pass requires '#pragma pixel' as its pixel entry");
             return true;
         }
 
@@ -965,10 +965,10 @@ namespace Hestia
             */
 
             // MaterialShader "name" の解析
-            if (!Expect("MaterialShader") || !ReadString(shader.m_name))
+            if (!Expect("MaterialShader") || !ReadString(shader.name))
                 return false;
 
-            if (shader.m_name.empty())
+            if (shader.name.empty())
                 return Fail(m_token, "MaterialShader name is empty");
 
             // MaterialShader の本体を読み取る
@@ -992,34 +992,34 @@ namespace Hestia
                     if (hasProperties)
                         return Fail(token, "duplicate Properties block");
                     hasProperties = true;
-                    if (!ReadProperties(shader.m_properties))
+                    if (!ReadProperties(shader.properties))
                         return false;
                 }
                 else if (Consume("["))
                 {
                     // Shader直下にカスタム構造体を一つだけ受け付ける
-                    if (!shader.m_instanceStructName.empty())
+                    if (!shader.instanceStructName.empty())
                         return Fail(token, "duplicate InstancedStruct");
                     if (!Expect("InstancedStruct") || !Expect("]") || !Expect("struct"))
                         return false;
-                    if (!IsIdentifier(m_token.m_text))
+                    if (!IsIdentifier(m_token.text))
                         return Fail(m_token, "expected an instance struct name");
-                    shader.m_instanceStructName = m_token.m_text;
+                    shader.instanceStructName = m_token.text;
                     Advance();
-                    if (!ReadInstanceFields(shader.m_instanceFields))
+                    if (!ReadInstanceFields(shader.instanceFields))
                         return false;
                     Consume(";");
                 }
-                else if (m_token.m_text == "SHARED_HLSL_BEGIN") // 共通HLSLブロック
+                else if (m_token.text == "SHARED_HLSL_BEGIN") // 共通HLSLブロック
                 {
                     // 1つだけ許可する
                     if (hasSharedHlsl)
                         return Fail(token, "duplicate shared HLSL block");
                     hasSharedHlsl = true;
-                    if (!ReadHlsl("SHARED_HLSL_END", shader.m_sharedHlsl, nullptr))
+                    if (!ReadHlsl("SHARED_HLSL_END", shader.sharedHlsl, nullptr))
                         return false;
                 }
-                else if (m_token.m_text == "Pass")  // Passブロック
+                else if (m_token.text == "Pass")  // Passブロック
                 {
                     PendingPass pass;
                     if (!ReadPass(pass))
@@ -1032,7 +1032,7 @@ namespace Hestia
             }
 
             // }の後は空白・改行・タブかコメントしか許可しない
-            if (m_token.m_kind != TokenKind::End)
+            if (m_token.kind != TokenKind::End)
                 return Fail(m_token, "unexpected token after MaterialShader block");
 
             // Pass が1つもない場合はエラー
@@ -1041,7 +1041,7 @@ namespace Hestia
 
             // 既定値と個別指定を統合し、宣言順で Pass を格納
             ParsedMaterialShaderPass defaults;
-            defaults.m_shadingModel = "None";
+            defaults.shadingModel = "None";
 
             // 全体設定を既定値に適用
             for (const auto& setting : settings)
@@ -1056,7 +1056,7 @@ namespace Hestia
                 if (!ResolvePass(defaults, pass))
                     return false;
 
-                shader.m_passes.push_back(std::move(pass.m_result));
+                shader.passes.push_back(std::move(pass.result));
             }
             return true;
         }
@@ -1072,18 +1072,18 @@ namespace Hestia
 
         // コメントを読み飛ばし、プロトタイプや関数内の呼び出しを定義から区別する
         int braces = 0;
-        for (auto token = ReadToken(source, 0); token.m_kind != TokenKind::End && token.m_kind != TokenKind::Invalid;
+        for (auto token = ReadToken(source, 0); token.kind != TokenKind::End && token.kind != TokenKind::Invalid;
             token = ReadToken(source, token.End()))
         {
-            if (token.m_text == "{")
+            if (token.text == "{")
                 ++braces;
-            else if (token.m_text == "}")
+            else if (token.text == "}")
                 --braces;
-            if (braces != 0 || token.m_text != entry)
+            if (braces != 0 || token.text != entry)
                 continue;
 
             const auto open = ReadToken(source, token.End());
-            if (open.m_text != "(")
+            if (open.text != "(")
                 continue;
 
             const auto first = ReadToken(source, open.End());
@@ -1091,18 +1091,18 @@ namespace Hestia
             Token previous = open;
             std::string explicitId;
             auto parameter = first;
-            for (; parameter.m_kind != TokenKind::End && parameter.m_kind != TokenKind::Invalid;
+            for (; parameter.kind != TokenKind::End && parameter.kind != TokenKind::Invalid;
                 parameter = ReadToken(source, parameter.End()))
             {
-                if (parameter.m_text == "(")
+                if (parameter.text == "(")
                     ++parentheses;
-                else if (parameter.m_text == ")" && --parentheses == 0)
+                else if (parameter.text == ")" && --parentheses == 0)
                     break;
-                else if (vertexStage && parentheses == 1 && parameter.m_text == ":")
+                else if (vertexStage && parentheses == 1 && parameter.text == ":")
                 {
                     const auto semantic = ReadToken(source, parameter.End());
-                    if (_stricmp(std::string(semantic.m_text).c_str(), "SV_InstanceID") == 0)
-                        explicitId = previous.m_text;
+                    if (_stricmp(std::string(semantic.text).c_str(), "SV_InstanceID") == 0)
+                        explicitId = previous.text;
                 }
                 previous = parameter;
             }
@@ -1111,18 +1111,18 @@ namespace Hestia
 
             // 戻り値セマンティクスを飛ばして直後の定義本体を確認する
             auto body = ReadToken(source, parameter.End());
-            if (body.m_text == ":")
+            if (body.text == ":")
                 body = ReadToken(source, ReadToken(source, body.End()).End());
-            if (body.m_text != "{")
+            if (body.text != "{")
                 continue;
             if (functionBody != std::string::npos)
                 return false;
 
-            parametersEnd = parameter.m_offset;
+            parametersEnd = parameter.offset;
             functionBody = body.End();
-            hasParameters = first.m_text != ")" && !(first.m_text == "void" && previous.m_offset == first.m_offset);
-            if (!hasParameters && first.m_text == "void")
-                voidParameter = first.m_offset;
+            hasParameters = first.text != ")" && !(first.text == "void" && previous.offset == first.offset);
+            if (!hasParameters && first.text == "void")
+                voidParameter = first.offset;
             instanceId = std::move(explicitId);
         }
         if (functionBody == std::string::npos)

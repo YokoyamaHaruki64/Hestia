@@ -44,13 +44,13 @@ namespace
     Hestia::Mesh MakePlane()
     {
         Hestia::Mesh mesh;
-        mesh.m_positions = {
+        mesh.positions = {
             { { -0.5f,  0.5f, 0.0f } },
             { {  0.5f,  0.5f, 0.0f } },
             { { -0.5f, -0.5f, 0.0f } },
             { {  0.5f, -0.5f, 0.0f } },
         };
-        mesh.m_indices = { 0, 1, 2, 2, 1, 3 };
+        mesh.indices = { 0, 1, 2, 2, 1, 3 };
         return mesh;
     }
 
@@ -243,8 +243,8 @@ namespace
         const auto meshHandle = meshes.Register("GraphicsTestPlane", plane.release());
         const auto* mesh = meshes.Get(meshHandle);
         ASSERT_NE(mesh, nullptr);
-        EXPECT_EQ(mesh->m_boundsCenter, Vector3::Zero());
-        EXPECT_EQ(mesh->m_boundsExtents, (Vector3{ 0.5f, 0.5f, 0.0f }));
+        EXPECT_EQ(mesh->boundsCenter, Vector3::Zero());
+        EXPECT_EQ(mesh->boundsExtents, (Vector3{ 0.5f, 0.5f, 0.0f }));
 
         // 実行時に Sprite をロードし、各フレームで同じ Material の Texture を切り替える。
         auto* shader = Hestia::AssetSystem::Get(
@@ -267,7 +267,7 @@ namespace
         };
 
         // UI は独立した投影で、同じフレームに 3D と混在できる
-        ASSERT_TRUE(Hestia::GraphicsSystem::SubmitUI({ .m_mesh = meshHandle, .m_material = material, .m_priority = -1 }));
+        ASSERT_TRUE(Hestia::GraphicsSystem::SubmitUI({ .mesh = meshHandle, .material = material, .priority = -1 }));
         ASSERT_TRUE(submit());
         m_graphics.Render();
 
@@ -276,8 +276,8 @@ namespace
         m_graphics.Render();
 
         Hestia::AssetHandle<Hestia::Texture> missingTexture;
-        missingTexture.m_index = 0xfffffffeu;
-        missingTexture.m_generation = 1;
+        missingTexture.index = 0xfffffffeu;
+        missingTexture.generation = 1;
         ASSERT_TRUE(material->SetTexture("_BaseMap", missingTexture));
         ASSERT_TRUE(submit());
         m_graphics.Render();
@@ -351,9 +351,9 @@ MaterialShader "Test/ForwardSubMesh"
         Hestia::DXMaterialShaderCompiler::Result compiled;
         ASSERT_TRUE(Hestia::DXMaterialShaderCompiler::Compile(
             std::filesystem::absolute("ForwardSubMesh.matsh"), parsed, compiled, error)) << error;
-        auto shader = Hestia::MaterialShader::Create(std::move(parsed.m_name),
-            std::move(compiled.m_properties), compiled.m_constantBufferSize, std::move(compiled.m_passes),
-            std::move(compiled.m_instanceLayout), compiled.m_usesInstances);
+        auto shader = Hestia::MaterialShader::Create(std::move(parsed.name),
+            std::move(compiled.properties), compiled.constantBufferSize, std::move(compiled.passes),
+            std::move(compiled.instanceLayout), compiled.usesInstances);
         ASSERT_NE(shader, nullptr);
         const auto shaderHandle = Hestia::AssetSystem::Register("TestForwardShader", shader.release());
         ASSERT_TRUE(shaderHandle.IsValid());
@@ -365,21 +365,21 @@ MaterialShader "Test/ForwardSubMesh"
 
         // Slot 0 は代替Materialで描画し、Slot 1 は既定法線で描画する
         auto mesh = MakePlane();
-        mesh.m_handle = { 0, 1 };
-        mesh.m_indices = { 0, 0, 0, 2, 1, 3 }; // Slot 0 の範囲を描いてもピクセルは出ない
-        mesh.m_subMeshes = { { 0, 3, 0 }, { 3, 3, 1 } };
+        mesh.handle = { 0, 1 };
+        mesh.indices = { 0, 0, 0, 2, 1, 3 }; // Slot 0 の範囲を描いてもピクセルは出ない
+        mesh.subMeshes = { { 0, 3, 0 }, { 3, 3, 1 } };
         mesh.ComputeBounds();
-        ASSERT_TRUE(backend->UploadMesh(mesh.m_handle, mesh));
+        ASSERT_TRUE(backend->UploadMesh(mesh.handle, mesh));
         Hestia::RenderFramePacket draws;
-        draws.m_dynamicMaterials = { nullptr, registeredMaterial };
-        draws.m_dynamicSubmissions.push_back({ .m_mesh = mesh.m_handle, .m_materialCount = 2 });
+        draws.dynamicMaterials = { nullptr, registeredMaterial };
+        draws.dynamicSubmissions.push_back({ .mesh = mesh.handle, .materialCount = 2 });
 
         // 画面外の Dynamic は GPU へ渡さず、AABB の一部が入る Static は残す
-        draws.m_dynamicSubmissions.push_back({ .m_worldMatrix = Matrix4x4_SIMD::Translation(-2, 0, 0),
-            .m_mesh = mesh.m_handle, .m_materialCount = 2 });
+        draws.dynamicSubmissions.push_back({ .worldMatrix = Matrix4x4_SIMD::Translation(-2, 0, 0),
+            .mesh = mesh.handle, .materialCount = 2 });
         backend->SyncMaterial(Hestia::DX12Resources::BuildMaterialSyncData(*registeredMaterial));
-        backend->UpsertStatic({ .m_entity = { 5, 1 }, .m_worldMatrix = Matrix4x4_SIMD::Translation(1.25f, 0, 0),
-            .m_mesh = mesh.m_handle, .m_materials = { registeredMaterial, registeredMaterial } });
+        backend->UpsertStatic({ .entity = { 5, 1 }, .worldMatrix = Matrix4x4_SIMD::Translation(1.25f, 0, 0),
+            .mesh = mesh.handle, .materials = { registeredMaterial, registeredMaterial } });
 
         // 同じバッチにカスタム値の既定・上書きを並べ、64バイトの描画とも同じビューで記録する
         Hestia::ParsedMaterialShader customParsed;
@@ -406,17 +406,17 @@ MaterialShader "Test/CustomBatch"
         Hestia::DXMaterialShaderCompiler::Result customCompiled;
         ASSERT_TRUE(Hestia::DXMaterialShaderCompiler::Compile(std::filesystem::absolute("CustomBatch.matsh"),
             customParsed, customCompiled, error)) << error;
-        const auto customShader = Hestia::MaterialShader::Create(std::move(customParsed.m_name),
-            std::move(customCompiled.m_properties), customCompiled.m_constantBufferSize, std::move(customCompiled.m_passes),
-            std::move(customCompiled.m_instanceLayout), customCompiled.m_usesInstances);
+        const auto customShader = Hestia::MaterialShader::Create(std::move(customParsed.name),
+            std::move(customCompiled.properties), customCompiled.constantBufferSize, std::move(customCompiled.passes),
+            std::move(customCompiled.instanceLayout), customCompiled.usesInstances);
         ASSERT_NE(customShader, nullptr);
         Hestia::Material customMaterial;
         customMaterial.SetShader(customShader.get());
-        draws.m_dynamicMaterials.insert(draws.m_dynamicMaterials.end(), { nullptr, &customMaterial });
-        draws.m_dynamicOverrides.push_back({ Hestia::Material::MakePropertyID("depth"), 2.0f });
-        draws.m_dynamicSubmissions.push_back({ .m_mesh = mesh.m_handle, .m_materialOffset = 2, .m_materialCount = 2 });
-        draws.m_dynamicSubmissions.push_back({
-            .m_mesh = mesh.m_handle, .m_materialOffset = 2, .m_materialCount = 2, .m_overrideCount = 1 });
+        draws.dynamicMaterials.insert(draws.dynamicMaterials.end(), { nullptr, &customMaterial });
+        draws.dynamicOverrides.push_back({ Hestia::Material::MakePropertyID("depth"), 2.0f });
+        draws.dynamicSubmissions.push_back({ .mesh = mesh.handle, .materialOffset = 2, .materialCount = 2 });
+        draws.dynamicSubmissions.push_back({
+            .mesh = mesh.handle, .materialOffset = 2, .materialCount = 2, .overrideCount = 1 });
 
         // GPU の統計を読み戻し、PSO の作成だけでなく実際の描画を確認
         auto* device = backend->GetDevice();
@@ -500,11 +500,11 @@ MaterialShader "Test/CustomBatch"
 
             // FrameContextが再利用されるまで実フレームを送り、最初のReadbackを待つ
             Hestia::RenderFramePacket packet;
-            packet.m_profileMode = Hestia::ProfileRecordMode::FullHistory;
-            packet.m_cameras.emplace_back(&target, Hestia::CameraConstants{}, Hestia::CameraClearMode::ClearColor);
+            packet.profileMode = Hestia::ProfileRecordMode::FullHistory;
+            packet.cameras.emplace_back(&target, Hestia::CameraConstants{}, Hestia::CameraClearMode::ClearColor);
             for (std::uint64_t id = 1; id <= Hestia::DX12_FRAME_COUNT + 1; ++id)
             {
-                packet.m_frameNumber = id;
+                packet.frameNumber = id;
                 Hestia::Profiler::BeginMainFrame(id);
                 Hestia::Profiler::EndMainFrame();
                 Hestia::Profiler::BeginRenderFrame(id);
@@ -518,12 +518,12 @@ MaterialShader "Test/CustomBatch"
                 ASSERT_NE(first, nullptr);
                 EXPECT_EQ(first->HasGpu(), enableTimestamps && supported);
                 EXPECT_TRUE(first->Has(Hestia::FrameValidFlags::Memory));
-                EXPECT_GE(first->m_memory.m_renderTargetCount, 1u);
-                EXPECT_GT(first->m_memory.m_ramWorkingSetBytes, 0u);
+                EXPECT_GE(first->memory.renderTargetCount, 1u);
+                EXPECT_GT(first->memory.ramWorkingSetBytes, 0u);
                 if (first->HasGpu())
                 {
-                    EXPECT_GE(first->m_gpu.m_totalMs, 0.0f);
-                    EXPECT_FALSE(first->m_gpu.m_scopes.empty());
+                    EXPECT_GE(first->gpu.totalMs, 0.0f);
+                    EXPECT_FALSE(first->gpu.scopes.empty());
                 }
             }
 
@@ -578,16 +578,16 @@ MaterialShader "Test/CustomBatch"
 
         const Hestia::AssetHandle<Hestia::Mesh> smallMeshHandle{ 0, 1 };
         Hestia::Mesh smallMesh;
-        smallMesh.m_handle = smallMeshHandle;
-        smallMesh.m_positions = {
+        smallMesh.handle = smallMeshHandle;
+        smallMesh.positions = {
             { { -0.5f,  0.5f, 0.0f } },
             { {  0.5f,  0.5f, 0.0f } },
             { { -0.5f, -0.5f, 0.0f } },
             { {  0.5f, -0.5f, 0.0f } },
         };
-        smallMesh.m_indices = { 0, 1, 2, 2, 1, 3 };
+        smallMesh.indices = { 0, 1, 2, 2, 1, 3 };
         Hestia::Mesh invalidMesh;
-        invalidMesh.m_handle = smallMeshHandle;
+        invalidMesh.handle = smallMeshHandle;
         EXPECT_FALSE(backend->UploadMesh(smallMeshHandle, invalidMesh));
         ASSERT_TRUE(backend->UploadMesh(smallMeshHandle, smallMesh));
 
@@ -617,9 +617,9 @@ MaterialShader "Test/CustomBatch"
             worldMatrix.Translate(0.0f, 0.0f, 1.0f);
 
             Hestia::RenderFramePacket renderData;
-            renderData.m_dynamicMaterials = { material };
-            renderData.m_dynamicSubmissions.push_back({
-                .m_worldMatrix = worldMatrix, .m_mesh = mesh.m_handle, .m_materialCount = 1 });
+            renderData.dynamicMaterials = { material };
+            renderData.dynamicSubmissions.push_back({
+                .worldMatrix = worldMatrix, .mesh = mesh.handle, .materialCount = 1 });
 
             if (!backend->BeginDraw(renderData, Hestia::CameraConstants{}))
                 return false;
@@ -638,20 +638,20 @@ MaterialShader "Test/CustomBatch"
         ASSERT_TRUE(draw(smallMesh));
 
         auto staleTextureHandle = textureHandle;
-        ++staleTextureHandle.m_generation;
+        ++staleTextureHandle.generation;
         ASSERT_TRUE(material->SetTexture("_BaseMap", staleTextureHandle));
         ASSERT_TRUE(draw(smallMesh));
 
         auto missingTextureHandle = textureHandle;
-        missingTextureHandle.m_index = 1;
+        missingTextureHandle.index = 1;
         ASSERT_TRUE(material->SetTexture("_BaseMap", missingTextureHandle));
         ASSERT_TRUE(draw(smallMesh));
 
         Hestia::AssetHandle<Hestia::Mesh> largeMeshHandle{ 1, 1 };
         Hestia::Mesh largeMesh;
-        largeMesh.m_handle = largeMeshHandle;
-        largeMesh.m_positions.resize(256);
-        largeMesh.m_indices = { 0, 1, 2 };
+        largeMesh.handle = largeMeshHandle;
+        largeMesh.positions.resize(256);
+        largeMesh.indices = { 0, 1, 2 };
         ASSERT_TRUE(backend->UploadMesh(largeMeshHandle, largeMesh));
         ASSERT_TRUE(material->SetTexture("_BaseMap", {}));
         ASSERT_TRUE(draw(largeMesh));

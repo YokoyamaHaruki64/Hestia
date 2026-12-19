@@ -96,12 +96,12 @@ namespace Hestia
                 std::is_same_v<T, std::string> ||
                 std::is_same_v<T, AssetGuid>)
             {
-                if (const auto* item = std::get_if<T>(&value.m_value))
+                if (const auto* item = std::get_if<T>(&value.value))
                     return *item;
             }
             else if constexpr (std::is_integral_v<T>)
             {
-                if (const auto* item = std::get_if<int64_t>(&value.m_value))
+                if (const auto* item = std::get_if<int64_t>(&value.value))
                 {
                     if constexpr (std::is_signed_v<T>)
                     {
@@ -111,28 +111,28 @@ namespace Hestia
                     else if (*item >= 0 && static_cast<uint64_t>(*item) <= std::numeric_limits<T>::max())
                         return static_cast<T>(*item);
                 }
-                if (const auto* item = std::get_if<uint64_t>(&value.m_value);
+                if (const auto* item = std::get_if<uint64_t>(&value.value);
                     item && *item <= static_cast<uint64_t>(std::numeric_limits<T>::max()))
                     return static_cast<T>(*item);
             }
             else if constexpr (std::is_floating_point_v<T>)
             {
-                if (const auto* item = std::get_if<double>(&value.m_value))
+                if (const auto* item = std::get_if<double>(&value.value))
                 {
                     if (*item == std::numeric_limits<double>::infinity() ||
                         *item == -std::numeric_limits<double>::infinity() || *item != *item ||
                         (*item >= std::numeric_limits<T>::lowest() && *item <= std::numeric_limits<T>::max()))
                         return static_cast<T>(*item);
                 }
-                if (const auto* item = std::get_if<int64_t>(&value.m_value))
+                if (const auto* item = std::get_if<int64_t>(&value.value))
                     return static_cast<T>(*item);
-                if (const auto* item = std::get_if<uint64_t>(&value.m_value))
+                if (const auto* item = std::get_if<uint64_t>(&value.value))
                     return static_cast<T>(*item);
             }
             else if constexpr (IsVector<T> || std::is_same_v<T, Vector2> || std::is_same_v<T, Vector3> ||
                 std::is_same_v<T, Vector4> || std::is_same_v<T, Quaternion> || std::is_same_v<T, Color>)
             {
-                const auto* items = std::get_if<SerializedValue::Array>(&value.m_value);
+                const auto* items = std::get_if<SerializedValue::Array>(&value.value);
                 if (!items)
                     return std::nullopt;
 

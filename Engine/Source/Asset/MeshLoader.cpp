@@ -52,18 +52,18 @@ namespace Hestia
             const auto& mesh = *static_cast<const Mesh*>(context);
 
             // 固定ヘッダーに続けて各配列の実データを出力する
-            const std::array<uint32_t, 7> header{ MESH_VERSION, static_cast<uint32_t>(mesh.m_positions.size()),
-                static_cast<uint32_t>(mesh.m_normalTangents.size()), static_cast<uint32_t>(mesh.m_primaryTexCoords.size()),
-                static_cast<uint32_t>(mesh.m_colors.size()), static_cast<uint32_t>(mesh.m_indices.size()),
-                static_cast<uint32_t>(mesh.m_subMeshes.size()) };
+            const std::array<uint32_t, 7> header{ MESH_VERSION, static_cast<uint32_t>(mesh.positions.size()),
+                static_cast<uint32_t>(mesh.normalTangents.size()), static_cast<uint32_t>(mesh.primaryTexCoords.size()),
+                static_cast<uint32_t>(mesh.colors.size()), static_cast<uint32_t>(mesh.indices.size()),
+                static_cast<uint32_t>(mesh.subMeshes.size()) };
             WriteBytes(file, std::span<const char>(MESH_MAGIC));
             WriteBytes(file, std::span<const uint32_t>(header));
-            WriteBytes(file, std::span<const PositionVertex>(mesh.m_positions));
-            WriteBytes(file, std::span<const NormalTangentVertex>(mesh.m_normalTangents));
-            WriteBytes(file, std::span<const PrimaryTexCoordVertex>(mesh.m_primaryTexCoords));
-            WriteBytes(file, std::span<const ColorVertex>(mesh.m_colors));
-            WriteBytes(file, std::span<const uint32_t>(mesh.m_indices));
-            WriteBytes(file, std::span<const SubMesh>(mesh.m_subMeshes));
+            WriteBytes(file, std::span<const PositionVertex>(mesh.positions));
+            WriteBytes(file, std::span<const NormalTangentVertex>(mesh.normalTangents));
+            WriteBytes(file, std::span<const PrimaryTexCoordVertex>(mesh.primaryTexCoords));
+            WriteBytes(file, std::span<const ColorVertex>(mesh.colors));
+            WriteBytes(file, std::span<const uint32_t>(mesh.indices));
+            WriteBytes(file, std::span<const SubMesh>(mesh.subMeshes));
             return static_cast<bool>(file);
         }
     }
@@ -106,18 +106,18 @@ namespace Hestia
             return ReadBytes(file, std::span<T>(values));
         };
         // ディスク上の順序はWriterと共通。実行時のHandleやGPU資源はここで復元しない
-        if (!readStream(mesh->m_positions, positions) || !readStream(mesh->m_normalTangents, normals) ||
-            !readStream(mesh->m_primaryTexCoords, texCoords) || !readStream(mesh->m_colors, colors) ||
-            !readStream(mesh->m_indices, indices) || !readStream(mesh->m_subMeshes, subMeshes) || !mesh->IsValid())
+        if (!readStream(mesh->positions, positions) || !readStream(mesh->normalTangents, normals) ||
+            !readStream(mesh->primaryTexCoords, texCoords) || !readStream(mesh->colors, colors) ||
+            !readStream(mesh->indices, indices) || !readStream(mesh->subMeshes, subMeshes) || !mesh->IsValid())
             return {};
 
-        mesh->m_name = PathToUtf8(path.stem());
+        mesh->name = PathToUtf8(path.stem());
         return mesh;
     }
 
     bool Serializer<Mesh>::Write(const Mesh& mesh, const std::filesystem::path& path)
     {
-        if (!mesh.IsValid() || mesh.m_subMeshes.size() > UINT32_MAX / sizeof(SubMesh))
+        if (!mesh.IsValid() || mesh.subMeshes.size() > UINT32_MAX / sizeof(SubMesh))
             return false;
 
         return WinFileSystem::WriteFile(path, false, WriteMesh, &mesh);

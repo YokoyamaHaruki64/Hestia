@@ -26,10 +26,10 @@ namespace Hestia
     /// @brief 正規 Asset ファイルの索引情報
     struct AssetInfo
     {
-        AssetGuid m_guid;
-        AssetType m_type = AssetType::Mesh;
-        std::string m_path;
-        bool m_builtin = false;
+        AssetGuid guid;
+        AssetType type = AssetType::Mesh;
+        std::string path;
+        bool builtin = false;
     };
 
     namespace AssetMetadata

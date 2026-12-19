@@ -37,40 +37,40 @@ namespace
 
     struct FileStamp
     {
-        uint64_t m_time;
-        uint64_t m_size;
+        uint64_t time;
+        uint64_t size;
 
         bool operator==(const FileStamp&) const = default;
     };
 
     struct CachedScript
     {
-        FileStamp m_source{};
-        FileStamp m_meta{};
-        std::string m_type;
-        Hestia::AssetGuid m_guid;
-        bool m_hasFields = false;
+        FileStamp source{};
+        FileStamp meta{};
+        std::string type;
+        Hestia::AssetGuid guid;
+        bool hasFields = false;
     };
 
     using ScriptCache = std::map<std::string, CachedScript>;
 
     struct ScriptField
     {
-        std::string m_name;
-        std::string m_options;
+        std::string name;
+        std::string options;
     };
 
     struct ScriptSource
     {
-        Path m_path;
-        CachedScript m_record;
-        std::string m_header;
-        std::string m_source;
-        std::vector<ScriptField> m_fields;
-        size_t m_classEnd = 0;
-        size_t m_headerLine = 0;
-        size_t m_sourceLine = 0;
-        bool m_needsOutput = true;
+        Path path;
+        CachedScript record;
+        std::string header;
+        std::string source;
+        std::vector<ScriptField> fields;
+        size_t classEnd = 0;
+        size_t headerLine = 0;
+        size_t sourceLine = 0;
+        bool needsOutput = true;
     };
 
     bool ReportError(const Path& path, std::string_view error)
@@ -149,18 +149,18 @@ namespace
         // 元の位置を維持したまま、コメントとリテラルを構造の解析対象から外す
         static const std::regex ignored(
             R"lexer(R"([^ ()\\\t\r\n]{0,16})\([\s\S]*?\)\1"|//[^\n]*|/\*[\s\S]*?\*/|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')lexer");
-        auto syntax = script.m_header;
-        for (std::sregex_iterator it(script.m_header.begin(), script.m_header.end(), ignored), end; it != end; ++it)
+        auto syntax = script.header;
+        for (std::sregex_iterator it(script.header.begin(), script.header.end(), ignored), end; it != end; ++it)
             std::fill_n(syntax.begin() + it->position(), it->length(), ' ');
         static const std::regex marker(R"(\bSERIALIZE\s*\()");
         if (!std::regex_search(syntax, marker))
             return true;
 
         const std::regex declaration(std::format(R"(\b(?:class|struct)\s+{}\b[^;{{]*\{{)",
-            ClassName(script.m_record.m_type)));
+            ClassName(script.record.type)));
         std::smatch type;
         if (!std::regex_search(syntax, type, declaration))
-            return ReportError(script.m_path, "Could not find the Script class for SERIALIZE");
+            return ReportError(script.path, "Could not find the Script class for SERIALIZE");
 
         std::unordered_set<std::string> names;
         std::size_t depth = 1;
@@ -174,14 +174,14 @@ namespace
                 ++depth;
             else if (syntax[index] == '}' && --depth == 0)
             {
-                script.m_classEnd = index;
-                script.m_record.m_hasFields = !script.m_fields.empty();
+                script.classEnd = index;
+                script.record.hasFields = !script.fields.empty();
                 return true;
             }
             else if (index == markerPosition)
             {
                 if (depth != 1)
-                    return ReportError(script.m_path, "SERIALIZE must precede a Script member declaration");
+                    return ReportError(script.path, "SERIALIZE must precede a Script member declaration");
 
                 // 属性の括弧を読み、宣言の初期化子より前にある最後の識別子を使う
                 const auto open = index + next->length() - 1;
@@ -195,7 +195,7 @@ namespace
                         break;
                 }
                 if (close == syntax.size())
-                    return ReportError(script.m_path, "Expected closing parenthesis for SERIALIZE");
+                    return ReportError(script.path, "Expected closing parenthesis for SERIALIZE");
 
                 const auto declarationEnd = syntax.find_first_of("=;{}", close + 1);
                 const auto member = Trim(std::string_view(syntax).substr(close + 1, declarationEnd - close - 1));
@@ -203,17 +203,17 @@ namespace
                 std::match_results<std::string_view::const_iterator> match;
                 if (declarationEnd == std::string::npos ||
                     !std::regex_search(member.begin(), member.end(), match, memberName))
-                    return ReportError(script.m_path, "Expected one Script member after SERIALIZE");
+                    return ReportError(script.path, "Expected one Script member after SERIALIZE");
 
                 const auto name = match[1].str();
                 if (!names.insert(name).second)
-                    return ReportError(script.m_path, "Duplicate SERIALIZE member " + name);
-                script.m_fields.push_back({ name, std::string(Trim(
-                    std::string_view(script.m_header).substr(open + 1, close - open - 1))) });
+                    return ReportError(script.path, "Duplicate SERIALIZE member " + name);
+                script.fields.push_back({ name, std::string(Trim(
+                    std::string_view(script.header).substr(open + 1, close - open - 1))) });
                 for (auto position = index; position <= close; ++position)
                 {
-                    if (script.m_header[position] != '\n')
-                        script.m_header[position] = ' ';
+                    if (script.header[position] != '\n')
+                        script.header[position] = ' ';
                 }
 
                 index = close;
@@ -221,12 +221,12 @@ namespace
                 markerPosition = next == end ? syntax.size() : classBegin + next->position();
             }
         }
-        return ReportError(script.m_path, "Expected closing brace for Script class");
+        return ReportError(script.path, "Expected closing brace for Script class");
     }
 
     std::string GenerateFieldAccess(const ScriptSource& script)
     {
-        std::string_view type = script.m_record.m_type;
+        std::string_view type = script.record.type;
         if (type.starts_with("::"))
             type.remove_prefix(2);
 
@@ -234,21 +234,21 @@ namespace
         std::string indices;
         std::string readCases;
         std::string writeCases;
-        for (size_t index = 0; index < script.m_fields.size(); ++index)
+        for (size_t index = 0; index < script.fields.size(); ++index)
         {
-            const auto& field = script.m_fields[index];
-            indices += std::format("    {{ \"{}\", {} }},\n", field.m_name, index);
+            const auto& field = script.fields[index];
+            indices += std::format("    {{ \"{}\", {} }},\n", field.name, index);
             readCases += std::format("    case {}:\n"
                 "        return {{ name, InspectorFieldKindOf<decltype(this->{})>(), {{ {} }},\n"
                 "            SerializeScriptField(this->{}), GameAssetTypeOf<decltype(this->{})>() }};\n",
-                index, field.m_name, field.m_options, field.m_name, field.m_name);
+                index, field.name, field.options, field.name, field.name);
             writeCases += std::format("    case {}:\n    {{\n"
                 "        std::optional<decltype(this->{})> decoded = "
                 "DeserializeScriptField<decltype(this->{})>(value);\n"
                 "        if (decoded)\n        {{\n"
                 "            this->{} = std::move(*decoded);\n"
                 "            return true;\n        }}\n"
-                "        break;\n    }}\n", index, field.m_name, field.m_name, field.m_name);
+                "        break;\n    }}\n", index, field.name, field.name, field.name);
         }
 
         return std::format(R"cpp(
@@ -303,8 +303,8 @@ bool {1}::WriteSerializedField(std::string_view name, const Hestia::SerializedVa
 
     bool ReadScript(ScriptSource& script)
     {
-        const auto path = Hestia::PathToUtf8(script.m_path);
-        std::ifstream input(script.m_path, std::ios::binary);
+        const auto path = Hestia::PathToUtf8(script.path);
+        std::ifstream input(script.path, std::ios::binary);
         size_t lineNumber = 0;
         const auto fail = [&](std::string_view message)
         {
@@ -319,8 +319,8 @@ bool {1}::WriteSerializedField(std::string_view name, const Hestia::SerializedVa
         if (!ReadDirective(input, lineNumber, line))
             return fail("Expected HEADER_BEGIN or SCRIPT_TYPE(Type)");
 
-        auto& typeName = script.m_record.m_type;
-        typeName = Hestia::PathToUtf8(script.m_path.stem());
+        auto& typeName = script.record.type;
+        typeName = Hestia::PathToUtf8(script.path.stem());
         auto typeLine = Trim(line);
         if (typeLine != "HEADER_BEGIN")
         {
@@ -353,20 +353,20 @@ bool {1}::WriteSerializedField(std::string_view name, const Hestia::SerializedVa
             return fail("Invalid Script type name; use a C++ identifier as the filename or specify SCRIPT_TYPE(Type)");
 
         if (Trim(line) != "HEADER_BEGIN" ||
-            !ReadBlock(input, lineNumber, "HEADER_END", script.m_headerLine, script.m_header))
+            !ReadBlock(input, lineNumber, "HEADER_END", script.headerLine, script.header))
             return fail("Expected matching HEADER_BEGIN and HEADER_END");
         if (!ReadDirective(input, lineNumber, line) || Trim(line) != "SOURCE_BEGIN" ||
-            !ReadBlock(input, lineNumber, "SOURCE_END", script.m_sourceLine, script.m_source))
+            !ReadBlock(input, lineNumber, "SOURCE_END", script.sourceLine, script.source))
             return fail("Expected matching SOURCE_BEGIN and SOURCE_END");
         if (ReadDirective(input, lineNumber, line) || input.bad())
             return fail("Unexpected input after SOURCE_END");
 
         Hestia::AssetInfo metadata;
         std::string error;
-        if (!Hestia::AssetMetadata::Read(script.m_path, metadata, error))
+        if (!Hestia::AssetMetadata::Read(script.path, metadata, error))
             return fail(error);
 
-        script.m_record.m_guid = metadata.m_guid;
+        script.record.guid = metadata.guid;
         return ReadScriptFields(script);
     }
 
@@ -425,7 +425,7 @@ bool {1}::WriteSerializedField(std::string_view name, const Hestia::SerializedVa
             return {};
 
         // 実行ファイルや生成コードに含むAsset絶対パスが変われば全件を再解析する
-        return std::format("HESTIA_SCRIPT_CACHE 2 {} {} {}", executable->m_time, executable->m_size,
+        return std::format("HESTIA_SCRIPT_CACHE 2 {} {} {}", executable->time, executable->size,
             Hestia::PathToUtf8(assets));
     }
 
@@ -443,13 +443,13 @@ bool {1}::WriteSerializedField(std::string_view name, const Hestia::SerializedVa
             std::string key;
             std::string guid;
             CachedScript script;
-            if (!(record >> std::quoted(key) >> script.m_source.m_time >> script.m_source.m_size
-                >> script.m_meta.m_time >> script.m_meta.m_size >> script.m_type >> guid >> script.m_hasFields) ||
-                !(record >> std::ws).eof() || key.empty() || !IsScriptType(script.m_type))
+            if (!(record >> std::quoted(key) >> script.source.time >> script.source.size
+                >> script.meta.time >> script.meta.size >> script.type >> guid >> script.hasFields) ||
+                !(record >> std::ws).eof() || key.empty() || !IsScriptType(script.type))
                 return {};
 
-            script.m_guid = Hestia::AssetMetadata::ParseGuid(guid);
-            if (!script.m_guid || !cache.emplace(std::move(key), std::move(script)).second)
+            script.guid = Hestia::AssetMetadata::ParseGuid(guid);
+            if (!script.guid || !cache.emplace(std::move(key), std::move(script)).second)
                 return {};
         }
         if (input.bad())
@@ -466,10 +466,10 @@ bool {1}::WriteSerializedField(std::string_view name, const Hestia::SerializedVa
         for (const auto& [relative, record] : cache)
         {
             manifest << std::quoted(relative) << ' '
-                << record.m_source.m_time << ' ' << record.m_source.m_size << ' '
-                << record.m_meta.m_time << ' ' << record.m_meta.m_size << ' '
-                << record.m_type << ' ' << Hestia::AssetMetadata::FormatGuid(record.m_guid)
-                << ' ' << record.m_hasFields << '\n';
+                << record.source.time << ' ' << record.source.size << ' '
+                << record.meta.time << ' ' << record.meta.size << ' '
+                << record.type << ' ' << Hestia::AssetMetadata::FormatGuid(record.guid)
+                << ' ' << record.hasFields << '\n';
         }
 
         return WriteChanged(path, manifest.str());
@@ -632,17 +632,17 @@ bool {1}::WriteSerializedField(std::string_view name, const Hestia::SerializedVa
         const auto intermediate = list.parent_path().lexically_normal();
         const auto generatedRoot = generated.lexically_normal();
         std::ostringstream record;
-        record << "HESTIA_GAME_BUILD 1\n" << output->m_time << ' ' << output->m_size << '\n';
+        record << "HESTIA_GAME_BUILD 1\n" << output->time << ' ' << output->size << '\n';
         for (const auto& path : inputs)
         {
             // 中間生成物は DLL の有効性に影響しない。生成ソースは次回照合の対象に残す
             if (IsWithin(path, intermediate))
                 continue;
             const auto stamp = ReadFileStamp(path);
-            if (!stamp || (stamp->m_time > started->m_time && !IsWithin(path, generatedRoot)))
+            if (!stamp || (stamp->time > started->time && !IsWithin(path, generatedRoot)))
                 return false;
 
-            record << stamp->m_time << ' ' << stamp->m_size << ' ' <<
+            record << stamp->time << ' ' << stamp->size << ' ' <<
                 std::quoted(Hestia::PathToUtf8(path)) << '\n';
         }
         return WriteChanged(recordPath, record.str());
@@ -654,7 +654,7 @@ bool {1}::WriteSerializedField(std::string_view name, const Hestia::SerializedVa
         std::string header;
         FileStamp expected{};
         if (!std::getline(input, header) || header != "HESTIA_GAME_BUILD 1" ||
-            !(input >> expected.m_time >> expected.m_size) || ReadFileStamp(binary) != expected)
+            !(input >> expected.time >> expected.size) || ReadFileStamp(binary) != expected)
             return false;
 
         // 同じ入力が揃っているときだけ MSBuild を省く
@@ -662,7 +662,7 @@ bool {1}::WriteSerializedField(std::string_view name, const Hestia::SerializedVa
         size_t count = 0;
         while (input >> std::ws && !input.eof())
         {
-            if (!(input >> expected.m_time >> expected.m_size >> std::quoted(path)) ||
+            if (!(input >> expected.time >> expected.size >> std::quoted(path)) ||
                 ReadFileStamp(Hestia::PathFromUtf8(path)) != expected)
                 return false;
             ++count;
@@ -683,14 +683,14 @@ bool GenerateScripts(const ScriptGenerationPaths& paths, std::span<const Path> i
 
     // 監視とビルドの間で、メタデータ補完から出力の確定までを直列化する
     std::unique_ptr<void, decltype(&CloseHandle)> lock(nullptr, CloseHandle);
-    if (!paths.m_cache.empty())
+    if (!paths.cache.empty())
     {
         std::error_code error;
-        std::filesystem::create_directories(paths.m_cache.parent_path(), error);
+        std::filesystem::create_directories(paths.cache.parent_path(), error);
         if (error)
-            return ReportError(paths.m_cache, error.message());
+            return ReportError(paths.cache, error.message());
 
-        const auto lockPath = paths.m_cache.parent_path() / "ScriptGeneration.lock";
+        const auto lockPath = paths.cache.parent_path() / "ScriptGeneration.lock";
         const auto handle = CreateFileW(lockPath.c_str(), GENERIC_READ | GENERIC_WRITE,
             FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
         if (handle == INVALID_HANDLE_VALUE)
@@ -711,12 +711,12 @@ bool GenerateScripts(const ScriptGenerationPaths& paths, std::span<const Path> i
         if (!inputPaths.insert(relative).second)
             return ReportError(relative, "Duplicate Script path");
     }
-    if (!PrepareMetadata(paths.m_assets, inputs, metadata))
+    if (!PrepareMetadata(paths.assets, inputs, metadata))
         return false;
 
     // 変更がないScriptは出力と登録情報を再利用し、重複は登録対象全体で検証する
-    const auto identity = paths.m_cache.empty() ? std::string{} : CacheIdentity(paths.m_assets);
-    const auto cache = ReadCache(paths.m_cache, identity);
+    const auto identity = paths.cache.empty() ? std::string{} : CacheIdentity(paths.assets);
+    const auto cache = ReadCache(paths.cache, identity);
     std::vector<ScriptSource> scripts;
     scripts.reserve(inputs.size());
     std::unordered_set<std::string> types;
@@ -724,45 +724,45 @@ bool GenerateScripts(const ScriptGenerationPaths& paths, std::span<const Path> i
     for (const auto& relative : inputs)
     {
         auto& script = scripts.emplace_back();
-        script.m_path = paths.m_assets / relative;
-        const auto metaPath = Path(script.m_path).concat(L".meta");
-        const auto source = ReadFileStamp(script.m_path);
+        script.path = paths.assets / relative;
+        const auto metaPath = Path(script.path).concat(L".meta");
+        const auto source = ReadFileStamp(script.path);
         if (!source)
-            return ReportError(script.m_path, "Could not find Script .cpp");
+            return ReportError(script.path, "Could not find Script .cpp");
         const auto meta = ReadFileStamp(metaPath);
         if (!meta)
             return ReportError(metaPath, "Could not find Script metadata");
 
-        auto& record = script.m_record;
-        record.m_source = *source;
-        record.m_meta = *meta;
+        auto& record = script.record;
+        record.source = *source;
+        record.meta = *meta;
         const auto previous = cache.find(Hestia::PathToUtf8(relative));
-        if (previous != cache.end() && previous->second.m_source == *source &&
-            previous->second.m_meta == *meta && !changed.contains(relative))
+        if (previous != cache.end() && previous->second.source == *source &&
+            previous->second.meta == *meta && !changed.contains(relative))
         {
-            auto header = paths.m_output / GeneratedHeader(relative);
+            auto header = paths.output / GeneratedHeader(relative);
             if (ReadFileStamp(header) && ReadFileStamp(header.replace_extension(".cpp")))
             {
                 record = previous->second;
-                script.m_needsOutput = false;
+                script.needsOutput = false;
             }
         }
 
-        if (script.m_needsOutput && !ReadScript(script))
+        if (script.needsOutput && !ReadScript(script))
             return false;
-        if (!types.emplace(ScriptTypeKey(record.m_type)).second || !guids.insert(record.m_guid).second)
-            return ReportError(script.m_path, "Duplicate Script type or GUID");
+        if (!types.emplace(ScriptTypeKey(record.type)).second || !guids.insert(record.guid).second)
+            return ReportError(script.path, "Duplicate Script type or GUID");
     }
 
     // 個別の生成コードと現在の登録順を反映し、全出力が揃ってからキャッシュを確定する
     const auto invalidateCache = [&]()
     {
-        if (!paths.m_cache.empty())
+        if (!paths.cache.empty())
         {
             std::error_code error;
-            std::filesystem::remove(paths.m_cache, error);
+            std::filesystem::remove(paths.cache, error);
             if (error)
-                ReportError(paths.m_cache, error.message());
+                ReportError(paths.cache, error.message());
         }
         return false;
     };
@@ -775,25 +775,25 @@ bool GenerateScripts(const ScriptGenerationPaths& paths, std::span<const Path> i
     for (size_t index = 0; index < scripts.size(); ++index)
     {
         auto& script = scripts[index];
-        const auto& record = script.m_record;
+        const auto& record = script.record;
         const auto& relative = inputs[index];
         const auto header = GeneratedHeader(relative);
         auto source = header;
         source.replace_extension(".cpp");
-        if (script.m_needsOutput)
+        if (script.needsOutput)
         {
-            const auto original = Hestia::PathToUtf8(script.m_path);
+            const auto original = Hestia::PathToUtf8(script.path);
             std::string headerIncludes;
             std::string sourceIncludes;
             std::string fieldAccess;
-            if (record.m_hasFields)
+            if (record.hasFields)
             {
                 headerIncludes = "#include \"GameCore/Include/Runtime/SerializeController.h\"\n";
                 sourceIncludes = "#include \"Engine/Include/Serialize/SerializeFields.h\"\n"
                     "#include <unordered_map>\n#include <utility>\n";
-                const auto closingLine = script.m_headerLine + std::count(script.m_header.begin(),
-                    script.m_header.begin() + script.m_classEnd, '\n');
-                script.m_header.insert(script.m_classEnd, std::format(
+                const auto closingLine = script.headerLine + std::count(script.header.begin(),
+                    script.header.begin() + script.classEnd, '\n');
+                script.header.insert(script.classEnd, std::format(
                     "\nprivate:\n"
                     "    friend struct ::HestiaGame::Detail::SerializeController;\n"
                     "    std::optional<Hestia::ScriptFieldValue> ReadSerializedField(std::string_view name) const;\n"
@@ -803,38 +803,38 @@ bool GenerateScripts(const ScriptGenerationPaths& paths, std::span<const Path> i
                     "#line {} \"{}\"\n", closingLine, original));
                 fieldAccess = std::format("\n#line 1 \"{}\"\n{}", Hestia::PathToUtf8(source), GenerateFieldAccess(script));
             }
-            if (!WriteChanged(paths.m_output / header, std::format("#pragma once\n{}#line {} \"{}\"\n{}",
-                    headerIncludes, script.m_headerLine, original, script.m_header)) ||
-                !WriteChanged(paths.m_output / source, std::format("#include \"{}\"\n{}#line {} \"{}\"\n{}{}",
-                    Hestia::PathToUtf8(header.filename()), sourceIncludes, script.m_sourceLine, original,
-                    script.m_source, fieldAccess)))
+            if (!WriteChanged(paths.output / header, std::format("#pragma once\n{}#line {} \"{}\"\n{}",
+                    headerIncludes, script.headerLine, original, script.header)) ||
+                !WriteChanged(paths.output / source, std::format("#include \"{}\"\n{}#line {} \"{}\"\n{}{}",
+                    Hestia::PathToUtf8(header.filename()), sourceIncludes, script.sourceLine, original,
+                    script.source, fieldAccess)))
                 return invalidateCache();
         }
 
         includes += std::format("#include \"{}\"\n", Hestia::PathToUtf8(header));
-        const auto controller = record.m_hasFields ? std::format(
+        const auto controller = record.hasFields ? std::format(
             ", &Detail::SerializeController::Read<{0}>, &Detail::SerializeController::ReadAll<{0}>,"
-            " &Detail::SerializeController::Write<{0}>", record.m_type) : std::string{};
+            " &Detail::SerializeController::Write<{0}>", record.type) : std::string{};
         registrations += std::format("        // GUID: {}\n"
             "        static_assert(std::is_default_constructible_v<{}>, "
             "\"Scene Script must be default constructible\");\n"
             "        if (!World::RegisterScript<{}>(Hestia::AssetGuid{{ {{ 0x{:016x}ull, 0x{:016x}ull }} }}, \"{}\"{}))\n"
-            "            return false;\n", Hestia::AssetMetadata::FormatGuid(record.m_guid), record.m_type, record.m_type,
-            record.m_guid.m_words[0], record.m_guid.m_words[1], ClassName(record.m_type), controller);
-        if (!paths.m_cache.empty())
+            "            return false;\n", Hestia::AssetMetadata::FormatGuid(record.guid), record.type, record.type,
+            record.guid.words[0], record.guid.words[1], ClassName(record.type), controller);
+        if (!paths.cache.empty())
         {
-            expected.insert(paths.m_output / header);
-            expected.insert(paths.m_output / source);
-            updatedCache.emplace(Hestia::PathToUtf8(relative), std::move(script.m_record));
+            expected.insert(paths.output / header);
+            expected.insert(paths.output / source);
+            updatedCache.emplace(Hestia::PathToUtf8(relative), std::move(script.record));
         }
     }
 
     const auto setup = includes + "\nnamespace HestiaGame::Setup\n{\n    bool RegisterScripts()\n    {\n" +
         registrations + "        return true;\n    }\n}\n";
-    if (!WriteChanged(paths.m_output / "GameSetup.generated.cpp", setup))
+    if (!WriteChanged(paths.output / "GameSetup.generated.cpp", setup))
         return invalidateCache();
-    if (!paths.m_cache.empty() &&
-        (!RemoveObsoleteOutputs(paths.m_output, expected) || !WriteCache(paths.m_cache, identity, updatedCache)))
+    if (!paths.cache.empty() &&
+        (!RemoveObsoleteOutputs(paths.output, expected) || !WriteCache(paths.cache, identity, updatedCache)))
         return invalidateCache();
 
     // 監視モードでも生成が完了した時点で表示する

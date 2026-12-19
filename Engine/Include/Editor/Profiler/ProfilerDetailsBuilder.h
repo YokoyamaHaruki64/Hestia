@@ -27,35 +27,35 @@ namespace Hestia
 
         struct HierarchyNode
         {
-            std::string_view m_name;
-            double m_totalMs = 0.0;
-            double m_selfMs = 0.0;
-            std::uint32_t m_calls = 0;
-            std::vector<std::size_t> m_children;
+            std::string_view name;
+            double totalMs = 0.0;
+            double selfMs = 0.0;
+            std::uint32_t calls = 0;
+            std::vector<std::size_t> children;
         };
 
         struct ThreadDetails
         {
-            std::vector<HierarchyNode> m_nodes;
-            std::vector<std::size_t> m_roots;
-            double m_totalMs = 0.0;
+            std::vector<HierarchyNode> nodes;
+            std::vector<std::size_t> roots;
+            double totalMs = 0.0;
         };
 
         struct HierarchyRoot
         {
-            ProfileThreadKind m_thread;
-            std::size_t m_nodeIndex;
+            ProfileThreadKind thread;
+            std::size_t nodeIndex;
         };
 
         struct TimelineItem
         {
-            std::string_view m_name;
-            double m_startMs;
-            double m_endMs;
-            std::uint16_t m_depth;
-            std::uint8_t m_section;
-            ProfileThreadKind m_thread;
-            std::uint64_t m_frameId;
+            std::string_view name;
+            double startMs;
+            double endMs;
+            std::uint16_t depth;
+            std::uint8_t section;
+            ProfileThreadKind thread;
+            std::uint64_t frameId;
         };
 
         /// @brief 選択フレーム内の同じ親・同じ名前の区間を集約する
@@ -83,13 +83,13 @@ namespace Hestia
         /// @brief 両スレッドのルートを同じ列で並べ、子は親の配下で並べ替える
         void Sort(SortColumn column, bool ascending);
 
-        std::array<ThreadDetails, 3> m_threads;
-        std::vector<HierarchyRoot> m_hierarchyRoots;
-        std::vector<TimelineItem> m_timeline;
-        std::array<std::uint32_t, 3> m_timelineLaneCounts{};
-        double m_durationMs = 0.0;
-        double m_historyStartMs = 0.0;
-        double m_historyEndMs = 0.0;
+        std::array<ThreadDetails, 3> threads;
+        std::vector<HierarchyRoot> hierarchyRoots;
+        std::vector<TimelineItem> timeline;
+        std::array<std::uint32_t, 3> timelineLaneCounts{};
+        double durationMs = 0.0;
+        double historyStartMs = 0.0;
+        double historyEndMs = 0.0;
 
         std::uint64_t GetRevision() const { return m_revision; }
 

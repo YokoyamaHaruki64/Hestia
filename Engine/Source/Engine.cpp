@@ -582,7 +582,7 @@ namespace Hestia
         if (state == EditorState::Play)
             m_time.Reset();
         const auto* scene = m_assets.GetDatabase().FindByGuid(m_editSceneGuid);
-        const bool restored = scene && SceneSystem::LoadScene(scene->m_path) &&
+        const bool restored = scene && SceneSystem::LoadScene(scene->path) &&
             SceneSystem::CheckScene(m_assets.GetDatabase(), *m_gameRuntimeAPI, m_gameRuntime,
                 nullptr, state == EditorState::Play);
         if (restored)
@@ -616,7 +616,7 @@ namespace Hestia
         }
         const GameRuntimeAPI* runtimeAPI = getRuntimeAPI();
 #endif
-        if (runtimeAPI != nullptr && runtimeAPI->m_abiVersion != GameRuntimeAPI::ABI_VERSION)
+        if (runtimeAPI != nullptr && runtimeAPI->abiVersion != GameRuntimeAPI::ABI_VERSION)
         {
             Logger::Error("Game.dll: GameRuntimeAPI ABI mismatch. Rebuild the Game project.");
             return false;
@@ -782,13 +782,13 @@ namespace Hestia
         // メイン HWND の UI が処理した結果は、既存の Engine API を通して App に返す
         const auto editorResult = m_editor.ProcessMessage(hwnd, message, wParam, lParam);
         // フォーカスの変更はキャプチャ中も入力状態とカーソル制限を更新する
-        if (editorResult.m_handled && message != WM_KILLFOCUS && message != WM_SETFOCUS)
+        if (editorResult.handled && message != WM_KILLFOCUS && message != WM_SETFOCUS)
             return editorResult;
 #endif
 
         InputSystem::KeyboardHook(message, wParam, lParam);
         WindowMessageResult result;
-        result.m_handled = InputSystem::MouseHook(hwnd, message, wParam, lParam, result.m_value);
+        result.handled = InputSystem::MouseHook(hwnd, message, wParam, lParam, result.value);
         return result;
     }
 

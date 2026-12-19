@@ -43,19 +43,19 @@ namespace Hestia
     {
         struct FrameView
         {
-            const RenderTarget* m_target = nullptr;
-            DXRenderTarget* m_colorTarget = nullptr;
-            DXRenderTarget* m_shadowMap = nullptr;
-            CameraConstants m_camera;
-            CameraClearMode m_clearMode;
-            bool m_renderUI = false;
+            const RenderTarget* target = nullptr;
+            DXRenderTarget* colorTarget = nullptr;
+            DXRenderTarget* shadowMap = nullptr;
+            CameraConstants camera;
+            CameraClearMode clearMode;
+            bool renderUI = false;
 #if HESTIA_PROFILE_COUNTERS
-            std::string m_name;
+            std::string name;
 #endif
-            D3D12_GPU_VIRTUAL_ADDRESS m_cameraAddress = 0;
-            D3D12_GPU_VIRTUAL_ADDRESS m_lightAddress = 0;
-            std::array<D3D12_GPU_VIRTUAL_ADDRESS, 4> m_shadowLightAddresses{};
-            std::array<Matrix4x4_SIMD, 4> m_shadowViewProjections{};
+            D3D12_GPU_VIRTUAL_ADDRESS cameraAddress = 0;
+            D3D12_GPU_VIRTUAL_ADDRESS lightAddress = 0;
+            std::array<D3D12_GPU_VIRTUAL_ADDRESS, 4> shadowLightAddresses{};
+            std::array<Matrix4x4_SIMD, 4> shadowViewProjections{};
         };
 
         bool m_IsInitialized = false;

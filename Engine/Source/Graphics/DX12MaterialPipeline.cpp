@@ -24,7 +24,7 @@ namespace Hestia
         ID3D12Device* device, const MaterialShaderPass& pass)
     {
         // Pass の RenderType から出力先が一意に決まるので PSO を Pass 単位で保持する
-        const auto type = pass.m_info.m_renderType;
+        const auto type = pass.info.renderType;
         const bool shadow = type == RenderType::ShadowCaster;
         if (!device || !m_RootSignature || (!shadow && type != RenderType::Forward))
             return nullptr;
@@ -32,8 +32,8 @@ namespace Hestia
         if (const auto cached = m_materialPipelines.find(&pass); cached != m_materialPipelines.end())
             return cached->second.Get();
 
-        const auto& pipeline = pass.m_pipeline;
-        if (pipeline.m_vertexShader.empty() || (!shadow && pipeline.m_pixelShader.empty()))
+        const auto& pipeline = pass.pipeline;
+        if (pipeline.vertexShader.empty() || (!shadow && pipeline.pixelShader.empty()))
             return nullptr;
 
         // 要求 Stream の既存レイアウトを抽出。NormalTangent の場合は同一 Slot の両要素を追加
@@ -42,17 +42,17 @@ namespace Hestia
         for (UINT index = 0; index < m_InputLayoutDesc.NumElements; ++index)
         {
             const auto& element = m_InputLayoutDesc.pInputElementDescs[index];
-            if (std::ranges::find(pipeline.m_requiredVertexStreams, static_cast<VertexStream>(element.InputSlot)) !=
-                pipeline.m_requiredVertexStreams.end())
+            if (std::ranges::find(pipeline.requiredVertexStreams, static_cast<VertexStream>(element.InputSlot)) !=
+                pipeline.requiredVertexStreams.end())
                 inputElements.push_back(element);
         }
 
         // ShadowCaster は色を出力せず、ビュー共通の Shadow Map フォーマットへ書く
         D3D12_GRAPHICS_PIPELINE_STATE_DESC desc{};
         desc.pRootSignature = m_RootSignature.Get();
-        desc.VS = { pipeline.m_vertexShader.data(), pipeline.m_vertexShader.size() };
-        if (!pipeline.m_pixelShader.empty())
-            desc.PS = { pipeline.m_pixelShader.data(), pipeline.m_pixelShader.size() };
+        desc.VS = { pipeline.vertexShader.data(), pipeline.vertexShader.size() };
+        if (!pipeline.pixelShader.empty())
+            desc.PS = { pipeline.pixelShader.data(), pipeline.pixelShader.size() };
         desc.InputLayout = { inputElements.data(), static_cast<UINT>(inputElements.size()) };
         if (!shadow)
         {
@@ -66,7 +66,7 @@ namespace Hestia
         // Blend の指定を色と Alpha の合成係数へ反映
         desc.BlendState = CD3DX12_BLEND_DESC(D3D12_DEFAULT);
         auto& blend = desc.BlendState.RenderTarget[0];
-        switch (pipeline.m_blend)
+        switch (pipeline.blend)
         {
         case BlendMode::None:
             break;
@@ -84,10 +84,10 @@ namespace Hestia
 
         // Rasterizer の描画方式、カリング面、深度クリップを設定
         desc.RasterizerState = CD3DX12_RASTERIZER_DESC(D3D12_DEFAULT);
-        desc.RasterizerState.FillMode = pipeline.m_rasterizer.m_fill == FillMode::Wireframe
+        desc.RasterizerState.FillMode = pipeline.rasterizer.fill == FillMode::Wireframe
             ? D3D12_FILL_MODE_WIREFRAME : D3D12_FILL_MODE_SOLID;
-        desc.RasterizerState.DepthClipEnable = pipeline.m_rasterizer.m_depthClip;
-        switch (pipeline.m_rasterizer.m_cull)
+        desc.RasterizerState.DepthClipEnable = pipeline.rasterizer.depthClip;
+        switch (pipeline.rasterizer.cull)
         {
         case CullMode::None:  desc.RasterizerState.CullMode = D3D12_CULL_MODE_NONE; break;
         case CullMode::Front: desc.RasterizerState.CullMode = D3D12_CULL_MODE_FRONT; break;
@@ -102,15 +102,15 @@ namespace Hestia
         }
 
         // ZTest が Off でも ZWrite が On なら比較を常に通して深度書き込みを維持
-        const auto& depth = pipeline.m_depthStencil;
+        const auto& depth = pipeline.depthStencil;
         desc.DepthStencilState = CD3DX12_DEPTH_STENCIL_DESC(D3D12_DEFAULT);
-        desc.DepthStencilState.DepthEnable = depth.m_depthTest || depth.m_depthWrite;
-        desc.DepthStencilState.DepthWriteMask = depth.m_depthWrite
+        desc.DepthStencilState.DepthEnable = depth.depthTest || depth.depthWrite;
+        desc.DepthStencilState.DepthWriteMask = depth.depthWrite
             ? D3D12_DEPTH_WRITE_MASK_ALL : D3D12_DEPTH_WRITE_MASK_ZERO;
         desc.DepthStencilState.DepthFunc = D3D12_COMPARISON_FUNC_ALWAYS;
-        if (depth.m_depthTest)
+        if (depth.depthTest)
         {
-            switch (depth.m_depthFunc)
+            switch (depth.depthFunc)
             {
             case CompareFunc::Less:         desc.DepthStencilState.DepthFunc = D3D12_COMPARISON_FUNC_LESS; break;
             case CompareFunc::LessEqual:    desc.DepthStencilState.DepthFunc = D3D12_COMPARISON_FUNC_LESS_EQUAL; break;
@@ -122,7 +122,7 @@ namespace Hestia
             }
         }
         // IA の描画命令が使用する PrimitiveTopology の種別を設定
-        switch (pipeline.m_topology)
+        switch (pipeline.topology)
         {
         case PrimitiveTopologyType::Triangle: desc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE; break;
         case PrimitiveTopologyType::Line:     desc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_LINE; break;
@@ -134,7 +134,7 @@ namespace Hestia
         const HRESULT result = device->CreateGraphicsPipelineState(&desc, IID_PPV_ARGS(state.GetAddressOf()));
         if (FAILED(result))
         {
-            Logger::Error("Failed to create MaterialShader pipeline state for pass " + pass.m_info.m_name);
+            Logger::Error("Failed to create MaterialShader pipeline state for pass " + pass.info.name);
             return nullptr;
         }
         return m_materialPipelines.try_emplace(&pass, std::move(state)).first->second.Get();

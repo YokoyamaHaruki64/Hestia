@@ -79,19 +79,19 @@ namespace Hestia
         template<class T>
         struct PropertyAccess
         {
-            T* (*m_resolveMember)(EntityHandle) = nullptr;
-            T (*m_getter)(EntityHandle) = nullptr;
-            bool (*m_setter)(EntityHandle, const T&) = nullptr;
+            T* (*resolveMember)(EntityHandle) = nullptr;
+            T (*getter)(EntityHandle) = nullptr;
+            bool (*setter)(EntityHandle, const T&) = nullptr;
 
             bool operator==(const PropertyAccess&) const noexcept = default;
 
             // Getterを優先し、ない場合はMemberを解決してコピーする。Memberがない場合はstd::nulloptを返す
             std::optional<T> Read(EntityHandle entity) const
             {
-                if (m_getter)
-                    return m_getter(entity);
+                if (getter)
+                    return getter(entity);
 
-                const T* member = m_resolveMember ? m_resolveMember(entity) : nullptr;
+                const T* member = resolveMember ? resolveMember(entity) : nullptr;
 
                 if (member)
                     return *member;
@@ -102,10 +102,10 @@ namespace Hestia
             // Setterを優先し、ない場合はMemberを解決して代入する。Memberがない場合はfalseを返す
             bool Write(EntityHandle entity, const T& value) const
             {
-                if (m_setter)
-                    return m_setter(entity, value);
+                if (setter)
+                    return setter(entity, value);
 
-                if (auto* member = m_resolveMember ? m_resolveMember(entity) : nullptr)
+                if (auto* member = resolveMember ? resolveMember(entity) : nullptr)
                 {
                     *member = value;
                     return true;

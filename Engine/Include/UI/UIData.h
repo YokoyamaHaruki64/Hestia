@@ -33,10 +33,10 @@ namespace Hestia
     /// @brief スクリーンスペースのルート矩形と実描画サイズから求めた投影
     struct Canvas
     {
-        Vector2 m_referenceSize{ 1920.0f, 1080.0f };
-        Vector2 m_canvasSize{};
-        float m_canvasScale = 0.0f;
-        Matrix4x4_SIMD m_projection = Matrix4x4_SIMD::Identity();
+        Vector2 referenceSize{ 1920.0f, 1080.0f };
+        Vector2 canvasSize{};
+        float canvasScale = 0.0f;
+        Matrix4x4_SIMD projection = Matrix4x4_SIMD::Identity();
 
         static Vector2 GetReferenceSize(EntityHandle entity);
         static bool SetReferenceSize(EntityHandle entity, const Vector2& size);
@@ -49,28 +49,28 @@ namespace Hestia
     /// @brief Anchor基準の論理座標、矩形サイズ、回転と拡縮の設定
     struct UITransform
     {
-        UIAlignment m_anchor = UIAlignment::TopLeft;
-        UIAlignment m_pivot = UIAlignment::TopLeft;
-        Vector2 m_position{};
-        Vector2 m_size{ 100.0f, 100.0f };
-        float m_rotation = 0.0f;
-        Vector2 m_scale{ 1.0f, 1.0f };
-        EntityHandle m_canvas;
-        bool m_dirty = true;
+        UIAlignment anchor = UIAlignment::TopLeft;
+        UIAlignment pivot = UIAlignment::TopLeft;
+        Vector2 position{};
+        Vector2 size{ 100.0f, 100.0f };
+        float rotation = 0.0f;
+        Vector2 scale{ 1.0f, 1.0f };
+        EntityHandle canvas;
+        bool dirty = true;
 
         SERIALIZE_FIELDS(
-            ("anchor", &UITransform::GetAlignment<&UITransform::m_anchor>,
-                &UITransform::SetAlignment<&UITransform::m_anchor>)
-            ("pivot", &UITransform::GetAlignment<&UITransform::m_pivot>,
-                &UITransform::SetAlignment<&UITransform::m_pivot>)
-            ("position", &UITransform::GetValue<Vector2, &UITransform::m_position>,
-                &UITransform::SetValue<Vector2, &UITransform::m_position>)
-            ("size", &UITransform::GetValue<Vector2, &UITransform::m_size>,
-                &UITransform::SetValue<Vector2, &UITransform::m_size>)
-            ("rotation", &UITransform::GetValue<float, &UITransform::m_rotation>,
-                &UITransform::SetValue<float, &UITransform::m_rotation>)
-            ("scale", &UITransform::GetValue<Vector2, &UITransform::m_scale>,
-                &UITransform::SetValue<Vector2, &UITransform::m_scale>)
+            ("anchor", &UITransform::GetAlignment<&UITransform::anchor>,
+                &UITransform::SetAlignment<&UITransform::anchor>)
+            ("pivot", &UITransform::GetAlignment<&UITransform::pivot>,
+                &UITransform::SetAlignment<&UITransform::pivot>)
+            ("position", &UITransform::GetValue<Vector2, &UITransform::position>,
+                &UITransform::SetValue<Vector2, &UITransform::position>)
+            ("size", &UITransform::GetValue<Vector2, &UITransform::size>,
+                &UITransform::SetValue<Vector2, &UITransform::size>)
+            ("rotation", &UITransform::GetValue<float, &UITransform::rotation>,
+                &UITransform::SetValue<float, &UITransform::rotation>)
+            ("scale", &UITransform::GetValue<Vector2, &UITransform::scale>,
+                &UITransform::SetValue<Vector2, &UITransform::scale>)
         )
 
         /// @brief Local 値を検証して書き込み、子孫の配置を無効化する
@@ -132,16 +132,16 @@ namespace Hestia
     /// @brief 画像ごとのテクスチャ、Material、色、同じCanvas内の描画順
     struct UIImage
     {
-        AssetHandle<Texture> m_mainImage;
-        AssetHandle<Material> m_material;
-        Vector4 m_color{ 1.0f, 1.0f, 1.0f, 1.0f };
-        std::int32_t m_priority = 0;
+        AssetHandle<Texture> mainImage;
+        AssetHandle<Material> material;
+        Vector4 color{ 1.0f, 1.0f, 1.0f, 1.0f };
+        std::int32_t priority = 0;
 
         SERIALIZE_FIELDS(
             ("mainImage", &UIImage::GetMainImage, &UIImage::SetMainImage)
             ("material", &UIImage::GetMaterial, &UIImage::SetMaterial)
-            ("color", &UIImage::m_color)
-            ("priority", &UIImage::m_priority)
+            ("color", &UIImage::color)
+            ("priority", &UIImage::priority)
         )
 
         /// @brief 画像テクスチャを保存・編集用の GUID で取得する

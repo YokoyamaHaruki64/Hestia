@@ -37,9 +37,9 @@ namespace Hestia
     {
         void SaveScripts(SerializedEntity& entity, const SerializedScriptsByEntity& scripts)
         {
-            const auto found = scripts.find(entity.m_source);
+            const auto found = scripts.find(entity.source);
             if (found != scripts.end())
-                entity.m_scripts = found->second;
+                entity.scripts = found->second;
         }
     }
 
@@ -59,7 +59,7 @@ namespace Hestia
     {
         // WorldのChunk容量の設定
         if (m_isInitialized || m_isInitializing || s_instance != nullptr ||
-            !m_world.ConfigureChunkSize(settings.m_chunkByteSize))
+            !m_world.ConfigureChunkSize(settings.chunkByteSize))
         {
             Logger::Error("ECSSystem::Initialize is unavailable in the current ECS state");
             return false;
@@ -297,9 +297,9 @@ namespace Hestia
         std::vector<SerializedEntity*> nodes;
         const auto collect = [&](this const auto& self, SerializedEntity& node) -> void
         {
-            handles.push_back(node.m_source);
+            handles.push_back(node.source);
             nodes.push_back(&node);
-            for (auto& child : node.m_children)
+            for (auto& child : node.children)
                 self(child);
         };
         collect(*snapshot);
@@ -307,7 +307,7 @@ namespace Hestia
         const auto scripts = QueryScriptAttachments(handles);
         if (!scripts)
         {
-            Logger::Error("Could not query Script attachments for Entity " + std::to_string(root.m_index));
+            Logger::Error("Could not query Script attachments for Entity " + std::to_string(root.index));
             return std::nullopt;
         }
         for (auto* node : nodes)
@@ -330,13 +330,13 @@ namespace Hestia
             auto snapshot = world.SerializeEntity(handle);
             if (!snapshot)
             {
-                Logger::Error("Could not serialize Entity " + std::to_string(handle.m_index));
+                Logger::Error("Could not serialize Entity " + std::to_string(handle.index));
                 return std::nullopt;
             }
 
             SaveScripts(*snapshot, scripts);
             const auto children = TransformProcess::GetChildren(handle);
-            snapshot->m_children.reserve(children.size());
+            snapshot->children.reserve(children.size());
             for (const auto child : children)
             {
                 const auto* entity = world.GetEntity(child);
@@ -346,7 +346,7 @@ namespace Hestia
                 auto childSnapshot = self(child);
                 if (!childSnapshot)
                     return std::nullopt;
-                snapshot->m_children.push_back(std::move(*childSnapshot));
+                snapshot->children.push_back(std::move(*childSnapshot));
             }
             return snapshot;
         };
@@ -374,7 +374,7 @@ namespace Hestia
             {
                 auto& script = (*static_cast<SerializedScriptsByEntity*>(context))[entity].emplace_back(guid);
                 for (std::size_t index = 0; index < count; ++index)
-                    script.m_fields.emplace(fields[index].m_name, fields[index].m_value);
+                    script.fields.emplace(fields[index].name, fields[index].value);
             };
             if (!s_instance->m_scriptQuery(s_instance->m_scriptRuntime, entities.data(), entities.size(),
                 mode, &scripts, collect))
@@ -387,7 +387,7 @@ namespace Hestia
     const EntitySlot* ECSSystem::GetLiveEntitySlot(EntityHandle handle) noexcept
     {
         const auto* slot = s_instance == nullptr ? nullptr : s_instance->m_world.FindAliveSlot(handle);
-        return slot != nullptr && !slot->m_chunk->GetEntity(slot->m_row)->IsDestroy() ? slot : nullptr;
+        return slot != nullptr && !slot->chunk->GetEntity(slot->row)->IsDestroy() ? slot : nullptr;
     }
 #endif
 
@@ -400,13 +400,13 @@ namespace Hestia
     std::optional<std::vector<ComponentTypeId>> ECSSystem::AddEditorProcess(EntityHandle entity, ProcessHandle process)
     {
         const auto* slot = GetLiveEntitySlot(entity);
-        if (!slot || process.m_index >= s_instance->m_world.m_processes.size())
+        if (!slot || process.index >= s_instance->m_world.m_processes.size())
             return std::nullopt;
 
         // Process が要求する型のうち、この操作が増やす型だけを記録する
         auto& world = s_instance->m_world;
-        const auto& registered = *world.m_processes[process.m_index];
-        const auto& signature = slot->m_archetype->GetSignature().m_types;
+        const auto& registered = *world.m_processes[process.index];
+        const auto& signature = slot->archetype->GetSignature().types;
         std::vector<ComponentTypeId> added;
         for (const auto type : registered.GetComponents())
         {
@@ -417,7 +417,7 @@ namespace Hestia
             return added;
 
         // AddProcess の戻り値は受理を示すため、移行後の構成も確認する
-        if (!world.AddProcess(entity, registered.GetInvoke()) || !registered.IsIncludedIn(*slot->m_archetype))
+        if (!world.AddProcess(entity, registered.GetInvoke()) || !registered.IsIncludedIn(*slot->archetype))
             return std::nullopt;
         return added;
     }
@@ -426,15 +426,15 @@ namespace Hestia
     {
         using Status = EditorProcessRemoval::Status;
         const auto* slot = GetLiveEntitySlot(entity);
-        if (!slot || process.m_index >= s_instance->m_world.m_processes.size())
+        if (!slot || process.index >= s_instance->m_world.m_processes.size())
             return {};
 
         // 対象 Process に一致する場合だけ、実行時と同じ規則で削除できる型を求める
         const auto& world = s_instance->m_world;
-        const auto& registered = *world.m_processes[process.m_index];
-        if (!registered.IsIncludedIn(*slot->m_archetype))
+        const auto& registered = *world.m_processes[process.index];
+        if (!registered.IsIncludedIn(*slot->archetype))
             return {};
-        auto types = world.GetRemovableProcessComponents(*slot->m_archetype, registered);
+        auto types = world.GetRemovableProcessComponents(*slot->archetype, registered);
         if (types.empty())
             return { Status::RequiredOrShared, {} };
 
@@ -461,7 +461,7 @@ namespace Hestia
             snapshots.reserve(types.size());
             for (const auto type : types)
             {
-                if (!std::ranges::binary_search(slot->m_archetype->GetSignature().m_types, type))
+                if (!std::ranges::binary_search(slot->archetype->GetSignature().types, type))
                     return std::nullopt;
 
                 // Tagの履歴は型だけで復元できる
@@ -474,8 +474,8 @@ namespace Hestia
 
                 if (!info.capture)
                     return std::nullopt;
-                const auto column = slot->m_archetype->FindColumn(type);
-                snapshots.push_back({ type, info.capture(slot->m_chunk->GetElement(column, slot->m_row)) });
+                const auto column = slot->archetype->FindColumn(type);
+                snapshots.push_back({ type, info.capture(slot->chunk->GetElement(column, slot->row)) });
             }
             return snapshots;
         }
@@ -533,16 +533,16 @@ namespace Hestia
         {
             const EntityHandle parent = parents.empty() ? EntityHandle{} : parents[index];
             const auto root = s_instance->InstantiateNode(roots[index], parent, nullptr, nullptr, nullptr, &scripts,
-                result ? &created.m_entities : nullptr);
+                result ? &created.entities : nullptr);
             if (root.IsValid())
             {
-                created.m_roots.push_back(root);
+                created.roots.push_back(root);
                 if (s_instance->NormalizeStaticHierarchy(root))
                     continue;
             }
 
             // InstantiateNodeが失敗したルートは破棄予約済み。構築済みのルートとScript対応を戻す
-            for (const auto completed : created.m_roots)
+            for (const auto completed : created.roots)
                 DestroyEntity(completed);
             scripts.resize(firstScript);
             return false;
@@ -590,13 +590,13 @@ namespace Hestia
             return {};
         }
 
-        const auto root = InstantiateNode(prefab.m_root, {}, position, rotation, scale);
+        const auto root = InstantiateNode(prefab.root, {}, position, rotation, scale);
         if (root.IsValid() && NormalizeStaticHierarchy(root))
             return root;
 
         if (root.IsValid())
             DestroyEntity(root);
-        Logger::Error("Could not instantiate Prefab: " + prefab.m_name);
+        Logger::Error("Could not instantiate Prefab: " + prefab.name);
         return {};
     }
 
@@ -607,12 +607,12 @@ namespace Hestia
         // 保存した構成のArchetypeへ直接生成する
         std::vector<ComponentTypeId> types;
         std::vector<const ComponentInfo*> infos;
-        for (const auto& component : source.m_components)
+        for (const auto& component : source.components)
         {
-            const auto* info = m_registry.FindInfo(component.m_typeName);
+            const auto* info = m_registry.FindInfo(component.typeName);
             if (info == nullptr)
             {
-                Logger::Error("Unknown serialized Component: " + component.m_typeName);
+                Logger::Error("Unknown serialized Component: " + component.typeName);
                 return {};
             }
             types.push_back(info->id);
@@ -632,7 +632,7 @@ namespace Hestia
                 return FailPrefabNode(handle, "could not attach child");
             EntityHierarchy::LinkParent(m_world, handle, parent);
             if (auto* transform = m_world.GetComponent<Transform>(handle))
-                transform->m_worldDirty = true;
+                transform->worldDirty = true;
         }
 
         // コンポーネントのフィールドを保存値で上書きする
@@ -640,7 +640,7 @@ namespace Hestia
         for (size_t index = 0; index < infos.size(); ++index)
         {
             const auto& info = *infos[index];
-            const auto& fields = source.m_components[index].m_fields;
+            const auto& fields = source.components[index].fields;
             if (info.size == 0)
             {
                 if (!fields.empty())
@@ -648,8 +648,8 @@ namespace Hestia
                 continue;
             }
 
-            const auto column = slot->m_archetype->FindColumn(info.id);
-            auto* destination = slot->m_chunk->GetElement(column, slot->m_row);
+            const auto column = slot->archetype->FindColumn(info.id);
+            auto* destination = slot->chunk->GetElement(column, slot->row);
 
             size_t applied = 0;
             for (const auto& field : info.serializeFields)
@@ -680,16 +680,16 @@ namespace Hestia
         // SceneのActiveを適用してから、後で追加するScriptの対応を記録する
         if (sceneScripts)
         {
-            if (!m_world.SetActive(handle, source.m_active))
+            if (!m_world.SetActive(handle, source.active))
                 return FailPrefabNode(handle, "could not restore Entity Active state");
-            for (const auto& script : source.m_scripts)
+            for (const auto& script : source.scripts)
                 sceneScripts->push_back({ handle, &script });
         }
 
         // 保存データと同じ順で Handle を返し、再展開後の対応付けに使う
         if (entities)
             entities->push_back(handle);
-        for (const auto& child : source.m_children)
+        for (const auto& child : source.children)
         {
             if (!InstantiateNode(child, handle, nullptr, nullptr, nullptr, sceneScripts, entities).IsValid())
             {
@@ -782,24 +782,24 @@ namespace Hestia
         for (const auto entity : entities)
         {
             const auto* slot = world.FindAliveSlot(entity);
-            if (!slot || slot->m_chunk->GetEntity(slot->m_row)->IsDestroy() ||
+            if (!slot || slot->chunk->GetEntity(slot->row)->IsDestroy() ||
                 world.HasTag<StaticTag>(entity) == isStatic)
                 return false;
 
             const auto& hierarchy = *world.GetComponent<TransformHierarchy>(entity);
             if (isStatic)
             {
-                const auto parent = hierarchy.m_parent;
+                const auto parent = hierarchy.parent;
                 if (parent.IsValid() && !changed.contains(parent) && !world.HasTag<StaticTag>(parent))
                     return false;
             }
-            else if (std::ranges::any_of(hierarchy.m_children, [&](EntityHandle child)
+            else if (std::ranges::any_of(hierarchy.children, [&](EntityHandle child)
             {
                 return !changed.contains(child) && world.HasTag<StaticTag>(child);
             }))
                 return false;
 
-            previous.push_back(slot->m_archetype);
+            previous.push_back(slot->archetype);
         }
 
         // 移行できなければ、空き行が残る元のArchetypeへ変更済みEntityを戻す

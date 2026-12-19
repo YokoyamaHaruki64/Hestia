@@ -49,16 +49,16 @@ namespace Hestia
             return false;
 
         // ゲームカメラが提出される前の正射影を用意する
-        const CameraProjection projection{ .m_type = CameraProjection::Type::Orthographic,
-            .m_aspect = m_screenSize.x / m_screenSize.y, .m_nearZ = 0.1f, .m_farZ = 100.0f,
-            .m_orthographicHeight = m_screenSize.y };
+        const CameraProjection projection{ .type = CameraProjection::Type::Orthographic,
+            .aspect = m_screenSize.x / m_screenSize.y, .nearZ = 0.1f, .farZ = 100.0f,
+            .orthographicHeight = m_screenSize.y };
         m_gameCamera = CameraConstants::FromPose({}, Quaternion::Identity(), projection);
 
         for (auto& slot : m_slots)
         {
-            slot.m_packet.m_dynamicSubmissions.reserve(1024);
-            slot.m_packet.m_dynamicMaterials.reserve(1024);
-            slot.m_packet.m_uiItems.reserve(128);
+            slot.packet.dynamicSubmissions.reserve(1024);
+            slot.packet.dynamicMaterials.reserve(1024);
+            slot.packet.uiItems.reserve(128);
         }
 
         m_writeIndex = 0;
@@ -105,8 +105,8 @@ namespace Hestia
 
         for (auto& slot : m_slots)
         {
-            slot.m_commands.clear();
-            slot.m_packet.Clear();
+            slot.commands.clear();
+            slot.packet.Clear();
         }
         m_writeIndex = 0;
         m_readIndex = DX12_FRAME_COUNT;
@@ -123,7 +123,7 @@ namespace Hestia
 
         // 初回 Render 前の Static も、そのフレームの Material 同期を待つ
         if (m_renderThread.joinable() || command->GetOrder() == RenderCommandOrder::WorldMutation)
-            m_slots[m_writeIndex].m_commands.push_back(std::move(command));
+            m_slots[m_writeIndex].commands.push_back(std::move(command));
         else
             command->Execute(*m_DX12Backend);
     }
@@ -199,31 +199,31 @@ namespace Hestia
             return false;
 
         // 共有列が再確保されても参照できるよう、先頭位置と個数を記録する
-        auto& packet = s_instance->m_slots[s_instance->m_writeIndex].m_packet;
-        if (packet.m_dynamicSubmissions.size() + packet.m_uiItems.size() >= DX12Backend::MAX_DRAW_COUNT ||
-            materials.size() > UINT32_MAX - packet.m_dynamicMaterials.size() ||
-            overrides.size() > UINT32_MAX - packet.m_dynamicOverrides.size())
+        auto& packet = s_instance->m_slots[s_instance->m_writeIndex].packet;
+        if (packet.dynamicSubmissions.size() + packet.uiItems.size() >= DX12Backend::MAX_DRAW_COUNT ||
+            materials.size() > UINT32_MAX - packet.dynamicMaterials.size() ||
+            overrides.size() > UINT32_MAX - packet.dynamicOverrides.size())
             return false;
 
-        packet.m_dynamicSubmissions.push_back({ worldMatrix, mesh,
-            static_cast<uint32_t>(packet.m_dynamicMaterials.size()), static_cast<uint32_t>(materials.size()),
-            static_cast<uint32_t>(packet.m_dynamicOverrides.size()), static_cast<uint32_t>(overrides.size()) });
-        packet.m_dynamicMaterials.insert(packet.m_dynamicMaterials.end(), materials.begin(), materials.end());
+        packet.dynamicSubmissions.push_back({ worldMatrix, mesh,
+            static_cast<uint32_t>(packet.dynamicMaterials.size()), static_cast<uint32_t>(materials.size()),
+            static_cast<uint32_t>(packet.dynamicOverrides.size()), static_cast<uint32_t>(overrides.size()) });
+        packet.dynamicMaterials.insert(packet.dynamicMaterials.end(), materials.begin(), materials.end());
         if (!overrides.empty())
-            packet.m_dynamicOverrides.insert(packet.m_dynamicOverrides.end(), overrides.begin(), overrides.end());
+            packet.dynamicOverrides.insert(packet.dynamicOverrides.end(), overrides.begin(), overrides.end());
         return true;
     }
 
     bool GraphicsSystem::SubmitUI(const UIDrawItem& item)
     {
-        if (!s_instance || !s_instance->m_DX12Backend || !item.m_mesh.IsValid())
+        if (!s_instance || !s_instance->m_DX12Backend || !item.mesh.IsValid())
             return false;
 
-        auto& packet = s_instance->m_slots[s_instance->m_writeIndex].m_packet;
-        if (packet.m_dynamicSubmissions.size() + packet.m_uiItems.size() >= DX12Backend::MAX_DRAW_COUNT)
+        auto& packet = s_instance->m_slots[s_instance->m_writeIndex].packet;
+        if (packet.dynamicSubmissions.size() + packet.uiItems.size() >= DX12Backend::MAX_DRAW_COUNT)
             return false;
 
-        packet.m_uiItems.push_back(item);
+        packet.uiItems.push_back(item);
         return true;
     }
 
@@ -248,7 +248,7 @@ namespace Hestia
     void GraphicsSystem::SubmitCamera(const CameraSubmission& submission)
     {
         if (s_instance && s_instance->m_DX12Backend)
-            s_instance->m_slots[s_instance->m_writeIndex].m_packet.m_cameras.push_back(submission);
+            s_instance->m_slots[s_instance->m_writeIndex].packet.cameras.push_back(submission);
     }
 
     void GraphicsSystem::SetGameCamera(const CameraConstants& camera, CameraClearMode clearMode,
@@ -314,7 +314,7 @@ namespace Hestia
     bool GraphicsSystem::UploadMesh(AssetHandle<Mesh> handle, const Mesh& mesh)
     {
         if (!m_DX12Backend || !handle.IsValid() || !mesh.IsValid() ||
-            mesh.m_handle.m_index != handle.m_index || mesh.m_handle.m_generation != handle.m_generation)
+            mesh.handle.index != handle.index || mesh.handle.generation != handle.generation)
             return false;
 
         if (!m_renderThread.joinable())
@@ -369,31 +369,31 @@ namespace Hestia
         }
 
         const auto& settings = SceneSystem::GetSettings();
-        const auto* skyTexture = AssetSystem::GetLoaded<Texture>(settings.m_skyTexture);
-        const auto skyHandle = skyTexture ? skyTexture->m_handle : AssetHandle<Texture>{};
-        if (skyHandle.m_index != m_lastSkyTexture.m_index ||
-            skyHandle.m_generation != m_lastSkyTexture.m_generation)
+        const auto* skyTexture = AssetSystem::GetLoaded<Texture>(settings.skyTexture);
+        const auto skyHandle = skyTexture ? skyTexture->handle : AssetHandle<Texture>{};
+        if (skyHandle.index != m_lastSkyTexture.index ||
+            skyHandle.generation != m_lastSkyTexture.generation)
         {
             m_lastSkyTexture = skyHandle;
             EnqueueCommand(std::make_unique<SetSkyTextureCommand>(skyHandle));
         }
 
         auto& writeSlot = m_slots[m_writeIndex];
-        writeSlot.m_packet.m_frameNumber = m_currentFrameNumber;
-        writeSlot.m_packet.m_profileMode = m_currentProfileMode;
-        writeSlot.m_packet.m_totalTime = TimeSystem::TotalTime();
-        writeSlot.m_packet.m_light = std::exchange(m_directionalLight, std::nullopt);
-        writeSlot.m_packet.m_skyMaterial = AssetSystem::GetLoaded<Material>(settings.m_skyMaterial);
+        writeSlot.packet.frameNumber = m_currentFrameNumber;
+        writeSlot.packet.profileMode = m_currentProfileMode;
+        writeSlot.packet.totalTime = TimeSystem::TotalTime();
+        writeSlot.packet.light = std::exchange(m_directionalLight, std::nullopt);
+        writeSlot.packet.skyMaterial = AssetSystem::GetLoaded<Material>(settings.skyMaterial);
 
         const auto clearMode = std::exchange(m_cameraClearMode, CameraClearMode::ClearColor);
         if (m_autoSubmitGameCamera)
         {
             auto camera = m_gameCamera;
-            camera.m_frustum.m_aspect = m_screenSize.x / m_screenSize.y;
-            camera.m_projection = camera.m_frustum.ToMatrix();
-            auto& submission = writeSlot.m_packet.m_cameras.emplace_back(&m_gameTarget, camera, clearMode, true);
+            camera.frustum.aspect = m_screenSize.x / m_screenSize.y;
+            camera.projection = camera.frustum.ToMatrix();
+            auto& submission = writeSlot.packet.cameras.emplace_back(&m_gameTarget, camera, clearMode, true);
 #if HESTIA_PROFILE_COUNTERS
-            submission.m_name = m_gameCameraName;
+            submission.name = m_gameCameraName;
 #else
             (void)submission;
 #endif
@@ -431,14 +431,14 @@ namespace Hestia
             }
 
             auto& slot = m_slots[readIndex];
-            Profiler::BeginRenderFrame(slot.m_packet.m_frameNumber, slot.m_packet.m_profileMode);
+            Profiler::BeginRenderFrame(slot.packet.frameNumber, slot.packet.profileMode);
             {
                 HE_PROFILE_BREAKDOWN(RenderBreakdownCategory::SyncCommands);
                 m_DX12Backend->Update();
 
                 // 資源と Material を先に確定し、同種の更新は発行順に適用する
-                std::ranges::stable_sort(slot.m_commands, {}, &IRenderCommand::GetOrder);
-                for (auto& command : slot.m_commands)
+                std::ranges::stable_sort(slot.commands, {}, &IRenderCommand::GetOrder);
+                for (auto& command : slot.commands)
                 {
                     if (command)
                     {
@@ -446,12 +446,12 @@ namespace Hestia
                         command.reset();
                     }
                 }
-                slot.m_commands.clear();
+                slot.commands.clear();
             }
 
-            m_DX12Backend->RenderFrame(slot.m_packet, readIndex);
+            m_DX12Backend->RenderFrame(slot.packet, readIndex);
             Profiler::EndRenderFrame();
-            slot.m_packet.Clear();
+            slot.packet.Clear();
 
             {
                 std::lock_guard lock(m_mutex);

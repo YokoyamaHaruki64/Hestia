@@ -43,8 +43,8 @@ namespace Hestia
     /// @brief 描画中の値の変更と入力操作の継続を示す
     struct InspectorEditState
     {
-        bool m_changed = false;
-        bool m_active = false;
+        bool changed = false;
+        bool active = false;
     };
 
     /// @brief Property の編集用コピーを描画して変更する関数
@@ -56,55 +56,55 @@ namespace Hestia
         /// @brief 左側の名前欄と右側の 4 個の数値枠から成る Property 行の配置
         struct PropertyRowLayout
         {
-            ImVec2 m_valuePosition{};
-            float m_valueWidth = 0.0f;
-            float m_cellWidth = 0.0f;
-            float m_cellSpacing = 0.0f;
-            bool m_editable = false;
+            ImVec2 valuePosition{};
+            float valueWidth = 0.0f;
+            float cellWidth = 0.0f;
+            float cellSpacing = 0.0f;
+            bool editable = false;
         };
 
         /// @brief 文字列入力の確定前の値を、操作中の項目 ID とともに保持する
         struct InputTextContext
         {
-            std::string m_buffer;
-            ImGuiID m_itemId = 0;
+            std::string buffer;
+            ImGuiID itemId = 0;
         };
 
         /// @brief Drag の速度を指定する
         struct DragContext
         {
-            float m_speed = 0.1f;
+            float speed = 0.1f;
         };
 
         /// @brief 回転のドラッグ中に度数の Euler 角を保持する
         struct DragRotationContext
         {
-            float m_speed = 0.1f;
-            Vector3 m_eulerDegrees;
-            ImGuiID m_itemId = 0;
-            ImGuiID m_activeId = 0;
+            float speed = 0.1f;
+            Vector3 eulerDegrees;
+            ImGuiID itemId = 0;
+            ImGuiID activeId = 0;
         };
 
         /// @brief 整数値に対応する選択肢を借用する。添字がそのまま値になる
         struct ComboContext
         {
-            std::span<const char* const> m_choices;
+            std::span<const char* const> choices;
         };
 
         /// @brief Slider の上下限を指定する。ベクトルでは各軸に同じ範囲を使う
         template<class T>
         struct SliderContext
         {
-            T m_minimum{};
-            T m_maximum{};
+            T minimum{};
+            T maximum{};
         };
 
         /// @brief ドロップを受け付ける Asset の型、解除可否、Material を開くための Editor を指定する
         struct DropAssetContext
         {
-            AssetType m_expectedType = AssetType::None;
-            bool m_clearable = true;
-            Editor* m_editor = nullptr;
+            AssetType expectedType = AssetType::None;
+            bool clearable = true;
+            Editor* editor = nullptr;
         };
 
         /// @brief 名前欄を描画し、値欄の位置と幅を返す
@@ -190,10 +190,10 @@ namespace Hestia
                 const auto edit = DrawElement(label, element, ctx, flags);
                 ImGui::PopID();
 
-                if (edit.m_changed)
+                if (edit.changed)
                     value[index] = std::move(element);
-                state.m_changed |= edit.m_changed;
-                state.m_active |= edit.m_active;
+                state.changed |= edit.changed;
+                state.active |= edit.active;
             }
             return state;
         }

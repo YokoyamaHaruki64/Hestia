@@ -20,8 +20,8 @@ namespace Hestia
     /// @brief Sceneで使用する設定値。
     struct SceneSettings
     {
-        AssetGuid m_skyTexture;
-        AssetGuid m_skyMaterial;
+        AssetGuid skyTexture;
+        AssetGuid skyMaterial;
     };
 }
 

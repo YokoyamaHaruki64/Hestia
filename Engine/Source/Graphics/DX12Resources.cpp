@@ -33,27 +33,27 @@ bool DX12Resources::Initialize(ID3D12Device* device)
 uint32_t DX12Resources::ResolveTextureIndex(AssetHandle<Texture> handle, const DXTexture& fallback) const
 {
     const auto* texture = GetTexture(handle);
-    return texture ? texture->m_srvIndex : fallback.m_srvIndex;
+    return texture ? texture->srvIndex : fallback.srvIndex;
 }
 
 void DX12Resources::SyncMaterial(const MaterialSyncData& data)
 {
-    if (!data.m_key)
+    if (!data.key)
         return;
 
-    auto& entry = m_gpuMaterials[data.m_key];
+    auto& entry = m_gpuMaterials[data.key];
     if (!entry)
         entry = std::make_unique<DXMaterial>();
 
-    entry->m_shader = data.m_shader;
-    entry->m_sortIndex = data.m_sortIndex;
-    entry->m_constantBuffer = data.m_constantBuffer;
+    entry->shader = data.shader;
+    entry->sortIndex = data.sortIndex;
+    entry->constantBuffer = data.constantBuffer;
 
     // MaterialShader が検証済みの配置へ永続 SRV インデックスを書き込む
-    for (const auto& texture : data.m_textures)
+    for (const auto& texture : data.textures)
     {
-        const auto srvIndex = ResolveTextureIndex(texture.m_handle, m_whiteTexture);
-        std::memcpy(entry->m_constantBuffer.data() + texture.m_offset, &srvIndex, sizeof(srvIndex));
+        const auto srvIndex = ResolveTextureIndex(texture.handle, m_whiteTexture);
+        std::memcpy(entry->constantBuffer.data() + texture.offset, &srvIndex, sizeof(srvIndex));
     }
 }
 
@@ -69,19 +69,19 @@ const DXMaterial* DX12Resources::GetMaterial(const Material* key) const
 MaterialSyncData DX12Resources::BuildMaterialSyncData(const Material& material)
 {
     MaterialSyncData data{};
-    data.m_key = &material;
-    data.m_shader = material.GetShader();
-    data.m_sortIndex = material.GetHandle().m_index;
+    data.key = &material;
+    data.shader = material.GetShader();
+    data.sortIndex = material.GetHandle().index;
     // 数値のパック済みデータと、Shader が実際に参照する Texture の Handle を転送する
     const auto bytes = material.GetConstantBuffer();
-    data.m_constantBuffer.assign(bytes.begin(), bytes.end());
-    if (data.m_shader)
+    data.constantBuffer.assign(bytes.begin(), bytes.end());
+    if (data.shader)
     {
-        for (const auto& property : data.m_shader->GetProperties())
+        for (const auto& property : data.shader->GetProperties())
         {
-            if (property.m_offset != UINT32_MAX &&
-                std::holds_alternative<AssetHandle<Texture>>(property.m_defaultValue))
-                data.m_textures.push_back({ property.m_offset, material.GetTexture(property.m_name) });
+            if (property.offset != UINT32_MAX &&
+                std::holds_alternative<AssetHandle<Texture>>(property.defaultValue))
+                data.textures.push_back({ property.offset, material.GetTexture(property.name) });
         }
     }
     return data;
@@ -98,7 +98,7 @@ void DX12Resources::Update(const DX12Device& device)
     while (!m_WaitingResources.empty() && completedValue >= m_WaitingResources.front().fenceValue)
     {
 #if HESTIA_PROFILER_ENABLED
-        m_waitingUploadBytes -= m_WaitingResources.front().m_uploadBytes;
+        m_waitingUploadBytes -= m_WaitingResources.front().uploadBytes;
 #endif
         m_WaitingResources.pop();
     }
@@ -128,11 +128,11 @@ void DX12Resources::Finalize()
 #if HESTIA_PROFILER_ENABLED
 void DX12Resources::GatherMemoryStats(MemoryStats& stats) const
 {
-    stats.m_gpuMeshCount = m_gpuMeshes.GetCount();
-    stats.m_gpuTextureCount = m_gpuTextures.GetCount() + m_SystemTextures.size() +
-        (m_whiteTexture.m_resource ? 1 : 0) + (m_blackTexture.m_resource ? 1 : 0);
-    stats.m_gpuMaterialCount = m_gpuMaterials.size();
-    stats.m_uploadBufferBytes = m_waitingUploadBytes;
+    stats.gpuMeshCount = m_gpuMeshes.GetCount();
+    stats.gpuTextureCount = m_gpuTextures.GetCount() + m_SystemTextures.size() +
+        (m_whiteTexture.resource ? 1 : 0) + (m_blackTexture.resource ? 1 : 0);
+    stats.gpuMaterialCount = m_gpuMaterials.size();
+    stats.uploadBufferBytes = m_waitingUploadBytes;
 }
 #endif
 
@@ -140,8 +140,8 @@ const DXVertexBuffer& DX12Resources::GetVertexBuffer(const DXMesh& mesh, VertexS
 {
     // Mesh にない任意属性は、同じスロットに共用の既定値を供給する。
     const auto index = static_cast<std::size_t>(stream);
-    const auto& buffer = mesh.m_streams[index];
-    return buffer.m_resource ? buffer : m_defaultStreamBuffers[index];
+    const auto& buffer = mesh.streams[index];
+    return buffer.resource ? buffer : m_defaultStreamBuffers[index];
 }
 
 bool DX12Resources::UploadBufferToDefault(
@@ -222,7 +222,7 @@ bool DX12Resources::UploadBufferToDefault(
     m_WaitingResources.push({ uploadResource, fenceValue });
 #if HESTIA_PROFILER_ENABLED
     const auto uploadBytes = uploadResource->GetDesc().Width;
-    m_WaitingResources.back().m_uploadBytes = uploadBytes;
+    m_WaitingResources.back().uploadBytes = uploadBytes;
     m_waitingUploadBytes += uploadBytes;
 #endif
     m_WaitingResources.push({ resource, fenceValue });
@@ -270,12 +270,12 @@ bool DX12Resources::CreateVertexStreamBuffer(
         data,
         byteSize,
         D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER,
-        result.m_resource))
+        result.resource))
         return false;
 
-    result.m_view.BufferLocation = result.m_resource->GetGPUVirtualAddress();
-    result.m_view.SizeInBytes = static_cast<UINT>(byteSize);
-    result.m_view.StrideInBytes = static_cast<UINT>(stride);
+    result.view.BufferLocation = result.resource->GetGPUVirtualAddress();
+    result.view.SizeInBytes = static_cast<UINT>(byteSize);
+    result.view.StrideInBytes = static_cast<UINT>(stride);
     return true;
 }
 
@@ -315,14 +315,14 @@ bool DX12Resources::EnsureDefaultStreamBuffers(DX12Device& device, size_t vertex
     // 法線と接線の既定値
     const size_t normalIndex = static_cast<size_t>(VertexStream::NormalTangent);
     if (m_defaultStreamCapacities[normalIndex] < vertexCount ||
-        !m_defaultStreamBuffers[normalIndex].m_resource)
+        !m_defaultStreamBuffers[normalIndex].resource)
     {
         const std::vector<NormalTangentVertex> vertices(vertexCount);
 
         DXVertexBuffer buffer;
         if (!CreateVertexStreamBuffer(device, VertexStream::NormalTangent, vertices.data(), vertexCount, buffer))
             return false;
-        RetireResource(device, std::move(m_defaultStreamBuffers[normalIndex].m_resource));
+        RetireResource(device, std::move(m_defaultStreamBuffers[normalIndex].resource));
         m_defaultStreamBuffers[normalIndex] = std::move(buffer);
         m_defaultStreamCapacities[normalIndex] = vertexCount;
     }
@@ -330,13 +330,13 @@ bool DX12Resources::EnsureDefaultStreamBuffers(DX12Device& device, size_t vertex
     // UV の既定値
     const size_t uvIndex = static_cast<size_t>(VertexStream::PrimaryTexCoord);
     if (m_defaultStreamCapacities[uvIndex] < vertexCount ||
-        !m_defaultStreamBuffers[uvIndex].m_resource)
+        !m_defaultStreamBuffers[uvIndex].resource)
     {
         std::vector<PrimaryTexCoordVertex> vertices(vertexCount);
         DXVertexBuffer buffer;
         if (!CreateVertexStreamBuffer(device, VertexStream::PrimaryTexCoord, vertices.data(), vertexCount, buffer))
             return false;
-        RetireResource(device, std::move(m_defaultStreamBuffers[uvIndex].m_resource));
+        RetireResource(device, std::move(m_defaultStreamBuffers[uvIndex].resource));
         m_defaultStreamBuffers[uvIndex] = std::move(buffer);
         m_defaultStreamCapacities[uvIndex] = vertexCount;
     }
@@ -344,16 +344,16 @@ bool DX12Resources::EnsureDefaultStreamBuffers(DX12Device& device, size_t vertex
     // 頂点カラーの既定値
     const size_t colorIndex = static_cast<size_t>(VertexStream::Color);
     if (m_defaultStreamCapacities[colorIndex] < vertexCount ||
-        !m_defaultStreamBuffers[colorIndex].m_resource)
+        !m_defaultStreamBuffers[colorIndex].resource)
     {
         std::vector<ColorVertex> vertices(vertexCount);
         for (auto& vertex : vertices)
-            vertex.m_color = { 1.0f, 1.0f, 1.0f, 1.0f };
+            vertex.color = { 1.0f, 1.0f, 1.0f, 1.0f };
 
         DXVertexBuffer buffer;
         if (!CreateVertexStreamBuffer(device, VertexStream::Color, vertices.data(), vertexCount, buffer))
             return false;
-        RetireResource(device, std::move(m_defaultStreamBuffers[colorIndex].m_resource));
+        RetireResource(device, std::move(m_defaultStreamBuffers[colorIndex].resource));
         m_defaultStreamBuffers[colorIndex] = std::move(buffer);
         m_defaultStreamCapacities[colorIndex] = vertexCount;
     }
@@ -383,7 +383,7 @@ bool DX12Resources::UploadTextureResource(
 
     // Format と Pitch を確認
     DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
-    switch (desc.m_format)
+    switch (desc.format)
     {
     case TextureFormat::RGBA8Unorm:
         format = DXGI_FORMAT_R8G8B8A8_UNORM;
@@ -395,15 +395,15 @@ bool DX12Resources::UploadTextureResource(
         return false;
     }
 
-    if (desc.m_width > std::numeric_limits<size_t>::max() / 4)
+    if (desc.width > std::numeric_limits<size_t>::max() / 4)
         return false;
 
-    const size_t minimumRowPitch = static_cast<size_t>(desc.m_width) * 4;
+    const size_t minimumRowPitch = static_cast<size_t>(desc.width) * 4;
     if (rowPitch < minimumRowPitch || rowPitch > static_cast<size_t>(std::numeric_limits<LONG_PTR>::max()) ||
-        desc.m_height > std::numeric_limits<size_t>::max() / rowPitch)
+        desc.height > std::numeric_limits<size_t>::max() / rowPitch)
         return false;
 
-    const size_t minimumSlicePitch = rowPitch * static_cast<size_t>(desc.m_height);
+    const size_t minimumSlicePitch = rowPitch * static_cast<size_t>(desc.height);
     if (slicePitch < minimumSlicePitch ||
         slicePitch > static_cast<size_t>(std::numeric_limits<LONG_PTR>::max()))
         return false;
@@ -411,13 +411,13 @@ bool DX12Resources::UploadTextureResource(
     // Default Heap Texture を作成
     const auto textureDesc = CD3DX12_RESOURCE_DESC::Tex2D(
         format,
-        desc.m_width,
-        desc.m_height,
+        desc.width,
+        desc.height,
         1,
-        static_cast<UINT16>(desc.m_mipLevels));
+        static_cast<UINT16>(desc.mipLevels));
     D3D12_HEAP_PROPERTIES defaultHeap{};
     defaultHeap.Type = D3D12_HEAP_TYPE_DEFAULT;
-    texture.m_resource.Reset();
+    texture.resource.Reset();
 
     HRESULT hr = device.GetDevice()->CreateCommittedResource(
         &defaultHeap,
@@ -425,12 +425,12 @@ bool DX12Resources::UploadTextureResource(
         &textureDesc,
         D3D12_RESOURCE_STATE_COPY_DEST,
         nullptr,
-        IID_PPV_ARGS(texture.m_resource.GetAddressOf()));
+        IID_PPV_ARGS(texture.resource.GetAddressOf()));
     if (!CheckDX12Result(hr, L"Failed to create texture resource."))
         return false;
 
     // CPU 画素を Upload Resource 経由で Default Texture へ転送
-    const UINT64 uploadBufferSize = GetRequiredIntermediateSize(texture.m_resource.Get(), 0, 1);
+    const UINT64 uploadBufferSize = GetRequiredIntermediateSize(texture.resource.Get(), 0, 1);
     if (uploadBufferSize == 0)
         return false;
 
@@ -463,7 +463,7 @@ bool DX12Resources::UploadTextureResource(
     subresource.SlicePitch = static_cast<LONG_PTR>(slicePitch);
     const UINT64 copiedBytes = UpdateSubresources(
         commandList.Get(),
-        texture.m_resource.Get(),
+        texture.resource.Get(),
         uploadResource.Get(),
         0,
         0,
@@ -476,7 +476,7 @@ bool DX12Resources::UploadTextureResource(
     }
 
     const auto barrier = CD3DX12_RESOURCE_BARRIER::Transition(
-        texture.m_resource.Get(),
+        texture.resource.Get(),
         D3D12_RESOURCE_STATE_COPY_DEST,
         D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     commandList->ResourceBarrier(1, &barrier);
@@ -490,10 +490,10 @@ bool DX12Resources::UploadTextureResource(
     m_WaitingResources.push({ uploadResource, fenceValue });
 #if HESTIA_PROFILER_ENABLED
     const auto uploadBytes = uploadResource->GetDesc().Width;
-    m_WaitingResources.back().m_uploadBytes = uploadBytes;
+    m_WaitingResources.back().uploadBytes = uploadBytes;
     m_waitingUploadBytes += uploadBytes;
 #endif
-    m_WaitingResources.push({ texture.m_resource, fenceValue });
+    m_WaitingResources.push({ texture.resource, fenceValue });
 
     if (!CheckDX12Result(device.GetQueue()->Signal(device.GetFence(), fenceValue), L"Failed to signal texture upload."))
         return false;
@@ -504,17 +504,17 @@ bool DX12Resources::UploadTextureResource(
     srvDesc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
     srvDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
     srvDesc.Texture2D.MostDetailedMip = 0;
-    srvDesc.Texture2D.MipLevels = desc.m_mipLevels;
-    return descriptors.CreateShaderResourceView(device.GetDevice(), texture.m_resource.Get(), texture.m_srvIndex, &srvDesc);
+    srvDesc.Texture2D.MipLevels = desc.mipLevels;
+    return descriptors.CreateShaderResourceView(device.GetDevice(), texture.resource.Get(), texture.srvIndex, &srvDesc);
 }
 
 bool DX12Resources::CreateWhiteTexture(DX12Device& device, DX12Descriptors& descriptors)
 {
     TextureDesc desc;
-    desc.m_width = 1;
-    desc.m_height = 1;
-    desc.m_mipLevels = 1;
-    desc.m_format = TextureFormat::RGBA8Unorm;
+    desc.width = 1;
+    desc.height = 1;
+    desc.mipLevels = 1;
+    desc.format = TextureFormat::RGBA8Unorm;
     const std::array<uint8_t, 4> pixels{ 255, 255, 255, 255 };
     return UploadTextureResource(device, descriptors, m_whiteTexture, desc, pixels.data(), pixels.size(), pixels.size());
 }
@@ -522,10 +522,10 @@ bool DX12Resources::CreateWhiteTexture(DX12Device& device, DX12Descriptors& desc
 bool DX12Resources::CreateBlackTexture(DX12Device& device, DX12Descriptors& descriptors)
 {
     TextureDesc desc;
-    desc.m_width = 1;
-    desc.m_height = 1;
-    desc.m_mipLevels = 1;
-    desc.m_format = TextureFormat::RGBA8Unorm;
+    desc.width = 1;
+    desc.height = 1;
+    desc.mipLevels = 1;
+    desc.format = TextureFormat::RGBA8Unorm;
     const std::array<uint8_t, 4> pixels{ 0, 0, 0, 255 };
     return UploadTextureResource(device, descriptors, m_blackTexture, desc, pixels.data(), pixels.size(), pixels.size());
 }
@@ -533,8 +533,8 @@ bool DX12Resources::CreateBlackTexture(DX12Device& device, DX12Descriptors& desc
 bool DX12Resources::UploadMesh(DX12Device& device, AssetHandle<Mesh> handle, const Mesh& mesh)
 {
     if (!handle.IsValid() ||
-        handle.m_index != mesh.m_handle.m_index ||
-        handle.m_generation != mesh.m_handle.m_generation ||
+        handle.index != mesh.handle.index ||
+        handle.generation != mesh.handle.generation ||
         !mesh.IsValid() || !m_gpuMeshes.CanRegister(handle))
         return false;
 
@@ -567,7 +567,7 @@ bool DX12Resources::UploadTexture(
 bool DX12Resources::CreateMesh(DX12Device& device, const Mesh& mesh, DXMesh& result)
 {
     // 必須 Position と存在する Optional Stream を作成
-    const size_t vertexCount = mesh.m_positions.size();
+    const size_t vertexCount = mesh.positions.size();
     result = {};
     if (!EnsureDefaultStreamBuffers(device, vertexCount))
         return false;
@@ -575,53 +575,53 @@ bool DX12Resources::CreateMesh(DX12Device& device, const Mesh& mesh, DXMesh& res
     const size_t positionIndex = static_cast<size_t>(VertexStream::Position);
     if (!CreateVertexStreamBuffer(device, 
         VertexStream::Position,
-        mesh.m_positions.data(),
+        mesh.positions.data(),
         vertexCount,
-        result.m_streams[positionIndex]))
+        result.streams[positionIndex]))
         return false;
 
     const size_t normalIndex = static_cast<size_t>(VertexStream::NormalTangent);
-    if (!mesh.m_normalTangents.empty() && !CreateVertexStreamBuffer(device, 
+    if (!mesh.normalTangents.empty() && !CreateVertexStreamBuffer(device, 
         VertexStream::NormalTangent,
-        mesh.m_normalTangents.data(),
-        mesh.m_normalTangents.size(),
-        result.m_streams[normalIndex]))
+        mesh.normalTangents.data(),
+        mesh.normalTangents.size(),
+        result.streams[normalIndex]))
         return false;
 
     const size_t uvIndex = static_cast<size_t>(VertexStream::PrimaryTexCoord);
-    if (!mesh.m_primaryTexCoords.empty() && !CreateVertexStreamBuffer(device, 
+    if (!mesh.primaryTexCoords.empty() && !CreateVertexStreamBuffer(device, 
         VertexStream::PrimaryTexCoord,
-        mesh.m_primaryTexCoords.data(),
-        mesh.m_primaryTexCoords.size(),
-        result.m_streams[uvIndex]))
+        mesh.primaryTexCoords.data(),
+        mesh.primaryTexCoords.size(),
+        result.streams[uvIndex]))
         return false;
 
     const size_t colorIndex = static_cast<size_t>(VertexStream::Color);
-    if (!mesh.m_colors.empty() && !CreateVertexStreamBuffer(device, 
+    if (!mesh.colors.empty() && !CreateVertexStreamBuffer(device, 
         VertexStream::Color,
-        mesh.m_colors.data(),
-        mesh.m_colors.size(),
-        result.m_streams[colorIndex]))
+        mesh.colors.data(),
+        mesh.colors.size(),
+        result.streams[colorIndex]))
         return false;
 
     // Index Buffer を作成
     if (!CreateIndexBuffer(device, 
-        mesh.m_indices.data(),
-        mesh.m_indices.size(),
-        result.m_indexBuffer,
-        result.m_indexView))
+        mesh.indices.data(),
+        mesh.indices.size(),
+        result.indexBuffer,
+        result.indexView))
         return false;
 
-    result.m_vertexCount = static_cast<uint32_t>(vertexCount);
-    result.m_boundsCenter = mesh.m_boundsCenter;
-    result.m_boundsExtents = mesh.m_boundsExtents;
+    result.vertexCount = static_cast<uint32_t>(vertexCount);
+    result.boundsCenter = mesh.boundsCenter;
+    result.boundsExtents = mesh.boundsExtents;
 
     // CPU Mesh と同じ描画範囲を GPU Mesh に保持。SubMesh 未指定時は Slot 0 にまとめる
-    result.m_subMeshes.resize(mesh.GetSubMeshCount());
-    for (std::size_t index = 0; index < result.m_subMeshes.size(); ++index)
-        mesh.GetSubMesh(index, result.m_subMeshes[index]);
+    result.subMeshes.resize(mesh.GetSubMeshCount());
+    for (std::size_t index = 0; index < result.subMeshes.size(); ++index)
+        mesh.GetSubMesh(index, result.subMeshes[index]);
 #if HESTIA_PROFILE_COUNTERS
-    result.m_subMeshUniqueVertexCounts = CountSubMeshVertices(mesh);
+    result.subMeshUniqueVertexCounts = CountSubMeshVertices(mesh);
 #endif
     return true;
 }
@@ -633,12 +633,12 @@ std::vector<std::uint32_t> DX12Resources::CountSubMeshVertices(const Mesh& mesh)
     std::vector<std::uint32_t> result(count);
 
     // 最後に頂点を数えた範囲を記録し、範囲ごとに作業配列を初期化せずに重複を除く
-    std::vector<std::size_t> lastRange(mesh.m_positions.size(), count);
+    std::vector<std::size_t> lastRange(mesh.positions.size(), count);
     for (std::size_t range = 0; range < count; ++range)
     {
         SubMesh subMesh{};
         mesh.GetSubMesh(range, subMesh);
-        for (const auto vertex : std::span(mesh.m_indices).subspan(subMesh.m_firstIndex, subMesh.m_indexCount))
+        for (const auto vertex : std::span(mesh.indices).subspan(subMesh.firstIndex, subMesh.indexCount))
         {
             if (lastRange[vertex] != range)
             {

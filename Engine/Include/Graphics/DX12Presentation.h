@@ -29,15 +29,15 @@ namespace Hestia
     /// @brief 描画先および ShadowMap の GPU 資源と遷移状態を統合管理する
     struct DXRenderTarget
     {
-        ComPtr<ID3D12Resource> m_color;
-        ComPtr<ID3D12Resource> m_depth;
-        int m_rtv = -1;
-        std::vector<int> m_dsvs;
-        uint32_t m_depthSrvIndex = UINT32_MAX;
-        D3D12_VIEWPORT m_viewport{};
-        D3D12_RECT m_scissor{};
-        D3D12_RESOURCE_STATES m_colorState = D3D12_RESOURCE_STATE_RENDER_TARGET;
-        D3D12_RESOURCE_STATES m_depthState = D3D12_RESOURCE_STATE_DEPTH_WRITE;
+        ComPtr<ID3D12Resource> color;
+        ComPtr<ID3D12Resource> depth;
+        int rtv = -1;
+        std::vector<int> dsvs;
+        uint32_t depthSrvIndex = UINT32_MAX;
+        D3D12_VIEWPORT viewport{};
+        D3D12_RECT scissor{};
+        D3D12_RESOURCE_STATES colorState = D3D12_RESOURCE_STATE_RENDER_TARGET;
+        D3D12_RESOURCE_STATES depthState = D3D12_RESOURCE_STATE_DEPTH_WRITE;
 
         void TransitionColor(ID3D12GraphicsCommandList* cmd, D3D12_RESOURCE_STATES state);
         void TransitionDepth(ID3D12GraphicsCommandList* cmd, D3D12_RESOURCE_STATES state);
@@ -86,8 +86,8 @@ namespace Hestia
         /// @brief 管理中のColor TargetとShadow Mapの件数を設定する
         void GatherMemoryStats(MemoryStats& stats) const
         {
-            stats.m_renderTargetCount = m_targets.size();
-            stats.m_shadowMapCount = m_shadowMaps.size();
+            stats.renderTargetCount = m_targets.size();
+            stats.shadowMapCount = m_shadowMaps.size();
         }
 #endif
 

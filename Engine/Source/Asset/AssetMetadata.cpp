@@ -89,7 +89,7 @@ namespace Hestia
                 return MetaError(error, path, "Could not read .meta");
 
             // RapidYAMLの構文エラーを初期化の失敗として返す
-            struct ParseError { std::string m_message; };
+            struct ParseError { std::string message; };
             auto callbacks = ryml::get_callbacks();
             callbacks.set_error_parse([](ryml::csubstr message, const ryml::ErrorDataParse& data, void*)
             {
@@ -106,7 +106,7 @@ namespace Hestia
             }
             catch (const ParseError& failure)
             {
-                return MetaError(error, path, failure.m_message);
+                return MetaError(error, path, failure.message);
             }
 
             // ファイル形式、型、GUID を確認する
@@ -128,13 +128,13 @@ namespace Hestia
 
             // 型とGUIDを確認する
             const auto type = root.find_child("type");
-            const auto expected = TypeName(info.m_type);    // 型は拡張子により決定済み
+            const auto expected = TypeName(info.type);    // 型は拡張子により決定済み
             if (!type.readable() || !type.has_val() || type.val() != ryml::to_csubstr(expected))
                 return MetaError(error, path, "type does not match the source extension");
 
             const auto guid = root.find_child("guid");
             if (!guid.readable() || !guid.has_val() ||
-                !(info.m_guid = AssetMetadata::ParseGuid({ guid.val().str, guid.val().len })))
+                !(info.guid = AssetMetadata::ParseGuid({ guid.val().str, guid.val().len })))
                 return MetaError(error, path, "Invalid or missing GUID");
 
             return true;
@@ -146,8 +146,8 @@ namespace Hestia
             auto root = tree.rootref();
             root |= ryml::MAP;
             root["version"].save(1);
-            root["type"].save(ryml::to_csubstr(TypeName(info.m_type)));
-            root["guid"].save(ryml::to_csubstr(AssetMetadata::FormatGuid(info.m_guid)));
+            root["type"].save(ryml::to_csubstr(TypeName(info.type)));
+            root["guid"].save(ryml::to_csubstr(AssetMetadata::FormatGuid(info.guid)));
             // 全項目を書いてから新規 .meta を公開し、既存の GUID を上書きしない
             if (WinFileSystem::WriteFile(path, false, WriteYaml, &tree))
                 return true;
@@ -157,8 +157,8 @@ namespace Hestia
 
         bool CreateFileMetadata(const std::filesystem::path& path, AssetInfo& info, std::string& error)
         {
-            info.m_guid = AssetMetadata::GenerateGuid();
-            if (!info.m_guid)
+            info.guid = AssetMetadata::GenerateGuid();
+            if (!info.guid)
                 return MetaError(error, path, "Could not generate GUID");
             return WriteFile(path, info, error);
         }
@@ -180,12 +180,12 @@ namespace Hestia
         if (FAILED(IIDFromString(formatted.c_str(), &guid)))
             return {};
 
-        return { std::bit_cast<decltype(AssetGuid::m_words)>(guid) };
+        return { std::bit_cast<decltype(AssetGuid::words)>(guid) };
     }
 
     std::string AssetMetadata::FormatGuid(AssetGuid assetGuid)
     {
-        const GUID guid = std::bit_cast<GUID>(assetGuid.m_words);
+        const GUID guid = std::bit_cast<GUID>(assetGuid.words);
         wchar_t text[39]{};
         StringFromGUID2(guid, text, static_cast<int>(std::size(text)));
         std::string result;
@@ -208,7 +208,7 @@ namespace Hestia
             return MetaError(error, source, "Unsupported asset extension");
 
         AssetInfo metadata;
-        metadata.m_type = type;
+        metadata.type = type;
         if (!ReadFile(MetadataPath(source), metadata, error))
             return false;
 
@@ -221,13 +221,13 @@ namespace Hestia
         GUID guid{};
         if (FAILED(CoCreateGuid(&guid)))
             return {};
-        return { std::bit_cast<decltype(AssetGuid::m_words)>(guid) };
+        return { std::bit_cast<decltype(AssetGuid::words)>(guid) };
     }
 
     bool AssetMetadata::Write(const std::filesystem::path& source, const AssetInfo& info, std::string& error)
     {
         const auto type = GetType(source);
-        if (type == AssetType::None || type != info.m_type || !info.m_guid)
+        if (type == AssetType::None || type != info.type || !info.guid)
             return MetaError(error, source, "Invalid Asset type or GUID");
         return WriteFile(MetadataPath(source), info, error);
     }
@@ -287,8 +287,8 @@ namespace Hestia
                 continue;
 
             AssetInfo info;
-            info.m_type = type->second;
-            info.m_path = PathToUtf8(path.lexically_relative(root));
+            info.type = type->second;
+            info.path = PathToUtf8(path.lexically_relative(root));
             const auto meta = MetadataPath(path);
             const bool exists = std::filesystem::exists(meta, status);
             if (status)
@@ -297,13 +297,13 @@ namespace Hestia
             {
                 if (!ReadFile(meta, info, error))
                     return false;
-                const auto [existing, inserted] = guids.emplace(info.m_guid, info.m_path);
+                const auto [existing, inserted] = guids.emplace(info.guid, info.path);
                 if (!inserted)
                     return MetaError(error, path, std::format("Duplicate GUID also used by '{}'",
                         PathToUtf8(root / PathFromUtf8(existing->second))));
             }
-            else if (!createMissingMetadata || info.m_type == AssetType::Mesh ||
-                info.m_type == AssetType::Material || info.m_type == AssetType::Prefab)
+            else if (!createMissingMetadata || info.type == AssetType::Mesh ||
+                info.type == AssetType::Material || info.type == AssetType::Prefab)
             {
                 return MetaError(error, meta, "Required Asset metadata is missing");
             }
@@ -317,7 +317,7 @@ namespace Hestia
         // 不正な既存ファイルがないことを確認してから不足分を公開する
         for (auto& info : scanned)
         {
-            if (!info.m_guid && !CreateFileMetadata(MetadataPath(root / PathFromUtf8(info.m_path)), info, error))
+            if (!info.guid && !CreateFileMetadata(MetadataPath(root / PathFromUtf8(info.path)), info, error))
                 return false;
         }
 

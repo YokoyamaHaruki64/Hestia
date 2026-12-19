@@ -136,8 +136,8 @@ namespace Hestia
     private:
         struct FrameSlot
         {
-            std::vector<std::unique_ptr<IRenderCommand>> m_commands;
-            RenderFramePacket m_packet;
+            std::vector<std::unique_ptr<IRenderCommand>> commands;
+            RenderFramePacket packet;
         };
 
         void EnqueueCommand(std::unique_ptr<IRenderCommand> command);

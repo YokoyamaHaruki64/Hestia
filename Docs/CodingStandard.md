@@ -7,10 +7,11 @@
 ## 命名
 
 - 名前空間、型、列挙型と値、関数、ファイル名は `UpperCamel` とする。
-- ローカル変数と引数は `lowerCamel`、通常メンバは `m_lowerCamel`、static メンバは `s_lowerCamel` とする。
+- ローカル変数、引数、`public` メンバ変数は `lowerCamel`（`m_` を付けない）とする。
+- `private`・`protected` メンバ変数は `m_lowerCamel`、`private`・`protected` の `static` メンバ変数は `s_lowerCamel` とする。
 - マクロと名前付き定数は `UPPER_SNAKE_CASE` とする。一時的な `const`／`constexpr` ローカルは `lowerCamel` とする。
 - API テーブルの公開関数ポインタは関数と同じ `UpperCamel` とする。
-- 命名規則は新規コードと変更箇所に適用し、無関係な既存コードは一括改名しない。
+- 1 つの型内で `m_` の有無を混在させない。
 
 ## インクルードガード
 

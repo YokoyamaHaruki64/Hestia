@@ -27,34 +27,34 @@ namespace Hestia
     /// @brief Entity階層とComponentの保存データを保持するAsset
     struct Prefab
     {
-        AssetHandle<Prefab> m_handle;
-        std::string m_name;
-        SerializedEntity m_root;
+        AssetHandle<Prefab> handle;
+        std::string name;
+        SerializedEntity root;
     };
 
     /// @brief Mesh の頂点位置。
     struct PositionVertex
     {
-        std::array<float, 3> m_position{};
+        std::array<float, 3> position{};
     };
 
     /// @brief Mesh の法線と接線。片方だけ設定する場合も、もう片方は既定値で埋まる。
     struct NormalTangentVertex
     {
-        std::array<float, 3> m_normal{ 0.0f, 0.0f, -1.0f };
-        std::array<float, 4> m_tangent{ 1.0f, 0.0f, 0.0f, 1.0f };
+        std::array<float, 3> normal{ 0.0f, 0.0f, -1.0f };
+        std::array<float, 4> tangent{ 1.0f, 0.0f, 0.0f, 1.0f };
     };
 
     /// @brief Mesh の第一 UV 座標。
     struct PrimaryTexCoordVertex
     {
-        std::array<float, 2> m_uv{};
+        std::array<float, 2> uv{};
     };
 
     /// @brief Mesh の頂点カラー。
     struct ColorVertex
     {
-        std::array<float, 4> m_color{};
+        std::array<float, 4> color{};
     };
 
     /// @brief CPU Mesh が保持する頂点 Stream の区分。
@@ -77,10 +77,10 @@ namespace Hestia
     /// @brief 2D Texture の寸法、Mip 数、形式。
     struct TextureDesc
     {
-        uint32_t m_width = 0;
-        uint32_t m_height = 0;
-        uint32_t m_mipLevels = 1;
-        TextureFormat m_format = TextureFormat::RGBA8Unorm;
+        uint32_t width = 0;
+        uint32_t height = 0;
+        uint32_t mipLevels = 1;
+        TextureFormat format = TextureFormat::RGBA8Unorm;
 
         /// @brief 初期 Texture 条件を満たす記述か確認する。
         /// @return 寸法が正で Mip が一つの場合: true。
@@ -90,24 +90,24 @@ namespace Hestia
     /// @brief Mesh 全体で共有する Index 配列内の描画範囲と MaterialSlot
     struct SubMesh
     {
-        uint32_t m_firstIndex = 0;
-        uint32_t m_indexCount = 0;
-        uint32_t m_materialSlot = 0;
+        uint32_t firstIndex = 0;
+        uint32_t indexCount = 0;
+        uint32_t materialSlot = 0;
     };
 
     /// @brief 静的 Mesh の CPU 頂点 Stream、Index と SubMesh を保持する
     struct Mesh
     {
-        AssetHandle<Mesh> m_handle;
-        std::string m_name;
-        std::vector<PositionVertex> m_positions;
-        std::vector<NormalTangentVertex> m_normalTangents;
-        std::vector<PrimaryTexCoordVertex> m_primaryTexCoords;
-        std::vector<ColorVertex> m_colors;
-        std::vector<uint32_t> m_indices;
-        std::vector<SubMesh> m_subMeshes;
-        Vector3 m_boundsCenter{};
-        Vector3 m_boundsExtents{};
+        AssetHandle<Mesh> handle;
+        std::string name;
+        std::vector<PositionVertex> positions;
+        std::vector<NormalTangentVertex> normalTangents;
+        std::vector<PrimaryTexCoordVertex> primaryTexCoords;
+        std::vector<ColorVertex> colors;
+        std::vector<uint32_t> indices;
+        std::vector<SubMesh> subMeshes;
+        Vector3 boundsCenter{};
+        Vector3 boundsExtents{};
 
         /// @brief 登録時に全頂点からローカル AABB を確定する。空の Mesh は原点の点とする
         void ComputeBounds();
@@ -131,16 +131,16 @@ namespace Hestia
     /// @brief GPU Texture の参照情報だけを持つ CPU Asset。
     struct Texture
     {
-        AssetHandle<Texture> m_handle;
-        TextureDesc m_desc;
+        AssetHandle<Texture> handle;
+        TextureDesc desc;
     };
 
     inline bool TextureDesc::IsValid() const
     {
-        if (m_width == 0 || m_height == 0 || m_mipLevels != 1)
+        if (width == 0 || height == 0 || mipLevels != 1)
             return false;
 
-        switch (m_format)
+        switch (format)
         {
         case TextureFormat::RGBA8Unorm:
         case TextureFormat::RGBA8Srgb:
@@ -152,33 +152,33 @@ namespace Hestia
 
     inline void Mesh::ComputeBounds()
     {
-        if (m_positions.empty())
+        if (positions.empty())
         {
-            m_boundsCenter = {};
-            m_boundsExtents = {};
+            boundsCenter = {};
+            boundsExtents = {};
             return;
         }
 
         // 原点を含まない Mesh も最初の頂点を基準に範囲を求める
-        const auto& first = m_positions.front().m_position;
+        const auto& first = positions.front().position;
         Vector3 minimum{ first[0], first[1], first[2] };
         Vector3 maximum = minimum;
-        for (const auto& vertex : m_positions)
+        for (const auto& vertex : positions)
         {
-            const auto& p = vertex.m_position;
+            const auto& p = vertex.position;
             const Vector3 position{ p[0], p[1], p[2] };
             minimum = Vector3::ComponentMin(minimum, position);
             maximum = Vector3::ComponentMax(maximum, position);
         }
 
-        m_boundsCenter = (minimum + maximum) * 0.5f;
-        m_boundsExtents = (maximum - minimum) * 0.5f;
+        boundsCenter = (minimum + maximum) * 0.5f;
+        boundsExtents = (maximum - minimum) * 0.5f;
     }
 
     inline bool Mesh::IsValid() const
     {
         // 描画に必要な Stream と Index の有無を確認
-        if (m_positions.empty() || m_indices.empty())
+        if (positions.empty() || indices.empty())
             return false;
 
         // 各 Stream と Index が GPU Buffer のサイズ上限に収まることを確認
@@ -188,33 +188,33 @@ namespace Hestia
             return count <= maxBufferBytes / elementSize;
         };
 
-        if (!fitsBuffer(m_positions.size(), sizeof(PositionVertex)) ||
-            !fitsBuffer(m_normalTangents.size(), sizeof(NormalTangentVertex)) ||
-            !fitsBuffer(m_primaryTexCoords.size(), sizeof(PrimaryTexCoordVertex)) ||
-            !fitsBuffer(m_colors.size(), sizeof(ColorVertex)) ||
-            !fitsBuffer(m_indices.size(), sizeof(uint32_t)))
+        if (!fitsBuffer(positions.size(), sizeof(PositionVertex)) ||
+            !fitsBuffer(normalTangents.size(), sizeof(NormalTangentVertex)) ||
+            !fitsBuffer(primaryTexCoords.size(), sizeof(PrimaryTexCoordVertex)) ||
+            !fitsBuffer(colors.size(), sizeof(ColorVertex)) ||
+            !fitsBuffer(indices.size(), sizeof(uint32_t)))
             return false;
 
         // 頂点ごとの属性数を揃え、Index が共有頂点配列を参照することを確認
-        const std::size_t vertexCount = m_positions.size();
-        if ((!m_normalTangents.empty() && m_normalTangents.size() != vertexCount) ||
-            (!m_primaryTexCoords.empty() && m_primaryTexCoords.size() != vertexCount) ||
-            (!m_colors.empty() && m_colors.size() != vertexCount))
+        const std::size_t vertexCount = positions.size();
+        if ((!normalTangents.empty() && normalTangents.size() != vertexCount) ||
+            (!primaryTexCoords.empty() && primaryTexCoords.size() != vertexCount) ||
+            (!colors.empty() && colors.size() != vertexCount))
             return false;
 
-        for (const uint32_t index : m_indices)
+        for (const uint32_t index : indices)
         {
             if (index >= vertexCount)
                 return false;
         }
 
         // 描画範囲の終端を加算せず、共有 Index 配列の残り要素数で検証
-        const std::size_t indexCount = m_indices.size();
-        for (const SubMesh& subMesh : m_subMeshes)
+        const std::size_t indexCount = indices.size();
+        for (const SubMesh& subMesh : subMeshes)
         {
-            if (subMesh.m_indexCount == 0 ||
-                subMesh.m_firstIndex >= indexCount ||
-                subMesh.m_indexCount > indexCount - subMesh.m_firstIndex)
+            if (subMesh.indexCount == 0 ||
+                subMesh.firstIndex >= indexCount ||
+                subMesh.indexCount > indexCount - subMesh.firstIndex)
                 return false;
         }
 
@@ -223,7 +223,7 @@ namespace Hestia
 
     inline std::size_t Mesh::GetSubMeshCount() const
     {
-        return m_subMeshes.empty() ? 1 : m_subMeshes.size();
+        return subMeshes.empty() ? 1 : subMeshes.size();
     }
 
     inline bool Mesh::GetSubMesh(std::size_t index, SubMesh& out) const
@@ -232,9 +232,9 @@ namespace Hestia
             return false;
 
         // SubMesh を持たない既存 Mesh は全 Index を Slot 0 で描画する範囲を返す
-        out = m_subMeshes.empty()
-            ? SubMesh{ 0, static_cast<uint32_t>(m_indices.size()), 0 }
-            : m_subMeshes[index];
+        out = subMeshes.empty()
+            ? SubMesh{ 0, static_cast<uint32_t>(indices.size()), 0 }
+            : subMeshes[index];
         return true;
     }
 }

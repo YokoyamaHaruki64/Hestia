@@ -54,18 +54,18 @@ namespace Hestia
         // 構造変更要求の内容
         struct ChangeRequest
         {
-            EntityHandle m_entity;
-            ECSProcessInvoke m_process = nullptr;
-            ChangeKind m_kind = ChangeKind::Create;
-            std::vector<ComponentTypeId> m_componentTypes;
-            ComponentTypeId m_tag = 0;
+            EntityHandle entity;
+            ECSProcessInvoke process = nullptr;
+            ChangeKind kind = ChangeKind::Create;
+            std::vector<ComponentTypeId> componentTypes;
+            ComponentTypeId tag = 0;
         };
 
         struct SpatialComponentTypes
         {
-            ComponentTypeId m_transform;
-            ComponentTypeId m_uiTransform;
-            ComponentTypeId m_cache;
+            ComponentTypeId transform;
+            ComponentTypeId uiTransform;
+            ComponentTypeId cache;
         };
 
     public:
@@ -158,11 +158,11 @@ namespace Hestia
             if (!id || slot == nullptr)
                 return nullptr;
 
-            const size_t column = slot->m_archetype->FindColumn(*id);
-            if (column >= slot->m_archetype->GetLayout().m_components.size())
+            const size_t column = slot->archetype->FindColumn(*id);
+            if (column >= slot->archetype->GetLayout().components.size())
                 return nullptr;
 
-            return static_cast<T*>(slot->m_chunk->GetElement(column, slot->m_row));
+            return static_cast<T*>(slot->chunk->GetElement(column, slot->row));
         }
 
         /// @brief 生存中のEntityの署名にTagが含まれていればtrue

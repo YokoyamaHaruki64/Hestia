@@ -31,12 +31,12 @@ namespace Hestia
     private:
         struct PreparedDraw
         {
-            const UIDrawItem* m_ui;
-            const DXMesh* m_mesh;
-            const DXMaterial* m_material;
-            const MaterialShaderPass* m_pass;
-            std::size_t m_subMeshIndex;
-            uint32_t m_mainImageIndex;
+            const UIDrawItem* ui;
+            const DXMesh* mesh;
+            const DXMaterial* material;
+            const MaterialShaderPass* pass;
+            std::size_t subMeshIndex;
+            uint32_t mainImageIndex;
         };
 
         std::vector<PreparedDraw> m_draws;

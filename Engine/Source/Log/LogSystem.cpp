@@ -59,9 +59,9 @@ namespace Hestia
                     if (!CloseHandle(file))
                         return false;
 
-                    settings.m_filePath = filePath;
-                    settings.m_storageCapacity = 4096;
-                    settings.m_drainCount = 256;
+                    settings.filePath = filePath;
+                    settings.storageCapacity = 4096;
+                    settings.drainCount = 256;
                     return true;
                 }
 
@@ -103,24 +103,24 @@ namespace Hestia
             return false;
 
         // 設定の妥当性を確認する
-        if (settings.m_filePath.empty() ||
-            settings.m_storageCapacity == 0 ||
-            settings.m_drainCount == 0 ||
-            settings.m_drainCount > settings.m_storageCapacity)
+        if (settings.filePath.empty() ||
+            settings.storageCapacity == 0 ||
+            settings.drainCount == 0 ||
+            settings.drainCount > settings.storageCapacity)
             return false;
 
-        if (!m_storage.Initialize(settings.m_storageCapacity))
+        if (!m_storage.Initialize(settings.storageCapacity))
             return false;
 
         try
         {
-            if (!m_process.Initialize(settings.m_filePath))
+            if (!m_process.Initialize(settings.filePath))
             {
                 Finalize();
                 return false;
             }
 
-            m_drainCount = settings.m_drainCount;
+            m_drainCount = settings.drainCount;
             m_entries.reserve(m_drainCount);
             m_storage.Open();
             m_thread = std::thread(&LogSystem::Run, this);

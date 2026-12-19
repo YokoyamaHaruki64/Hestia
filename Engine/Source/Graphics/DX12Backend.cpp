@@ -177,8 +177,8 @@ bool DX12Backend::ResizeRenderTarget(const RenderTarget* target, int width, int 
 void DX12Backend::RenderFrame(RenderFramePacket& packet, std::size_t slotIndex)
 {
     // Sky も同期済みの参照を全ビューで共有する
-    m_skyMaterial = m_resources.GetMaterial(packet.m_skyMaterial);
-    if (!BeginFrameInternal(packet.m_cameras, packet, packet.m_light, packet.m_totalTime))
+    m_skyMaterial = m_resources.GetMaterial(packet.skyMaterial);
+    if (!BeginFrameInternal(packet.cameras, packet, packet.light, packet.totalTime))
         return;
 
     RecordFrameInternal();
@@ -210,9 +210,9 @@ bool DX12Backend::BeginDraw(const RenderFramePacket& packet,
         }
     }
     const auto& sceneSettings = SceneSystem::GetSettings();
-    const auto* skyTexture = AssetSystem::GetLoaded<Texture>(sceneSettings.m_skyTexture);
-    m_skyTexture = skyTexture ? skyTexture->m_handle : AssetHandle<Texture>{};
-    m_skyMaterial = m_resources.GetMaterial(AssetSystem::GetLoaded<Material>(sceneSettings.m_skyMaterial));
+    const auto* skyTexture = AssetSystem::GetLoaded<Texture>(sceneSettings.skyTexture);
+    m_skyTexture = skyTexture ? skyTexture->handle : AssetHandle<Texture>{};
+    m_skyMaterial = m_resources.GetMaterial(AssetSystem::GetLoaded<Material>(sceneSettings.skyMaterial));
 
     const CameraSubmission submission{ m_gameTarget, gameCamera, clearMode, true };
     return BeginFrameInternal(std::span(&submission, 1), packet, directionalLight,
@@ -232,7 +232,7 @@ void DX12Backend::EndDraw()
 bool DX12Backend::BeginFrameInternal(std::span<const CameraSubmission> cameras, const RenderFramePacket& packet,
     const std::optional<DirectionalLightData>& directionalLight, float totalTime)
 {
-    if (!m_IsInitialized || packet.m_dynamicSubmissions.size() + packet.m_uiItems.size() > MAX_DRAW_COUNT)
+    if (!m_IsInitialized || packet.dynamicSubmissions.size() + packet.uiItems.size() > MAX_DRAW_COUNT)
         return false;
 
     m_views.clear();
@@ -245,23 +245,23 @@ bool DX12Backend::BeginFrameInternal(std::span<const CameraSubmission> cameras, 
     auto* device = m_device.GetDevice();
     for (const auto& submission : cameras)
     {
-        if (!submission.m_target)
+        if (!submission.target)
             continue;
 
-        const int width = submission.m_target->GetWidth();
-        const int height = submission.m_target->GetHeight();
-        DXRenderTarget* colorTarget = m_presentation.FindTarget(submission.m_target);
+        const int width = submission.target->GetWidth();
+        const int height = submission.target->GetHeight();
+        DXRenderTarget* colorTarget = m_presentation.FindTarget(submission.target);
         if (!colorTarget && width > 0 && height > 0)
-            colorTarget = m_presentation.EnsureColorTarget(device, m_descriptors, submission.m_target, width, height);
+            colorTarget = m_presentation.EnsureColorTarget(device, m_descriptors, submission.target, width, height);
         if (!colorTarget)
             continue;
 
         m_views.push_back({
-            submission.m_target, colorTarget, nullptr,
-            submission.m_camera, submission.m_clearMode, submission.m_renderUI
+            submission.target, colorTarget, nullptr,
+            submission.camera, submission.clearMode, submission.renderUI
         });
 #if HESTIA_PROFILE_COUNTERS
-        m_views.back().m_name = submission.m_name.empty() ? "Camera" : submission.m_name;
+        m_views.back().name = submission.name.empty() ? "Camera" : submission.name;
 #endif
     }
 
@@ -270,13 +270,13 @@ bool DX12Backend::BeginFrameInternal(std::span<const CameraSubmission> cameras, 
         totalTime, m_resources.ResolveTextureIndex(m_skyTexture, m_resources.BlackTexture()) };
     std::uint64_t gpuFrameId = 0;
 #if HESTIA_PROFILER_ENABLED && HESTIA_PROFILE_GPU
-    gpuFrameId = packet.m_frameNumber;
+    gpuFrameId = packet.frameNumber;
 #elif HESTIA_TEST
     if (m_testTimestamps)
-        gpuFrameId = packet.m_frameNumber;
+        gpuFrameId = packet.frameNumber;
 #endif
     if (!m_frames.BeginDraw(m_device, m_pipelines, m_descriptors, !m_views.empty(), frameConstants,
-        gpuFrameId, packet.m_profileMode))
+        gpuFrameId, packet.profileMode))
         return false;
 
 
@@ -287,59 +287,59 @@ bool DX12Backend::BeginFrameInternal(std::span<const CameraSubmission> cameras, 
         { 1.0f, 1.0f, 1.0f }, 2.5f };
     const auto& light = directionalLight ? *directionalLight : fallback;
 #if HESTIA_PROFILE_COUNTERS
-    m_lightName = light.m_name.empty() ? "DirectionalLight" : light.m_name;
+    m_lightName = light.name.empty() ? "DirectionalLight" : light.name;
 #endif
     for (auto& view : m_views)
     {
         // ビュー単位で投影と描画先を揃え、投影や確保に失敗したビューは影を無効にする
         LightConstants constants{
-            .m_direction = light.m_direction,
-            .m_intensity = light.m_intensity,
-            .m_color = light.m_color,
-            .m_cascadeCount = view.m_camera.m_cascadeCount
+            .direction = light.direction,
+            .intensity = light.intensity,
+            .color = light.color,
+            .cascadeCount = view.camera.cascadeCount
         };
-        const auto& frustum = view.m_camera.m_frustum;
-        const float shadowNear = frustum.m_nearZ;
-        const float shadowFar = std::min(frustum.m_farZ, view.m_camera.m_shadowDistance);
+        const auto& frustum = view.camera.frustum;
+        const float shadowNear = frustum.nearZ;
+        const float shadowFar = std::min(frustum.farZ, view.camera.shadowDistance);
         float cascadeNear = shadowNear;
-        bool validCascades = light.m_intensity > 0.0f && view.m_camera.m_shadowDistance > 0.0f;
-        for (std::size_t cascade = 0; validCascades && cascade < constants.m_cascadeCount; ++cascade)
+        bool validCascades = light.intensity > 0.0f && view.camera.shadowDistance > 0.0f;
+        for (std::size_t cascade = 0; validCascades && cascade < constants.cascadeCount; ++cascade)
         {
-            const float cascadeFar = cascade + 1 == constants.m_cascadeCount ? shadowFar
-                : shadowNear + (shadowFar - shadowNear) * view.m_camera.m_cascadeEndFractions[cascade];
-            validCascades = ShadowPass::FitViewProjection(view.m_camera, light,
-                cascadeNear, cascadeFar, constants.m_shadowViewProjections[cascade],
-                constants.m_cascadeWorldTexelSizes[cascade]);
-            constants.m_cascadeFarDistances[cascade] = cascadeFar;
-            constants.m_cascadeBlendStarts[cascade] = cascadeFar - (cascadeFar - cascadeNear) * 0.1f;
+            const float cascadeFar = cascade + 1 == constants.cascadeCount ? shadowFar
+                : shadowNear + (shadowFar - shadowNear) * view.camera.cascadeEndFractions[cascade];
+            validCascades = ShadowPass::FitViewProjection(view.camera, light,
+                cascadeNear, cascadeFar, constants.shadowViewProjections[cascade],
+                constants.cascadeWorldTexelSizes[cascade]);
+            constants.cascadeFarDistances[cascade] = cascadeFar;
+            constants.cascadeBlendStarts[cascade] = cascadeFar - (cascadeFar - cascadeNear) * 0.1f;
             cascadeNear = cascadeFar;
         }
-        if (validCascades && constants.m_cascadeCount != 0)
+        if (validCascades && constants.cascadeCount != 0)
         {
-            if (auto* map = m_presentation.EnsureShadowMap(device, m_descriptors, view.m_target))
-                view.m_shadowMap = map;
+            if (auto* map = m_presentation.EnsureShadowMap(device, m_descriptors, view.target))
+                view.shadowMap = map;
             else
-                constants.m_cascadeCount = 0;
+                constants.cascadeCount = 0;
         }
         else
-            constants.m_cascadeCount = 0;
+            constants.cascadeCount = 0;
 
         // 影を描かないビューには共用 null SRV を渡す
-        constants.m_shadowMapIndex = view.m_shadowMap
-            ? view.m_shadowMap->m_depthSrvIndex : m_descriptors.GetNullShadowMapIndex();
-        const CameraShaderConstants camera{ view.m_camera.m_view, view.m_camera.m_projection, view.m_camera.m_position };
-        view.m_cameraAddress = m_frames.UploadDrawData(device, std::as_bytes(std::span(&camera, 1)));
-        view.m_lightAddress = m_frames.UploadDrawData(device, std::as_bytes(std::span(&constants, 1)));
-        for (std::size_t cascade = 0; cascade < constants.m_cascadeCount; ++cascade)
+        constants.shadowMapIndex = view.shadowMap
+            ? view.shadowMap->depthSrvIndex : m_descriptors.GetNullShadowMapIndex();
+        const CameraShaderConstants camera{ view.camera.view, view.camera.projection, view.camera.position };
+        view.cameraAddress = m_frames.UploadDrawData(device, std::as_bytes(std::span(&camera, 1)));
+        view.lightAddress = m_frames.UploadDrawData(device, std::as_bytes(std::span(&constants, 1)));
+        for (std::size_t cascade = 0; cascade < constants.cascadeCount; ++cascade)
         {
             // カリングにも Shader に渡すものと同じ光源側余白込みの行列を使う
-            view.m_shadowViewProjections[cascade] = constants.m_shadowViewProjections[cascade];
-            constants.m_cascadeIndex = static_cast<std::uint32_t>(cascade);
-            view.m_shadowLightAddresses[cascade] = m_frames.UploadDrawData(device,
+            view.shadowViewProjections[cascade] = constants.shadowViewProjections[cascade];
+            constants.cascadeIndex = static_cast<std::uint32_t>(cascade);
+            view.shadowLightAddresses[cascade] = m_frames.UploadDrawData(device,
                 std::as_bytes(std::span(&constants, 1)));
         }
-        if (view.m_cameraAddress == 0 || view.m_lightAddress == 0 ||
-            std::ranges::any_of(std::span(view.m_shadowLightAddresses).first(constants.m_cascadeCount),
+        if (view.cameraAddress == 0 || view.lightAddress == 0 ||
+            std::ranges::any_of(std::span(view.shadowLightAddresses).first(constants.cascadeCount),
                 [](D3D12_GPU_VIRTUAL_ADDRESS address) { return address == 0; }))
         {
             m_frames.GetCommandList()->Close();
@@ -351,7 +351,7 @@ bool DX12Backend::BeginFrameInternal(std::span<const CameraSubmission> cameras, 
     if (!m_views.empty())
     {
         ResolveSubmissions(packet);
-        m_uiPass.Prepare(packet.m_uiItems, m_resources, m_missingMaterial);
+        m_uiPass.Prepare(packet.uiItems, m_resources, m_missingMaterial);
     }
 
     return true;
@@ -362,10 +362,10 @@ void DX12Backend::ResolveMaterials(const DXMesh& mesh, std::span<const Material*
 {
     // SubMesh 順に揃え、未指定の Slot には代替 Material を割り当てる
     materials.clear();
-    materials.reserve(mesh.m_subMeshes.size());
-    for (const auto& subMesh : mesh.m_subMeshes)
+    materials.reserve(mesh.subMeshes.size());
+    for (const auto& subMesh : mesh.subMeshes)
     {
-        const auto slot = subMesh.m_materialSlot;
+        const auto slot = subMesh.materialSlot;
         const auto* material = slot < slots.size() ? slots[slot] : nullptr;
         materials.push_back(m_resources.GetMaterial(material ? material : m_missingMaterial));
     }
@@ -374,27 +374,27 @@ void DX12Backend::ResolveMaterials(const DXMesh& mesh, std::span<const Material*
 void DX12Backend::UpsertStatic(const StaticRenderableData& data)
 {
     // Mesh 解決に失敗した場合も差し替え前の描画を残さない
-    const auto* mesh = m_resources.GetMesh(data.m_mesh);
+    const auto* mesh = m_resources.GetMesh(data.mesh);
     if (!mesh)
     {
-        m_world.RemoveStatic(data.m_entity);
+        m_world.RemoveStatic(data.entity);
         return;
     }
 
     std::vector<const DXMaterial*> materials;
-    ResolveMaterials(*mesh, data.m_materials, materials);
-    m_world.UpsertStatic(data.m_entity, mesh, std::move(materials), data.m_worldMatrix, data.m_overrides);
+    ResolveMaterials(*mesh, data.materials, materials);
+    m_world.UpsertStatic(data.entity, mesh, std::move(materials), data.worldMatrix, data.overrides);
 }
 
 void DX12Backend::ResolveSubmissions(const RenderFramePacket& packet)
 {
     // Dynamic は毎フレーム更新し、解決した参照を全ビューで共有する
-    m_world.BeginDynamicFrame(packet.m_dynamicSubmissions.size(), packet.m_dynamicMaterials.size());
+    m_world.BeginDynamicFrame(packet.dynamicSubmissions.size(), packet.dynamicMaterials.size());
     const DXMesh* previousMesh = nullptr;
     std::span<const Material* const> previousSlots;
-    for (const auto& data : packet.m_dynamicSubmissions)
+    for (const auto& data : packet.dynamicSubmissions)
     {
-        const auto* mesh = m_resources.GetMesh(data.m_mesh);
+        const auto* mesh = m_resources.GetMesh(data.mesh);
         if (!mesh)
         {
             previousMesh = nullptr;
@@ -402,7 +402,7 @@ void DX12Backend::ResolveSubmissions(const RenderFramePacket& packet)
         }
 
         // 同じ Mesh と Slot 列が続く間は、直前の解決結果を再利用する
-        const auto slots = std::span(packet.m_dynamicMaterials).subspan(data.m_materialOffset, data.m_materialCount);
+        const auto slots = std::span(packet.dynamicMaterials).subspan(data.materialOffset, data.materialCount);
         if (mesh != previousMesh || !std::ranges::equal(slots, previousSlots))
         {
             ResolveMaterials(*mesh, slots, m_resolvedMaterials);
@@ -410,8 +410,8 @@ void DX12Backend::ResolveSubmissions(const RenderFramePacket& packet)
             previousSlots = slots;
         }
 
-        const auto overrides = std::span(packet.m_dynamicOverrides).subspan(data.m_overrideOffset, data.m_overrideCount);
-        m_world.PushDynamic(mesh, m_resolvedMaterials, data.m_worldMatrix, overrides);
+        const auto overrides = std::span(packet.dynamicOverrides).subspan(data.overrideOffset, data.overrideCount);
+        m_world.PushDynamic(mesh, m_resolvedMaterials, data.worldMatrix, overrides);
     }
 }
 
@@ -429,25 +429,25 @@ void DX12Backend::RecordFrameInternal()
 
 void DX12Backend::RecordView(const FrameView& view)
 {
-    if (!view.m_colorTarget)
+    if (!view.colorTarget)
         return;
 
-    HE_PROFILE_RENDER_STATS_TARGET(view.m_name, RenderStatsKind::Camera,
-        reinterpret_cast<std::uintptr_t>(view.m_target));
+    HE_PROFILE_RENDER_STATS_TARGET(view.name, RenderStatsKind::Camera,
+        reinterpret_cast<std::uintptr_t>(view.target));
 
     // CollectVisible ごとに配列のアドレスと件数が変わるので、収集後に span を張り直す
-    m_frames.BindCamera(view.m_cameraAddress);
+    m_frames.BindCamera(view.cameraAddress);
     RenderPassRecordContext context{
         m_device.GetDevice(), m_frames, m_resources, m_descriptors, m_pipelines,
-        { view.m_colorTarget, view.m_shadowMap }, view.m_camera, view.m_clearMode,
-        m_skyMaterial, {}, {}, view.m_shadowLightAddresses };
+        { view.colorTarget, view.shadowMap }, view.camera, view.clearMode,
+        m_skyMaterial, {}, {}, view.shadowLightAddresses };
     const auto collect = [&](const Matrix4x4_SIMD& viewProjection, RenderType type)
     {
         HE_PROFILE_BREAKDOWN(RenderBreakdownCategory::Culling);
         m_world.CollectVisible(FrustumPlanes::FromViewProjection(viewProjection), type,
             m_worldMatrices, m_renderItems, m_commands);
-        context.m_worldMatrices = m_worldMatrices;
-        context.m_renderItems = m_renderItems;
+        context.worldMatrices = m_worldMatrices;
+        context.renderItems = m_renderItems;
     };
 
     // カメラの外から落ちる影も拾えるよう、光源の視錐台で独立に収集する
@@ -464,10 +464,10 @@ void DX12Backend::RecordView(const FrameView& view)
 #if HESTIA_PROFILE_COUNTERS || HESTIA_PROFILE_GPU
             static constexpr const char* CASCADE_NAMES[] = { "Cascade 0", "Cascade 1", "Cascade 2", "Cascade 3" };
 #endif
-            for (std::size_t cascade = 0; cascade < view.m_camera.m_cascadeCount; ++cascade)
+            for (std::size_t cascade = 0; cascade < view.camera.cascadeCount; ++cascade)
             {
                 HE_PROFILE_RENDER_STATS(CASCADE_NAMES[cascade], RenderStatsKind::Pass);
-                collect(view.m_shadowViewProjections[cascade], RenderType::ShadowCaster);
+                collect(view.shadowViewProjections[cascade], RenderType::ShadowCaster);
                 {
                     HE_PROFILE_BREAKDOWN(RenderBreakdownCategory::BuildSort);
                     m_shadowPass.Sort(m_commands, m_renderItems);
@@ -486,7 +486,7 @@ void DX12Backend::RecordView(const FrameView& view)
 
     // ビュー固有の可視列を作り直してから Forward と UI を記録する
     Matrix4x4_SIMD viewProjection;
-    Matrix4x4_SIMD::Multiply(view.m_camera.m_view, view.m_camera.m_projection, viewProjection);
+    Matrix4x4_SIMD::Multiply(view.camera.view, view.camera.projection, viewProjection);
     {
         // 収集は不透明・透明共通なので、どちらの描画件数にも重ねて提出しない
         HE_PROFILE_RENDER_STATS("Forward Visibility", RenderStatsKind::Pass);
@@ -499,13 +499,13 @@ void DX12Backend::RecordView(const FrameView& view)
     }
 
     HE_PROFILE_BREAKDOWN(RenderBreakdownCategory::RecordSubmit);
-    m_presentation.BeginDraw(m_frames.GetCommandList(), m_descriptors, *view.m_colorTarget);
-    m_frames.BindLight(view.m_lightAddress);
+    m_presentation.BeginDraw(m_frames.GetCommandList(), m_descriptors, *view.colorTarget);
+    m_frames.BindLight(view.lightAddress);
     {
         HE_PROFILE_SCOPE("Forward");
         m_forwardPass.Record(m_commands, context);
     }
-    if (view.m_renderUI)
+    if (view.renderUI)
     {
         HE_PROFILE_SCOPE("UI");
         HE_PROFILE_GPU_SCOPE(m_frames, "UI", GpuBreakdownCategory::UI);
@@ -523,8 +523,8 @@ bool DX12Backend::EndFrameInternal(std::size_t slotIndex)
     drawnTargets.reserve(m_views.size());
     for (const auto& view : m_views)
     {
-        if (view.m_colorTarget)
-            drawnTargets.push_back(view.m_colorTarget);
+        if (view.colorTarget)
+            drawnTargets.push_back(view.colorTarget);
     }
 
     auto* presentTarget = m_presentTarget ? m_presentation.FindTarget(m_presentTarget) : nullptr;
@@ -549,14 +549,14 @@ void DX12Backend::CollectMemoryStats()
     {
         m_nextMemorySample = now + std::chrono::milliseconds(225);
         Profiler::SampleProcessMemory(m_memorySample);
-        m_device.QueryLocalVideoMemory(m_memorySample.m_vramUsageBytes, m_memorySample.m_vramBudgetBytes);
+        m_device.QueryLocalVideoMemory(m_memorySample.vramUsageBytes, m_memorySample.vramBudgetBytes);
     }
 
     auto stats = m_memorySample;
     m_resources.GatherMemoryStats(stats);
     m_presentation.GatherMemoryStats(stats);
-    stats.m_psoCount = m_pipelines.GetPipelineCount();
-    stats.m_uploadBufferBytes += m_frames.GetDrawDataUploadBytes();
+    stats.psoCount = m_pipelines.GetPipelineCount();
+    stats.uploadBufferBytes += m_frames.GetDrawDataUploadBytes();
     Profiler::SubmitMemoryStats(stats);
 }
 #endif

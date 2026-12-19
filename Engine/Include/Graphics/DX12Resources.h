@@ -66,7 +66,7 @@ namespace Hestia
             ComPtr<ID3D12Resource> resource;
             uint64_t fenceValue;
 #if HESTIA_PROFILER_ENABLED
-            std::uint64_t m_uploadBytes = 0;
+            std::uint64_t uploadBytes = 0;
 #endif
         };
 

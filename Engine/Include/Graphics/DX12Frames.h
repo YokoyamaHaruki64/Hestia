@@ -109,7 +109,7 @@ namespace Hestia
             ComPtr<ID3D12CommandAllocator> commandAllocator;
             ComPtr<ID3D12GraphicsCommandList> commandList;
             ComPtr<ID3D12Resource> perFrameCB;
-            std::unordered_map<const DXMaterial*, D3D12_GPU_VIRTUAL_ADDRESS> m_materialBindings;
+            std::unordered_map<const DXMaterial*, D3D12_GPU_VIRTUAL_ADDRESS> materialBindings;
             std::vector<DrawDataPage> drawDataPages;
             std::size_t drawDataOffset = 0;
 
@@ -117,21 +117,21 @@ namespace Hestia
             UINT64 fenceValue = 0;
 
 #if HESTIA_PROFILE_GPU || HESTIA_TEST
-            ComPtr<ID3D12QueryHeap> m_timestampHeap;
-            ComPtr<ID3D12Resource> m_timestampReadback;
-            std::array<GpuScopeEvent, TIMESTAMP_QUERY_COUNT / 2 - 1> m_gpuScopes{};
-            std::uint64_t m_gpuFrameId = 0;
-            ProfileRecordMode m_gpuMode = ProfileRecordMode::Off;
-            UINT m_gpuScopeCount = 0;
-            std::uint16_t m_gpuParent = NO_PARENT_SCOPE;
-            bool m_gpuPending = false;
+            ComPtr<ID3D12QueryHeap> timestampHeap;
+            ComPtr<ID3D12Resource> timestampReadback;
+            std::array<GpuScopeEvent, TIMESTAMP_QUERY_COUNT / 2 - 1> gpuScopes{};
+            std::uint64_t gpuFrameId = 0;
+            ProfileRecordMode gpuMode = ProfileRecordMode::Off;
+            UINT gpuScopeCount = 0;
+            std::uint16_t gpuParent = NO_PARENT_SCOPE;
+            bool gpuPending = false;
 #endif
         };
 
         struct DrawDataAllocation
         {
-            std::byte* m_mapped = nullptr;
-            D3D12_GPU_VIRTUAL_ADDRESS m_gpuAddress = 0;
+            std::byte* mapped = nullptr;
+            D3D12_GPU_VIRTUAL_ADDRESS gpuAddress = 0;
         };
 
         DrawDataAllocation AllocateDrawData(ID3D12Device* device, std::size_t byteSize);

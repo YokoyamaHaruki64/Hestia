@@ -27,7 +27,7 @@
 
 - **初期化**：`Initialize(HWND hWnd, int width, int height, Vector2 initialGameSize = {})`とし、BackBuffer RTVを常に作成する。
 - **`RenderTarget`の2層管理**：メイン側`RenderTarget`は論理設定（寸法・フォーマット・ArraySize）を持ち、`Resize(width, height)`時のみ`ResizeRenderTargetCommand`を送る。レンダー側`DXRenderTarget`は`const RenderTarget*`をキーにColor・Depth・RTV・DSV・Viewport・Scissor・現在状態を保持し、`TransitionColor` / `TransitionDepth`で必要時のみバリアを発行する。ShadowMapはColorなし・Depth 4スライスの独立した`DXRenderTarget`とする。再生成はレンダースレッド側で`WaitForGPU()`後に行う。
-- **カメラ入力とPass受け渡し**：`CameraSubmission`（出力先`const RenderTarget*`、`CameraConstants`、`CameraClearMode`、`bool renderUI`）で提出し、未提出の出力先は描かない。Pass間は固定構造体`PassTargets`（`m_color`、`m_shadowMap`）を`RenderPassRecordContext`に載せて受け渡す。
+- **カメラ入力とPass受け渡し**：`CameraSubmission`（出力先`const RenderTarget*`、`CameraConstants`、`CameraClearMode`、`bool renderUI`）で提出し、未提出の出力先は描かない。Pass間は固定構造体`PassTargets`（`color`、`shadowMap`）を`RenderPassRecordContext`に載せて受け渡す。
 - **最終出力（`SetPresentTarget`×`AddOverlayHook`）**：BackBufferコピー指定とカスタム描画フック（複数登録可・追加順実行）を独立して組み合わせる。
 
 | `SetPresentTarget` | `AddOverlayHook` | 動作 | 主な用途 |
@@ -37,7 +37,7 @@
 | なし（`nullptr`） | あり | BackBufferをクリア→登録順に`RecordMain`→`Present` | Editor構成（ImGui） |
 | なし（`nullptr`） | なし（空） | オフスクリーン描画のみ（`Present`なし） | ヘッドレス検証等 |
 
-`IOverlayHook`は、BackBuffer RTV確定後（`Close`前）に`OverlayContext`（`m_device`、`m_commandList`、`m_backBufferRtv`、`GetColor(const RenderTarget*)`）を受ける`RecordMain`と、メイン`ExecuteCommandLists`直後（`Signal`前）に走る`PostExecute`の2フックを持つ。
+`IOverlayHook`は、BackBuffer RTV確定後（`Close`前）に`OverlayContext`（`device`、`commandList`、`backBufferRtv`、`GetColor(const RenderTarget*)`）を受ける`RecordMain`と、メイン`ExecuteCommandLists`直後（`Signal`前）に走る`PostExecute`の2フックを持つ。
 
 ## 2枠リングバッファとフレームパケット
 
@@ -54,7 +54,7 @@
 | **`Flush(waitForGpu)`** | `m_readIndex == DX12_FRAME_COUNT`まで待機 | 提出済み枠の全消化を待つ（`waitForGpu`時は`WaitForGPU()`も実行） | 低頻度イベントのみ |
 
 - **イベント駆動コマンド（変化時のみ投入）**：`WM_SIZE`（最小化は`0, 0`）→`ResizeBackBufferCommand`、`RenderTarget::Resize`→`ResizeRenderTargetCommand`、空テクスチャ変更→`SetSkyTextureCommand`、Material変更→`SyncMaterialCommand`、Upload→`UploadMeshCommand` / `UploadTextureCommand`。
-- **`RenderFramePacket`（毎フレーム値のみ・コピー0回）**：`m_frameNumber`、`m_totalTime`、`m_cameras`、`m_light`、`m_renderQueue`・`m_rendererContexts`（UI刷新はPhase 2以降）、`m_overlayHooks`。
+- **`RenderFramePacket`（毎フレーム値のみ・コピー0回）**：`frameNumber`、`totalTime`、`cameras`、`light`、`m_renderQueue`・`m_rendererContexts`（UI刷新はPhase 2以降）、`overlayHooks`。
 
 ## リソース同期
 
@@ -64,7 +64,7 @@ CPU Asset（`AssetSystem::Finalize()`まで）と`GPUResourceStorage`（`std::un
 | --- | --- |
 | Mesh | `UploadMesh`で`const Mesh*`を`m_commands`へ投入（解放不要・失敗ログはレンダー側） |
 | Texture | `UploadTexture`で画素所有者（`DirectX::ScratchImage`等）ごと投入し、Upload Heapコピー完了直後の`reset()`で即解放 |
-| Material | `Material`の`m_dirty`と`static std::vector<Material*> s_dirtyMaterials`（`~Material()`で解除）で変更を集約し、`GraphicsSystem::Render()`先頭で`SyncMaterial`を積んでレンダー専有の`DXMaterial`（`m_shader`・定数バイト列・解決済み`const DXTexture*`配列）へ同期（`Material`は`GraphicsSystem`へ依存しない） |
+| Material | `Material`の`m_dirty`と`static std::vector<Material*> s_dirtyMaterials`（`~Material()`で解除）で変更を集約し、`GraphicsSystem::Render()`先頭で`SyncMaterial`を積んでレンダー専有の`DXMaterial`（`shader`・定数バイト列・解決済み`const DXTexture*`配列）へ同期（`Material`は`GraphicsSystem`へ依存しない） |
 | MaterialShader | ロード後不変のため読み取りのみ安全（MissingMaterialは初期化時に`DX12Backend`へ直接設定） |
 
 ## EditorとImGuiマルチビューポート
@@ -73,7 +73,7 @@ CPU Asset（`AssetSystem::Finalize()`まで）と`GPUResourceStorage`（`std::un
 
 - **低頻度`Flush()`ラップ**：`Renderer_CreateWindow` / `Renderer_SetWindowSize` / `Renderer_DestroyWindow`は`GraphicsSystem::Flush()`後に元の関数を呼ぶ。`ImGui::GetPlatformIO().Textures`に`Status != ImTextureStatus_OK`があるフレームもスナップショット前に`Flush()`して更新を完了する。
 - **スナップショット描画**：メインで`ImGui::Render()`＋`UpdatePlatformWindows()`を実行し、全ビューポートの`ImDrawData`をディープコピーする（`TexRef`はGPU SRV値へ解決し`Textures = nullptr`）。サブビューポートはスタック上の`ImGuiViewport proxy{}`（`Flags`・`RendererUserData`・`DrawData`のみ設定）経由で保存済み`Renderer_RenderWindow` / `Renderer_SwapBuffers`を呼ぶ。
-- **フレーム末尾の順序**：①各カメラ描画→`D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE`遷移・BackBuffer準備 → ②`RecordMain`で`OverlayContext::GetColor`の差分時のみ固定SRVスロット（0 / 1）を張り替え、`m_commandList != nullptr`ならメイン記録 → ③BackBufferを`D3D12_RESOURCE_STATE_PRESENT`へ遷移→`Close`・`ExecuteCommandLists` → ④`PostExecute`でサブビューポート描画・`Present` → ⑤`Signal`・メイン`Present`。
+- **フレーム末尾の順序**：①各カメラ描画→`D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE`遷移・BackBuffer準備 → ②`RecordMain`で`OverlayContext::GetColor`の差分時のみ固定SRVスロット（0 / 1）を張り替え、`commandList != nullptr`ならメイン記録 → ③BackBufferを`D3D12_RESOURCE_STATE_PRESENT`へ遷移→`Close`・`ExecuteCommandLists` → ④`PostExecute`でサブビューポート描画・`Present` → ⑤`Signal`・メイン`Present`。
 
 ## Profilerと成立条件
 

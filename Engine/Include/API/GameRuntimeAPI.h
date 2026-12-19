@@ -44,7 +44,7 @@ namespace Hestia
     {
         // 古い DLL のテーブルを参照する前に先頭の ABI 版を照合する
         static constexpr std::uint64_t ABI_VERSION = 2;
-        std::uint64_t m_abiVersion = ABI_VERSION;
+        std::uint64_t abiVersion = ABI_VERSION;
 
         /// @brief 初期化済み Runtime の不透明ハンドルを返す。失敗時は nullptr。
         void* (*Create)(const GameEngineAPI*) = nullptr;

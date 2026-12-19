@@ -39,7 +39,7 @@ Property は Bool、Int、Float、Vector2/3/4、Color、Matrix3x3/4x4、Texture2
 
 1. [RenderData](../../../Engine/Include/Graphics/DX12Object.h) に Mesh と Material の非所有ポインタ、World 行列、インスタンス色を渡して `GraphicsSystem::Submit` する。Material 配列は MaterialSlot 順で、提出時の割り当てを保持する。
 2. Backend は `PreRender` の後に GPU Mesh を解決し、各 SubMesh の Material と Shader を `RenderItem` にまとめる。空または範囲外の Slot は代替 Material を使う。Shader Pass の `RenderType` で `DrawCommand` の提出先を決める。アップロード時に SubMesh が未指定なら、GPU Mesh は Index 全体を Slot 0 として保持する。
-3. [DX12MaterialPipeline.cpp](../../../Engine/Source/Graphics/DX12MaterialPipeline.cpp) が、`MaterialShaderPass` のアドレスで PSO を検索する。未作成なら `m_requiredVertexStreams` に対応する要素を固定表から取り出し、Pass の Blend、Rasterizer、Depth、Topology を使って PSO を生成する。
+3. [DX12MaterialPipeline.cpp](../../../Engine/Source/Graphics/DX12MaterialPipeline.cpp) が、`MaterialShaderPass` のアドレスで PSO を検索する。未作成なら `requiredVertexStreams` に対応する要素を固定表から取り出し、Pass の Blend、Rasterizer、Depth、Topology を使って PSO を生成する。
 4. [ForwardRenderPass](../../../Engine/Source/Graphics/ForwardRenderPass.cpp) の Build が、64 ビットの Sort Key の上位13ビットに `RenderQueue` を入れる。`2500` 以下は描画状態でまとめ、`2501` 以上は同じ Queue 内の提出順を保って1件ずつ記録する。Sky はこの境界に挟む。 [RenderPassの設計](../../Design/RenderPass.md)
 
 Compiler は VS Reflection のシステム値を除外し、頂点入力のセマンティクス、インデックス 0、float32 型、成分マスクを確認する。対応する `VertexStream` は Pass 内に1件だけ登録する。Engineの提出例は [MeshRenderer](../ECSProcess/MeshRenderer.md) を参照。

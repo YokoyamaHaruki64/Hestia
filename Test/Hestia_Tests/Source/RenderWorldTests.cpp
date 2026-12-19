@@ -33,15 +33,15 @@ namespace
     TEST(RenderWorldTests, LocalBoundsIncludeAllPositionsAndResetForEmptyMesh)
     {
         Mesh mesh;
-        mesh.m_positions = { {{ 2, -8, 3 }}, {{ 6, -4, 3 }}, {{ 4, -10, 7 }} };
+        mesh.positions = { {{ 2, -8, 3 }}, {{ 6, -4, 3 }}, {{ 4, -10, 7 }} };
         mesh.ComputeBounds();
-        EXPECT_EQ(mesh.m_boundsCenter, (Vector3{ 4, -7, 5 }));
-        EXPECT_EQ(mesh.m_boundsExtents, (Vector3{ 2, 3, 2 }));
+        EXPECT_EQ(mesh.boundsCenter, (Vector3{ 4, -7, 5 }));
+        EXPECT_EQ(mesh.boundsExtents, (Vector3{ 2, 3, 2 }));
 
-        mesh.m_positions.clear();
+        mesh.positions.clear();
         mesh.ComputeBounds();
-        EXPECT_EQ(mesh.m_boundsCenter, Vector3::Zero());
-        EXPECT_EQ(mesh.m_boundsExtents, Vector3::Zero());
+        EXPECT_EQ(mesh.boundsCenter, Vector3::Zero());
+        EXPECT_EQ(mesh.boundsExtents, Vector3::Zero());
     }
 
     TEST(RenderWorldTests, ArvoIncludesTranslationReflectionAndShear)
@@ -60,7 +60,7 @@ namespace
         const auto planes = FrustumPlanes::FromViewProjection(
             Matrix4x4_SIMD::OrthographicOffCenterLH(-2, 6, -4, 4, -3, 5));
         const std::array<float, 6> distances{ 2, 6, 4, 4, 3, 5 };
-        EXPECT_EQ(planes.m_d, distances);
+        EXPECT_EQ(planes.d, distances);
 
         // 6 面それぞれで接触と完全な離脱を対にする
         BoundsSoA bounds;
@@ -81,7 +81,7 @@ namespace
         matrix *= Matrix4x4_SIMD::PerspectiveFovLH(std::numbers::pi_v<float> * 0.5f, 1, 1, 9);
         const auto planes = FrustumPlanes::FromViewProjection(matrix);
         for (std::size_t i = 0; i < 6; ++i)
-            EXPECT_NEAR(std::hypot(planes.m_nx[i], planes.m_ny[i], planes.m_nz[i]), 1.0f, 1e-5f);
+            EXPECT_NEAR(std::hypot(planes.nx[i], planes.ny[i], planes.nz[i]), 1.0f, 1e-5f);
 
         BoundsSoA bounds;
         bounds.PushBack({ 10, 0, 0.5f }, {});
@@ -121,13 +121,13 @@ namespace
     TEST(RenderWorldTests, StaticRowsTrackBoundsGenerationAndMovedEntity)
     {
         MaterialShaderPass pass;
-        pass.m_info.m_renderType = RenderType::Forward;
+        pass.info.renderType = RenderType::Forward;
         auto shader = MaterialShader::Create("Static", {}, 0, { pass });
         ASSERT_NE(shader, nullptr);
         DXMaterial material{ shader.get() };
         DXMesh mesh;
-        mesh.m_subMeshes.resize(1);
-        mesh.m_boundsExtents = { 0.5f, 0.5f, 0 };
+        mesh.subMeshes.resize(1);
+        mesh.boundsExtents = { 0.5f, 0.5f, 0 };
         RenderWorld world;
         std::vector<Matrix4x4_SIMD> objects;
         std::vector<RenderItem> items;
@@ -171,8 +171,8 @@ namespace
     TEST(RenderWorldTests, CollectsOnlyMatchingPassesAndReusesDynamicSlotsPerFrame)
     {
         MaterialShaderPass forward, shadow;
-        forward.m_info.m_renderType = RenderType::Forward;
-        shadow.m_info.m_renderType = RenderType::ShadowCaster;
+        forward.info.renderType = RenderType::Forward;
+        shadow.info.renderType = RenderType::ShadowCaster;
         auto first = MaterialShader::Create("Forward", {}, 0, { forward, forward });
         auto second = MaterialShader::Create("Shadow", {}, 0, { shadow });
         ASSERT_NE(first, nullptr);
@@ -180,7 +180,7 @@ namespace
         DXMaterial material{ first.get() };
         DXMaterial caster{ second.get() };
         DXMesh mesh;
-        mesh.m_subMeshes.resize(2);
+        mesh.subMeshes.resize(2);
         RenderWorld world;
         const auto identity = Matrix4x4_SIMD::Identity();
         world.UpsertStatic({ 1, 1 }, &mesh, { nullptr, &material }, identity, {});
@@ -202,25 +202,25 @@ namespace
         collect(RenderType::Forward, identity);
         ASSERT_EQ(objects.size(), 2u);
         ASSERT_EQ(items.size(), 2u);
-        EXPECT_EQ(items[0].m_subMeshIndex, 1u);
-        EXPECT_EQ(items[1].m_objectIndex, 1u);
+        EXPECT_EQ(items[0].subMeshIndex, 1u);
+        EXPECT_EQ(items[1].objectIndex, 1u);
         ASSERT_EQ(commands.size(), 4u);
-        EXPECT_EQ(commands[0].m_renderItemIndex, commands[1].m_renderItemIndex);
+        EXPECT_EQ(commands[0].renderItemIndex, commands[1].renderItemIndex);
         collect(RenderType::ShadowCaster, Matrix4x4_SIMD::Translation(-5, 0, 0));
         ASSERT_EQ(objects.size(), 1u);
         EXPECT_EQ(objects[0][3][0], 5);
         ASSERT_EQ(items.size(), 1u);
-        EXPECT_EQ(items[0].m_material, &caster);
+        EXPECT_EQ(items[0].material, &caster);
 
         // Dynamic を更新しても Static は残り、再登録なしで新 Shader を参照する
         world.BeginDynamicFrame(0, 0);
         EXPECT_EQ(world.DynamicCount(), 0u);
-        material.m_shader = second.get();
+        material.shader = second.get();
         collect(RenderType::Forward, identity);
         EXPECT_TRUE(objects.empty());
         collect(RenderType::ShadowCaster, identity);
         ASSERT_EQ(commands.size(), 1u);
-        EXPECT_EQ(commands[0].m_shaderPass, &second->GetPasses()[0]);
+        EXPECT_EQ(commands[0].shaderPass, &second->GetPasses()[0]);
         world.Clear();
         EXPECT_EQ(world.StaticCount(), 0u);
     }
@@ -274,12 +274,12 @@ namespace
         EXPECT_TRUE(properties.SetFloat(Material::MakePropertyID("dissolve"), 0.75f));
         EXPECT_TRUE(properties.SetColor("color", Color::Red()));
         ASSERT_EQ(properties.GetOverrides().size(), 2u);
-        EXPECT_EQ(std::get<float>(properties.GetOverrides()[0].m_value), 0.75f);
+        EXPECT_EQ(std::get<float>(properties.GetOverrides()[0].value), 0.75f);
         EXPECT_FALSE(properties.SetProperty(Material::MakePropertyID("texture"), AssetHandle<Texture>{}));
         EXPECT_TRUE(properties.Remove("dissolve"));
         EXPECT_FALSE(properties.Remove("dissolve"));
         ASSERT_EQ(properties.GetOverrides().size(), 1u);
-        const Color color = std::get<Color>(properties.GetOverrides()[0].m_value);
+        const Color color = std::get<Color>(properties.GetOverrides()[0].value);
         EXPECT_EQ(color.r, 1.0f);
         EXPECT_EQ(color.g, 0.0f);
         properties.Clear();
@@ -289,7 +289,7 @@ namespace
     TEST(RenderWorldTests, PacksOverridesOnlyForMatchingLayoutsAndRefreshesChangedStaticShader)
     {
         MaterialShaderPass pass;
-        pass.m_info.m_renderType = RenderType::Forward;
+        pass.info.renderType = RenderType::Forward;
         const auto colorId = Material::MakePropertyID("color");
         const auto makeShader = [&](std::string name, bool custom, bool padded)
         {
@@ -298,13 +298,13 @@ namespace
             {
                 // 差し替え先では color の位置が変わる
                 const uint32_t offset = padded ? 68 : 64;
-                layout.m_stride = offset + sizeof(Vector4);
+                layout.stride = offset + sizeof(Vector4);
                 if (padded)
-                    layout.m_fields.push_back({ Material::MakePropertyID("weight"), "weight", 2.0f, 64, 4 });
-                layout.m_fields.push_back({ colorId, "color", Vector4::One(), offset, sizeof(Vector4) });
-                layout.m_defaultTemplate.resize(layout.m_stride);
-                for (const auto& field : layout.m_fields)
-                    WriteInstanceField(layout.m_defaultTemplate.data() + field.m_offset, field.m_defaultValue);
+                    layout.fields.push_back({ Material::MakePropertyID("weight"), "weight", 2.0f, 64, 4 });
+                layout.fields.push_back({ colorId, "color", Vector4::One(), offset, sizeof(Vector4) });
+                layout.defaultTemplate.resize(layout.stride);
+                for (const auto& field : layout.fields)
+                    WriteInstanceField(layout.defaultTemplate.data() + field.offset, field.defaultValue);
             }
             return MaterialShader::Create(std::move(name), {}, 0, { pass }, std::move(layout), true);
         };
@@ -316,7 +316,7 @@ namespace
         DXMaterial material{ custom.get() };
         DXMaterial plainMaterial{ plain.get() };
         DXMesh mesh;
-        mesh.m_subMeshes.resize(2);
+        mesh.subMeshes.resize(2);
         RenderWorld world;
         InstancePropertyBlock properties;
         ASSERT_TRUE(properties.SetColor("color", { 0.25f, 0.5f, 0.75f, 1 }));
@@ -346,41 +346,41 @@ namespace
 
         collect();
         ASSERT_EQ(items.size(), 6u);
-        ASSERT_NE(items[0].m_packedInstance, nullptr);
-        EXPECT_TRUE(items[0].m_overrides.empty());
-        EXPECT_EQ(readFloat(items[0].m_packedInstance, 48), 0.5f);
-        EXPECT_EQ(readFloat(items[0].m_packedInstance, 64), 0.25f);
+        ASSERT_NE(items[0].packedInstance, nullptr);
+        EXPECT_TRUE(items[0].overrides.empty());
+        EXPECT_EQ(readFloat(items[0].packedInstance, 48), 0.5f);
+        EXPECT_EQ(readFloat(items[0].packedInstance, 64), 0.25f);
         for (std::size_t index = 1; index < 4; ++index)
         {
-            EXPECT_EQ(items[index].m_packedInstance, nullptr);
-            EXPECT_TRUE(items[index].m_overrides.empty());
+            EXPECT_EQ(items[index].packedInstance, nullptr);
+            EXPECT_TRUE(items[index].overrides.empty());
         }
-        EXPECT_EQ(items[4].m_packedInstance, nullptr);
-        EXPECT_TRUE(items[4].m_overrides.empty());
-        EXPECT_EQ(items[5].m_packedInstance, nullptr);
-        ASSERT_FALSE(items[5].m_overrides.empty());
-        std::vector<std::byte> dynamicPacked(custom->GetInstanceLayout().m_stride);
+        EXPECT_EQ(items[4].packedInstance, nullptr);
+        EXPECT_TRUE(items[4].overrides.empty());
+        EXPECT_EQ(items[5].packedInstance, nullptr);
+        ASSERT_FALSE(items[5].overrides.empty());
+        std::vector<std::byte> dynamicPacked(custom->GetInstanceLayout().stride);
         RenderWorld::PackInstance(dynamicPacked.data(), custom->GetInstanceLayout(),
-            matrices[items[5].m_objectIndex], items[5].m_overrides);
+            matrices[items[5].objectIndex], items[5].overrides);
         EXPECT_EQ(readFloat(dynamicPacked.data(), 52), 0.5f);
         EXPECT_EQ(readFloat(dynamicPacked.data(), 64), 0.25f);
 
         // 同じ Material ポインタのまま Shader を交換すると Static 側が再パックされる
         world.ClearDynamic();
-        material.m_shader = swapped.get();
+        material.shader = swapped.get();
         collect();
         ASSERT_EQ(items.size(), 4u);
-        ASSERT_NE(items[0].m_packedInstance, nullptr);
-        EXPECT_EQ(readFloat(items[0].m_packedInstance, 64), 2.0f);
-        EXPECT_EQ(readFloat(items[0].m_packedInstance, 68), 0.25f);
-        EXPECT_EQ(items[2].m_packedInstance, nullptr);
+        ASSERT_NE(items[0].packedInstance, nullptr);
+        EXPECT_EQ(readFloat(items[0].packedInstance, 64), 2.0f);
+        EXPECT_EQ(readFloat(items[0].packedInstance, 68), 0.25f);
+        EXPECT_EQ(items[2].packedInstance, nullptr);
     }
 
     TEST(RenderCommandOrderTests, KeepsClearUpsertRemoveBetweenMaterialAndPresentation)
     {
         const EntityHandle entity{ 4, 1 };
         ClearStaticRenderablesCommand clear;
-        UpsertStaticRenderableCommand upsert({ .m_entity = entity });
+        UpsertStaticRenderableCommand upsert({ .entity = entity });
         RemoveStaticRenderableCommand remove(entity);
         SetSkyTextureCommand sky({});
         SetPresentTargetCommand present(nullptr);

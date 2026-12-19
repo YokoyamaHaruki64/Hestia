@@ -32,9 +32,9 @@ namespace Hestia
         // CPU Asset へ Bytecode をコピーするまで DXC の出力を保持
         struct CompiledShaderStage
         {
-            ComPtr<IDxcBlob> m_bytecode;
-            ComPtr<IDxcBlob> m_reflectionData;
-            ComPtr<ID3D12ShaderReflection> m_reflection;
+            ComPtr<IDxcBlob> bytecode;
+            ComPtr<IDxcBlob> reflectionData;
+            ComPtr<ID3D12ShaderReflection> reflection;
         };
 
         class DXCCompiler
@@ -139,25 +139,25 @@ namespace Hestia
 
                 // DXIL と DX12 Reflection を取り出し、Reflection はロード中だけ使用
                 if (FAILED(result->GetOutput(DXC_OUT_OBJECT,
-                    IID_PPV_ARGS(stage.m_bytecode.GetAddressOf()), nullptr)) ||
-                    !stage.m_bytecode)
+                    IID_PPV_ARGS(stage.bytecode.GetAddressOf()), nullptr)) ||
+                    !stage.bytecode)
                 {
                     Logger::Error("Failed to get DXC compiled bytecode");
                     return false;
                 }
 
                 if (FAILED(result->GetOutput(DXC_OUT_REFLECTION,
-                    IID_PPV_ARGS(stage.m_reflectionData.GetAddressOf()), nullptr)) || !stage.m_reflectionData)
+                    IID_PPV_ARGS(stage.reflectionData.GetAddressOf()), nullptr)) || !stage.reflectionData)
                 {
                     Logger::Error("Failed to get DXC reflection data");
                     return false;
                 }
 
                 const DxcBuffer reflectionData{
-                    stage.m_reflectionData->GetBufferPointer(), stage.m_reflectionData->GetBufferSize(), 0 };
+                    stage.reflectionData->GetBufferPointer(), stage.reflectionData->GetBufferSize(), 0 };
 
                 if (FAILED(m_utils->CreateReflection(
-                    &reflectionData, IID_PPV_ARGS(stage.m_reflection.GetAddressOf()))))
+                    &reflectionData, IID_PPV_ARGS(stage.reflection.GetAddressOf()))))
                 {
                     Logger::Error("Failed to create DX12 reflection from DXC output");
                     return false;
@@ -199,15 +199,15 @@ namespace Hestia
             std::string textureMacros;
             for (const auto& property : properties)
             {
-                const auto& name = property.m_desc.m_name;
-                if (std::holds_alternative<AssetHandle<Texture>>(property.m_desc.m_defaultValue))
+                const auto& name = property.desc.name;
+                if (std::holds_alternative<AssetHandle<Texture>>(property.desc.defaultValue))
                 {
                     const auto indexName = std::string(TEXTURE_INDEX_PREFIX) + name;
                     declarations += "    uint " + indexName + ";\n";
                     textureMacros += "#define " + name + " _HestiaGetTexture2D(" + indexName + ")\n";
                 }
                 else
-                    declarations += "    " + property.m_hlslType + " " + name + ";\n";
+                    declarations += "    " + property.hlslType + " " + name + ";\n";
             }
 
             declarations += "};\n" + textureMacros;
@@ -273,11 +273,11 @@ namespace Hestia
                 const std::string_view variableName(variableDesc.Name);
                 const auto property = std::ranges::find_if(properties, [variableName](const auto& candidate)
                 {
-                    if (std::holds_alternative<AssetHandle<Texture>>(candidate.m_defaultValue))
+                    if (std::holds_alternative<AssetHandle<Texture>>(candidate.defaultValue))
                         return variableName.starts_with(TEXTURE_INDEX_PREFIX) &&
-                            variableName.substr(TEXTURE_INDEX_PREFIX.size()) == candidate.m_name;
+                            variableName.substr(TEXTURE_INDEX_PREFIX.size()) == candidate.name;
 
-                    return variableName == candidate.m_name;
+                    return variableName == candidate.name;
                 });
                 if (property == properties.end())
                     return FailMessage("Property [" + std::string(variableName) + "] not found in MaterialShader properties");
@@ -286,27 +286,27 @@ namespace Hestia
                 if (FAILED(variable->GetType()->GetDesc(&type)))
                     return FailMessage("Failed to get type description for property [" + std::string(variableName) + "]");
 
-                if (std::holds_alternative<AssetHandle<Texture>>(property->m_defaultValue) &&
+                if (std::holds_alternative<AssetHandle<Texture>>(property->defaultValue) &&
                     (type.Class != D3D_SVC_SCALAR || type.Type != D3D_SVT_UINT || variableDesc.Size != sizeof(uint32_t)))
                     return FailMessage("Texture index [" + std::string(variableName) + "] must be a 32-bit uint");
 
                 // 初回は未使用の初期値のままなので、記録済みの配置だけを比較する
-                if (property->m_offset != UINT32_MAX && property->m_offset != variableDesc.StartOffset)
+                if (property->offset != UINT32_MAX && property->offset != variableDesc.StartOffset)
                     return FailMessage("Property [" + std::string(variableDesc.Name) + "] has an offset that does not match the existing offset");
 
-                if (property->m_size != 0 && property->m_size != variableDesc.Size)
+                if (property->size != 0 && property->size != variableDesc.Size)
                     return FailMessage("Property [" + std::string(variableDesc.Name) + "] has a size that does not match the existing size");
 
                 const bool rowMajor = type.Class == D3D_SVC_MATRIX_ROWS;
-                if (property->m_size != 0 &&
-                    property->m_offset != UINT32_MAX &&
-                    property->m_rowMajor != rowMajor)
+                if (property->size != 0 &&
+                    property->offset != UINT32_MAX &&
+                    property->rowMajor != rowMajor)
                     return FailMessage("Property [" + std::string(variableDesc.Name) + "] has a row_major setting that does not match the existing setting");
 
                 // 更新
-                property->m_offset = variableDesc.StartOffset;
-                property->m_size = variableDesc.Size;
-                property->m_rowMajor = rowMajor;
+                property->offset = variableDesc.StartOffset;
+                property->size = variableDesc.Size;
+                property->rowMajor = rowMajor;
             }
 
             return true;
@@ -351,7 +351,7 @@ namespace Hestia
             struct MeshInput
             {
                 const char* m_name;
-                BYTE m_mask;            // ComponentMaskと比較 要はいくつの数値で構成されるか。最大4つなので0b1111で表現
+                BYTE mask;            // ComponentMaskと比較 要はいくつの数値で構成されるか。最大4つなので0b1111で表現
                 VertexStream m_stream;
             };
 
@@ -400,7 +400,7 @@ namespace Hestia
                 if (parameter.ComponentType != D3D_REGISTER_COMPONENT_FLOAT32)
                     return FailMessage("Vertex input semantic [ " + std::string(parameter.SemanticName) + " ] has a component type that is not float32, which is not supported");
 
-                if (parameter.Mask != input->m_mask)
+                if (parameter.Mask != input->mask)
                     return FailMessage("Vertex input semantic [ " + std::string(parameter.SemanticName) + " ] has a mask that does not match the expected format");
 
                 // NORMAL と TANGENT はどちらも同じ Stream を要求する
@@ -430,110 +430,110 @@ namespace Hestia
         };
 
         // コンパイル前に対応している Pass の形式か確認する
-        for (const ParsedMaterialShaderPass& pass : parsed.m_passes)
+        for (const ParsedMaterialShaderPass& pass : parsed.passes)
         {
             // GBuffer Pass はまだ実装していない
-            if (pass.m_passDesc.m_info.m_renderType == RenderType::GBuffer)
+            if (pass.passDesc.info.renderType == RenderType::GBuffer)
                 return fail("GBuffer Pass compilation is not implemented");
 
             // Forward PassはShadingModelをサポートしていない
-            if (pass.m_shadingModel != "None")
+            if (pass.shadingModel != "None")
                 return fail("Forward Pass does not support ShadingModel");
         }
 
         // 全 Stage に同じ構造体を生成し、既定値を密な StructuredBuffer 配置で書く
         Result compiled;
-        auto& layout = compiled.m_instanceLayout;
-        auto declarations = GeneratePropertyDeclarations(parsed.m_properties);
-        const auto name = parsed.m_instanceStructName.empty()
-            ? std::string_view("_HestiaInstanceData") : std::string_view(parsed.m_instanceStructName);
+        auto& layout = compiled.instanceLayout;
+        auto declarations = GeneratePropertyDeclarations(parsed.properties);
+        const auto name = parsed.instanceStructName.empty()
+            ? std::string_view("_HestiaInstanceData") : std::string_view(parsed.instanceStructName);
         declarations += "struct " + std::string(name) + " { row_major float4x4 worldMatrix;";
-        for (const auto& field : parsed.m_instanceFields)
+        for (const auto& field : parsed.instanceFields)
         {
-            const auto id = Material::MakePropertyID(field.m_name);
-            if (std::ranges::find(layout.m_fields, id, &InstanceFieldDesc::m_id) != layout.m_fields.end())
+            const auto id = Material::MakePropertyID(field.name);
+            if (std::ranges::find(layout.fields, id, &InstanceFieldDesc::id) != layout.fields.end())
                 return fail("colliding instance property IDs");
             const auto size = std::visit([](const auto& value) -> uint32_t
             {
                 return std::is_same_v<std::decay_t<decltype(value)>, bool> ? 4u : sizeof(value);
-            }, field.m_defaultValue);
+            }, field.defaultValue);
             // Root SRV に使える StructuredBuffer は最大 2048 バイト
-            if (layout.m_stride + size > D3D12_REQ_MULTI_ELEMENT_STRUCTURE_SIZE_IN_BYTES)
+            if (layout.stride + size > D3D12_REQ_MULTI_ELEMENT_STRUCTURE_SIZE_IN_BYTES)
                 return fail("instance stride exceeds the StructuredBuffer limit");
 
-            layout.m_fields.push_back({ id, field.m_name, field.m_defaultValue, layout.m_stride, size });
-            layout.m_stride += size;
-            declarations += " " + field.m_hlslType + " " + field.m_name + ";";
+            layout.fields.push_back({ id, field.name, field.defaultValue, layout.stride, size });
+            layout.stride += size;
+            declarations += " " + field.hlslType + " " + field.name + ";";
         }
         declarations += " };\nStructuredBuffer<" + std::string(name) + "> Instances : register(t0);\n";
         declarations += "static uint __hestia_instanceID;\n";
-        layout.m_defaultTemplate.resize(layout.m_stride);
+        layout.defaultTemplate.resize(layout.stride);
         const auto world = Matrix4x4::Identity();
-        std::memcpy(layout.m_defaultTemplate.data(), &world, sizeof(world));
-        for (const auto& field : layout.m_fields)
-            WriteInstanceField(layout.m_defaultTemplate.data() + field.m_offset, field.m_defaultValue);
+        std::memcpy(layout.defaultTemplate.data(), &world, sizeof(world));
+        for (const auto& field : layout.fields)
+            WriteInstanceField(layout.defaultTemplate.data() + field.offset, field.defaultValue);
 
-        const std::string sharedSource = declarations + parsed.m_sharedHlsl + "\n";
-        compiled.m_properties.reserve(parsed.m_properties.size());
-        for (const ParsedMaterialShaderProperty& property : parsed.m_properties)
-            compiled.m_properties.push_back(property.m_desc);
+        const std::string sharedSource = declarations + parsed.sharedHlsl + "\n";
+        compiled.properties.reserve(parsed.properties.size());
+        for (const ParsedMaterialShaderProperty& property : parsed.properties)
+            compiled.properties.push_back(property.desc);
 
         static DXCCompiler compiler;
         if (!compiler.Initialize())
             return fail("could not initialize DXC");
 
         // Pass ごとに VS／PS をコンパイルし、ReflectionをShader共通レイアウトに統合する
-        compiled.m_passes.reserve(parsed.m_passes.size());
-        for (const ParsedMaterialShaderPass& pass : parsed.m_passes)
+        compiled.passes.reserve(parsed.passes.size());
+        for (const ParsedMaterialShaderPass& pass : parsed.passes)
         {
-            const std::string passSource = sharedSource + pass.m_hlsl;
+            const std::string passSource = sharedSource + pass.hlsl;
             CompiledShaderStage vertex;
             CompiledShaderStage pixel;
             bool forwardToPixel = false;
-            if (!pass.m_pixelEntry.empty())
+            if (!pass.pixelEntry.empty())
             {
                 // PS の Reflection を先に読み、ID が必要な場合にだけ VS から供給する
                 auto psSource = passSource;
-                if (!InsertInstanceId(psSource, pass.m_pixelEntry, false, false))
+                if (!InsertInstanceId(psSource, pass.pixelEntry, false, false))
                     return fail("pixel entry must be defined directly in the .matsh HLSL");
-                if (!compiler.Compile(sourcePath, psSource, pass.m_pixelEntry, L"ps_6_6", pixel, builtinRoot))
-                    return fail("could not compile pixel entry '" + pass.m_pixelEntry + "'");
+                if (!compiler.Compile(sourcePath, psSource, pass.pixelEntry, L"ps_6_6", pixel, builtinRoot))
+                    return fail("could not compile pixel entry '" + pass.pixelEntry + "'");
                 bool declared = false;
-                forwardToPixel = UsesInstanceId(*pixel.m_reflection.Get(), declared);
+                forwardToPixel = UsesInstanceId(*pixel.reflection.Get(), declared);
                 if (declared && !forwardToPixel)
                 {
                     pixel = {};
-                    if (!compiler.Compile(sourcePath, passSource, pass.m_pixelEntry, L"ps_6_6", pixel, builtinRoot))
+                    if (!compiler.Compile(sourcePath, passSource, pass.pixelEntry, L"ps_6_6", pixel, builtinRoot))
                         return fail("could not remove unused pixel instance ID");
                 }
             }
 
             auto vsSource = passSource;
-            if (!InsertInstanceId(vsSource, pass.m_vertexEntry, true, forwardToPixel))
+            if (!InsertInstanceId(vsSource, pass.vertexEntry, true, forwardToPixel))
                 return fail("vertex entry must be defined directly in the .matsh HLSL");
-            if (!compiler.Compile(sourcePath, vsSource, pass.m_vertexEntry, L"vs_6_6", vertex, builtinRoot))
-                return fail("could not compile vertex entry '" + pass.m_vertexEntry + "'");
+            if (!compiler.Compile(sourcePath, vsSource, pass.vertexEntry, L"vs_6_6", vertex, builtinRoot))
+                return fail("could not compile vertex entry '" + pass.vertexEntry + "'");
 
-            MaterialShaderPass passDesc = pass.m_passDesc;
-            auto& pipeline = passDesc.m_pipeline;
-            if (!CollectRequiredVertexStreams(*vertex.m_reflection.Get(), pipeline.m_requiredVertexStreams))
+            MaterialShaderPass passDesc = pass.passDesc;
+            auto& pipeline = passDesc.pipeline;
+            if (!CollectRequiredVertexStreams(*vertex.reflection.Get(), pipeline.requiredVertexStreams))
                 return fail("Pass vertex inputs do not match the Mesh streams");
 
             // Stage ごとに実際のストライドを照合し、空や背景の Shader を識別する
-            if (!VerifyInstanceBinding(*vertex.m_reflection.Get(), layout.m_stride, compiled.m_usesInstances) ||
-                (pixel.m_reflection &&
-                    !VerifyInstanceBinding(*pixel.m_reflection.Get(), layout.m_stride, compiled.m_usesInstances)))
+            if (!VerifyInstanceBinding(*vertex.reflection.Get(), layout.stride, compiled.usesInstances) ||
+                (pixel.reflection &&
+                    !VerifyInstanceBinding(*pixel.reflection.Get(), layout.stride, compiled.usesInstances)))
                 return fail("incompatible Instances binding or StructuredBuffer stride");
 
-            if (!MergeMaterialReflection(*vertex.m_reflection.Get(), compiled.m_properties, compiled.m_constantBufferSize) ||
-                (pixel.m_reflection &&
-                    !MergeMaterialReflection(*pixel.m_reflection.Get(), compiled.m_properties, compiled.m_constantBufferSize)))
+            if (!MergeMaterialReflection(*vertex.reflection.Get(), compiled.properties, compiled.constantBufferSize) ||
+                (pixel.reflection &&
+                    !MergeMaterialReflection(*pixel.reflection.Get(), compiled.properties, compiled.constantBufferSize)))
                 return fail("incompatible material bindings or constant buffer layout");
 
-            CopyBytecode(*vertex.m_bytecode.Get(), pipeline.m_vertexShader);
-            if (pixel.m_bytecode)
-                CopyBytecode(*pixel.m_bytecode.Get(), pipeline.m_pixelShader);
-            compiled.m_passes.push_back(std::move(passDesc));
+            CopyBytecode(*vertex.bytecode.Get(), pipeline.vertexShader);
+            if (pixel.bytecode)
+                CopyBytecode(*pixel.bytecode.Get(), pipeline.pixelShader);
+            compiled.passes.push_back(std::move(passDesc));
         }
 
         // 全Passのコンパイルに成功してから結果を返す

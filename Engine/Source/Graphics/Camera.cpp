@@ -60,9 +60,9 @@ namespace Hestia
 #if HESTIA_EDITOR
         struct CascadeSplitContext
         {
-            std::uint32_t m_count = 1;
-            float m_minimum = 0.0f;
-            float m_maximum = 0.0f;
+            std::uint32_t count = 1;
+            float minimum = 0.0f;
+            float maximum = 0.0f;
         };
 
         void UpdateCascadeSplitContext(EntityHandle entity, void* ctx)
@@ -70,10 +70,10 @@ namespace Hestia
             // 全項目を現在の Camera から読み、距離の目盛りを Shadow Map の深度範囲に合わせる
             const auto& camera = *ECSSystem::GetComponent<const CameraComponent>(entity);
             auto& context = *static_cast<CascadeSplitContext*>(ctx);
-            context.m_count = std::clamp(camera.m_cascadeCount, 1u, 4u);
-            context.m_minimum = camera.m_nearZ;
-            context.m_maximum = std::isfinite(camera.m_shadowDistance) && camera.m_shadowDistance > 0.0f
-                ? std::min(camera.m_farZ, camera.m_shadowDistance) : camera.m_nearZ;
+            context.count = std::clamp(camera.cascadeCount, 1u, 4u);
+            context.minimum = camera.nearZ;
+            context.maximum = std::isfinite(camera.shadowDistance) && camera.shadowDistance > 0.0f
+                ? std::min(camera.farZ, camera.shadowDistance) : camera.nearZ;
         }
 
         InspectorEditState DrawCascadeSplits(const char* name, Vector4& value, void* ctx, InspectorItemFlags flags)
@@ -81,11 +81,11 @@ namespace Hestia
             // 有効な区間のコピーを正規化し、共通の Split に渡す
             const auto& context = *static_cast<const CascadeSplitContext*>(ctx);
             std::array weights{ value.x, value.y, value.z, value.w };
-            auto activeWeights = std::span{ weights }.first(context.m_count);
+            auto activeWeights = std::span{ weights }.first(context.count);
             const float total = NormalizeCascadeWeights(activeWeights);
             const auto before = weights;
-            const auto edit = InspectorUI::Split(name, activeWeights, context.m_minimum, context.m_maximum, "m", flags, "Cascade");
-            if (!edit.m_changed)
+            const auto edit = InspectorUI::Split(name, activeWeights, context.minimum, context.maximum, "m", flags, "Cascade");
+            if (!edit.changed)
                 return edit;
 
             // 元の合計に戻し、非表示の成分や動かしていない有効区間の保存値を保つ
@@ -104,26 +104,26 @@ namespace Hestia
 
     bool CameraProjection::IsValid() const
     {
-        if (!std::isfinite(m_aspect) || m_aspect <= 0.0f ||
-            !std::isfinite(m_nearZ) || !std::isfinite(m_farZ) || m_nearZ >= m_farZ)
+        if (!std::isfinite(aspect) || aspect <= 0.0f ||
+            !std::isfinite(nearZ) || !std::isfinite(farZ) || nearZ >= farZ)
             return false;
 
         // 正射影の Near はカメラ原点より手前でもよい
-        if (m_type == Type::Orthographic)
-            return std::isfinite(m_orthographicHeight * m_aspect) && m_orthographicHeight > 0.0f;
-        return m_nearZ > 0.0f && m_fovY > 0.0f && m_fovY < Math::PI;
+        if (type == Type::Orthographic)
+            return std::isfinite(orthographicHeight * aspect) && orthographicHeight > 0.0f;
+        return nearZ > 0.0f && fovY > 0.0f && fovY < Math::PI;
     }
 
     Matrix4x4_SIMD CameraProjection::ToMatrix() const
     {
-        if (m_type == Type::Perspective)
-            return Matrix4x4_SIMD::PerspectiveFovLH(m_fovY, m_aspect, m_nearZ, m_farZ);
+        if (type == Type::Perspective)
+            return Matrix4x4_SIMD::PerspectiveFovLH(fovY, aspect, nearZ, farZ);
 
         // 縦幅を維持し、横幅を描画先のアスペクト比に合わせる
-        const float halfHeight = m_orthographicHeight * 0.5f;
-        const float halfWidth = halfHeight * m_aspect;
+        const float halfHeight = orthographicHeight * 0.5f;
+        const float halfWidth = halfHeight * aspect;
         return Matrix4x4_SIMD::OrthographicOffCenterLH(-halfWidth, halfWidth, -halfHeight, halfHeight,
-            m_nearZ, m_farZ);
+            nearZ, farZ);
     }
 
     CameraConstants CameraConstants::FromPose(const Vector3& position, const Quaternion& rotation,
@@ -136,9 +136,9 @@ namespace Hestia
         CameraConstants constants{ view, projection.ToMatrix(), position, rotation, projection, shadowDistance };
 
         // カスケード数と重みを境界で制限し、設定した数を超える値は描画に使わない
-        constants.m_cascadeCount = std::clamp(cascadeCount, 1u, 4u);
+        constants.cascadeCount = std::clamp(cascadeCount, 1u, 4u);
         std::array weights{ cascadeSplits.x, cascadeSplits.y, cascadeSplits.z, cascadeSplits.w };
-        const auto activeWeights = std::span{ weights }.first(constants.m_cascadeCount);
+        const auto activeWeights = std::span{ weights }.first(constants.cascadeCount);
         NormalizeCascadeWeights(activeWeights);
 
         // 別の視錐台にも同じ分割を適用できるよう、区間長の累積比を保持する
@@ -146,7 +146,7 @@ namespace Hestia
         for (std::size_t index = 0; index < activeWeights.size(); ++index)
         {
             cumulative += activeWeights[index];
-            constants.m_cascadeEndFractions[index] = index + 1 == activeWeights.size() ? 1.0f : cumulative;
+            constants.cascadeEndFractions[index] = index + 1 == activeWeights.size() ? 1.0f : cumulative;
         }
         return constants;
     }
@@ -154,7 +154,7 @@ namespace Hestia
     std::int32_t CameraComponent::GetClearMode(EntityHandle entity)
     {
         const auto* camera = ECSSystem::GetComponent<const CameraComponent>(entity);
-        return static_cast<std::int32_t>(camera ? camera->m_clearMode : CameraClearMode::ClearColor);
+        return static_cast<std::int32_t>(camera ? camera->clearMode : CameraClearMode::ClearColor);
     }
 
     bool CameraComponent::SetClearMode(EntityHandle entity, const std::int32_t& mode)
@@ -166,7 +166,7 @@ namespace Hestia
             return false;
 
         // 保存値とInspector入力は列挙値が有効な場合だけ反映する
-        camera->m_clearMode = static_cast<CameraClearMode>(mode);
+        camera->clearMode = static_cast<CameraClearMode>(mode);
         return true;
     }
 
@@ -180,15 +180,15 @@ namespace Hestia
                 .Getter(&CameraComponent::GetClearMode)
                 .Setter(&CameraComponent::SetClearMode)
                 .Custom(&InspectorUI::ComboInt32, InspectorUI::ComboContext{ clearModes })
-            .Property<&CameraComponent::m_fov>("Field of View")
-            .Property<&CameraComponent::m_nearZ>("Near Clip")
-            .Property<&CameraComponent::m_farZ>("Far Clip")
+            .Property<&CameraComponent::fov>("Field of View")
+            .Property<&CameraComponent::nearZ>("Near Clip")
+            .Property<&CameraComponent::farZ>("Far Clip")
             .Header("Shadow")
-            .Property<&CameraComponent::m_cascadeCount>("Cascade Count")
+            .Property<&CameraComponent::cascadeCount>("Cascade Count")
                 .Slider(1u, 4u)
-            .Property<&CameraComponent::m_shadowDistance>("Shadow Distance")
+            .Property<&CameraComponent::shadowDistance>("Shadow Distance")
                 .DragSpeed(0.1f)
-            .Property<&CameraComponent::m_cascadeSplits>("Cascade Splits")
+            .Property<&CameraComponent::cascadeSplits>("Cascade Splits")
                 .Custom(&DrawCascadeSplits, CascadeSplitContext{}, &UpdateCascadeSplitContext);
         return builder.Build();
     }
@@ -207,29 +207,29 @@ namespace Hestia
             const auto& camera = cameras[index];
             const CameraProjection projection
             {
-                .m_fovY = camera.m_fov * Math::DEG2RAD,
-                .m_nearZ = camera.m_nearZ,
-                .m_farZ = camera.m_farZ
+                .fovY = camera.fov * Math::DEG2RAD,
+                .nearZ = camera.nearZ,
+                .farZ = camera.farZ
             };
             if (!projection.IsValid())
                 continue;
 
             // 不正な距離はカメラ描画を止めず、ビューの影だけ無効にする
-            const float shadowDistance = std::isfinite(camera.m_shadowDistance) && camera.m_shadowDistance > 0.0f
-                ? camera.m_shadowDistance : 0.0f;
+            const float shadowDistance = std::isfinite(camera.shadowDistance) && camera.shadowDistance > 0.0f
+                ? camera.shadowDistance : 0.0f;
 
             // ワールドの位置と回転を描画と影の計算へ渡す
-            const auto& world = transforms[index].m_worldMatrix;
+            const auto& world = transforms[index].worldMatrix;
             const Vector3 position{ world[3][0], world[3][1], world[3][2] };
             const auto rotation = TransformAPIImpl::GetWorldRotation(entity.GetHandle());
             const auto constants = CameraConstants::FromPose(position, rotation, projection, shadowDistance,
-                camera.m_cascadeCount, camera.m_cascadeSplits);
+                camera.cascadeCount, camera.cascadeSplits);
 #if HESTIA_PROFILE_COUNTERS
             const auto* name = ECSSystem::GetComponent<const Name>(entity.GetHandle());
-            GraphicsSystem::SetGameCamera(constants, camera.m_clearMode,
-                name && !name->m_value.empty() ? std::string_view(name->m_value) : "Camera");
+            GraphicsSystem::SetGameCamera(constants, camera.clearMode,
+                name && !name->value.empty() ? std::string_view(name->value) : "Camera");
 #else
-            GraphicsSystem::SetGameCamera(constants, camera.m_clearMode);
+            GraphicsSystem::SetGameCamera(constants, camera.clearMode);
 #endif
         }
     }

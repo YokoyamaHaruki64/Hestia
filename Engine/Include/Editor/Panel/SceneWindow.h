@@ -26,9 +26,9 @@ namespace Hestia
     /// @brief SceneWindow が次の描画へ渡すサイズ、表示先、カメラ定数
     struct SceneViewRequest
     {
-        Vector2 m_size;
-        unsigned int m_viewportId;
-        CameraConstants m_camera;
+        Vector2 size;
+        unsigned int viewportId;
+        CameraConstants camera;
     };
 
     /// @brief Editor 専用のカメラから現在の World を表示する

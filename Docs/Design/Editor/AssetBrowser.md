@@ -14,7 +14,7 @@ Asset Browser は Editor のドッキングウィンドウとして、ゲーム�
 
 Asset は種類ごとの共通サムネイルを使う。Mesh・Material・Prefab などは色と形で区別し、フォルダにはフォルダ用のサムネイルを使う。Asset タイルには拡張子付きの名前を1行で表示し、長い名前は省略してホバーで全文を表示する。選択したタイルは枠と背景で示す。
 
-AssetDB の登録情報を読み取り専用で列挙し、`AssetInfo::m_builtin` で所属ルートを、`m_path` でフォルダとファイル名を決める。フォルダは各ルートの実ディレクトリを `WinFileSystem::ListDirectories` で取得し、空フォルダもツリーに表示する。`Builtin` の Asset は閲覧・選択に使える。 [AssetDB の設計](../Asset/AssetDB.md) ・ [WinFileSystem](../WinFileSystem.md)
+AssetDB の登録情報を読み取り専用で列挙し、`AssetInfo::builtin` で所属ルートを、`path` でフォルダとファイル名を決める。フォルダは各ルートの実ディレクトリを `WinFileSystem::ListDirectories` で取得し、空フォルダもツリーに表示する。`Builtin` の Asset は閲覧・選択に使える。 [AssetDB の設計](../Asset/AssetDB.md) ・ [WinFileSystem](../WinFileSystem.md)
 
 ## 現在地と画面の遷移
 
@@ -88,13 +88,13 @@ Asset タイルを、左のツリーのフォルダ行か右のフォルダタ�
 
 ## ウィンドウ間の Asset ドロップ
 
-Asset Browser から別の Editor ウィンドウへドラッグするときは、対象の `AssetGuid` を渡す。ドロップ先は `AssetDB::FindByGuid` で対象を引き、`AssetInfo::m_type` を取得する。
+Asset Browser から別の Editor ウィンドウへドラッグするときは、対象の `AssetGuid` を渡す。ドロップ先は `AssetDB::FindByGuid` で対象を引き、`AssetInfo::type` を取得する。
 
 ### Inspector の型照合
 
 既存の `AssetType` を Engine と Game が共有する `API/AssetTypes.h` に置く。Asset の実体型から `AssetType` への対応は共用する。Game 側では Facade から対応する実体型を求め、同じ対応を使う。
 
-- Component は、`SERIALIZE_FIELDS` の登録時にメンバー型から期待型を求めて `SerializeFieldDescriptor` に入れる。MeshRenderer の `m_mesh` は `Mesh`、`m_materials` は配列の要素型から `Material` と分かる。GUID の読み書きは既存の登録済み Getter／Setter を使う。
+- Component は、`SERIALIZE_FIELDS` の登録時にメンバー型から期待型を求めて `SerializeFieldDescriptor` に入れる。MeshRenderer の `mesh` は `Mesh`、`materials` は配列の要素型から `Material` と分かる。GUID の読み書きは既存の登録済み Getter／Setter を使う。
 - Script は、生成コードがメンバーの `decltype` から Facade の期待型を求めて `ScriptFieldValue` に入れる。`SERIALIZE() Material mat;` は `Material` として通知する。 [Asset Facade の設計](../Asset/AssetFacade.md)
 
 Inspector はドロップされた Asset の型と代入先の期待型を比べ、型が一致した場合にだけ既存のフィールド変更コマンドへ GUID を渡す。期待型は欄の宣言から得るため、現在の値が未設定でも照合できる。

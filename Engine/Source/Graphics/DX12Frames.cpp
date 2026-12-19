@@ -72,10 +72,10 @@ bool DX12Frames::CreateCommandLists(ID3D12Device* device, [[maybe_unused]] UINT6
             const D3D12_QUERY_HEAP_DESC queryDesc{ D3D12_QUERY_HEAP_TYPE_TIMESTAMP, TIMESTAMP_QUERY_COUNT, 0 };
             const CD3DX12_HEAP_PROPERTIES readbackHeap(D3D12_HEAP_TYPE_READBACK);
             const auto buffer = CD3DX12_RESOURCE_DESC::Buffer(TIMESTAMP_QUERY_COUNT * sizeof(UINT64));
-            if (SUCCEEDED(device->CreateQueryHeap(&queryDesc, IID_PPV_ARGS(frame.m_timestampHeap.GetAddressOf()))) &&
+            if (SUCCEEDED(device->CreateQueryHeap(&queryDesc, IID_PPV_ARGS(frame.timestampHeap.GetAddressOf()))) &&
                 FAILED(device->CreateCommittedResource(&readbackHeap, D3D12_HEAP_FLAG_NONE, &buffer,
-                    D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(frame.m_timestampReadback.GetAddressOf()))))
-                frame.m_timestampHeap.Reset();
+                    D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(frame.timestampReadback.GetAddressOf()))))
+                frame.timestampHeap.Reset();
         }
 #endif
     }
@@ -146,12 +146,12 @@ bool DX12Frames::BeginDraw(DX12Device& device, const DX12Pipelines& pipelines,
         return false;
 
 #if HESTIA_PROFILE_GPU || HESTIA_TEST
-    frame.m_gpuFrameId = frame.m_timestampHeap && profileMode != ProfileRecordMode::Off ? profileFrameId : 0;
-    frame.m_gpuMode = profileMode;
-    frame.m_gpuScopeCount = 0;
-    frame.m_gpuParent = NO_PARENT_SCOPE;
-    if (frame.m_gpuFrameId != 0)
-        cmd->EndQuery(frame.m_timestampHeap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 0);
+    frame.gpuFrameId = frame.timestampHeap && profileMode != ProfileRecordMode::Off ? profileFrameId : 0;
+    frame.gpuMode = profileMode;
+    frame.gpuScopeCount = 0;
+    frame.gpuParent = NO_PARENT_SCOPE;
+    if (frame.gpuFrameId != 0)
+        cmd->EndQuery(frame.timestampHeap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 0);
 #endif
 
     // ビューがなければ Present とオーバーレイだけを記録する
@@ -178,7 +178,7 @@ bool DX12Frames::BeginDraw(DX12Device& device, const DX12Pipelines& pipelines,
         frame.perFrameCB->GetGPUVirtualAddress());
 
     // 今フレームの Material 定数を転送するため Upload 領域を再利用する
-    frame.m_materialBindings.clear();
+    frame.materialBindings.clear();
     frame.drawDataOffset = 0;
     return true;
 }
@@ -196,21 +196,21 @@ void DX12Frames::BindLight(D3D12_GPU_VIRTUAL_ADDRESS address)
 bool DX12Frames::BindInstances(ID3D12Device* device, const InstanceLayout& layout,
     std::span<const DrawCommand> commands, std::span<const RenderItem> items, std::span<const Matrix4x4_SIMD> worldMatrices)
 {
-    const auto stride = layout.m_stride;
+    const auto stride = layout.stride;
     if (commands.empty() || stride == 0 || commands.size() > DRAW_DATA_PAGE_SIZE / stride)
         return false;
 
     // 一時バッファを介さず Upload ページへ直接書き込み、0 埋めと二重コピーを省く
     const auto allocation = AllocateDrawData(device, stride * commands.size());
-    if (!allocation.m_mapped)
+    if (!allocation.mapped)
         return false;
 
-    auto* destination = allocation.m_mapped;
-    if (layout.m_fields.empty())
+    auto* destination = allocation.mapped;
+    if (layout.fields.empty())
     {
         for (const auto& command : commands)
         {
-            const auto index = items[command.m_renderItemIndex].m_objectIndex;
+            const auto index = items[command.renderItemIndex].objectIndex;
             std::memcpy(destination, &worldMatrices[index], sizeof(Matrix4x4_SIMD));
             destination += stride;
         }
@@ -230,27 +230,27 @@ bool DX12Frames::BindInstances(ID3D12Device* device, const InstanceLayout& layou
         const std::size_t tailSize = stride > sizeof(Matrix4x4_SIMD) ? stride - sizeof(Matrix4x4_SIMD) : 0;
         for (const auto& command : commands)
         {
-            const auto& item = items[command.m_renderItemIndex];
-            if (item.m_packedInstance)
-                std::memcpy(destination, item.m_packedInstance, stride);
-            else if (!item.m_overrides.empty())
+            const auto& item = items[command.renderItemIndex];
+            if (item.packedInstance)
+                std::memcpy(destination, item.packedInstance, stride);
+            else if (!item.overrides.empty())
             {
-                RenderWorld::PackInstance(staging, layout, worldMatrices[item.m_objectIndex], item.m_overrides);
+                RenderWorld::PackInstance(staging, layout, worldMatrices[item.objectIndex], item.overrides);
                 std::memcpy(destination, staging, stride);
             }
             else
             {
-                std::memcpy(destination, &worldMatrices[item.m_objectIndex], sizeof(Matrix4x4_SIMD));
+                std::memcpy(destination, &worldMatrices[item.objectIndex], sizeof(Matrix4x4_SIMD));
                 if (tailSize > 0)
                     std::memcpy(destination + sizeof(Matrix4x4_SIMD),
-                        layout.m_defaultTemplate.data() + sizeof(Matrix4x4_SIMD), tailSize);
+                        layout.defaultTemplate.data() + sizeof(Matrix4x4_SIMD), tailSize);
             }
             destination += stride;
         }
     }
 
     GetCommandList()->SetGraphicsRootShaderResourceView(
-        static_cast<UINT>(DX12RootParameterIndex::InstancesSRV), allocation.m_gpuAddress);
+        static_cast<UINT>(DX12RootParameterIndex::InstancesSRV), allocation.gpuAddress);
     return true;
 }
 
@@ -260,7 +260,7 @@ void DX12Frames::DrawMesh(const DX12Resources& resources, const DXMesh& mesh, co
     // Mesh に必要な Stream がない場合は共通バッファで補う
     std::array<D3D12_VERTEX_BUFFER_VIEW, static_cast<std::size_t>(VertexStream::Count)> views{};
     for (const auto stream : streams)
-        views[static_cast<std::size_t>(stream)] = resources.GetVertexBuffer(mesh, stream).m_view;
+        views[static_cast<std::size_t>(stream)] = resources.GetVertexBuffer(mesh, stream).view;
 
     // Shader Pass のトポロジで SubMesh の範囲を描画する
     auto primitive = D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST;
@@ -272,8 +272,8 @@ void DX12Frames::DrawMesh(const DX12Resources& resources, const DXMesh& mesh, co
     auto* commandList = GetCommandList();
     commandList->IASetPrimitiveTopology(primitive);
     commandList->IASetVertexBuffers(0, static_cast<UINT>(views.size()), views.data());
-    commandList->IASetIndexBuffer(&mesh.m_indexView);
-    commandList->DrawIndexedInstanced(range.m_indexCount, instanceCount, range.m_firstIndex, 0, 0);
+    commandList->IASetIndexBuffer(&mesh.indexView);
+    commandList->DrawIndexedInstanced(range.indexCount, instanceCount, range.firstIndex, 0, 0);
 }
 
 bool DX12Frames::EndDraw(DX12Device& device, DX12Presentation& presentation,
@@ -328,11 +328,11 @@ bool DX12Frames::EndDraw(DX12Device& device, DX12Presentation& presentation,
 #if HESTIA_PROFILE_GPU || HESTIA_TEST
         // 全区間の末尾を記録し、書き込み済みのQueryだけを回収対象にする
         auto& frame = Current();
-        if (frame.m_gpuFrameId != 0)
+        if (frame.gpuFrameId != 0)
         {
-            commandList->EndQuery(frame.m_timestampHeap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 1);
-            commandList->ResolveQueryData(frame.m_timestampHeap.Get(), D3D12_QUERY_TYPE_TIMESTAMP,
-                0, 2 + frame.m_gpuScopeCount * 2, frame.m_timestampReadback.Get(), 0);
+            commandList->EndQuery(frame.timestampHeap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 1);
+            commandList->ResolveQueryData(frame.timestampHeap.Get(), D3D12_QUERY_TYPE_TIMESTAMP,
+                0, 2 + frame.gpuScopeCount * 2, frame.timestampReadback.Get(), 0);
         }
 #endif
 
@@ -370,7 +370,7 @@ bool DX12Frames::EndDraw(DX12Device& device, DX12Presentation& presentation,
     m_FrameContexts[m_frameIndex].fenceValue = device.LastFenceValue();
 
 #if HESTIA_PROFILE_GPU || HESTIA_TEST
-    Current().m_gpuPending = Current().m_gpuFrameId != 0;
+    Current().gpuPending = Current().gpuFrameId != 0;
 #endif
 
     return presented;
@@ -381,18 +381,18 @@ DX12Frames::GpuScope::GpuScope(DX12Frames& frames, const char* name, GpuBreakdow
     : m_frames(frames)
 {
     auto& frame = m_frames.Current();
-    if (frame.m_gpuFrameId == 0 || frame.m_gpuScopeCount == frame.m_gpuScopes.size())
+    if (frame.gpuFrameId == 0 || frame.gpuScopeCount == frame.gpuScopes.size())
         return;
 
     // 開始と終了のQueryを同時に予約し、上限に達しても開いている親を閉じられるようにする
-    m_index = static_cast<std::uint16_t>(frame.m_gpuScopeCount++);
-    const auto parent = frame.m_gpuParent;
-    const auto depth = parent == NO_PARENT_SCOPE ? 0 : frame.m_gpuScopes[parent].m_depth + 1;
-    const auto* label = frame.m_gpuMode == ProfileRecordMode::FullHistory ? name : "";
-    frame.m_gpuScopes[m_index] = { label, 0.0, 0.0, parent,
+    m_index = static_cast<std::uint16_t>(frame.gpuScopeCount++);
+    const auto parent = frame.gpuParent;
+    const auto depth = parent == NO_PARENT_SCOPE ? 0 : frame.gpuScopes[parent].depth + 1;
+    const auto* label = frame.gpuMode == ProfileRecordMode::FullHistory ? name : "";
+    frame.gpuScopes[m_index] = { label, 0.0, 0.0, parent,
         static_cast<std::uint16_t>(depth), static_cast<std::uint8_t>(category) };
-    frame.m_gpuParent = m_index;
-    frame.commandList->EndQuery(frame.m_timestampHeap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 2 + m_index * 2);
+    frame.gpuParent = m_index;
+    frame.commandList->EndQuery(frame.timestampHeap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 2 + m_index * 2);
 }
 
 DX12Frames::GpuScope::~GpuScope()
@@ -401,46 +401,46 @@ DX12Frames::GpuScope::~GpuScope()
         return;
 
     auto& frame = m_frames.Current();
-    frame.commandList->EndQuery(frame.m_timestampHeap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 3 + m_index * 2);
-    frame.m_gpuParent = frame.m_gpuScopes[m_index].m_parentIndex;
+    frame.commandList->EndQuery(frame.timestampHeap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 3 + m_index * 2);
+    frame.gpuParent = frame.gpuScopes[m_index].parentIndex;
 }
 
 void DX12Frames::CollectGpuTimestamps(FrameContext& frame)
 {
-    if (!std::exchange(frame.m_gpuPending, false))
+    if (!std::exchange(frame.gpuPending, false))
         return;
 
     // SlotのFence完了後にだけGPUからの書き込み済み領域を読む
-    const D3D12_RANGE readRange{ 0, (2 + frame.m_gpuScopeCount * 2) * sizeof(UINT64) };
+    const D3D12_RANGE readRange{ 0, (2 + frame.gpuScopeCount * 2) * sizeof(UINT64) };
     void* data = nullptr;
-    if (FAILED(frame.m_timestampReadback->Map(0, &readRange, &data)))
+    if (FAILED(frame.timestampReadback->Map(0, &readRange, &data)))
         return;
 
     const auto* ticks = static_cast<const UINT64*>(data);
     const double tickMs = 1000.0 / static_cast<double>(m_timestampFrequency);
     GpuFrameRecord gpu;
-    gpu.m_totalMs = gpu.m_workMs = static_cast<float>((ticks[1] - ticks[0]) * tickMs);
+    gpu.totalMs = gpu.workMs = static_cast<float>((ticks[1] - ticks[0]) * tickMs);
 
     // Breakdownは最上位の区間だけを集計し、Cascadeなど子の時間を重複させない
-    const bool storeScopes = frame.m_gpuMode == ProfileRecordMode::FullHistory;
+    const bool storeScopes = frame.gpuMode == ProfileRecordMode::FullHistory;
     if (storeScopes)
-        gpu.m_scopes.reserve(frame.m_gpuScopeCount);
-    for (UINT i = 0; i < frame.m_gpuScopeCount; ++i)
+        gpu.scopes.reserve(frame.gpuScopeCount);
+    for (UINT i = 0; i < frame.gpuScopeCount; ++i)
     {
-        auto event = frame.m_gpuScopes[i];
-        event.m_startMs = (ticks[2 + i * 2] - ticks[0]) * tickMs;
-        event.m_endMs = (ticks[3 + i * 2] - ticks[0]) * tickMs;
-        if (event.m_parentIndex == NO_PARENT_SCOPE)
-            gpu.m_breakdown[event.m_section] += static_cast<float>(event.m_endMs - event.m_startMs);
+        auto event = frame.gpuScopes[i];
+        event.startMs = (ticks[2 + i * 2] - ticks[0]) * tickMs;
+        event.endMs = (ticks[3 + i * 2] - ticks[0]) * tickMs;
+        if (event.parentIndex == NO_PARENT_SCOPE)
+            gpu.breakdown[event.section] += static_cast<float>(event.endMs - event.startMs);
         if (storeScopes)
-            gpu.m_scopes.push_back(event);
+            gpu.scopes.push_back(event);
     }
     const D3D12_RANGE writtenRange{ 0, 0 };
-    frame.m_timestampReadback->Unmap(0, &writtenRange);
+    frame.timestampReadback->Unmap(0, &writtenRange);
 
-    const float knownMs = std::accumulate(gpu.m_breakdown.begin(), gpu.m_breakdown.end(), 0.0f);
-    gpu.m_breakdown[static_cast<std::size_t>(GpuBreakdownCategory::Others)] = std::max(0.0f, gpu.m_totalMs - knownMs);
-    Profiler::SubmitGpuFrame(frame.m_gpuFrameId, std::move(gpu), frame.m_gpuMode);
+    const float knownMs = std::accumulate(gpu.breakdown.begin(), gpu.breakdown.end(), 0.0f);
+    gpu.breakdown[static_cast<std::size_t>(GpuBreakdownCategory::Others)] = std::max(0.0f, gpu.totalMs - knownMs);
+    Profiler::SubmitGpuFrame(frame.gpuFrameId, std::move(gpu), frame.gpuMode);
 }
 #endif
 
@@ -488,14 +488,14 @@ DX12Frames::DrawDataAllocation DX12Frames::AllocateDrawData(ID3D12Device* device
 D3D12_GPU_VIRTUAL_ADDRESS DX12Frames::UploadDrawData(ID3D12Device* device, std::span<const std::byte> bytes)
 {
     const auto allocation = AllocateDrawData(device, std::max<std::size_t>(bytes.size(), 1));
-    if (!allocation.m_mapped)
+    if (!allocation.mapped)
         return 0;
 
     if (!bytes.empty())
-        std::memcpy(allocation.m_mapped, bytes.data(), bytes.size());
+        std::memcpy(allocation.mapped, bytes.data(), bytes.size());
     else
-        *allocation.m_mapped = std::byte{ 0 };
-    return allocation.m_gpuAddress;
+        *allocation.mapped = std::byte{ 0 };
+    return allocation.gpuAddress;
 }
 
 #if HESTIA_PROFILER_ENABLED
@@ -517,12 +517,12 @@ void DX12Frames::Finalize()
         frame.commandAllocator.Reset();
         frame.perFrameCB.Reset();
 #if HESTIA_PROFILE_GPU || HESTIA_TEST
-        frame.m_timestampHeap.Reset();
-        frame.m_timestampReadback.Reset();
-        frame.m_gpuPending = false;
+        frame.timestampHeap.Reset();
+        frame.timestampReadback.Reset();
+        frame.gpuPending = false;
 #endif
         frame.fenceValue = 0;
-        frame.m_materialBindings.clear();
+        frame.materialBindings.clear();
         for (auto& page : frame.drawDataPages)
             page.resource->Unmap(0, nullptr);
         frame.drawDataPages.clear();
@@ -535,10 +535,10 @@ bool DX12Frames::BindMaterial(ID3D12Device* device, const DXMaterial& material)
 {
     // このフレームでの初回利用時に Material 定数を確保する
     auto& frame = Current();
-    auto binding = frame.m_materialBindings.find(&material);
-    if (binding == frame.m_materialBindings.end())
+    auto binding = frame.materialBindings.find(&material);
+    if (binding == frame.materialBindings.end())
     {
-        const std::span<const std::byte> bytes = material.m_constantBuffer;
+        const std::span<const std::byte> bytes = material.constantBuffer;
         if (bytes.size() > D3D12_REQ_CONSTANT_BUFFER_ELEMENT_COUNT * 16u)
         {
             Logger::Error("Material constant buffer exceeds the DX12 limit");
@@ -549,7 +549,7 @@ bool DX12Frames::BindMaterial(ID3D12Device* device, const DXMaterial& material)
         if (address == 0)
             return false;
 
-        binding = frame.m_materialBindings.emplace(&material, address).first;
+        binding = frame.materialBindings.emplace(&material, address).first;
     }
 
     // SRV インデックスを含む定数を全 Pass で同じ Root CBV から読む

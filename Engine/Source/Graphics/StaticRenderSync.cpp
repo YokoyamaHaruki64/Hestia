@@ -47,16 +47,16 @@ namespace Hestia
             const auto* renderer = owner && owner->IsActive() && ECSSystem::IsStatic(entity)
                 ? ECSSystem::GetComponent<MeshRenderer>(entity) : nullptr;
             const auto* cache = renderer ? ECSSystem::GetComponent<TransformCache>(entity) : nullptr;
-            if (!cache || !renderer->m_active || !renderer->m_mesh)
+            if (!cache || !renderer->active || !renderer->mesh)
             {
                 GraphicsSystem::EnqueueRemoveStatic(entity);
                 continue;
             }
 
             // Chunk の借用を持ち越さず、参照先が固定の Asset と確定値だけを渡す
-            const auto overrides = renderer->m_instanceProperties.GetOverrides();
-            GraphicsSystem::EnqueueUpsertStatic({ entity, cache->m_worldMatrix,
-                renderer->m_mesh->m_handle, renderer->m_materials, { overrides.begin(), overrides.end() } });
+            const auto overrides = renderer->instanceProperties.GetOverrides();
+            GraphicsSystem::EnqueueUpsertStatic({ entity, cache->worldMatrix,
+                renderer->mesh->handle, renderer->materials, { overrides.begin(), overrides.end() } });
         }
         s_dirty.clear();
     }

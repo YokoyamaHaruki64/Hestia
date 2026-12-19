@@ -157,9 +157,9 @@ $$
 ### Frame ID直接マップRing Buffer
 
 - `FrameHistory`は固定長2000要素の配列`std::array<FrameRecord, 2000>`とし、**`slotIndex = frameId % 2000`**へ直接配置する。
-- 各`FrameRecord`は`std::uint64_t m_frameId`と有効ビットマスク`std::uint8_t m_validFlags`（`Main`、`Render`、`Gpu`、`Memory`、`Ecs`等）を持つ。
-- Main Threadが`FullHistory`フレーム開始時に`slotIndex`のスロットを初期化（`m_frameId = frameId`、`m_validFlags = 0`、配列クリア）する。
-- Render ThreadおよびGPU Readback回収は、提出先の`slot.m_frameId == targetFrameId`を照合してから結果をマージし、対応する有効ビットを立てる。2000フレーム以上遅延した結果は`m_frameId`不一致で破棄する。
+- 各`FrameRecord`は`std::uint64_t frameId`と有効ビットマスク`std::uint8_t validFlags`（`Main`、`Render`、`Gpu`、`Memory`、`Ecs`等）を持つ。
+- Main Threadが`FullHistory`フレーム開始時に`slotIndex`のスロットを初期化（`frameId = frameId`、`validFlags = 0`、配列クリア）する。
+- Render ThreadおよびGPU Readback回収は、提出先の`slot.frameId == targetFrameId`を照合してから結果をマージし、対応する有効ビットを立てる。2000フレーム以上遅延した結果は`frameId`不一致で破棄する。
 - **GPU遅延到着の扱い**：履歴の公開・確定判定（`IsComplete()`＝`Main | Render`）はGPU Readbackを待たずに進め、`Gpu`フラグが未到着の最新1〜2フレームはグラフ上で欠損（`NaN`）として扱い、回収完了時に後から同じ`FrameRecord`へ反映する。
 
 ### 計測記録の3モードと`LiveStatsOnly`（Phase 2 / Step 2-D）
@@ -177,16 +177,16 @@ Editor構成での記録モードを`ProfileRecordMode`（`Off` / `LiveStatsOnly
 
 ### `ScopeEvent` / `GpuScopeEvent`の保持と選択時構築
 
-- 各`FrameRecord`が`std::vector<ScopeEvent> m_mainScopes`・`m_renderScopes`、およびGPU用の`std::vector<GpuScopeEvent> m_gpuScopes`を2000フレーム分保持する。
-- `GpuScopeEvent`は`const char* m_name`、開始／終了GPU tick（または開始からの相対ms）、`std::uint16_t m_parentIndex`、`std::uint16_t m_depth`、`std::uint8_t m_section`（`GpuBreakdownCategory`）を保持する。
+- 各`FrameRecord`が`std::vector<ScopeEvent> mainScopes`・`renderScopes`、およびGPU用の`std::vector<GpuScopeEvent> gpuScopes`を2000フレーム分保持する。
+- `GpuScopeEvent`は`const char* name`、開始／終了GPU tick（または開始からの相対ms）、`std::uint16_t parentIndex`、`std::uint16_t depth`、`std::uint8_t section`（`GpuBreakdownCategory`）を保持する。
 - Hierarchyツリー（同一親下の同名集約、`Total ms`、`Self ms`、`Total %`、`Self %`、`Calls`）およびTimeline配置データは履歴には保存せず、**UIでフレームが選択されたときに1回構築してキャッシュする**。
 
 ### `RenderStats`（Camera・Light共通の配列記録）
 
-- `CameraComponent`（[Camera.h](../../Engine/Include/Graphics/Camera.h)）へ専用タグは追加せず、`Entity`の`Name` Component（`Name::m_value`）を`CameraSubmission`（および`DirectionalLightData`）へ`std::string m_name`で値コピーして渡す。`SceneWindow`は`"Scene"`、既定カメラは`"DefaultCamera"`を設定する。
-- 文字列インターンは行わず、`RenderStats`が`std::string m_name`をそのまま所有する。
-- 各View・Lightの開始時に`m_renderStats`配列へ新規エントリを追加し、その配列添字（`statsIndex`）を現在の記録先に設定する。これにより、同名カメラが存在しても配列添字で区別して重複を許容でき、二重計上を防げる。
-- Phase 2（Step 2-D）では`RenderStats`に不透明なターゲット識別キー`std::uintptr_t m_targetKey`（`CameraSubmission::m_target`のポインタ値、該当なしは`0`）を持たせ、GameWindow（`graphics.GetGameRenderTarget()`）およびSceneWindow（`&m_sceneTarget`）が自身のView統計と配下Shadow統計を正確に照合できるようにする。
+- `CameraComponent`（[Camera.h](../../Engine/Include/Graphics/Camera.h)）へ専用タグは追加せず、`Entity`の`Name` Component（`Name::value`）を`CameraSubmission`（および`DirectionalLightData`）へ`std::string name`で値コピーして渡す。`SceneWindow`は`"Scene"`、既定カメラは`"DefaultCamera"`を設定する。
+- 文字列インターンは行わず、`RenderStats`が`std::string name`をそのまま所有する。
+- 各View・Lightの開始時に`renderStats`配列へ新規エントリを追加し、その配列添字（`statsIndex`）を現在の記録先に設定する。これにより、同名カメラが存在しても配列添字で区別して重複を許容でき、二重計上を防げる。
+- Phase 2（Step 2-D）では`RenderStats`に不透明なターゲット識別キー`std::uintptr_t targetKey`（`CameraSubmission::target`のポインタ値、該当なしは`0`）を持たせ、GameWindow（`graphics.GetGameRenderTarget()`）およびSceneWindow（`&m_sceneTarget`）が自身のView統計と配下Shadow統計を正確に照合できるようにする。
 
 ```cpp
 enum class RenderStatsKind : std::uint8_t
@@ -198,33 +198,33 @@ enum class RenderStatsKind : std::uint8_t
 
 struct RenderCounters
 {
-    std::uint64_t m_drawCalls = 0;
-    std::uint64_t m_batches = 0;
-    std::uint64_t m_instances = 0;
-    std::uint64_t m_triangles = 0;
-    std::uint64_t m_vertices = 0;
+    std::uint64_t drawCalls = 0;
+    std::uint64_t batches = 0;
+    std::uint64_t instances = 0;
+    std::uint64_t triangles = 0;
+    std::uint64_t vertices = 0;
 };
 
 struct CullingCounters
 {
-    std::uint64_t m_staticCandidates = 0;
-    std::uint64_t m_staticVisible = 0;
-    std::uint64_t m_dynamicCandidates = 0;
-    std::uint64_t m_dynamicVisible = 0;
+    std::uint64_t staticCandidates = 0;
+    std::uint64_t staticVisible = 0;
+    std::uint64_t dynamicCandidates = 0;
+    std::uint64_t dynamicVisible = 0;
 };
 
 struct RenderStats
 {
-    std::string m_name;
-    RenderStatsKind m_kind = RenderStatsKind::Pass;
-    std::size_t m_parentIndex = NO_RENDER_STATS;
-    std::uintptr_t m_targetKey = 0; // Phase 2で追加: Camera単位のRenderTarget識別用
-    RenderCounters m_render;
-    CullingCounters m_culling;
+    std::string name;
+    RenderStatsKind kind = RenderStatsKind::Pass;
+    std::size_t parentIndex = NO_RENDER_STATS;
+    std::uintptr_t targetKey = 0; // Phase 2で追加: Camera単位のRenderTarget識別用
+    RenderCounters render;
+    CullingCounters culling;
 };
 ```
 
-- **`m_vertices`の計測方法**：メッシュ固有頂点数基準を採用する。`UploadMesh`（`DXMesh`構築時）に各`SubMesh`のインデックス範囲が参照する固有頂点数を1回だけ事前計算して`DXMesh`へ保持し、描画時は実行時コストなしで`subMeshUniqueVertexCount * instanceCount`を計上する。
+- **`vertices`の計測方法**：メッシュ固有頂点数基準を採用する。`UploadMesh`（`DXMesh`構築時）に各`SubMesh`のインデックス範囲が参照する固有頂点数を1回だけ事前計算して`DXMesh`へ保持し、描画時は実行時コストなしで`subMeshUniqueVertexCount * instanceCount`を計上する。
 - **`CullingCounters`の計測方法**：[RenderWorld.cpp](../../Engine/Source/Graphics/RenderWorld.cpp)の`CollectVisible`末尾で、`m_staticBounds.Size()`・`m_dynamicBounds.Size()`をCandidates、`CullFrustum`通過数をVisibleとして1回だけ一括提出する。
 - **Light側のカリング**：Shadow Cascadeごとのカリングは`LightShadow`（配下のCascade `Pass`）エントリの`CullingCounters`として記録する。
 
@@ -254,7 +254,7 @@ struct RenderStats
 ホットパスの重いカウンタを避け、以下の構造スナップショット＋低頻度構造変更イベントのみ計測する。[ECSWorld.h](file:///c:/Users/tartn/Desktop/Hestia/Engine/Include/ECS/ECSWorld.h)
 
 - **構造スナップショット（フレーム末尾で1回収集）**：
-  - 総`Entities`、総`Archetypes`、総`Chunks`（全Archetypeの`GetChunkCount()`合計）、総`Chunk Memory`（全Archetypeの`GetChunkCount() * m_chunkByteSize`合計）
+  - 総`Entities`、総`Archetypes`、総`Chunks`（全Archetypeの`GetChunkCount()`合計）、総`Chunk Memory`（全Archetypeの`GetChunkCount() * chunkByteSize`合計）
   - `FullHistory`モード時のみ`ArchetypeStats`配列（`Components`ラベル、`Entities`、`Chunks`、`Capacity`、`ChunkByteSize`）を収集する。`Components`署名ラベルは`Archetype`単位（または署名キャッシュ）で初回生成時に登録し、毎フレームの文字列組み立てを避ける。
 - **低頻度構造変更イベント（フレーム内加算）**：
   - `Created`（`ApplyCreate`成功時）、`Destroyed`（`FlushDestroy`で実体削除時）、`Archetype Moves`（`MoveEntity`成功時）を加算する。
@@ -334,7 +334,7 @@ Profiler [FPS] [Estimated FPS]
    - **Step 2-A**：DX12 GPU Timestamp Query基盤、`FrameValidFlags::Gpu`・後追い反映、Overview `GPU Work`対応、GPU Breakdown / GPU Details（Pass Hierarchy / GPU Timeline）
    - **Step 2-B**：OS RAM・DXGI VRAM（`IDXGIAdapter4`保持）・GPUリソース統計収集、Memoryモジュール（Breakdown / Details）
    - **Step 2-C**：ECS構造スナップショット（`Entities` / `Archetypes` / `Chunks` / `Chunk Memory`）＋構造変更イベント（`Created` / `Destroyed` / `Archetype Moves`）、ECSモジュール（Breakdown / Details）
-   - **Step 2-D**：`LiveStatsOnly` 3モード対応、`RenderStats::m_targetKey`追加、`SceneWindow` / `GameWindow`ツールバー新設とStatsオーバーレイ描画
+   - **Step 2-D**：`LiveStatsOnly` 3モード対応、`RenderStats::targetKey`追加、`SceneWindow` / `GameWindow`ツールバー新設とStatsオーバーレイ描画
 
 ## 成立条件
 

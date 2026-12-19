@@ -85,7 +85,7 @@ namespace Hestia
                 for (std::size_t index = 0; index < items.size(); ++index)
                 {
                     ImGui::PushID(static_cast<int>(index));
-                    std::visit(*this, items[index].m_value);
+                    std::visit(*this, items[index].value);
                     ImGui::PopID();
                 }
                 ImGui::TreePop();
@@ -94,18 +94,18 @@ namespace Hestia
 
         bool DrawAssetValue(Editor& editor, AssetType expected, SerializedValue& value, bool editable)
         {
-            if (auto* guid = std::get_if<AssetGuid>(&value.m_value))
+            if (auto* guid = std::get_if<AssetGuid>(&value.value))
                 return DrawAssetReference(*guid, expected, editable, true, &editor);
 
             // Material 配列は既存の並びを保ち、選んだスロットの値だけを変更する
             bool changed = false;
-            if (auto* slots = std::get_if<SerializedValue::Array>(&value.m_value))
+            if (auto* slots = std::get_if<SerializedValue::Array>(&value.value))
             {
                 for (std::size_t i = 0; i < slots->size(); ++i)
                 {
                     ImGui::PushID(static_cast<int>(i));
                     ImGui::Text("Slot %zu", i);
-                    changed |= DrawAssetReference(std::get<AssetGuid>((*slots)[i].m_value), expected, editable, true, &editor);
+                    changed |= DrawAssetReference(std::get<AssetGuid>((*slots)[i].value), expected, editable, true, &editor);
                     ImGui::PopID();
                 }
                 if (editable)
@@ -133,14 +133,14 @@ namespace Hestia
             bool changed = false;
             for (std::size_t index = 0; index < count; ++index)
             {
-                const float cellX = row.m_valuePosition.x + static_cast<float>(index) *
-                    (row.m_cellWidth + row.m_cellSpacing);
-                ImGui::SetCursorScreenPos({ cellX, row.m_valuePosition.y });
+                const float cellX = row.valuePosition.x + static_cast<float>(index) *
+                    (row.cellWidth + row.cellSpacing);
+                ImGui::SetCursorScreenPos({ cellX, row.valuePosition.y });
                 ImGui::PushID(static_cast<int>(index));
                 ImGui::AlignTextToFramePadding();
                 ImGui::TextUnformatted(labels[index]);
                 ImGui::SameLine(0.0f, labelSpacing);
-                const float inputWidth = std::max(1.0f, row.m_cellWidth - ImGui::CalcTextSize(labels[index]).x -
+                const float inputWidth = std::max(1.0f, row.cellWidth - ImGui::CalcTextSize(labels[index]).x -
                     labelSpacing);
                 ImGui::SetNextItemWidth(inputWidth);
                 changed |= ImGui::InputFloat("##Value", &values[index], 0.0f, 0.0f, format, flags);
@@ -152,27 +152,27 @@ namespace Hestia
         struct DrawScriptValueVisitor
         {
             static constexpr auto INPUT_FLAGS = ImGuiInputTextFlags_EnterReturnsTrue;
-            const InspectorUI::PropertyRowLayout& m_row;
+            const InspectorUI::PropertyRowLayout& row;
 
             bool operator()(bool& item) const { return ImGui::Checkbox("##Value", &item); }
             bool operator()(int64_t& item) const
             {
-                ImGui::SetNextItemWidth(m_row.m_cellWidth);
+                ImGui::SetNextItemWidth(row.cellWidth);
                 return ImGui::InputScalar("##Value", ImGuiDataType_S64, &item, nullptr, nullptr, nullptr, INPUT_FLAGS);
             }
             bool operator()(uint64_t& item) const
             {
-                ImGui::SetNextItemWidth(m_row.m_cellWidth);
+                ImGui::SetNextItemWidth(row.cellWidth);
                 return ImGui::InputScalar("##Value", ImGuiDataType_U64, &item, nullptr, nullptr, nullptr, INPUT_FLAGS);
             }
             bool operator()(double& item) const
             {
-                ImGui::SetNextItemWidth(m_row.m_cellWidth);
+                ImGui::SetNextItemWidth(row.cellWidth);
                 return ImGui::InputScalar("##Value", ImGuiDataType_Double, &item, nullptr, nullptr, "%.6g", INPUT_FLAGS);
             }
             bool operator()(std::string& item) const
             {
-                ImGui::SetNextItemWidth(m_row.m_valueWidth);
+                ImGui::SetNextItemWidth(row.valueWidth);
                 return ImGuiUtil::InputText("##Value", item, INPUT_FLAGS);
             }
             bool operator()(const AssetGuid& item) const
@@ -190,7 +190,7 @@ namespace Hestia
                         ImGui::PushID(static_cast<int>(index));
                         ImGui::Text("%zu", index);
                         ImGui::SameLine();
-                        changed |= std::visit(*this, items[index].m_value);
+                        changed |= std::visit(*this, items[index].value);
                         ImGui::PopID();
                     }
                     ImGui::TreePop();
@@ -203,7 +203,7 @@ namespace Hestia
             const InspectorUI::PropertyRowLayout& row)
         {
             if (kind == InspectorFieldKind::Default)
-                return std::visit(DrawScriptValueVisitor{ row }, value.m_value);
+                return std::visit(DrawScriptValueVisitor{ row }, value.value);
 
             constexpr auto flags = DrawScriptValueVisitor::INPUT_FLAGS;
             if (kind == InspectorFieldKind::Quaternion)
@@ -218,10 +218,10 @@ namespace Hestia
                 return true;
             }
 
-            auto& items = std::get<SerializedValue::Array>(value.m_value);
+            auto& items = std::get<SerializedValue::Array>(value.value);
             float axes[4]{};
             for (std::size_t index = 0; index < items.size(); ++index)
-                axes[index] = static_cast<float>(std::get<double>(items[index].m_value));
+                axes[index] = static_cast<float>(std::get<double>(items[index].value));
 
             bool changed = false;
             switch (kind)
@@ -230,7 +230,7 @@ namespace Hestia
             case InspectorFieldKind::Vector3: changed = DrawScriptVector(row, axes, 3, "%.3f", flags); break;
             case InspectorFieldKind::Vector4: changed = DrawScriptVector(row, axes, 4, "%.3f", flags); break;
             case InspectorFieldKind::Color:
-                ImGui::SetNextItemWidth(row.m_valueWidth);
+                ImGui::SetNextItemWidth(row.valueWidth);
                 changed = ImGui::ColorEdit4("##Value", axes);
                 break;
             default: return false;
@@ -238,7 +238,7 @@ namespace Hestia
             if (changed)
             {
                 for (std::size_t index = 0; index < items.size(); ++index)
-                    items[index].m_value = static_cast<double>(axes[index]);
+                    items[index].value = static_cast<double>(axes[index]);
             }
             return changed;
         }
@@ -247,9 +247,9 @@ namespace Hestia
     InspectorWindow::InspectorWindow() : EditorWindow(EditorWindowKind::Inspector, "Inspector")
     {
         InspectorBuilder builder;
-        builder.Property<&Name::m_value>("Name")
-            .Property<&Tag::m_value>("Tag")
-            .Property<&Layer::m_value>("Layer");
+        builder.Property<&Name::value>("Name")
+            .Property<&Tag::value>("Tag")
+            .Property<&Layer::value>("Layer");
         m_commonLayout = builder.Build();
     }
 
@@ -306,19 +306,19 @@ namespace Hestia
             return;
 
         // 選択を変えたフレームに別 Entity の入力欄へ編集状態を持ち越さない
-        ImGui::PushID(static_cast<int>(entity.m_index));
-        ImGui::PushID(static_cast<int>(entity.m_generation));
+        ImGui::PushID(static_cast<int>(entity.index));
+        ImGui::PushID(static_cast<int>(entity.generation));
 
         // Checkbox の内部ラベルは共通なので、項目ごとに ID を分ける
         ImGui::PushID("Active");
-        bool active = slot->m_chunk->GetEntity(slot->m_row)->IsActive();
-        if (InspectorUI::Checkbox("Active", active, nullptr, InspectorItemFlags::None).m_changed)
+        bool active = slot->chunk->GetEntity(slot->row)->IsActive();
+        if (InspectorUI::Checkbox("Active", active, nullptr, InspectorItemFlags::None).changed)
             commands.EnqueueSceneEdit(std::make_unique<SetEntityActiveCmd>(entity, active));
         ImGui::PopID();
 
         ImGui::PushID("Static");
         bool isStatic = ECSSystem::IsStatic(entity);
-        if (InspectorUI::Checkbox("Static", isStatic, nullptr, InspectorItemFlags::None).m_changed)
+        if (InspectorUI::Checkbox("Static", isStatic, nullptr, InspectorItemFlags::None).changed)
             commands.EnqueueSceneEdit(std::make_unique<SetEntityStaticCmd>(entity, isStatic));
         ImGui::PopID();
 
@@ -326,20 +326,20 @@ namespace Hestia
         m_commonLayout.DrawUI(entity, commands);
 
         // 選択中の Entity の Archetype に一致する Process のうち、定義された Layout を描画する
-        for (const auto process : slot->m_archetype->GetMatchingProcesses())
+        for (const auto process : slot->archetype->GetMatchingProcesses())
         {
             auto* inspector = editor.FindProcessInspector(process);
-            if (!inspector || inspector->m_layout.IsEmpty())
+            if (!inspector || inspector->layout.IsEmpty())
                 continue;
 
-            ImGui::PushID(static_cast<int>(process.m_index));
-            const bool expanded = ImGui::CollapsingHeader(inspector->m_name.c_str(), ImGuiTreeNodeFlags_DefaultOpen);
+            ImGui::PushID(static_cast<int>(process.index));
+            const bool expanded = ImGui::CollapsingHeader(inspector->name.c_str(), ImGuiTreeNodeFlags_DefaultOpen);
             if (sceneEditing && ImGui::BeginPopupContextItem("##ProcessActions"))
             {
                 // 見出しの開閉にかかわらず、現在の共有関係から削除可否を表示する
                 using Status = EditorProcessRemoval::Status;
                 const char* reason = nullptr;
-                switch (ECSSystem::GetEditorProcessRemoval(entity, process).m_status)
+                switch (ECSSystem::GetEditorProcessRemoval(entity, process).status)
                 {
                 case Status::Available:
                     break;
@@ -360,7 +360,7 @@ namespace Hestia
                 ImGui::EndPopup();
             }
             if (expanded)
-                inspector->m_layout.DrawUI(entity, commands);
+                inspector->layout.DrawUI(entity, commands);
             ImGui::PopID();
         }
 
@@ -384,7 +384,7 @@ namespace Hestia
             EditorCommandHistory& m_commands;
             const GameRuntimeAPI& m_api;
             void* m_runtime;
-            bool m_sceneEditing;
+            bool sceneEditing;
         } context{ editor, commands, api, runtime, sceneEditing };
         api.QueryAttachedScripts(runtime, &entity, 1, ScriptQueryMode::All, &context,
             [](void* context, EntityHandle entity, AssetGuid guid, std::string_view className,
@@ -395,7 +395,7 @@ namespace Hestia
                 const std::string label = className.empty() ? id : std::string(className);
                 ImGui::PushID(id.c_str());
                 const bool expanded = ImGui::CollapsingHeader(label.c_str(), ImGuiTreeNodeFlags_DefaultOpen);
-                if (draw.m_sceneEditing && ImGui::BeginPopupContextItem("##ScriptActions"))
+                if (draw.sceneEditing && ImGui::BeginPopupContextItem("##ScriptActions"))
                 {
                     if (ImGui::MenuItem("Remove"))
                     {
@@ -409,21 +409,21 @@ namespace Hestia
                     for (std::size_t index = 0; index < count; ++index)
                     {
                         const auto& field = fields[index];
-                        if (field.m_options.m_mode == InspectorMode::Hide)
+                        if (field.options.mode == InspectorMode::Hide)
                             continue;
 
-                        const auto name = field.m_name;
+                        const auto name = field.name;
                         ImGui::PushID(name.data(), name.data() + name.size());
                         const auto row = InspectorUI::BeginPropertyRow(name);
-                        ImGui::SetCursorScreenPos(row.m_valuePosition);
-                        if (field.m_assetType != AssetType::None || field.m_options.m_mode == InspectorMode::Editable)
+                        ImGui::SetCursorScreenPos(row.valuePosition);
+                        if (field.assetType != AssetType::None || field.options.mode == InspectorMode::Editable)
                         {
-                            auto value = field.m_value;
-                            const bool editable = field.m_options.m_mode == InspectorMode::Editable &&
-                                row.m_editable;
-                            const bool changed = field.m_assetType == AssetType::None
-                                ? DrawEditableScriptField(field.m_kind, value, row)
-                                : DrawAssetValue(draw.m_editor, field.m_assetType, value, editable);
+                            auto value = field.value;
+                            const bool editable = field.options.mode == InspectorMode::Editable &&
+                                row.editable;
+                            const bool changed = field.assetType == AssetType::None
+                                ? DrawEditableScriptField(field.kind, value, row)
+                                : DrawAssetValue(draw.m_editor, field.assetType, value, editable);
                             if (changed)
                             {
                                 draw.m_commands.EnqueueSceneEdit(std::make_unique<SetScriptFieldCmd>(
@@ -431,7 +431,7 @@ namespace Hestia
                             }
                         }
                         else
-                            std::visit(DrawReadOnlyValueVisitor{}, field.m_value.m_value);
+                            std::visit(DrawReadOnlyValueVisitor{}, field.value.value);
                         InspectorUI::EndPropertyRow();
                         ImGui::PopID();
                     }
@@ -456,14 +456,14 @@ namespace Hestia
         {
             for (const auto& process : ECSSystem::GetEditorProcesses())
             {
-                if (!ToLowerAscii(process.m_name).contains(search))
+                if (!ToLowerAscii(process.name).contains(search))
                     continue;
-                ImGui::PushID(static_cast<int>(process.m_handle.m_index));
-                const bool selected = ImGui::Selectable(std::string(process.m_name).c_str());
+                ImGui::PushID(static_cast<int>(process.handle.index));
+                const bool selected = ImGui::Selectable(std::string(process.name).c_str());
                 ImGui::PopID();
                 if (selected)
                 {
-                    commands.EnqueueSceneEdit(std::make_unique<AddProcessCmd>(entity, process.m_handle), "Add Process");
+                    commands.EnqueueSceneEdit(std::make_unique<AddProcessCmd>(entity, process.handle), "Add Process");
                     return true;
                 }
             }

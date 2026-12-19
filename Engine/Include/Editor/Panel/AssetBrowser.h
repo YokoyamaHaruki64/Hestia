@@ -45,9 +45,9 @@ namespace Hestia
 
         struct DeleteRequest
         {
-            std::string m_path;
-            bool m_folder;
-            std::unique_ptr<IEditorCommand> m_command;
+            std::string path;
+            bool folder;
+            std::unique_ptr<IEditorCommand> command;
         };
 
         AssetBrowser() : EditorWindow(EditorWindowKind::AssetBrowser, WINDOW_NAME) {}
@@ -68,16 +68,16 @@ namespace Hestia
     private:
         struct Tile
         {
-            std::string m_path;
-            AssetGuid m_guid;
-            AssetType m_type = AssetType::None;
+            std::string path;
+            AssetGuid guid;
+            AssetType type = AssetType::None;
         };
 
         struct DropArea
         {
-            ImVec2 m_min;
-            ImVec2 m_max;
-            std::string m_directory;
+            ImVec2 min;
+            ImVec2 max;
+            std::string directory;
         };
 
         void ReloadDirectories(const AssetDB& database);

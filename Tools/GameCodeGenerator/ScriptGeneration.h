@@ -28,9 +28,9 @@ using ScriptPaths = std::set<std::filesystem::path, ScriptPathLess>;
 /// @brief 1プロジェクトの生成先とキャッシュを指定する
 struct ScriptGenerationPaths
 {
-    std::filesystem::path m_assets;
-    std::filesystem::path m_output;
-    std::filesystem::path m_cache;
+    std::filesystem::path assets;
+    std::filesystem::path output;
+    std::filesystem::path cache;
 };
 
 /// @brief 生成前に行うメタデータ処理

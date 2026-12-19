@@ -26,8 +26,8 @@ namespace Hestia
     {
     public:
         Entity(EntityHandle handle, bool active) noexcept 
-            : m_indexAndFlags(handle.m_index | (active ? ACTIVE_MASK : 0)),
-              m_generation(handle.m_generation)
+            : m_indexAndFlags(handle.index | (active ? ACTIVE_MASK : 0)),
+              m_generation(handle.generation)
         {
         }
         Entity(const Entity&) noexcept = default;
@@ -92,11 +92,11 @@ namespace Hestia
 
     struct EntitySlot
     {
-        uint32_t m_generation = 1;
-        EntitySlotState m_state = EntitySlotState::Free;
-        Archetype* m_archetype = nullptr;
-        Chunk* m_chunk = nullptr;
-        size_t m_row = 0;
+        uint32_t generation = 1;
+        EntitySlotState state = EntitySlotState::Free;
+        Archetype* archetype = nullptr;
+        Chunk* chunk = nullptr;
+        size_t row = 0;
     };
 }
 

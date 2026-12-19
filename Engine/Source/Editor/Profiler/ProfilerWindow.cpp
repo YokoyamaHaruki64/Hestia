@@ -21,11 +21,11 @@ namespace Hestia
     {
         constexpr ProfilerSeries OVERVIEW_SERIES[] = {
             { "Frame Time", IM_COL32(229, 231, 235, 255), [](const FrameRecord& frame) -> double
-                { return frame.m_frameTimeMs > 0.0f ? frame.m_frameTimeMs : std::numeric_limits<double>::quiet_NaN(); } },
-            { "Main Work", IM_COL32(86, 180, 233, 255), [](const FrameRecord& frame) -> double { return frame.m_main.m_workMs; } },
-            { "Render Work", IM_COL32(82, 200, 142, 255), [](const FrameRecord& frame) -> double { return frame.m_render.m_workMs; } },
+                { return frame.frameTimeMs > 0.0f ? frame.frameTimeMs : std::numeric_limits<double>::quiet_NaN(); } },
+            { "Main Work", IM_COL32(86, 180, 233, 255), [](const FrameRecord& frame) -> double { return frame.main.workMs; } },
+            { "Render Work", IM_COL32(82, 200, 142, 255), [](const FrameRecord& frame) -> double { return frame.render.workMs; } },
             { "GPU Work", IM_COL32(245, 158, 66, 255), [](const FrameRecord& frame) -> double
-                { return frame.HasGpu() ? frame.m_gpu.m_workMs : std::numeric_limits<double>::quiet_NaN(); } },
+                { return frame.HasGpu() ? frame.gpu.workMs : std::numeric_limits<double>::quiet_NaN(); } },
         };
 
         constexpr double LIVE_UPDATE_SECONDS = 0.225;
@@ -42,10 +42,10 @@ namespace Hestia
         if (m_session != session)
         {
             m_session = session;
-            m_view.m_viewStart = m_view.m_viewEnd = 0;
-            m_view.m_selectedFrameId = 0;
-            m_view.m_hoveredFrameId = 0;
-            m_view.m_followLive = true;
+            m_view.viewStart = m_view.viewEnd = 0;
+            m_view.selectedFrameId = 0;
+            m_view.hoveredFrameId = 0;
+            m_view.followLive = true;
             m_detailsFrameId = 0;
             m_pendingStepFrameId = 0;
             m_liveFps = m_estimatedFps = 0.0f;
@@ -53,7 +53,7 @@ namespace Hestia
         }
 
         if (state == EditorState::Play && m_previousState != EditorState::Play)
-            m_view.m_followLive = true;
+            m_view.followLive = true;
         m_previousState = state;
 
         const auto oldest = history.GetOldestFrameId();
@@ -62,19 +62,19 @@ namespace Hestia
             return;
 
         // 計測開始時から履歴容量の幅を取り、Liveでは常に最新フレームを右端に置く
-        const auto count = m_view.m_viewStart == 0 ? HISTORY_SIZE : m_view.GetCount();
-        if (state == EditorState::Play && m_view.m_followLive)
+        const auto count = m_view.viewStart == 0 ? HISTORY_SIZE : m_view.GetCount();
+        if (state == EditorState::Play && m_view.followLive)
         {
             m_view.SetRange(static_cast<std::int64_t>(newest) - static_cast<std::int64_t>(count) + 1,
                 count, oldest, newest);
         }
         else
-            m_view.SetRange(static_cast<std::int64_t>(m_view.m_viewStart), count, oldest, newest);
+            m_view.SetRange(static_cast<std::int64_t>(m_view.viewStart), count, oldest, newest);
 
         // Stepは提出時のIDを選び、Pauseへ入る直前のRenderの遅延提出と区別する
         if (history.Find(m_pendingStepFrameId))
         {
-            m_view.m_selectedFrameId = m_pendingStepFrameId;
+            m_view.selectedFrameId = m_pendingStepFrameId;
             m_view.SetRange(static_cast<std::int64_t>(m_pendingStepFrameId) - static_cast<std::int64_t>(count) + 1,
                 count, oldest, newest);
             m_pendingStepFrameId = 0;
@@ -83,8 +83,8 @@ namespace Hestia
         if (m_pendingStepFrameId < oldest)
             m_pendingStepFrameId = 0;
 
-        if (m_view.m_selectedFrameId != 0 && !history.Find(m_view.m_selectedFrameId))
-            m_view.m_selectedFrameId = 0;
+        if (m_view.selectedFrameId != 0 && !history.Find(m_view.selectedFrameId))
+            m_view.selectedFrameId = 0;
 
         // FrameTimeは次のAppフレームで確定するため、FPSには間隔が揃った最新フレームを使う
         const auto now = ImGui::GetTime();
@@ -92,15 +92,15 @@ namespace Hestia
         {
             m_nextLiveUpdate = now + LIVE_UPDATE_SECONDS;
             const auto* latest = history.Find(newest);
-            const float work = std::max({ latest->m_main.m_workMs, latest->m_render.m_workMs,
-                latest->HasGpu() ? latest->m_gpu.m_workMs : 0.0f });
+            const float work = std::max({ latest->main.workMs, latest->render.workMs,
+                latest->HasGpu() ? latest->gpu.workMs : 0.0f });
             m_estimatedFps = work > 0.0f ? 1000.0f / work : 0.0f;
             for (auto id = newest; id >= oldest; --id)
             {
                 const auto* frame = history.Find(id);
-                if (frame && frame->m_frameTimeMs > 0.0f)
+                if (frame && frame->frameTimeMs > 0.0f)
                 {
-                    m_liveFps = 1000.0f / frame->m_frameTimeMs;
+                    m_liveFps = 1000.0f / frame->frameTimeMs;
                     break;
                 }
             }
@@ -118,7 +118,7 @@ namespace Hestia
         const auto oldest = static_cast<std::int64_t>(history.GetOldestFrameId());
         const auto newest = static_cast<std::int64_t>(history.GetNewestFrameId());
         const std::int64_t direction = left ? -1 : 1;
-        const auto selected = m_view.m_selectedFrameId != 0 ? static_cast<std::int64_t>(m_view.m_selectedFrameId)
+        const auto selected = m_view.selectedFrameId != 0 ? static_cast<std::int64_t>(m_view.selectedFrameId)
             : (left ? newest + 1 : oldest - 1);
         for (auto id = selected + direction;
             id >= oldest && id <= newest; id += direction)
@@ -126,12 +126,12 @@ namespace Hestia
             if (!history.Find(static_cast<std::uint64_t>(id)))
                 continue;
 
-            m_view.m_followLive = false;
-            m_view.m_selectedFrameId = static_cast<std::uint64_t>(id);
-            auto start = static_cast<std::int64_t>(m_view.m_viewStart);
+            m_view.followLive = false;
+            m_view.selectedFrameId = static_cast<std::uint64_t>(id);
+            auto start = static_cast<std::int64_t>(m_view.viewStart);
             if (id < start)
                 start = id;
-            else if (id > static_cast<std::int64_t>(m_view.m_viewEnd))
+            else if (id > static_cast<std::int64_t>(m_view.viewEnd))
                 start = id - static_cast<std::int64_t>(m_view.GetCount()) + 1;
             m_view.SetRange(start, m_view.GetCount(), oldest, newest);
             break;
@@ -160,13 +160,13 @@ namespace Hestia
         if (ImGui::Button("Fit History"))
         {
             m_view.SetRange(static_cast<std::int64_t>(oldest), newest - oldest + 1, oldest, newest);
-            m_view.m_followLive = false;
+            m_view.followLive = false;
         }
-        if (state == EditorState::Play && !m_view.m_followLive)
+        if (state == EditorState::Play && !m_view.followLive)
         {
             ImGui::SameLine();
             if (ImGui::Button("Live"))
-                m_view.m_followLive = true;
+                m_view.followLive = true;
         }
 
         ImGui::SameLine();
@@ -188,8 +188,8 @@ namespace Hestia
         std::span<IProfilerModule* const> modules, EditorState state)
     {
         // Live中は最新の確定フレーム、それ以外は選択フレームを全モジュールの凡例に渡す
-        const auto legendFrameId = state == EditorState::Play && m_view.m_followLive
-            ? history.GetNewestFrameId() : m_view.m_selectedFrameId;
+        const auto legendFrameId = state == EditorState::Play && m_view.followLive
+            ? history.GetNewestFrameId() : m_view.selectedFrameId;
         const auto* legendFrame = history.Find(legendFrameId);
 
         // 子ウィンドウでモジュールの縦スクロールとDetailsの領域を独立させる
@@ -220,14 +220,14 @@ namespace Hestia
 
     void ProfilerWindow::DrawDetails(const Profiler::ReadHistory& history, const IProfilerModule* selectedModule)
     {
-        const auto* frame = history.Find(m_view.m_selectedFrameId);
+        const auto* frame = history.Find(m_view.selectedFrameId);
         if (!frame)
         {
             ImGui::TextDisabled("Select a frame to inspect its details.");
             return;
         }
 
-        ImGui::Text("Details  |  Frame %llu", static_cast<unsigned long long>(frame->m_frameId));
+        ImGui::Text("Details  |  Frame %llu", static_cast<unsigned long long>(frame->frameId));
 
         if (!ImGui::BeginTabBar("##DetailsTabs"))
             return;
@@ -253,10 +253,10 @@ namespace Hestia
         });
         drawTab("Hierarchy", nullptr, [&]
         {
-            if (m_detailsFrameId != frame->m_frameId)
+            if (m_detailsFrameId != frame->frameId)
             {
                 m_details.BuildHierarchy(*frame);
-                m_detailsFrameId = frame->m_frameId;
+                m_detailsFrameId = frame->frameId;
             }
             m_cpuDetails.DrawHierarchy(m_details);
             m_rendering.DrawDetails(*frame);
@@ -293,22 +293,22 @@ namespace Hestia
         }
 
         Navigate(history);
-        m_view.m_nextHoveredFrameId = 0;
+        m_view.nextHoveredFrameId = 0;
         const bool overviewSelected = m_overview.Draw("##Overview", 105.0f, ProfilerGraphStyle::Overview,
             OVERVIEW_SERIES, 0xF, history, m_view);
-        ImGui::Text("Frames %llu – %llu", static_cast<unsigned long long>(m_view.m_viewStart),
-            static_cast<unsigned long long>(m_view.m_viewEnd));
+        ImGui::Text("Frames %llu – %llu", static_cast<unsigned long long>(m_view.viewStart),
+            static_cast<unsigned long long>(m_view.viewEnd));
 
         // Overviewの凡例は共通のミリ秒スケールと対応させる
         for (const auto& series : OVERVIEW_SERIES)
         {
             ImGui::SameLine();
-            ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(series.m_color), "%s", series.m_label);
+            ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(series.color), "%s", series.label);
         }
 
         const auto* selectedModule = DrawBreakdown(history, modules, state);
         DrawDetails(history, selectedModule);
-        m_view.m_hoveredFrameId = m_view.m_nextHoveredFrameId;
+        m_view.hoveredFrameId = m_view.nextHoveredFrameId;
         ImGui::End();
         return state == EditorState::Play && (overviewSelected || selectedModule != nullptr);
     }

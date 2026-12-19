@@ -84,7 +84,7 @@ namespace
     void CollectWorldMatrices(size_t count, const Hestia::Entity*, Hestia::Read<Hestia::TransformCache> caches)
     {
         for (size_t index = 0; index < count; ++index)
-            g_renderPositions.push_back(caches[index].m_worldMatrix[3][0]);
+            g_renderPositions.push_back(caches[index].worldMatrix[3][0]);
     }
 
     class TransformTests : public testing::Test
@@ -278,10 +278,10 @@ namespace
         EXPECT_EQ(localBefore,
             Hestia::SerializeDetail::ToSerializedValue(Vector3{ 2, 0, 0 }));
 
-        using Position = Hestia::InspectorDetail::MemberBinding<&Hestia::Transform::m_localPosition>;
+        using Position = Hestia::InspectorDetail::MemberBinding<&Hestia::Transform::localPosition>;
         const Hestia::InspectorDetail::PropertyAccess<Vector3> access{
-            .m_resolveMember = &Position::Resolve,
-            .m_setter = &Hestia::TransformAPIImpl::SetLocalPosition
+            .resolveMember = &Position::Resolve,
+            .setter = &Hestia::TransformAPIImpl::SetLocalPosition
         };
         Hestia::EditorCommandHistory history;
         history.EnqueueSceneEdit(
@@ -290,10 +290,10 @@ namespace
         ExpectVector(child.GetWorldPosition(), { 26, 0, 0 });
         const auto saved = ECSSystem::SaveEntity(handle);
         ASSERT_TRUE(saved);
-        const auto entry = std::ranges::find(saved->m_components, info.name, &Hestia::SerializedComponent::m_typeName);
-        ASSERT_NE(entry, saved->m_components.end());
-        ASSERT_TRUE(entry->m_fields.contains("position"));
-        EXPECT_EQ(entry->m_fields.at("position"), Hestia::SerializeDetail::ToSerializedValue(Vector3{ 16, 0, 0 }));
+        const auto entry = std::ranges::find(saved->components, info.name, &Hestia::SerializedComponent::typeName);
+        ASSERT_NE(entry, saved->components.end());
+        ASSERT_TRUE(entry->fields.contains("position"));
+        EXPECT_EQ(entry->fields.at("position"), Hestia::SerializeDetail::ToSerializedValue(Vector3{ 16, 0, 0 }));
 
         // 親が移動した後も、履歴の Local 値を現在の親基準で適用する
         ASSERT_TRUE(parent.SetLocalPosition({ 20, 0, 0 }));
@@ -307,7 +307,7 @@ namespace
         // 保存値を復元する場合も、Local Setter が World を無効化する
         ASSERT_TRUE(child.SetLocalPosition({ 0, 0, 0 }));
         ExpectVector(child.GetWorldPosition(), { 20, 0, 0 });
-        ASSERT_TRUE(field->write(component, handle, entry->m_fields.at("position")));
+        ASSERT_TRUE(field->write(component, handle, entry->fields.at("position")));
         ExpectVector(child.GetWorldPosition(), { 36, 0, 0 });
     }
 
@@ -587,7 +587,7 @@ namespace
         EXPECT_EQ(ECSSystem::GetEntity(rootHandle), nullptr);
         EXPECT_EQ(ECSSystem::GetEntity(childHandle), nullptr);
         EXPECT_EQ(ECSSystem::GetEntity(leafHandle), nullptr);
-        EXPECT_TRUE(ECSSystem::GetComponent<Hestia::TransformHierarchy>(anchorHandle)->m_children.empty());
+        EXPECT_TRUE(ECSSystem::GetComponent<Hestia::TransformHierarchy>(anchorHandle)->children.empty());
         Transform replacement = Create();
         EXPECT_TRUE(replacement.IsValid());
         EXPECT_FALSE(root.IsValid());
@@ -660,9 +660,9 @@ namespace
             const auto handle = world.CreateEntity();
             const float position = static_cast<float>(index);
             auto& transform = *world.GetComponent<Hestia::Transform>(handle);
-            transform.m_localPosition.x = position;
-            transform.m_localMatrix.Translate(position, 0, 0);
-            world.GetComponent<Hestia::TransformCache>(handle)->m_worldMatrix.Translate(position, 0, 0);
+            transform.localPosition.x = position;
+            transform.localMatrix.Translate(position, 0, 0);
+            world.GetComponent<Hestia::TransformCache>(handle)->worldMatrix.Translate(position, 0, 0);
         }
         g_renderPositions.clear();
         world.Run(Hestia::ECSProcessPhase::PreRender);
@@ -750,12 +750,12 @@ namespace
         const auto process = ECSProcess::Create<&MeshRendererProcess::Run, MeshRendererProcess::Components>(
             *registry, ECSProcessPhase::PreRender);
         ASSERT_TRUE(process);
-        ASSERT_TRUE(process->IsIncludedIn(*ECSSystem::GetLiveEntitySlot(entity)->m_archetype));
+        ASSERT_TRUE(process->IsIncludedIn(*ECSSystem::GetLiveEntitySlot(entity)->archetype));
 
         const auto processes = ECSSystem::GetEditorProcesses();
-        const auto meshRenderer = std::ranges::find(processes, "Mesh Renderer", &EditorProcess::m_name);
+        const auto meshRenderer = std::ranges::find(processes, "Mesh Renderer", &EditorProcess::name);
         ASSERT_NE(meshRenderer, processes.end());
-        const auto found = m_entityAPI.FindEntitiesWithProcess(meshRenderer->m_handle);
+        const auto found = m_entityAPI.FindEntitiesWithProcess(meshRenderer->handle);
         ASSERT_EQ(found.size, 1u);
         EXPECT_EQ(found.data[0], entity);
     }

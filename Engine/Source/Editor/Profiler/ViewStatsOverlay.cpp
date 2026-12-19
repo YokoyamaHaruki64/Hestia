@@ -68,42 +68,42 @@ namespace Hestia
         }
 
         // CPUと直近ReadbackのGPU時間から、処理時間で見たFPS上限を算出する
-        if (stats->m_frameTimeMs > 0.0f)
-            m_text = std::format("{:.1f} FPS  |  Frame {:.2f} ms", 1000.0f / stats->m_frameTimeMs, stats->m_frameTimeMs);
+        if (stats->frameTimeMs > 0.0f)
+            m_text = std::format("{:.1f} FPS  |  Frame {:.2f} ms", 1000.0f / stats->frameTimeMs, stats->frameTimeMs);
         else
             m_text = "FPS --  |  Frame -- ms";
         m_text += std::format("\nMain {:.2f} ms  |  Render {:.2f} ms  |  GPU ",
-            stats->m_mainWorkMs, stats->m_renderWorkMs);
-        m_text += stats->m_gpuWorkMs ? std::format("{:.2f} ms", *stats->m_gpuWorkMs) : "-- ms";
-        const auto workMs = std::max({ stats->m_mainWorkMs, stats->m_renderWorkMs, stats->m_gpuWorkMs.value_or(0.0f) });
+            stats->mainWorkMs, stats->renderWorkMs);
+        m_text += stats->gpuWorkMs ? std::format("{:.2f} ms", *stats->gpuWorkMs) : "-- ms";
+        const auto workMs = std::max({ stats->mainWorkMs, stats->renderWorkMs, stats->gpuWorkMs.value_or(0.0f) });
         m_text += workMs > 0.0f ? std::format("\nEstimated FPS {:.1f}", 1000.0f / workMs) : "\nEstimated FPS --";
 
-        if (const auto& memory = stats->m_memory)
+        if (const auto& memory = stats->memory)
         {
             constexpr double bytesPerMb = 1024.0 * 1024.0;
-            m_text += std::format("\nRAM {:.1f} MB", memory->m_ramWorkingSetBytes / bytesPerMb);
-            m_text += memory->m_vramBudgetBytes != 0
-                ? std::format("  |  VRAM {:.1f} / {:.1f} MB", memory->m_vramUsageBytes / bytesPerMb,
-                    memory->m_vramBudgetBytes / bytesPerMb)
+            m_text += std::format("\nRAM {:.1f} MB", memory->ramWorkingSetBytes / bytesPerMb);
+            m_text += memory->vramBudgetBytes != 0
+                ? std::format("  |  VRAM {:.1f} / {:.1f} MB", memory->vramUsageBytes / bytesPerMb,
+                    memory->vramBudgetBytes / bytesPerMb)
                 : "  |  VRAM --";
         }
         else
             m_text += "\nRAM --  |  VRAM --";
 
         // Cameraが同じターゲットに複数提出された場合は、そのターゲットの集計を表示する
-        if (!stats->m_hasView)
+        if (!stats->hasView)
         {
             m_text += "\nView stats unavailable";
             return;
         }
 
-        const auto& render = stats->m_render;
-        const auto& culling = stats->m_culling;
-        const auto visible = culling.m_staticVisible + culling.m_dynamicVisible;
-        const auto candidates = culling.m_staticCandidates + culling.m_dynamicCandidates;
+        const auto& render = stats->render;
+        const auto& culling = stats->culling;
+        const auto visible = culling.staticVisible + culling.dynamicVisible;
+        const auto candidates = culling.staticCandidates + culling.dynamicCandidates;
         m_text += std::format("\nDraw Calls {}  |  Batches {}  |  Instances {}\nTriangles {}  |  Vertices {}"
             "\nVisible {}  |  Culled {}  |  Shadow Draw Calls {}",
-            render.m_drawCalls, render.m_batches, render.m_instances, render.m_triangles,
-            render.m_vertices, visible, candidates - std::min(visible, candidates), stats->m_shadowDrawCalls);
+            render.drawCalls, render.batches, render.instances, render.triangles,
+            render.vertices, visible, candidates - std::min(visible, candidates), stats->shadowDrawCalls);
     }
 }

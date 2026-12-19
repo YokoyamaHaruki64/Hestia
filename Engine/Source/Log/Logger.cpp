@@ -99,14 +99,14 @@ namespace Hestia
         const std::source_location& source)
     {
         LogEntry entry;
-        entry.m_level = level;
-        entry.m_timestamp = std::chrono::system_clock::now();
-        entry.m_threadId = std::this_thread::get_id();
+        entry.level = level;
+        entry.timestamp = std::chrono::system_clock::now();
+        entry.threadId = std::this_thread::get_id();
 
-        entry.m_message = std::string(message);
-        entry.m_fileName = source.file_name();
-        entry.m_functionName = source.function_name();
-        entry.m_line = source.line();
+        entry.message = std::string(message);
+        entry.fileName = source.file_name();
+        entry.functionName = source.function_name();
+        entry.line = source.line();
         m_storage->Push(std::move(entry));
     }
 }

@@ -40,7 +40,7 @@ namespace Hestia
                     ImGui::IsMouseHoveringRect(origin, { origin.x + size.x, origin.y + size.y }));
 
                 // 描画サイズに合う投影設定を、行列と一緒に次の描画へ渡す
-                const CameraProjection projection{ .m_aspect = size.x / size.y };
+                const CameraProjection projection{ .aspect = size.x / size.y };
                 m_request = SceneViewRequest{ size, ImGui::GetWindowViewport()->ID,
                     CameraConstants::FromPose(m_position, m_rotation, projection) };
                 if (textureId)

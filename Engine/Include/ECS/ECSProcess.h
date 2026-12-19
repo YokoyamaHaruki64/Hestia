@@ -32,8 +32,8 @@ namespace Hestia
     // @brief Archetypeと要求ComponentのArchetype内の列。要求順に格納される。
     struct ECSProcessArchetype
     {
-        Archetype* m_archetype = nullptr;
-        std::vector<size_t> m_columnIndices;
+        Archetype* archetype = nullptr;
+        std::vector<size_t> columnIndices;
     };
 
     /// @brief ECSのSにおける処理単位。ArchetypeとChunkを横断してProcess関数を呼び出す。
@@ -74,9 +74,9 @@ namespace Hestia
             {
                 for (const auto& requirement : process.m_requirements)
                 {
-                    if (requirement.m_access == ECSComponentAccess::Read ||
-                        requirement.m_access == ECSComponentAccess::Write)
-                        process.m_components.push_back(requirement.m_type);
+                    if (requirement.access == ECSComponentAccess::Read ||
+                        requirement.access == ECSComponentAccess::Write)
+                        process.m_components.push_back(requirement.type);
                 }
             }
             else if (!process.SetComponents(registry, Components{}))

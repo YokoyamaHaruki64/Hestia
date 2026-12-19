@@ -17,7 +17,7 @@ Scene Root とツリーの余白は `Create Empty` と `Paste` の共通メニ�
 | `Move to Root` | 親を持つ Entity | `ReparentEntityCmd` でルートへ移す。操作時点の World TRS を維持する |
 | `Delete` | Entity | 対象と全子孫を削除する。Undo で階層を復元できる |
 
-作成・複製・貼り付けに成功したら、新しいルートを選択し、その親があれば展開する。子は既存の `m_children` の末尾に追加し、Scene のルートは既存の Handle 順で表示する。初版の UI は単一選択を使い、複数のルートを生成した場合は先頭を選択する。階層操作の入口はルート Handle の配列を扱う。 [Hierarchy の表示順](../Editor.md#hierarchy-と-inspector)
+作成・複製・貼り付けに成功したら、新しいルートを選択し、その親があれば展開する。子は既存の `children` の末尾に追加し、Scene のルートは既存の Handle 順で表示する。初版の UI は単一選択を使い、複数のルートを生成した場合は先頭を選択する。階層操作の入口はルート Handle の配列を扱う。 [Hierarchy の表示順](../Editor.md#hierarchy-と-inspector)
 
 `Editor::CheckShortcutKey()` は Edit 中に Hierarchy が `Select` のとき、`Ctrl+C`／`Ctrl+V`／`Delete` を右クリックと同じ操作入口へ配送する。Copy と Delete は有効な選択があるときに受け付ける。Paste は Clipboard に内容があれば、選択中の Entity の子、選択が空なら Scene のルートに追加する。文字入力中は入力欄がキーを使う。 [Editor のショートカット](../Editor.md#ショートカット)
 

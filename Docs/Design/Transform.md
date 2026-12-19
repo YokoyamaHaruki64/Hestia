@@ -11,7 +11,7 @@ UI 導入時に共用する親子リンクと 3D／UI の座標更新の分担�
 ---
 **役割**
 
-Local TRSと親のWorld行列からWorld行列を計算し、更新が必要なEntityのCacheと`TransformVersion`を確定する（`cache.m_worldMatrix`更新直後に`++version.m_value;`し、後続キャッシュ側へ逆依存しない）。
+Local TRSと親のWorld行列からWorld行列を計算し、更新が必要なEntityのCacheと`TransformVersion`を確定する（`cache.worldMatrix`更新直後に`++version.value;`し、後続キャッシュ側へ逆依存しない）。
 Engine内のProcessとGame向けFacadeで、座標変換・dirty伝播・Cache更新の処理を共有する。
 
 ```cpp
@@ -56,12 +56,12 @@ namespace Hestia
 {
     struct Transform
     {
-        Vector3 m_localPosition = Vector3::Zero();
-        Quaternion m_localRotation = Quaternion::Identity();
-        Vector3 m_localScale = Vector3::One();
-        Matrix4x4_SIMD m_localMatrix = Matrix4x4_SIMD::Identity();
-        bool m_localDirty = false;
-        bool m_worldDirty = false;
+        Vector3 localPosition = Vector3::Zero();
+        Quaternion localRotation = Quaternion::Identity();
+        Vector3 localScale = Vector3::One();
+        Matrix4x4_SIMD localMatrix = Matrix4x4_SIMD::Identity();
+        bool localDirty = false;
+        bool worldDirty = false;
     };
 }
 ```
@@ -87,7 +87,7 @@ namespace Hestia
 {
     struct TransformCache
     {
-        Matrix4x4_SIMD m_worldMatrix = Matrix4x4_SIMD::Identity();
+        Matrix4x4_SIMD worldMatrix = Matrix4x4_SIMD::Identity();
     };
 }
 ```
@@ -107,12 +107,12 @@ namespace Hestia
 {
     struct TransformVersion
     {
-        uint32_t m_value = 1; // WorldBounds初期値0と必ず不一致になり初回計算される
+        uint32_t value = 1; // WorldBounds初期値0と必ず不一致になり初回計算される
     };
 }
 ```
 
-`TransformProcess`は`cache.m_worldMatrix`を書き換えた直後に`++version.m_value;`のみを行い、後続キャッシュ側の型やComponentを参照しない。非更新フレームでは後続の`WorldBoundsProcess`がこの4バイト配列を走査してスキップ判定を行う。 [RenderWorldとカリングの設計](Graphics/RenderWorld.md)
+`TransformProcess`は`cache.worldMatrix`を書き換えた直後に`++version.value;`のみを行い、後続キャッシュ側の型やComponentを参照しない。非更新フレームでは後続の`WorldBoundsProcess`がこの4バイト配列を走査してスキップ判定を行う。 [RenderWorldとカリングの設計](Graphics/RenderWorld.md)
 
 ### TransformHierarchy
 ---
@@ -125,8 +125,8 @@ namespace Hestia
 {
     struct TransformHierarchy
     {
-        EntityHandle m_parent;
-        std::vector<EntityHandle> m_children;
+        EntityHandle parent;
+        std::vector<EntityHandle> children;
     };
 }
 ```

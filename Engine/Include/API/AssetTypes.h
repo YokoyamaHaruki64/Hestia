@@ -45,16 +45,16 @@ namespace Hestia
     /// @brief 正規 Asset ファイルの永続 ID
     struct AssetGuid
     {
-        std::array<uint64_t, 2> m_words{};
+        std::array<uint64_t, 2> words{};
         bool operator==(const AssetGuid&) const = default;
-        explicit operator bool() const { return m_words[0] != 0 || m_words[1] != 0; }
+        explicit operator bool() const { return words[0] != 0 || words[1] != 0; }
 
         struct Hash
         {
             size_t operator()(const AssetGuid& guid) const noexcept
             {
-                return std::hash<uint64_t>{}(guid.m_words[0]) ^
-                    (std::hash<uint64_t>{}(guid.m_words[1]) >> 1);
+                return std::hash<uint64_t>{}(guid.words[0]) ^
+                    (std::hash<uint64_t>{}(guid.words[1]) >> 1);
             }
         };
     };
@@ -64,16 +64,16 @@ namespace Hestia
     struct AssetHandle
     {
         /// @brief AssetStorage と GPUResourceStorage で共有する Index。
-        uint32_t m_index = UINT32_MAX;
+        uint32_t index = UINT32_MAX;
 
         /// @brief 将来の Index 再利用に備える世代番号。
-        uint32_t m_generation = 0;
+        uint32_t generation = 0;
 
         /// @brief 無効値でないかを確認する。
         /// @return Index が無効値でない場合: true。
         bool IsValid() const
         {
-            return m_index != UINT32_MAX;
+            return index != UINT32_MAX;
         }
     };
 }

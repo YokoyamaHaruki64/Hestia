@@ -105,7 +105,7 @@ namespace Hestia
                 {
                     EntityHandle source;
                     std::memcpy(&source, payload->Data, sizeof(source));
-                    const auto row = std::ranges::find(m_rows, source, &Row::m_entity);
+                    const auto row = std::ranges::find(m_rows, source, &Row::entity);
                     if (row != m_rows.end())
                         clipper.IncludeItemByIndex(static_cast<int>(row - m_rows.begin()));
                 }
@@ -138,7 +138,7 @@ namespace Hestia
         }
         ImGui::End();
 
-        if (m_rename && !m_rename->m_focus && !m_renameDrawn)
+        if (m_rename && !m_rename->focus && !m_renameDrawn)
             m_rename.reset();
     }
 
@@ -149,7 +149,7 @@ namespace Hestia
 
         // ルートは Handle 順、子は Transform の登録順を使う
         EntityHierarchy::CollectRoots(m_roots);
-        std::ranges::sort(m_roots, {}, &EntityHandle::m_index);
+        std::ranges::sort(m_roots, {}, &EntityHandle::index);
         for (const auto root : m_roots)
             AppendRows(root, 0);
     }
@@ -170,11 +170,11 @@ namespace Hestia
 
     void HierarchyWindow::DrawRow(Editor& editor, const Row& row, EditorCommandHistory& commands, bool sceneEditing)
     {
-        const auto handle = row.m_entity;
+        const auto handle = row.entity;
         const auto& entity = *ECSSystem::GetEntity(handle);
 
         // クリップ範囲を行番号で求められるよう、名前は一行に収める
-        const std::string_view fullName = ECSSystem::GetComponent<const Name>(handle)->m_value;
+        const std::string_view fullName = ECSSystem::GetComponent<const Name>(handle)->value;
         auto name = fullName.substr(0, fullName.find_first_of("\r\n"));
         if (name.empty())
             name = "(Unnamed)";
@@ -188,17 +188,17 @@ namespace Hestia
         const bool semiSelected = selected && state != EditorWindowState::Select;
         if (selected)
             flags |= ImGuiTreeNodeFlags_Selected;
-        const float indent = row.m_depth * ImGui::GetStyle().IndentSpacing;
-        if (row.m_depth > 0)
+        const float indent = row.depth * ImGui::GetStyle().IndentSpacing;
+        if (row.depth > 0)
             ImGui::Indent(indent);
-        ImGui::PushID(static_cast<int>(handle.m_index));
-        ImGui::PushID(static_cast<int>(handle.m_generation));
-        if (m_rename && m_rename->m_entity == handle)
+        ImGui::PushID(static_cast<int>(handle.index));
+        ImGui::PushID(static_cast<int>(handle.generation));
+        if (m_rename && m_rename->entity == handle)
         {
             DrawRename(commands);
             ImGui::PopID();
             ImGui::PopID();
-            if (row.m_depth > 0)
+            if (row.depth > 0)
                 ImGui::Unindent(indent);
             return;
         }
@@ -276,7 +276,7 @@ namespace Hestia
 
         ImGui::PopID();
         ImGui::PopID();
-        if (row.m_depth > 0)
+        if (row.depth > 0)
             ImGui::Unindent(indent);
     }
 
@@ -305,9 +305,9 @@ namespace Hestia
         ImGui::Indent(labelStart);
         ImGui::SetNextItemWidth(-FLT_MIN);
         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2{ ImGui::GetStyle().FramePadding.x, 0.0f });
-        if (std::exchange(edit.m_focus, false))
+        if (std::exchange(edit.focus, false))
             ImGui::SetKeyboardFocusHere();
-        const bool entered = ImGuiUtil::InputText("##Name", edit.m_name,
+        const bool entered = ImGuiUtil::InputText("##Name", edit.name,
             ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
         ImGui::PopStyleVar();
         ImGui::Unindent(labelStart);
@@ -316,7 +316,7 @@ namespace Hestia
         if (entered)
         {
             commands.EnqueueSceneEdit(
-                MakeComponentPropertyEdit<&Name::m_value>(edit.m_entity, std::move(edit.m_name)), "Rename Entity");
+                MakeComponentPropertyEdit<&Name::value>(edit.entity, std::move(edit.name)), "Rename Entity");
             m_rename.reset();
         }
         else if (ImGui::IsItemDeactivated())

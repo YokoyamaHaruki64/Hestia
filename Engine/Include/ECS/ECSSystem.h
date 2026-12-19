@@ -41,10 +41,10 @@ namespace Hestia
     /// @brief Editor の候補と Inspector の構築に使う登録済み Process
     struct EditorProcess
     {
-        ProcessHandle m_handle;
-        std::string_view m_name;
+        ProcessHandle handle;
+        std::string_view name;
 #if HESTIA_EDITOR
-        InspectorLayout (*m_buildInspector)(InspectorBuilder) = nullptr;
+        InspectorLayout (*buildInspector)(InspectorBuilder) = nullptr;
 #endif
     };
 
@@ -52,19 +52,19 @@ namespace Hestia
     struct EditorProcessRemoval
     {
         enum class Status { Available, Unavailable, RequiredOrShared, CannotCapture };
-        Status m_status = Status::Unavailable;
-        std::vector<ComponentTypeId> m_types;
+        Status status = Status::Unavailable;
+        std::vector<ComponentTypeId> types;
     };
 #endif
     /// @brief Scene の Entity 展開後に復元する Script。保存データは Scene から借用する。
     struct SceneScriptAttachment
     {
-        EntityHandle m_entity;
-        const SerializedScript* m_script;
+        EntityHandle entity;
+        const SerializedScript* script;
     };
     struct ECSSettings
     {
-        size_t m_chunkByteSize = 16 * 1024; // 16KB
+        size_t chunkByteSize = 16 * 1024; // 16KB
     };
 
     /// @brief Engineが所有するComponentRegistryと単一ECSWorldの入口。
@@ -357,7 +357,7 @@ namespace Hestia
             EditorProcess registered{ { m_world.m_processes.size() - 1 }, name };
 #if HESTIA_EDITOR
             if constexpr (requires { &Process::BuildInspector; })
-                registered.m_buildInspector = &Process::BuildInspector;
+                registered.buildInspector = &Process::BuildInspector;
 #endif
             m_editorProcesses.push_back(registered);
 #endif
@@ -368,11 +368,11 @@ namespace Hestia
         bool RegisterGameProcess(ECSProcessPhase phase, std::string_view name)
         {
             auto& binding = m_processAPI.Get<API>();
-            if (binding.m_process.IsValid() || !RegisterProcess<Process>(phase, name))
+            if (binding.process.IsValid() || !RegisterProcess<Process>(phase, name))
                 return false;
 
             // ECS の登録が成功してから、追加・検索に使うインデックスを公開する
-            binding.m_process = { m_world.m_processes.size() - 1 };
+            binding.process = { m_world.m_processes.size() - 1 };
             return true;
         }
 

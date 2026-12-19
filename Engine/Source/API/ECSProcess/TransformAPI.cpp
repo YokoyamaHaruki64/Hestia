@@ -82,21 +82,21 @@ namespace Hestia
     Vector3 TransformAPIImpl::GetLocalPosition(EntityHandle entity)
     {
         ECSWorld* world = ResolveForGet(entity);
-        return world != nullptr ? world->GetComponent<Transform>(entity)->m_localPosition :
+        return world != nullptr ? world->GetComponent<Transform>(entity)->localPosition :
             Vector3::Zero();
     }
 
     Quaternion TransformAPIImpl::GetLocalRotation(EntityHandle entity)
     {
         ECSWorld* world = ResolveForGet(entity);
-        return world != nullptr ? world->GetComponent<Transform>(entity)->m_localRotation :
+        return world != nullptr ? world->GetComponent<Transform>(entity)->localRotation :
             Quaternion::Identity();
     }
 
     Vector3 TransformAPIImpl::GetLocalScale(EntityHandle entity)
     {
         ECSWorld* world = ResolveForGet(entity);
-        return world != nullptr ? world->GetComponent<Transform>(entity)->m_localScale :
+        return world != nullptr ? world->GetComponent<Transform>(entity)->localScale :
             Vector3::One();
     }
 
@@ -108,7 +108,7 @@ namespace Hestia
 
         auto& transform = *world->GetComponent<Transform>(entity);
         return TransformProcess::SetLocalTRS(transform, *world->GetComponent<TransformHierarchy>(entity),
-            position, transform.m_localRotation, transform.m_localScale);
+            position, transform.localRotation, transform.localScale);
     }
 
     bool TransformAPIImpl::SetLocalRotation(EntityHandle entity, const Quaternion& rotation)
@@ -119,7 +119,7 @@ namespace Hestia
 
         auto& transform = *world->GetComponent<Transform>(entity);
         return TransformProcess::SetLocalTRS(transform, *world->GetComponent<TransformHierarchy>(entity),
-            transform.m_localPosition, rotation, transform.m_localScale);
+            transform.localPosition, rotation, transform.localScale);
     }
 
     bool TransformAPIImpl::SetLocalScale(EntityHandle entity, const Vector3& scale)
@@ -130,7 +130,7 @@ namespace Hestia
 
         auto& transform = *world->GetComponent<Transform>(entity);
         return TransformProcess::SetLocalTRS(transform, *world->GetComponent<TransformHierarchy>(entity),
-            transform.m_localPosition, transform.m_localRotation, scale);
+            transform.localPosition, transform.localRotation, scale);
     }
 
     Matrix4x4_SIMD TransformAPIImpl::GetWorldMatrix(EntityHandle entity)
@@ -200,8 +200,8 @@ namespace Hestia
         auto& transform = *world->GetComponent<Transform>(entity);
         const auto& hierarchy = *world->GetComponent<TransformHierarchy>(entity);
         Vector3 local = position;
-        if (hierarchy.m_parent.IsValid() &&
-            !TransformProcess::TryLocalPosition(TransformProcess::EnsureWorld(*world, hierarchy.m_parent), position, local))
+        if (hierarchy.parent.IsValid() &&
+            !TransformProcess::TryLocalPosition(TransformProcess::EnsureWorld(*world, hierarchy.parent), position, local))
         {
             // 部分更新すると指定位置とは異なる場所に移動するため、書き込み前に戻る
             Logger::Warning("Transform SetWorldPosition could not solve a finite Local position from the parent");
@@ -209,7 +209,7 @@ namespace Hestia
         }
 
         return TransformProcess::WriteLocal(*world, transform, hierarchy, local,
-            transform.m_localRotation, transform.m_localScale);
+            transform.localRotation, transform.localScale);
     }
 
     bool TransformAPIImpl::SetWorldRotation(EntityHandle entity, const Quaternion& rotation)
@@ -229,10 +229,10 @@ namespace Hestia
         // 親の回転を取り除き、Localの位置と拡縮を保持する
         auto& transform = *world->GetComponent<Transform>(entity);
         const auto& hierarchy = *world->GetComponent<TransformHierarchy>(entity);
-        const Quaternion parent = hierarchy.m_parent.IsValid() ?
-            TransformProcess::WorldRotation(*world, hierarchy.m_parent) : Quaternion::Identity();
-        return TransformProcess::WriteLocal(*world, transform, hierarchy, transform.m_localPosition,
-            rotation.Normalized() * parent.Inversed(), transform.m_localScale);
+        const Quaternion parent = hierarchy.parent.IsValid() ?
+            TransformProcess::WorldRotation(*world, hierarchy.parent) : Quaternion::Identity();
+        return TransformProcess::WriteLocal(*world, transform, hierarchy, transform.localPosition,
+            rotation.Normalized() * parent.Inversed(), transform.localScale);
     }
 
     bool TransformAPIImpl::SetWorldScale(EntityHandle entity, const Vector3& scale)
@@ -251,16 +251,16 @@ namespace Hestia
         // 現在の回転を基準に、親の変換が各軸に与える倍率を求める
         auto& transform = *world->GetComponent< Transform>(entity);
         const auto& hierarchy = *world->GetComponent<TransformHierarchy>(entity);
-        const Vector3 factors = TransformProcess::ScaleFactors(*world, hierarchy.m_parent,
-            transform.m_localRotation, TransformProcess::WorldRotation(*world, entity));
+        const Vector3 factors = TransformProcess::ScaleFactors(*world, hierarchy.parent,
+            transform.localRotation, TransformProcess::WorldRotation(*world, entity));
 
         // 親の拡縮が戻ったときに使えるよう、逆算できない軸のLocal値を残す
         const Vector3 local = {
-            factors.x == 0.0f ? transform.m_localScale.x : scale.x / factors.x,
-            factors.y == 0.0f ? transform.m_localScale.y : scale.y / factors.y,
-            factors.z == 0.0f ? transform.m_localScale.z : scale.z / factors.z };
-        return TransformProcess::WriteLocal(*world, transform, hierarchy, transform.m_localPosition,
-            transform.m_localRotation, local);
+            factors.x == 0.0f ? transform.localScale.x : scale.x / factors.x,
+            factors.y == 0.0f ? transform.localScale.y : scale.y / factors.y,
+            factors.z == 0.0f ? transform.localScale.z : scale.z / factors.z };
+        return TransformProcess::WriteLocal(*world, transform, hierarchy, transform.localPosition,
+            transform.localRotation, local);
     }
 
     bool TransformAPIImpl::SetWorldMatrix(EntityHandle entity, const Matrix4x4_SIMD& matrix)
@@ -283,7 +283,7 @@ namespace Hestia
         // 現在の親を基準にLocalへ変換して、TRSの正本を確定する
         auto& transform = *world->GetComponent<Transform>(entity);
         const auto& hierarchy = *world->GetComponent<TransformHierarchy>(entity);
-        return TransformProcess::WriteWorld(*world, hierarchy.m_parent, transform, hierarchy,
+        return TransformProcess::WriteWorld(*world, hierarchy.parent, transform, hierarchy,
             position, rotation, scale);
     }
 
@@ -329,17 +329,17 @@ namespace Hestia
         Quaternion localDelta = delta.Normalized();
 
         // World の差分を親の座標系へ移し、Local 回転の後に適用する
-        if (space == Space::World && hierarchy.m_parent.IsValid())
+        if (space == Space::World && hierarchy.parent.IsValid())
         {
-            const Quaternion parent = TransformProcess::WorldRotation(*world, hierarchy.m_parent);
+            const Quaternion parent = TransformProcess::WorldRotation(*world, hierarchy.parent);
             localDelta = parent * localDelta * parent.Inversed();
         }
 
         // Self の差分は、元の Local 回転より先に適用して自身の軸を使う
         const Quaternion rotation = space == Space::Self ?
-            localDelta * transform.m_localRotation : transform.m_localRotation * localDelta;
-        return TransformProcess::WriteLocal(*world, transform, hierarchy, transform.m_localPosition,
-            rotation, transform.m_localScale);
+            localDelta * transform.localRotation : transform.localRotation * localDelta;
+        return TransformProcess::WriteLocal(*world, transform, hierarchy, transform.localPosition,
+            rotation, transform.localScale);
     }
 
     bool TransformAPIImpl::Scale(EntityHandle entity, const Vector3& factor)
@@ -351,9 +351,9 @@ namespace Hestia
         // 成分ごとに倍率を掛け、既存の TRS 書き込みで結果を検証する
         auto& transform = *world->GetComponent<Transform>(entity);
         const auto& hierarchy = *world->GetComponent<TransformHierarchy>(entity);
-        const Vector3 scale = transform.m_localScale * factor;
-        return TransformProcess::WriteLocal(*world, transform, hierarchy, transform.m_localPosition,
-            transform.m_localRotation, scale);
+        const Vector3 scale = transform.localScale * factor;
+        return TransformProcess::WriteLocal(*world, transform, hierarchy, transform.localPosition,
+            transform.localRotation, scale);
     }
 
     EntityHandle TransformAPIImpl::GetParent(EntityHandle entity)

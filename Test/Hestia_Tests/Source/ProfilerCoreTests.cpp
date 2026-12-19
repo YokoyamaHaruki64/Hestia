@@ -53,14 +53,14 @@ namespace Hestia
             }
 
             GpuFrameRecord gpu;
-            gpu.m_workMs = 2.5f;
+            gpu.workMs = 2.5f;
             Profiler::SubmitGpuFrame(1, gpu);
 
             const Profiler::ReadHistory history;
             const auto* frame = history.Find(1);
             ASSERT_NE(frame, nullptr);
             EXPECT_TRUE(frame->HasGpu());
-            EXPECT_FLOAT_EQ(frame->m_gpu.m_workMs, 2.5f);
+            EXPECT_FLOAT_EQ(frame->gpu.workMs, 2.5f);
             EXPECT_GT(history.GetRevision(), revision);
         }
 
@@ -103,29 +103,29 @@ namespace Hestia
             Profiler::EndMainFrame();
             Profiler::BeginRenderFrame(1, liveMode);
             MemoryStats memory;
-            memory.m_ramPrivateBytes = 1234;
+            memory.ramPrivateBytes = 1234;
             Profiler::SubmitMemoryStats(memory);
             Profiler::EndRenderFrame();
             Profiler::SetFrameInterval(1, 0.016f, liveMode);
             {
                 const auto live = Profiler::ReadLiveStats();
                 ASSERT_TRUE(live);
-                EXPECT_EQ(live->m_mode, liveMode);
-                EXPECT_EQ(live->m_frameId, 1u);
-                EXPECT_FLOAT_EQ(live->m_frameTimeMs, 16.0f);
-                ASSERT_TRUE(live->m_memory);
-                EXPECT_EQ(live->m_memory->m_ramPrivateBytes, 1234u);
+                EXPECT_EQ(live->mode, liveMode);
+                EXPECT_EQ(live->frameId, 1u);
+                EXPECT_FLOAT_EQ(live->frameTimeMs, 16.0f);
+                ASSERT_TRUE(live->memory);
+                EXPECT_EQ(live->memory->ramPrivateBytes, 1234u);
             }
 
             Profiler::BeginRenderFrame(2, liveMode);
             Profiler::EndRenderFrame();
             GpuFrameRecord gpu;
-            gpu.m_workMs = 3.0f;
+            gpu.workMs = 3.0f;
             Profiler::SubmitGpuFrame(1, gpu, liveMode);
             const auto live = Profiler::ReadLiveStats();
             ASSERT_TRUE(live);
-            EXPECT_EQ(live->m_frameId, 2u);
-            EXPECT_EQ(live->m_gpuWorkMs, 3.0f);
+            EXPECT_EQ(live->frameId, 2u);
+            EXPECT_EQ(live->gpuWorkMs, 3.0f);
 
             // 比較対象の履歴にはLiveの値や有効ビットが混入しない
             const Profiler::ReadHistory history;
@@ -155,12 +155,12 @@ namespace Hestia
             Profiler::BeginRenderFrame(2, liveMode);
             Profiler::EndRenderFrame();
             GpuFrameRecord gpu;
-            gpu.m_workMs = 9.0f;
+            gpu.workMs = 9.0f;
             Profiler::SubmitGpuFrame(1, gpu, liveMode);
             const auto live = Profiler::ReadLiveStats();
             ASSERT_TRUE(live);
-            EXPECT_EQ(live->m_frameId, 2u);
-            EXPECT_FALSE(live->m_gpuWorkMs);
+            EXPECT_EQ(live->frameId, 2u);
+            EXPECT_FALSE(live->gpuWorkMs);
         }
 
         TEST_F(ProfilerPhase2CoreTests, MatchesViewByTargetKeyWithoutCountingShadowsTwice)
@@ -171,29 +171,29 @@ namespace Hestia
             {
                 const Profiler::RenderStatsScope camera("Same camera name", RenderStatsKind::Camera, 10);
                 RenderCounters render;
-                render.m_drawCalls = 2;
+                render.drawCalls = 2;
                 Profiler::SubmitRenderCounters(render);
                 {
                     const Profiler::RenderStatsScope shadow("Light", RenderStatsKind::LightShadow);
                     const Profiler::RenderStatsScope cascade("Cascade", RenderStatsKind::Pass);
-                    render.m_drawCalls = 3;
+                    render.drawCalls = 3;
                     Profiler::SubmitRenderCounters(render);
                 }
             }
             {
                 const Profiler::RenderStatsScope camera("Same camera name", RenderStatsKind::Camera, 20);
                 RenderCounters render;
-                render.m_drawCalls = 8;
+                render.drawCalls = 8;
                 Profiler::SubmitRenderCounters(render);
             }
             Profiler::EndRenderFrame();
 
             const auto stats = Profiler::ReadLiveStats(10);
             ASSERT_TRUE(stats);
-            EXPECT_TRUE(stats->m_hasView);
-            EXPECT_EQ(stats->m_mode, ProfileRecordMode::FullHistory);
-            EXPECT_EQ(stats->m_render.m_drawCalls, 5u);
-            EXPECT_EQ(stats->m_shadowDrawCalls, 3u);
+            EXPECT_TRUE(stats->hasView);
+            EXPECT_EQ(stats->mode, ProfileRecordMode::FullHistory);
+            EXPECT_EQ(stats->render.drawCalls, 5u);
+            EXPECT_EQ(stats->shadowDrawCalls, 3u);
         }
 
         TEST_F(ProfilerCoreTests, RingRejectsRenderSubmissionAfterItsSlotIsReused)
@@ -244,13 +244,13 @@ namespace Hestia
             const Profiler::ReadHistory history;
             const auto* frame = history.Find(1);
             ASSERT_NE(frame, nullptr);
-            EXPECT_FLOAT_EQ(frame->m_frameTimeMs, 20.0f);
-            const auto& main = frame->m_main;
-            EXPECT_FLOAT_EQ(main.m_totalMs, std::accumulate(main.m_breakdown.begin(), main.m_breakdown.end(), 0.0f));
-            EXPECT_FLOAT_EQ(frame->m_render.m_totalMs,
-                frame->m_render.m_breakdown[static_cast<std::size_t>(RenderBreakdownCategory::Others)]);
-            ASSERT_EQ(main.m_scopes.size(), 2u);
-            EXPECT_EQ(main.m_scopes[1].m_parentIndex, 0u);
+            EXPECT_FLOAT_EQ(frame->frameTimeMs, 20.0f);
+            const auto& main = frame->main;
+            EXPECT_FLOAT_EQ(main.totalMs, std::accumulate(main.breakdown.begin(), main.breakdown.end(), 0.0f));
+            EXPECT_FLOAT_EQ(frame->render.totalMs,
+                frame->render.breakdown[static_cast<std::size_t>(RenderBreakdownCategory::Others)]);
+            ASSERT_EQ(main.scopes.size(), 2u);
+            EXPECT_EQ(main.scopes[1].parentIndex, 0u);
         }
 
         TEST_F(ProfilerCoreTests, SeparatesSameNamedCamerasAndCountsCascadeAndForwardWorkOnce)
@@ -286,42 +286,42 @@ namespace Hestia
             const Profiler::ReadHistory history;
             const auto* frame = history.Find(1);
             ASSERT_NE(frame, nullptr);
-            const auto& stats = frame->m_renderStats;
+            const auto& stats = frame->renderStats;
             ASSERT_EQ(stats.size(), 6u);
-            EXPECT_EQ(stats[0].m_name, stats[4].m_name);
-            EXPECT_EQ(stats[0].m_parentIndex, NO_RENDER_STATS);
-            EXPECT_EQ(stats[4].m_parentIndex, NO_RENDER_STATS);
-            EXPECT_EQ(stats[2].m_parentIndex, 1u);
-            EXPECT_EQ(stats[3].m_parentIndex, 1u);
-            EXPECT_EQ(stats[5].m_parentIndex, 4u);
-            EXPECT_EQ(stats[1].m_render.m_drawCalls, 3u);
-            EXPECT_EQ(stats[0].m_render.m_vertices, 16u);
-            EXPECT_EQ(stats[4].m_render.m_vertices, 24u);
-            EXPECT_EQ(frame->m_renderTotal.m_drawCalls, 6u);
-            EXPECT_EQ(frame->m_renderTotal.m_vertices, 40u);
-            EXPECT_EQ(frame->m_cullingTotal.m_staticCandidates, 16u);
-            EXPECT_EQ(frame->m_cullingTotal.m_staticVisible, 8u);
-            EXPECT_EQ(frame->m_cullingTotal.m_dynamicVisible, 3u);
+            EXPECT_EQ(stats[0].name, stats[4].name);
+            EXPECT_EQ(stats[0].parentIndex, NO_RENDER_STATS);
+            EXPECT_EQ(stats[4].parentIndex, NO_RENDER_STATS);
+            EXPECT_EQ(stats[2].parentIndex, 1u);
+            EXPECT_EQ(stats[3].parentIndex, 1u);
+            EXPECT_EQ(stats[5].parentIndex, 4u);
+            EXPECT_EQ(stats[1].render.drawCalls, 3u);
+            EXPECT_EQ(stats[0].render.vertices, 16u);
+            EXPECT_EQ(stats[4].render.vertices, 24u);
+            EXPECT_EQ(frame->renderTotal.drawCalls, 6u);
+            EXPECT_EQ(frame->renderTotal.vertices, 40u);
+            EXPECT_EQ(frame->cullingTotal.staticCandidates, 16u);
+            EXPECT_EQ(frame->cullingTotal.staticVisible, 8u);
+            EXPECT_EQ(frame->cullingTotal.dynamicVisible, 3u);
         }
 
         TEST(SubMeshUniqueVertexCountTests, CountsRepeatedIndicesOncePerRange)
         {
             Mesh mesh{};
-            mesh.m_positions.resize(5);
-            mesh.m_indices = { 0, 2, 3, 0, 3, 1, 1, 3, 4 };
-            mesh.m_subMeshes = { { 0, 6, 0 }, { 6, 3, 1 } };
+            mesh.positions.resize(5);
+            mesh.indices = { 0, 2, 3, 0, 3, 1, 1, 3, 4 };
+            mesh.subMeshes = { { 0, 6, 0 }, { 6, 3, 1 } };
             EXPECT_EQ(DX12Resources::CountSubMeshVertices(mesh), (std::vector<std::uint32_t>{ 4, 3 }));
         }
 
         TEST(SubMeshUniqueVertexCountTests, ImplicitRangeCountsAllReferencedVertices)
         {
             Mesh mesh{};
-            mesh.m_positions.resize(4);
-            mesh.m_indices = { 0, 1, 2, 0, 2, 3 };
+            mesh.positions.resize(4);
+            mesh.indices = { 0, 1, 2, 0, 2, 3 };
             EXPECT_EQ(DX12Resources::CountSubMeshVertices(mesh), (std::vector<std::uint32_t>{ 4 }));
 
             // 描画範囲に現れない頂点は集計しない
-            mesh.m_positions.resize(5);
+            mesh.positions.resize(5);
             EXPECT_EQ(DX12Resources::CountSubMeshVertices(mesh), (std::vector<std::uint32_t>{ 4 }));
         }
 
@@ -349,7 +349,7 @@ namespace Hestia
             EXPECT_EQ(history.Find(1), nullptr);
             EXPECT_EQ(history.Find(2), nullptr);
             ASSERT_NE(history.Find(3), nullptr);
-            EXPECT_TRUE(history.Find(3)->m_main.m_scopes.empty());
+            EXPECT_TRUE(history.Find(3)->main.scopes.empty());
             EXPECT_EQ(history.GetOldestFrameId(), 3);
         }
     }

@@ -64,9 +64,9 @@ namespace Hestia
                             [apply, selected] { return apply(selected); }), commandName);
                     };
                     ImGui::BeginDisabled(!editing);
-                    drawSetting("Sky Material", AssetType::Material, &SceneSettings::m_skyMaterial,
+                    drawSetting("Sky Material", AssetType::Material, &SceneSettings::skyMaterial,
                         SceneSystem::SetSkyMaterial, "Set Sky Material");
-                    drawSetting("Sky Texture", AssetType::Texture, &SceneSettings::m_skyTexture,
+                    drawSetting("Sky Texture", AssetType::Texture, &SceneSettings::skyTexture,
                         SceneSystem::SetSkyTexture, "Set Sky Texture");
                     ImGui::EndDisabled();
                     ImGui::EndTabItem();

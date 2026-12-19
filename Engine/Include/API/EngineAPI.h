@@ -25,8 +25,8 @@ namespace Hestia
     /// @brief Engine が処理した Window Message の結果。
     struct WindowMessageResult
     {
-        bool m_handled = false;
-        LRESULT m_value = 0;
+        bool handled = false;
+        LRESULT value = 0;
     };
 
     /// @brief Application と Engine.dll の間で共有する関数テーブル。

@@ -18,16 +18,16 @@ namespace Hestia
     /// @brief TimeSystem が所有する時間値。TimeAPI はこのデータを非所有で参照する。
     struct TimeData
     {
-        float m_deltaTime = 0.0f;
-        float m_unscaledDeltaTime = 0.0f;
+        float deltaTime = 0.0f;
+        float unscaledDeltaTime = 0.0f;
 
-        float m_totalTime = 0.0f;
-        float m_unscaledTotalTime = 0.0f;
+        float totalTime = 0.0f;
+        float unscaledTotalTime = 0.0f;
 
-        float m_fixedDeltaTime = 0.0f;
-        float m_unscaledFixedDeltaTime = 0.0f;
+        float fixedDeltaTime = 0.0f;
+        float unscaledFixedDeltaTime = 0.0f;
 
-        float m_timeScale = 1.0f;
+        float timeScale = 1.0f;
     };
 }
 

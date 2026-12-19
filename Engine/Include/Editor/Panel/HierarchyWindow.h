@@ -43,15 +43,15 @@ namespace Hestia
     private:
         struct Row
         {
-            EntityHandle m_entity;
-            int m_depth;
+            EntityHandle entity;
+            int depth;
         };
 
         struct RenameEdit
         {
-            EntityHandle m_entity;
-            std::string m_name;
-            bool m_focus = true;
+            EntityHandle entity;
+            std::string name;
+            bool focus = true;
         };
 
         void OnStateChanged(EditorWindowState state) override;

@@ -103,7 +103,7 @@ void DebugCubeGenerator::Update(EntityHandle)
         if (World::AddScript<RotateTransformScript>(cube))
             ++m_rotationScriptCount;
         else
-            Logger::Warning("DebugCubeGenerator: could not add rotation to Entity " + std::to_string(cube.m_index));
+            Logger::Warning("DebugCubeGenerator: could not add rotation to Entity " + std::to_string(cube.index));
         m_pendingRotation.pop_back();
     }
 

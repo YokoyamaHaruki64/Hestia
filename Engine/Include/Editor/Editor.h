@@ -62,8 +62,8 @@ namespace Hestia
     /// @brief Inspector に表示する Process の名前と Layout
     struct ProcessInspector
     {
-        std::string m_name;
-        InspectorLayout m_layout;
+        std::string name;
+        InspectorLayout layout;
     };
 
     /// @brief Win32／DX12 バックエンドと Editor パネルの寿命をまとめる

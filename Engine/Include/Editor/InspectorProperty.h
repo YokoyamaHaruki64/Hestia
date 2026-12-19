@@ -59,11 +59,11 @@ namespace Hestia
             // 同じ Entity を連続して描画したときだけドラッグの履歴番号を引き継ぐ
             const int frame = ImGui::GetFrameCount();
             const bool continuing = m_dragId != 0 && m_dragEntity == entity && m_drawFrame + 1 == frame;
-            const auto dragId = continuing ? m_dragId : edit.m_active ? NextDragId() : 0;
-            m_dragId = edit.m_active ? dragId : 0;
+            const auto dragId = continuing ? m_dragId : edit.active ? NextDragId() : 0;
+            m_dragId = edit.active ? dragId : 0;
             m_dragEntity = entity;
             m_drawFrame = frame;
-            if (edit.m_changed && !InspectorDetail::IsReadOnly(m_flags))
+            if (edit.changed && !InspectorDetail::IsReadOnly(m_flags))
                 commands.EnqueueSceneEdit(std::make_unique<SetComponentPropertyCmd<T>>(entity, m_access, std::move(*value)),
                     dragId, m_name);
             return edit;
@@ -74,8 +74,8 @@ namespace Hestia
 
         bool IsReady() const noexcept override
         {
-            return m_draw && (m_access.m_resolveMember || m_access.m_getter) &&
-                (m_access.m_resolveMember || m_access.m_setter || InspectorDetail::IsReadOnly(m_flags));
+            return m_draw && (m_access.resolveMember || m_access.getter) &&
+                (m_access.resolveMember || m_access.setter || InspectorDetail::IsReadOnly(m_flags));
         }
 
         std::string m_name;

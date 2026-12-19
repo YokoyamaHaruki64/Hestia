@@ -30,11 +30,11 @@ foreach ($name in $names) {
     }
 
     $stem = $name.Substring(0, $name.Length - 3)
-    $member = 'm_' + [char]::ToLowerInvariant($stem[0]) + $stem.Substring(1)
+    $member = [char]::ToLowerInvariant($stem[0]) + $stem.Substring(1)
     $includes += '#include "../ECSProcess/' + $name + '.h"'
     $members += "        ECSProcessBinding<$name> $member;"
     $accessors += "        static constexpr auto Member(std::type_identity<$name>) noexcept { return &ECSProcessAPI::$member; }"
-    $initializers += "            .$member = { .m_api = $($name)Impl::CreateAPI() },"
+    $initializers += "            .$member = { .api = $($name)Impl::CreateAPI() },"
 }
 
 $header = @"

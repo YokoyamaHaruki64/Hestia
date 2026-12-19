@@ -28,8 +28,8 @@ namespace Hestia
             constexpr std::array fpsThresholds{ 60, 120, 30, 5000, 2000, 1000, 500, 240, 5 };
             struct GuideBounds
             {
-                float m_top;
-                float m_bottom;
+                float top;
+                float bottom;
             };
             std::array<GuideBounds, fpsThresholds.size()> drawnGuides{};
             std::size_t drawnCount = 0;
@@ -51,7 +51,7 @@ namespace Hestia
                 const GuideBounds bounds{ std::min(y, labelY - 1.0f), std::max(y, labelY + textHeight + 1.0f) };
                 if (std::ranges::any_of(std::span(drawnGuides).first(drawnCount), [&](const GuideBounds& previous)
                 {
-                    return bounds.m_top < previous.m_bottom + minGap && bounds.m_bottom + minGap > previous.m_top;
+                    return bounds.top < previous.bottom + minGap && bounds.bottom + minGap > previous.top;
                 }))
                     continue;
 
@@ -79,22 +79,22 @@ namespace Hestia
         std::uint32_t visibleMask, const Profiler::ReadHistory& history, const ProfilerViewState& view)
     {
         // 範囲とピクセル幅が一致すればバケット境界を再利用する
-        const bool layoutChanged = m_first != view.m_viewStart || m_last != view.m_viewEnd || m_pixels != pixels;
+        const bool layoutChanged = m_first != view.viewStart || m_last != view.viewEnd || m_pixels != pixels;
         if (!layoutChanged && m_revision == history.GetRevision() && m_visibleMask == visibleMask && m_style == style)
             return;
 
         if (layoutChanged)
         {
-            m_first = view.m_viewStart;
-            m_last = view.m_viewEnd;
+            m_first = view.viewStart;
+            m_last = view.viewEnd;
             m_pixels = pixels;
             const auto count = view.GetHistorySpan();
             const auto columns = std::min<std::uint64_t>(count, pixels);
             m_buckets.resize(static_cast<std::size_t>(columns));
             for (std::uint64_t i = 0; i < columns; ++i)
             {
-                m_buckets[i].m_firstFrameId = m_first + i * count / columns;
-                m_buckets[i].m_lastFrameId = m_first + (i + 1) * count / columns - 1;
+                m_buckets[i].firstFrameId = m_first + i * count / columns;
+                m_buckets[i].lastFrameId = m_first + (i + 1) * count / columns - 1;
             }
         }
 
@@ -107,11 +107,11 @@ namespace Hestia
         float stackedMax = 0.0f;
         for (auto& bucket : m_buckets)
         {
-            bucket.m_peakFrameId = 0;
-            bucket.m_peakTotal = 0.0f;
-            bucket.m_extremes.fill({});
+            bucket.peakFrameId = 0;
+            bucket.peakTotal = 0.0f;
+            bucket.extremes.fill({});
             bool hasSamples = false;
-            for (auto id = bucket.m_firstFrameId; id <= bucket.m_lastFrameId; ++id)
+            for (auto id = bucket.firstFrameId; id <= bucket.lastFrameId; ++id)
             {
                 const auto* frame = history.Find(id);
                 if (!frame)
@@ -125,7 +125,7 @@ namespace Hestia
                     if (!visible && !culling)
                         continue;
 
-                    const float value = static_cast<float>(series[i].m_read(*frame));
+                    const float value = static_cast<float>(series[i].read(*frame));
                     if (!std::isfinite(value))
                         continue;
 
@@ -140,22 +140,22 @@ namespace Hestia
                     if (style == ProfilerGraphStyle::StackedBars)
                         continue;
 
-                    auto& range = bucket.m_extremes[i];
-                    if (!range.m_hasValue)
+                    auto& range = bucket.extremes[i];
+                    if (!range.hasValue)
                         range = { value, value, value, value, true };
-                    range.m_last = value;
-                    range.m_min = std::min(range.m_min, value);
-                    range.m_max = std::max(range.m_max, value);
+                    range.last = value;
+                    range.min = std::min(range.min, value);
+                    range.max = std::max(range.max, value);
                 }
-                if (!hasSamples || total > bucket.m_peakTotal)
+                if (!hasSamples || total > bucket.peakTotal)
                 {
-                    bucket.m_peakTotal = total;
-                    bucket.m_peakFrameId = id;
-                    bucket.m_peakValues = values;
+                    bucket.peakTotal = total;
+                    bucket.peakFrameId = id;
+                    bucket.peakValues = values;
                 }
                 hasSamples = true;
             }
-            stackedMax = std::max(stackedMax, bucket.m_peakTotal);
+            stackedMax = std::max(stackedMax, bucket.peakTotal);
         }
 
         // Y軸は表示中の計測値から決め、予算線のために上限を広げない
@@ -195,20 +195,20 @@ namespace Hestia
         {
             for (const auto& bucket : m_buckets)
             {
-                if (bucket.m_peakFrameId == 0)
+                if (bucket.peakFrameId == 0)
                     continue;
 
                 float sum = 0.0f;
-                const float left = toX(bucket.m_firstFrameId);
-                const float right = toX(bucket.m_lastFrameId + 1);
+                const float left = toX(bucket.firstFrameId);
+                const float right = toX(bucket.lastFrameId + 1);
                 for (std::size_t j = 0; j < series.size(); ++j)
                 {
-                    const float value = bucket.m_peakValues[j];
+                    const float value = bucket.peakValues[j];
                     if (value == 0.0f)
                         continue;
                     const float bottom = toY(sum, j);
                     sum += value;
-                    draw.AddRectFilled({ left, toY(sum, j) }, { right, bottom }, series[j].m_color);
+                    draw.AddRectFilled({ left, toY(sum, j) }, { right, bottom }, series[j].color);
                 }
             }
             return;
@@ -223,25 +223,25 @@ namespace Hestia
             bool connected = false;
             for (const auto& bucket : m_buckets)
             {
-                const auto& range = bucket.m_extremes[i];
-                if (!range.m_hasValue)
+                const auto& range = bucket.extremes[i];
+                if (!range.hasValue)
                 {
                     connected = false;
                     continue;
                 }
 
-                const float x = 0.5f * (toX(bucket.m_firstFrameId) + toX(bucket.m_lastFrameId + 1));
-                const ImVec2 first{ x, toY(range.m_first, i) };
+                const float x = 0.5f * (toX(bucket.firstFrameId) + toX(bucket.lastFrameId + 1));
+                const ImVec2 first{ x, toY(range.first, i) };
                 if (connected)
-                    draw.AddLine(previous, first, series[i].m_color, 1.4f);
+                    draw.AddLine(previous, first, series[i].color, 1.4f);
 
-                const float low = toY(range.m_min, i);
-                const float high = toY(range.m_max, i);
+                const float low = toY(range.min, i);
+                const float high = toY(range.max, i);
                 if (low != high)
-                    draw.AddLine({ x, low }, { x, high }, series[i].m_color, 1.4f);
+                    draw.AddLine({ x, low }, { x, high }, series[i].color, 1.4f);
                 else if (!connected)
-                    draw.AddCircleFilled(first, 1.6f, series[i].m_color);
-                previous = { x, toY(range.m_last, i) };
+                    draw.AddCircleFilled(first, 1.6f, series[i].color);
+                previous = { x, toY(range.last, i) };
                 connected = true;
             }
         }
@@ -285,8 +285,8 @@ namespace Hestia
                 const auto blankOffset = static_cast<std::int64_t>(nextCount - std::min(nextCount, total))
                     - static_cast<std::int64_t>(count - view.GetHistorySpan());
                 const auto shift = std::lround(fraction * (static_cast<float>(count) - static_cast<float>(nextCount)));
-                view.SetRange(static_cast<std::int64_t>(view.m_viewStart) + shift + blankOffset, nextCount, oldest, newest);
-                view.m_followLive = false;
+                view.SetRange(static_cast<std::int64_t>(view.viewStart) + shift + blankOffset, nextCount, oldest, newest);
+                view.followLive = false;
             }
         }
         // ドラッグはフレーム単位で履歴を横へ送る
@@ -296,8 +296,8 @@ namespace Hestia
             m_dragRemainder -= io.MouseDelta.x / size.x * static_cast<float>(view.GetCount());
             const auto shift = static_cast<std::int64_t>(m_dragRemainder);
             m_dragRemainder -= static_cast<float>(shift);
-            view.SetRange(static_cast<std::int64_t>(view.m_viewStart) + shift, view.GetCount(), oldest, newest);
-            view.m_followLive = false;
+            view.SetRange(static_cast<std::int64_t>(view.viewStart) + shift, view.GetCount(), oldest, newest);
+            view.followLive = false;
         }
 
         // 右寄せした履歴のピクセル幅に合わせて集約し、左の空白にはフレームを割り当てない
@@ -314,18 +314,18 @@ namespace Hestia
         {
             const auto cursorFrame = m_first + (offset - blankCount);
             const auto bucket = std::lower_bound(m_buckets.begin(), m_buckets.end(), cursorFrame,
-                [](const Bucket& item, std::uint64_t frameId) { return item.m_lastFrameId < frameId; });
+                [](const Bucket& item, std::uint64_t frameId) { return item.lastFrameId < frameId; });
             hoverFrame = style != ProfilerGraphStyle::StackedBars && history.Find(cursorFrame)
-                ? cursorFrame : bucket->m_peakFrameId;
+                ? cursorFrame : bucket->peakFrameId;
         }
         if (hovered)
-            view.m_nextHoveredFrameId = hoverFrame;
+            view.nextHoveredFrameId = hoverFrame;
 
         const bool selected = clicked && !m_dragging && hoverFrame != 0;
         if (selected)
         {
-            view.m_selectedFrameId = hoverFrame;
-            view.m_followLive = false;
+            view.selectedFrameId = hoverFrame;
+            view.followLive = false;
         }
 
         // バケット代表と選択フレームを全グラフで同じ横方向の範囲に対応付ける
@@ -341,8 +341,8 @@ namespace Hestia
             const float x = historyOrigin.x + static_cast<float>(frameId - m_first) * frameWidth;
             draw.AddRectFilled({ x, origin.y }, { x + std::max(1.0f, frameWidth), end.y }, color);
         };
-        highlight(hovered ? hoverFrame : view.m_hoveredFrameId, IM_COL32(255, 255, 255, 42));
-        highlight(view.m_selectedFrameId, IM_COL32(255, 255, 255, 88));
+        highlight(hovered ? hoverFrame : view.hoveredFrameId, IM_COL32(255, 255, 255, 42));
+        highlight(view.selectedFrameId, IM_COL32(255, 255, 255, 88));
         if (style == ProfilerGraphStyle::Overview || style == ProfilerGraphStyle::StackedBars)
             DrawFrameBudgetGuides(draw, origin, size, m_upperLimits[0]);
         draw.PopClipRect();
@@ -351,16 +351,16 @@ namespace Hestia
         {
             if (const auto* frame = history.Find(hoverFrame))
             {
-                ImGui::Text("Frame %llu", static_cast<unsigned long long>(frame->m_frameId));
+                ImGui::Text("Frame %llu", static_cast<unsigned long long>(frame->frameId));
                 for (std::size_t i = 0; i < series.size(); ++i)
                 {
                     if ((visibleMask & (1u << i)) == 0)
                         continue;
-                    const double value = series[i].m_read(*frame);
+                    const double value = series[i].read(*frame);
                     if (std::isfinite(value))
-                        ImGui::Text("%s   %.2f", series[i].m_label, value);
+                        ImGui::Text("%s   %.2f", series[i].label, value);
                     else
-                        ImGui::Text("%s   —", series[i].m_label);
+                        ImGui::Text("%s   —", series[i].label);
                 }
             }
             else

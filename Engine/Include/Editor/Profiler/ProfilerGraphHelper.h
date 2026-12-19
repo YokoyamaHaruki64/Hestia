@@ -31,9 +31,9 @@ namespace Hestia
 
     struct ProfilerSeries
     {
-        const char* m_label;
-        ImU32 m_color;
-        double (*m_read)(const FrameRecord&);
+        const char* label;
+        ImU32 color;
+        double (*read)(const FrameRecord&);
     };
 
     /// @brief 表示領域の分割と履歴のダウンサンプリング結果を別々に保持する
@@ -51,21 +51,21 @@ namespace Hestia
 
         struct Extremes
         {
-            float m_first = 0.0f;
-            float m_last = 0.0f;
-            float m_min = 0.0f;
-            float m_max = 0.0f;
-            bool m_hasValue = false;
+            float first = 0.0f;
+            float last = 0.0f;
+            float min = 0.0f;
+            float max = 0.0f;
+            bool hasValue = false;
         };
 
         struct Bucket
         {
-            std::uint64_t m_firstFrameId = 0;
-            std::uint64_t m_lastFrameId = 0;
-            std::uint64_t m_peakFrameId = 0;
-            float m_peakTotal = 0.0f;
-            std::array<float, MAX_SERIES> m_peakValues{};
-            std::array<Extremes, MAX_SERIES> m_extremes{};
+            std::uint64_t firstFrameId = 0;
+            std::uint64_t lastFrameId = 0;
+            std::uint64_t peakFrameId = 0;
+            float peakTotal = 0.0f;
+            std::array<float, MAX_SERIES> peakValues{};
+            std::array<Extremes, MAX_SERIES> extremes{};
         };
 
         void UpdateCache(int pixels, ProfilerGraphStyle style, std::span<const ProfilerSeries> series,

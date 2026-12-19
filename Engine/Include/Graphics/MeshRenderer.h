@@ -40,11 +40,11 @@ namespace Hestia
     /// @note MeshとMaterialはAssetSystemの寿命内で使用する
     struct MeshRenderer
     {
-        bool m_active = true;
-        RendererSettings m_settings;
-        const Mesh* m_mesh = nullptr;
-        std::vector<const Material*> m_materials; // SubMeshのMaterialSlotに対応
-        InstancePropertyBlock m_instanceProperties;
+        bool active = true;
+        RendererSettings settings;
+        const Mesh* mesh = nullptr;
+        std::vector<const Material*> materials; // SubMeshのMaterialSlotに対応
+        InstancePropertyBlock instanceProperties;
 
         SERIALIZE_FIELDS(
             ("mesh", &MeshRenderer::GetMeshReference, &MeshRenderer::SetMeshReference)

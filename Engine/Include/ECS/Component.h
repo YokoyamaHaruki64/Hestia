@@ -22,19 +22,19 @@ namespace Hestia
 {
     struct Name
     {
-        std::string m_value;
+        std::string value;
 
         SERIALIZE_FIELDS(
-            ("value", &Name::m_value)
+            ("value", &Name::value)
         )
     };
 
     struct Tag
     {
-        std::string m_value;
+        std::string value;
 
         SERIALIZE_FIELDS(
-            ("value", &Tag::m_value)
+            ("value", &Tag::value)
         )
     };
 
@@ -43,10 +43,10 @@ namespace Hestia
 
     struct Layer
     {
-        uint32_t m_value = 0;
+        uint32_t value = 0;
 
         SERIALIZE_FIELDS(
-            ("value", &Layer::m_value)
+            ("value", &Layer::value)
         )
     };
 }

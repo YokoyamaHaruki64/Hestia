@@ -24,13 +24,13 @@ namespace Hestia
     /// @brief Shaderの全Passで共有するProperty定義とGPU配置。
     struct MaterialPropertyDesc
     {
-        std::string m_name;
-        MaterialPropertyValue m_defaultValue;
-        uint32_t m_offset = UINT32_MAX;         // PerMaterial 内のオフセット。Texture の場合は SRV インデックスの位置
-        uint32_t m_size = 0;                    // Reflection が報告したバイト数。
-        bool m_rowMajor = true;                 // 行列の Reflection が row_major を示す場合に設定。-ZprをDXCで指定するため、基本はtrueになる
-        std::string m_displayName;
-        std::optional<std::array<float, 2>> m_range;
+        std::string name;
+        MaterialPropertyValue defaultValue;
+        uint32_t offset = UINT32_MAX;         // PerMaterial 内のオフセット。Texture の場合は SRV インデックスの位置
+        uint32_t size = 0;                    // Reflection が報告したバイト数。
+        bool rowMajor = true;                 // 行列の Reflection が row_major を示す場合に設定。-ZprをDXCで指定するため、基本はtrueになる
+        std::string displayName;
+        std::optional<std::array<float, 2>> range;
     };
 }
 

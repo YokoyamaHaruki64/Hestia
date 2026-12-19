@@ -33,10 +33,10 @@ namespace Hestia
 ### dirtyの伝播と確定
 ---
 
-1. Local Setterと内部の `SetLocalTRS` は、TRS一式の有限性を確認し、Quaternionを正規化してからLocal値を保存する。ゼロQuaternionはIdentityになる。自身の `m_localDirty` を立て、`MarkWorldDirty` で自身と子孫を無効化する。 [TransformProcess.cpp](../../../Engine/Source/Transform/TransformProcess.cpp) ・ [Quaternion.h](../../../Utility/Include/Math/Quaternion.h)
+1. Local Setterと内部の `SetLocalTRS` は、TRS一式の有限性を確認し、Quaternionを正規化してからLocal値を保存する。ゼロQuaternionはIdentityになる。自身の `localDirty` を立て、`MarkWorldDirty` で自身と子孫を無効化する。 [TransformProcess.cpp](../../../Engine/Source/Transform/TransformProcess.cpp) ・ [Quaternion.h](../../../Utility/Include/Math/Quaternion.h)
 2. `MarkWorldDirty` は既にWorld dirtyの枝で再帰を打ち切る。新たにdirtyにした場合は子Handleを解決し、取得できない子や破棄予約済みの子を除いて伝播する。 [TransformProcess.cpp](../../../Engine/Source/Transform/TransformProcess.cpp)
 3. `Run` はChunkの列を走査する。Entityのactiveは判定に使わず、`IsDestroy()` がtrueの行だけを除外する。World Getterも `EnsureWorld` を経由し、`Run` と同じ `UpdateWorld` を使う。 [TransformProcess.cpp](../../../Engine/Source/Transform/TransformProcess.cpp) ・ [TransformFacade.cpp](../../../Engine/Source/API/ECSProcess/TransformAPI.cpp)
-4. `UpdateWorld` はWorldがcleanなら親を辿らずに戻る。dirtyなら親を先に更新し、自身のLocalがdirtyの場合だけLocal行列を作り直す。Worldを書き込んでから `m_worldDirty` を落とすため、Chunkや行の並び順に依存しない。 [TransformProcess.cpp](../../../Engine/Source/Transform/TransformProcess.cpp)
+4. `UpdateWorld` はWorldがcleanなら親を辿らずに戻る。dirtyなら親を先に更新し、自身のLocalがdirtyの場合だけLocal行列を作り直す。Worldを書き込んでから `worldDirty` を落とすため、Chunkや行の並び順に依存しない。 [TransformProcess.cpp](../../../Engine/Source/Transform/TransformProcess.cpp)
 
 ### Transform
 ---
@@ -47,12 +47,12 @@ Local TRSの正本とLocal行列を格納し、LocalとWorldの更新要否を�
 ```cpp
 struct Transform
 {
-    Vector3 m_localPosition = Vector3::Zero();
-    Quaternion m_localRotation = Quaternion::Identity();
-    Vector3 m_localScale = Vector3::One();
-    Matrix4x4_SIMD m_localMatrix = Matrix4x4_SIMD::Identity();
-    bool m_localDirty = false;
-    bool m_worldDirty = false;
+    Vector3 localPosition = Vector3::Zero();
+    Quaternion localRotation = Quaternion::Identity();
+    Vector3 localScale = Vector3::One();
+    Matrix4x4_SIMD localMatrix = Matrix4x4_SIMD::Identity();
+    bool localDirty = false;
+    bool worldDirty = false;
 };
 ```
 
@@ -75,7 +75,7 @@ struct Transform
 ```cpp
 struct TransformCache
 {
-    Matrix4x4_SIMD m_worldMatrix = Matrix4x4_SIMD::Identity();
+    Matrix4x4_SIMD worldMatrix = Matrix4x4_SIMD::Identity();
 };
 ```
 
@@ -92,8 +92,8 @@ struct TransformCache
 ```cpp
 struct TransformHierarchy
 {
-    EntityHandle m_parent;
-    std::vector<EntityHandle> m_children;
+    EntityHandle parent;
+    std::vector<EntityHandle> children;
 };
 ```
 

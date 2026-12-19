@@ -47,8 +47,8 @@ public:
 private:
     struct MenuCommand
     {
-        void (*m_execute)(void*);
-        void* m_context;
+        void (*execute)(void*);
+        void* context;
     };
 
     HWND m_handle = nullptr;

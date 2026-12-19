@@ -24,42 +24,42 @@ namespace Hestia
     /// @brief 型付き既定値と、HLSL 宣言・Texture 解決に必要な文字列
     struct ParsedMaterialShaderProperty
     {
-        MaterialPropertyDesc m_desc;
-        std::string m_hlslType;
-        std::string m_textureName;
+        MaterialPropertyDesc desc;
+        std::string hlslType;
+        std::string textureName;
     };
 
     /// @brief 固定描画状態と、コンパイル前の HLSL・エントリーポイント
     struct ParsedMaterialShaderPass
     {
         // Parser が Pass 情報と固定描画状態を設定し、Loader が Bytecode と入力レイアウトを補う
-        MaterialShaderPass m_passDesc;
-        std::string m_hlsl;         // HLSLコード
-        std::string m_vertexEntry;  // VSエントリーポイント
-        std::string m_pixelEntry;   // PSエントリーポイント
+        MaterialShaderPass passDesc;
+        std::string hlsl;         // HLSLコード
+        std::string vertexEntry;  // VSエントリーポイント
+        std::string pixelEntry;   // PSエントリーポイント
 
         // GBuffer用のPassはサーフェスシェーダーのエントリーポイントとShadingModel宣言も必要
-        std::string m_surfaceEntry; // サーフェスシェーダーエントリーポイント
-        std::string m_shadingModel; // サーフェスシェーダーのShadingModel宣言
+        std::string surfaceEntry; // サーフェスシェーダーエントリーポイント
+        std::string shadingModel; // サーフェスシェーダーのShadingModel宣言
     };
 
     /// @brief 入力順の型付きインスタンスフィールド
     struct ParsedInstanceField
     {
-        std::string m_name;
-        std::string m_hlslType;
-        MaterialPropertyValue m_defaultValue;
+        std::string name;
+        std::string hlslType;
+        MaterialPropertyValue defaultValue;
     };
 
     /// @brief DSL の宣言順に Property と Pass を所有する解析結果
     struct ParsedMaterialShader
     {
-        std::string m_name;
-        std::string m_instanceStructName; // 空なら worldMatrix のみの構造体を生成
-        std::vector<ParsedInstanceField> m_instanceFields;
-        std::string m_sharedHlsl;
-        std::vector<ParsedMaterialShaderProperty> m_properties;
-        std::vector<ParsedMaterialShaderPass> m_passes;
+        std::string name;
+        std::string instanceStructName; // 空なら worldMatrix のみの構造体を生成
+        std::vector<ParsedInstanceField> instanceFields;
+        std::string sharedHlsl;
+        std::vector<ParsedMaterialShaderProperty> properties;
+        std::vector<ParsedMaterialShaderPass> passes;
     };
 
     /// @brief UTF-8 の MaterialShader DSL を解析する

@@ -28,7 +28,7 @@ namespace Hestia
         {
             const auto* database = AssetSystem::GetActiveDatabase();
             const auto* info = database ? database->FindByGuid(guid) : nullptr;
-            return info && !info->m_builtin && info->m_type == AssetType::Material
+            return info && !info->builtin && info->type == AssetType::Material
                 ? AssetSystem::Get(AssetSystem::Load<Material>(guid)) : nullptr;
         }
 
@@ -134,7 +134,7 @@ namespace Hestia
         if (!material || GetShaderGuid(*material) != expected)
             return EditorCommandResult::Expired;
         const auto* info = AssetSystem::GetActiveDatabase()->FindByGuid(target);
-        if (!info || info->m_type != AssetType::MaterialShader)
+        if (!info || info->type != AssetType::MaterialShader)
             return EditorCommandResult::Expired;
         auto* shader = AssetSystem::Get(AssetSystem::Load<MaterialShader>(target));
         if (!shader)
@@ -148,7 +148,7 @@ namespace Hestia
                 return EditorCommandResult::Expired;
             for (std::size_t index = 0; index < properties.size(); ++index)
             {
-                if (properties[index].m_defaultValue.index() != m_previousValues[index].index())
+                if (properties[index].defaultValue.index() != m_previousValues[index].index())
                     return EditorCommandResult::Expired;
             }
         }
@@ -156,7 +156,7 @@ namespace Hestia
         if (restore)
         {
             for (std::size_t index = 0; index < properties.size(); ++index)
-                material->SetProperty(Material::MakePropertyID(properties[index].m_name), m_previousValues[index]);
+                material->SetProperty(Material::MakePropertyID(properties[index].name), m_previousValues[index]);
         }
         return EditorCommandResult::Applied;
     }

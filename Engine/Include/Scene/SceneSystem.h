@@ -99,8 +99,8 @@ namespace Hestia
 
         struct UnappliedScript
         {
-            SerializedScript m_data;
-            bool m_missing = false;
+            SerializedScript data;
+            bool missing = false;
         };
 
         static std::unordered_map<EntityHandle, std::vector<UnappliedScript>, EntityHandleHash> s_unappliedScripts;

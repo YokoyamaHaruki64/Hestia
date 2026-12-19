@@ -34,8 +34,8 @@ namespace Hestia
     InspectorLayout DirectionalLightProcess::BuildInspector(InspectorBuilder builder)
     {
         builder
-            .Property<&DirectionalLight::m_color>("Color").ColorRGB()
-            .Property<&DirectionalLight::m_intensity>("Intensity");
+            .Property<&DirectionalLight::color>("Color").ColorRGB()
+            .Property<&DirectionalLight::intensity>("Intensity");
         return builder.Build();
     }
 #endif
@@ -57,7 +57,7 @@ namespace Hestia
                 std::max(0.0f, intensity) };
 #if HESTIA_PROFILE_COUNTERS
             const auto* name = ECSSystem::GetComponent<const Name>(entity.GetHandle());
-            submission.m_name = name && !name->m_value.empty() ? name->m_value : "DirectionalLight";
+            submission.name = name && !name->value.empty() ? name->value : "DirectionalLight";
 #endif
             GraphicsSystem::SubmitDirectionalLight(submission);
             return;

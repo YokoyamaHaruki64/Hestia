@@ -43,7 +43,7 @@ namespace Hestia
         {
             const auto* database = AssetSystem::GetActiveDatabase();
             const auto* info = database && guid ? database->FindByGuid(guid) : nullptr;
-            return info ? std::string_view(info->m_path) : std::string_view{};
+            return info ? std::string_view(info->path) : std::string_view{};
         }
 
         std::string NormalizeScenePath(std::string_view input)
@@ -143,7 +143,7 @@ namespace Hestia
         auto saved = AssetSystem::Save(*snapshots, path, s_settings);
         if (!saved)
             return false;
-        s_lastSavedSceneGuid = AssetSystem::GetActiveDatabase()->FindByPath(*saved)->m_guid;
+        s_lastSavedSceneGuid = AssetSystem::GetActiveDatabase()->FindByPath(*saved)->guid;
         return true;
     }
 
@@ -155,7 +155,7 @@ namespace Hestia
     bool SceneSystem::SetSkyTexture(AssetGuid guid)
     {
         // ロードに失敗しても Scene の設定には指定された GUID を記録する
-        s_settings.m_skyTexture = guid;
+        s_settings.skyTexture = guid;
         if (guid)
             AssetSystem::Load<Texture>(guid);
         return true;
@@ -166,7 +166,7 @@ namespace Hestia
         // 省略時は組み込みMaterialを選び、明示されたGUIDは未解決でも保存値に残す
         const auto material = guid ? AssetSystem::Load<Material>(guid) :
             AssetSystem::Load<Material>("Materials/Default_Sky.material");
-        s_settings.m_skyMaterial = guid ? guid : AssetSystem::GetReference(material);
+        s_settings.skyMaterial = guid ? guid : AssetSystem::GetReference(material);
         return true;
     }
 
@@ -187,14 +187,14 @@ namespace Hestia
             auto& savedScripts = (*scripts)[entity];
             for (const auto& entry : unapplied->second)
             {
-                const auto& data = entry.m_data;
-                const auto found = std::ranges::find(savedScripts, data.m_guid, &SerializedScript::m_guid);
+                const auto& data = entry.data;
+                const auto found = std::ranges::find(savedScripts, data.guid, &SerializedScript::guid);
                 if (found == savedScripts.end())
                     savedScripts.push_back(data);
                 else
                 {
-                    for (const auto& [name, value] : data.m_fields)
-                        found->m_fields.try_emplace(name, value);
+                    for (const auto& [name, value] : data.fields)
+                        found->fields.try_emplace(name, value);
                 }
             }
         }
@@ -229,7 +229,7 @@ namespace Hestia
 
         // AssetDBでは索引だけを引き、復元元は要求のたびにファイルから読み直す
         const auto* info = database.FindByPath(path);
-        if (!info || info->m_type != AssetType::Scene || info->m_builtin)
+        if (!info || info->type != AssetType::Scene || info->builtin)
             return fail("Scene path is not registered in the game Assets");
         const auto scene = EntityYamlReader::LoadSceneSnapshot(PathFromUtf8(database.SourcePath(*info)));
         if (!scene)
@@ -240,15 +240,15 @@ namespace Hestia
             return fail("Could not clear the previous Scene");
         s_unappliedScripts.clear();
         std::vector<SceneScriptAttachment> scripts;
-        if (!ECSSystem::InstantiateScene(scene->m_roots, scripts))
+        if (!ECSSystem::InstantiateScene(scene->roots, scripts))
             return fail("Could not instantiate Entities");
         if (!RestoreHierarchyScripts(scripts, runtimeAPI, runtime, "Scene '" + path + "'", startScripts))
             return false;
 
-        s_currentSceneGuid = info->m_guid;
-        s_settings = scene->m_settings;
-        SetSkyTexture(s_settings.m_skyTexture);
-        SetSkyMaterial(s_settings.m_skyMaterial);
+        s_currentSceneGuid = info->guid;
+        s_settings = scene->settings;
+        SetSkyTexture(s_settings.skyTexture);
+        SetSkyMaterial(s_settings.skyMaterial);
         if (reloaded != nullptr)
             *reloaded = true;
         return true;
@@ -260,34 +260,34 @@ namespace Hestia
         // 他のEntityや親子関係が使える状態でScriptを生成する
         for (const auto& script : scripts)
         {
-            const auto& data = *script.m_script;
-            const auto result = runtimeAPI.AttachSceneScript(runtime, script.m_entity, data.m_guid);
+            const auto& data = *script.script;
+            const auto result = runtimeAPI.AttachSceneScript(runtime, script.entity, data.guid);
             if (result == SceneScriptResult::UnknownType)
             {
-                Logger::Error(std::string(scope) + ": Entity " + std::to_string(script.m_entity.m_index) +
-                    " references unregistered Script " + AssetMetadata::FormatGuid(data.m_guid));
-                s_unappliedScripts[script.m_entity].push_back({ data, true });
+                Logger::Error(std::string(scope) + ": Entity " + std::to_string(script.entity.index) +
+                    " references unregistered Script " + AssetMetadata::FormatGuid(data.guid));
+                s_unappliedScripts[script.entity].push_back({ data, true });
                 continue;
             }
             if (result == SceneScriptResult::Failed)
             {
-                Logger::Error(std::string(scope) + ": Could not attach Script " + AssetMetadata::FormatGuid(data.m_guid));
+                Logger::Error(std::string(scope) + ": Could not attach Script " + AssetMetadata::FormatGuid(data.guid));
                 return false;
             }
 
             // 追加予約中の実体へ名前で書き込み、開始後に上書きすることを防ぐ
-            SerializedScript unapplied{ data.m_guid };
-            for (const auto& [name, value] : data.m_fields)
+            SerializedScript unapplied{ data.guid };
+            for (const auto& [name, value] : data.fields)
             {
-                if (runtimeAPI.WriteScriptField(runtime, script.m_entity, data.m_guid, name, value))
+                if (runtimeAPI.WriteScriptField(runtime, script.entity, data.guid, name, value))
                     continue;
 
-                Logger::Warning(std::string(scope) + ": Entity " + std::to_string(script.m_entity.m_index) +
-                    " could not restore Script field '" + name + "' (" + AssetMetadata::FormatGuid(data.m_guid) + ")");
-                unapplied.m_fields.emplace(name, value);
+                Logger::Warning(std::string(scope) + ": Entity " + std::to_string(script.entity.index) +
+                    " could not restore Script field '" + name + "' (" + AssetMetadata::FormatGuid(data.guid) + ")");
+                unapplied.fields.emplace(name, value);
             }
-            if (!unapplied.m_fields.empty())
-                s_unappliedScripts[script.m_entity].push_back({ std::move(unapplied), false });
+            if (!unapplied.fields.empty())
+                s_unappliedScripts[script.entity].push_back({ std::move(unapplied), false });
         }
         if (!runtimeAPI.FlushScripts(runtime, startScripts))
         {
@@ -333,9 +333,9 @@ namespace Hestia
             return result;
 
         // 既存の World を残し、新しく作った階層だけをフレーム末尾の破棄へ送る
-        for (const auto root : result.m_roots)
+        for (const auto root : result.roots)
             ECSSystem::DestroyEntity(root);
-        for (const auto entity : result.m_entities)
+        for (const auto entity : result.entities)
             s_unappliedScripts.erase(entity);
         return std::nullopt;
     }
@@ -350,8 +350,8 @@ namespace Hestia
         {
             for (const auto& entry : found->second)
             {
-                if (entry.m_missing)
-                    guids.push_back(entry.m_data.m_guid);
+                if (entry.missing)
+                    guids.push_back(entry.data.guid);
             }
         }
         return guids;

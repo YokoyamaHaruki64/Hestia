@@ -21,8 +21,8 @@ namespace Hestia
     template<class API>
     struct ECSProcessBinding
     {
-        API m_api{};                // APIクラス
-        ProcessHandle m_process;    // APIに対応するProcessのハンドル
+        API api{};                // APIクラス
+        ProcessHandle process;    // APIに対応するProcessのハンドル
     };
 }
 

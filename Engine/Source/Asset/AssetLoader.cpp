@@ -88,17 +88,17 @@ namespace Hestia
         }
 
         auto texture = std::make_unique<Texture>();
-        texture->m_desc.m_width = static_cast<uint32_t>(metadata.width);
-        texture->m_desc.m_height = static_cast<uint32_t>(metadata.height);
-        texture->m_desc.m_mipLevels = 1;
-        texture->m_desc.m_format = isSrgb ? TextureFormat::RGBA8Srgb : TextureFormat::RGBA8Unorm;
-        if (!texture->m_desc.IsValid())
+        texture->desc.width = static_cast<uint32_t>(metadata.width);
+        texture->desc.height = static_cast<uint32_t>(metadata.height);
+        texture->desc.mipLevels = 1;
+        texture->desc.format = isSrgb ? TextureFormat::RGBA8Srgb : TextureFormat::RGBA8Unorm;
+        if (!texture->desc.IsValid())
         {
             Logger::Error("Texture description is invalid");
             return {};
         }
 
-        const TextureDesc textureDesc = texture->m_desc;
+        const TextureDesc textureDesc = texture->desc;
         const AssetHandle<Texture> handle = AssetSystem::RegisterFromLoader(
             ref, std::move(texture));
         if (!handle.IsValid())
