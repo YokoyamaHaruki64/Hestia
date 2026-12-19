@@ -17,8 +17,8 @@
 
 namespace Hestia
 {
-    inline constexpr int DX12_FRAME_COUNT = 2;
-    inline constexpr UINT DX12_SHADOW_MAP_SIZE = 2048;
+    inline constexpr int DX12_FRAME_COUNT = 2;              // 同時に記録・実行するフレーム数。受け渡し枠の数も兼ねる
+    inline constexpr UINT DX12_SHADOW_MAP_SIZE = 2048;      // 各カスケードの一辺（ピクセル）
     inline constexpr DXGI_FORMAT DX12_SHADOW_DEPTH_FORMAT = DXGI_FORMAT_D32_FLOAT;
     inline constexpr DXGI_FORMAT DX12_SHADOW_SRV_FORMAT = DXGI_FORMAT_R32_FLOAT;
 

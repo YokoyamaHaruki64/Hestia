@@ -14,6 +14,7 @@
 #define _DX12_PIPELINES_H_
 
 #include "Graphics/DX12Object.h"
+#include <algorithm>
 #include <unordered_map>
 
 namespace Hestia
@@ -28,18 +29,23 @@ namespace Hestia
         void Finalize();
         /// @brief Forward または ShadowCaster の PSO を Pass の定義から取得または作成する
         /// @pre pass はキャッシュの解放まで有効な登録済み Shader に属する
+        /// @return 作成済みの PSO / 対象外の Pass、または一度作成に失敗した Pass: null
         ID3D12PipelineState* GetMaterialPipeline(ID3D12Device* device, const MaterialShaderPass& pass);
-        ID3D12RootSignature* GetRootSignature() const { return m_RootSignature.Get(); }
+        ID3D12RootSignature* GetRootSignature() const { return m_rootSignature.Get(); }
 
 #if HESTIA_PROFILER_ENABLED
-        /// @brief パイプラインキャッシュのPSO数を返す
-        std::size_t GetPipelineCount() const { return m_materialPipelines.size(); }
+        /// @brief パイプラインキャッシュのうち作成に成功したPSO数を返す
+        std::size_t GetPipelineCount() const
+        {
+            return static_cast<std::size_t>(std::ranges::count_if(m_materialPipelines,
+                [](const auto& entry) { return entry.second != nullptr; }));
+        }
 #endif
 
     private:
-        ComPtr<ID3D12RootSignature> m_RootSignature;
-        std::unordered_map<const MaterialShaderPass*, ComPtr<ID3D12PipelineState>> m_materialPipelines;
-        D3D12_INPUT_LAYOUT_DESC m_InputLayoutDesc{};
+        ComPtr<ID3D12RootSignature> m_rootSignature;    // 全 Pass 共通の Root Signature
+        std::unordered_map<const MaterialShaderPass*, ComPtr<ID3D12PipelineState>> m_materialPipelines; // キーは AssetSystem 所有の Pass。作成に失敗した Pass は null で記録し再試行しない
+        D3D12_INPUT_LAYOUT_DESC m_inputLayoutDesc{};    // 全 Stream の要素定義。Pass の要求 Stream だけを抜き出して使う
     };
 }
 

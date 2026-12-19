@@ -56,14 +56,15 @@ namespace Hestia
             const Matrix4x4_SIMD& worldMatrix, Vector3& outWorldCenter, Vector3& outWorldExtents);
 
     private:
+        // SSE で 1 回にロードする 4 件分の同じ成分
         struct alignas(16) Block
         {
             float values[4]{};
         };
 
-        std::size_t m_size = 0;
+        std::size_t m_size = 0;                         // 有効な AABB の件数。末尾ブロックの余りレーンは無効
         std::vector<Block> m_centerX, m_centerY, m_centerZ;
-        std::vector<Block> m_extentX, m_extentY, m_extentZ;
+        std::vector<Block> m_extentX, m_extentY, m_extentZ; // 中心からの半幅
     };
 
     /// @brief GPU 資源を借用し、可視な SubMesh だけを Pass ごとに展開する
@@ -106,32 +107,36 @@ namespace Hestia
         void Clear();
 
     private:
+        // 上書き値を持つ Static の SubMesh ごとに、パック済みのインスタンスデータを保持する
         struct StaticSubMeshCache
         {
-            const MaterialShader* shader = nullptr;
-            std::vector<std::byte> bytes;
+            const MaterialShader* shader = nullptr;     // パック時のレイアウトの元。Material の Shader 差し替えを検出する
+            std::vector<std::byte> bytes;               // 空はインスタンス用フィールドなし
         };
 
+        // 今フレームの Dynamic 1 件。Material は m_dynamicMaterials の範囲で表す
         struct DynamicEntry
         {
             const DXMesh* mesh;
             std::size_t materialOffset;
             std::size_t materialCount;
-            std::span<const InstancePropertyOverride> overrides{};
+            std::span<const InstancePropertyOverride> overrides{}; // フレームの提出列を借用する
         };
 
+        // Static は以下の密配列を同じ添字で対応させ、削除時は末尾と入れ替えて詰める
         BoundsSoA m_staticBounds;
-        std::vector<uint32_t> m_staticSparse;
-        std::vector<EntityHandle> m_staticEntities;
+        std::vector<uint32_t> m_staticSparse;           // Entity の index から密配列の添字への逆引き。UINT32_MAX は未登録
+        std::vector<EntityHandle> m_staticEntities;     // 世代の照合と、末尾移動時の逆引き更新に使う
         std::vector<const DXMesh*> m_staticMeshes;
-        std::vector<std::vector<const DXMaterial*>> m_staticMaterials;
+        std::vector<std::vector<const DXMaterial*>> m_staticMaterials; // SubMesh 順
         std::vector<Matrix4x4_SIMD> m_staticWorldMatrices;
         std::vector<std::vector<InstancePropertyOverride>> m_staticOverrides;
-        mutable std::vector<std::vector<StaticSubMeshCache>> m_staticSubMeshCaches;
+        mutable std::vector<std::vector<StaticSubMeshCache>> m_staticSubMeshCaches; // 上書きがない個体は空。CollectVisible で再パックするため mutable
 
+        // Dynamic は BeginDynamicFrame で毎フレーム作り直す
         BoundsSoA m_dynamicBounds;
         std::vector<DynamicEntry> m_dynamicEntries;
-        std::vector<const DXMaterial*> m_dynamicMaterials;
+        std::vector<const DXMaterial*> m_dynamicMaterials; // 全 Dynamic の Material を SubMesh 順に連結した列
         std::vector<Matrix4x4_SIMD> m_dynamicWorldMatrices;
 
         // 同じスレッドから順次処理する全ビューとカスケードで再利用する

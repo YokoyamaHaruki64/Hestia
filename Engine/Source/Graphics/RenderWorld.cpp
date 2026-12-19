@@ -122,8 +122,7 @@ namespace Hestia
         outIndices.clear();
         outIndices.reserve(m_size);
 
-        // 見やすくするためのラムダ。インライン化される
-        // あとでSIMD::Float4とかで操作作ってもいいな
+        // 4 件同時の演算を式として読めるよう、SSE 命令を短い名前で包む
         const auto Add = [](__m128 a, __m128 b) {
             return _mm_add_ps(a, b);
             };
@@ -180,16 +179,8 @@ namespace Hestia
             {
                 const auto& p = planes[plane];
                 // 中心の符号付き距離と、法線に投影した半幅で接触を残す
-                const float x = frustum.nx[plane];
-                const float y = frustum.ny[plane];
-                const float z = frustum.nz[plane];
-
-                auto distance = Add(Mul(cx, p.nx), Mul(cy, p.ny));
-                distance = Add(distance, Mul(cz, p.nz));
-                distance = Add(distance, p.d);
-
-                auto radius = Add(Mul(ex, p.absNx), Mul(ey, p.absNy));
-                radius = Add(radius, Mul(ez, p.absNz));
+                const auto distance = Add(Dot3(cx, cy, cz, p.nx, p.ny, p.nz), p.d);
+                const auto radius = Dot3(ex, ey, ez, p.absNx, p.absNy, p.absNz);
                 mask &= _mm_movemask_ps(_mm_cmpge_ps(Add(distance, radius), _mm_setzero_ps()));
             }
 
@@ -380,7 +371,7 @@ namespace Hestia
         struct ResolvedInstance
         {
             const std::byte* packed = nullptr;
-            std::span<const InstancePropertyOverride> m_overrides{};
+            std::span<const InstancePropertyOverride> overrides{};
         };
 
         const auto append = [&](const DXMesh* mesh, std::span<const DXMaterial* const> materials,
@@ -405,7 +396,7 @@ namespace Hestia
                     {
                         const auto resolved = resolveInstance(index, *material->shader);
                         outItems.push_back({ mesh, material, material->shader, index, outWorldMatrices.size(),
-                            resolved.packed, resolved.m_overrides });
+                            resolved.packed, resolved.overrides });
                     }
                     outCommands.push_back({ item, &pass });
                 }

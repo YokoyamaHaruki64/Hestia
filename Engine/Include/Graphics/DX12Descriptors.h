@@ -35,14 +35,14 @@ namespace Hestia
 
         D3D12_CPU_DESCRIPTOR_HANDLE GetRTVHandle(int rtvHeapIndex) const
         {
-            D3D12_CPU_DESCRIPTOR_HANDLE handle = m_RTVHeapStart;
-            handle.ptr += m_RTVIncrementSize * rtvHeapIndex;
+            D3D12_CPU_DESCRIPTOR_HANDLE handle = m_rtvHeapStart;
+            handle.ptr += m_rtvIncrementSize * rtvHeapIndex;
             return handle;
         }
         D3D12_CPU_DESCRIPTOR_HANDLE GetDSVHandle(int dsvHeapIndex) const
         {
-            D3D12_CPU_DESCRIPTOR_HANDLE handle = m_DSVHeapStart;
-            handle.ptr += m_DSVIncrementSize * dsvHeapIndex;
+            D3D12_CPU_DESCRIPTOR_HANDLE handle = m_dsvHeapStart;
+            handle.ptr += m_dsvIncrementSize * dsvHeapIndex;
             return handle;
         }
         /// @brief フレームの記録時にバインドする共通ヒープを取得する
@@ -55,25 +55,25 @@ namespace Hestia
         static constexpr int MAX_RTV_COUNT = 64;
         static constexpr int MAX_DSV_COUNT = 64;
         static constexpr uint32_t MAX_SRV_COUNT = 65'536;
-        ComPtr<ID3D12DescriptorHeap> m_RTVHeap;
-        ComPtr<ID3D12DescriptorHeap> m_DSVHeap;
-        ComPtr<ID3D12DescriptorHeap> m_srvHeap;
+        ComPtr<ID3D12DescriptorHeap> m_rtvHeap;
+        ComPtr<ID3D12DescriptorHeap> m_dsvHeap;
+        ComPtr<ID3D12DescriptorHeap> m_srvHeap;         // Bindless で Shader が直接参照する唯一の Shader-Visible ヒープ
 
         // RTVヒープの管理
-        D3D12_CPU_DESCRIPTOR_HANDLE m_RTVHeapStart{};	// 先頭ハンドル
-        UINT m_RTVIncrementSize = 0;					// インクリメントサイズ
-        int m_RTVHeapIndex = 0;							// インデックス
+        D3D12_CPU_DESCRIPTOR_HANDLE m_rtvHeapStart{};
+        UINT m_rtvIncrementSize = 0;
+        int m_rtvHeapIndex = 0;                         // 次に割り当てる位置。解放はせず Finalize まで増え続ける
 
         // DSVヒープの管理
-        D3D12_CPU_DESCRIPTOR_HANDLE m_DSVHeapStart{};
-        UINT m_DSVIncrementSize = 0;
-        int m_DSVHeapIndex = 0;
+        D3D12_CPU_DESCRIPTOR_HANDLE m_dsvHeapStart{};
+        UINT m_dsvIncrementSize = 0;
+        int m_dsvHeapIndex = 0;                         // 次に割り当てる位置。解放はしない
 
         // SRVヒープの管理
         D3D12_CPU_DESCRIPTOR_HANDLE m_srvHeapStart{};
-        UINT m_SRVIncrementSize = 0;
-        uint32_t m_nextSrvIndex = 0;
-        uint32_t m_nullShadowMapIndex = UINT32_MAX;
+        UINT m_srvIncrementSize = 0;
+        uint32_t m_nextSrvIndex = 0;                    // 次に割り当てる位置。GPU が参照中の位置を上書きしないよう解放はしない
+        uint32_t m_nullShadowMapIndex = UINT32_MAX;     // 影なしビューで共有する null SRV。UINT32_MAX は未作成
     };
 }
 

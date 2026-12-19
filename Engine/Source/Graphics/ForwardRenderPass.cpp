@@ -27,9 +27,9 @@ using namespace Hestia;
 
 namespace
 {
-    constexpr unsigned int RENDER_QUEUE_SHIFT = 64 - 13;
-    constexpr unsigned int MATERIAL_SHIFT = RENDER_QUEUE_SHIFT - 32;
-    constexpr SortKey DRAW_STATE_MASK = (SortKey{1} << MATERIAL_SHIFT) - 1;
+    constexpr unsigned int RENDER_QUEUE_SHIFT = 64 - 13;                    // 上位 13 ビットに RenderQueue
+    constexpr unsigned int MATERIAL_SHIFT = RENDER_QUEUE_SHIFT - 32;        // 続く 32 ビットに Material の Handle の index
+    constexpr SortKey DRAW_STATE_MASK = (SortKey{1} << MATERIAL_SHIFT) - 1; // 下位 19 ビットに Mesh・SubMesh・Pass の比較用の値
     static_assert(static_cast<unsigned int>(RenderQueue::Max) < (1u << 13));
 }
 

@@ -39,7 +39,7 @@ namespace Hestia
         void EndView(const RenderPassRecordContext& context);
 
     private:
-        std::vector<DrawBatch> m_batches;
+        std::vector<DrawBatch> m_batches;               // カスケードごとに Sort で作り直す
     };
 }
 

@@ -27,11 +27,12 @@ namespace Hestia
         void Record(std::span<const DrawCommand> commands, const RenderPassRecordContext& context);
 
     private:
+        // 確定済みバッチごとに PSO・Material・インスタンスを設定して描画を記録する
         void RecordBatches(std::span<const DrawCommand> commands, std::span<const DrawBatch> batches,
             const RenderPassRecordContext& context);
 
-        std::vector<DrawBatch> m_batches;
-        std::size_t m_firstTransparentBatch = 0;
+        std::vector<DrawBatch> m_batches;               // Sort で確定し、同じビューの Record まで保持する
+        std::size_t m_firstTransparentBatch = 0;        // Sky の後に描く最初のバッチ。これより前は RenderQueue 2500 以下
     };
 }
 

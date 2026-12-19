@@ -34,13 +34,14 @@ Camera による空の設定、System Texture の割り当て、不透明と透�
 
 | レジスタ | バッファ | 内容と単位 |
 | --- | --- | --- |
-| `b0` | `PerFrameBuffer` | フレームで共有する `time` |
-| `b1` | `PerObjectBuffer` | Object ごとの `world` |
-| `b2` | Material の定数バッファ | Material ごとの Property |
-| `b3` | `CameraBuffer` | ビューごとの `view`、`proj`、`cameraPos` |
-| `b4` | `LightBuffer` | ビューごとの平行光と [Shadow Map の投影](ShadowMap.md#ライトの提出とビューの定数) |
+| `b0` | `PerFrameBuffer` | フレームで共有する `time` と `skyTextureIndex` |
+| `b1` | `CameraBuffer` | ビューごとの `view`、`proj`、`cameraPos` |
+| `b2` | `LightBuffer` | ビューごとの平行光と [Shadow Map の投影](ShadowMap.md#ライトの提出とビューの定数) |
+| `b3` | `PerMaterial` | Material ごとの Property と Texture の SRV インデックス |
+| `b5` | `DrawConstants` | Draw ごとの 32 ビット定数 4 個。UI の `mainImageIndex` |
+| `t0` | `Instances` | Draw の各インスタンスの World 行列と個体別の値（`StructuredBuffer`） |
 
-Backend はフレームの `time` を一度書く。描画ビューの一覧に沿って、View、Projection、World 位置を `CameraShaderConstants` としてフレームの Upload 領域へ書き込む。各定数は 256 バイト境界に置き、`Record` の直前に対応する GPU アドレスを `b3` へ設定する。各 Pass は同じビューの CPU 側の `CameraConstants` も参照できる。記録済みの描画が参照する定数は、メインと切り離し先の描画を含むフレーム Fence の完了まで保持する。 [フレーム資源の管理](../../Engine/Source/Graphics/DX12Frames.cpp)
+Backend はフレームの `time` を一度書く。描画ビューの一覧に沿って、View、Projection、World 位置を `CameraShaderConstants` としてフレームの Upload 領域へ書き込む。各定数は 256 バイト境界に置き、`Record` の直前に対応する GPU アドレスを `b1` へ設定する。各 Pass は同じビューの CPU 側の `CameraConstants` も参照できる。記録済みの描画が参照する定数は、メインと切り離し先の描画を含むフレーム Fence の完了まで保持する。 [フレーム資源の管理](../../Engine/Source/Graphics/DX12Frames.cpp)
 
 ## 描画提出とビューごとの記録
 

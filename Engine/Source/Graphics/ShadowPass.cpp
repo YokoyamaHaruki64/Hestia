@@ -88,7 +88,7 @@ namespace Hestia
         // ライト空間で8頂点を囲む AABB を求める
         auto minimum = corners.front();
         auto maximum = corners.front();
-        for (int i = 1; i < corners.size(); ++i)
+        for (std::size_t i = 1; i < corners.size(); ++i)
         {
             Vector3_SIMD::ComponentMin(minimum, corners[i], minimum);
             Vector3_SIMD::ComponentMax(maximum, corners[i], maximum);

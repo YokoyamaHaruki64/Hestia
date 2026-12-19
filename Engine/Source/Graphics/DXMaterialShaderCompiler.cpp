@@ -37,9 +37,11 @@ namespace Hestia
             ComPtr<ID3D12ShaderReflection> reflection;
         };
 
+        // DXC の Utils・Compiler・IncludeHandler を保持し、1 Stage 分のコンパイルを行う
         class DXCCompiler
         {
         public:
+            // 初回だけ DXC のインスタンスを作成する。作成済みなら何もしない
             bool Initialize()
             {
                 if (m_initialized)
@@ -71,6 +73,7 @@ namespace Hestia
 
             }
 
+            // 生成済みの HLSL を指定 Entry と Profile でコンパイルし、DXIL と Reflection を取り出す
             bool Compile(
                 const std::filesystem::path& path,
                 std::string_view source,
@@ -167,7 +170,7 @@ namespace Hestia
             }
 
         private:
-            bool m_initialized = false;
+            bool m_initialized = false;                 // 3 つの DXC インスタンスをすべて作成できたか
 
             ComPtr<IDxcUtils> m_utils;
             ComPtr<IDxcCompiler3> m_compiler;
@@ -177,6 +180,7 @@ namespace Hestia
 
         // --- ここまでコンパイラ ---
 
+        // エラーを記録して false を返し、失敗経路を 1 行で書けるようにする
         bool FailMessage(std::string_view message)
         {
             Logger::Error(message);
@@ -185,6 +189,7 @@ namespace Hestia
 
         constexpr std::string_view TEXTURE_INDEX_PREFIX = "__hestia_srv_";
 
+        // Property 宣言から PerMaterial CBuffer と Texture 取得関数の HLSL を生成する
         std::string GeneratePropertyDeclarations(std::span<const ParsedMaterialShaderProperty> properties)
         {
             // Common.hlsl を読み込まない Shader も DXC 1.9 でコンパイルできるよう、関数経由で取得する
@@ -214,6 +219,7 @@ namespace Hestia
             return declarations;
         }
 
+        // Stage の Reflection から PerMaterial の配置を Property へ記録し、Stage 間の不一致を検出する
         bool MergeMaterialReflection(ID3D12ShaderReflection& reflection,
             std::span<MaterialPropertyDesc> properties, uint32_t& constantBufferSize)
         {
@@ -312,6 +318,7 @@ namespace Hestia
             return true;
         }
 
+        // HESTIA_INSTANCE_ID 入力を宣言しているかと、最適化後も実際に読んでいるかを調べる
         bool UsesInstanceId(ID3D12ShaderReflection& reflection, bool& declared)
         {
             D3D12_SHADER_DESC desc{};
@@ -332,6 +339,7 @@ namespace Hestia
             return false;
         }
 
+        // Instances を参照する Stage について、t0 の StructuredBuffer とストライドが一致するか検証する
         bool VerifyInstanceBinding(ID3D12ShaderReflection& reflection, uint32_t stride, bool& usesInstances)
         {
             D3D12_SHADER_INPUT_BIND_DESC binding{};
@@ -346,6 +354,7 @@ namespace Hestia
             return true;
         }
 
+        // VS 入力のセマンティクスと形式を検証し、Pass が要求する頂点 Stream を集める
         bool CollectRequiredVertexStreams(ID3D12ShaderReflection& reflection, std::vector<VertexStream>& streams)
         {
             struct MeshInput
@@ -411,6 +420,7 @@ namespace Hestia
             return true;
         }
 
+        // DXC の出力 Blob を CPU Asset が所有するバイト列へコピーする
         void CopyBytecode(IDxcBlob& bytecode, std::vector<std::byte>& out)
         {
             const auto* begin = static_cast<const std::byte*>(bytecode.GetBufferPointer());

@@ -29,17 +29,18 @@ namespace Hestia
         void Record(const RenderPassRecordContext& context) const;
 
     private:
+        // SubMesh と Shader Pass の組ごとに展開した 1 Draw 分の解決結果
         struct PreparedDraw
         {
-            const UIDrawItem* ui;
+            const UIDrawItem* ui;                       // フレームの提出列を全ビューの Record まで借用する
             const DXMesh* mesh;
             const DXMaterial* material;
             const MaterialShaderPass* pass;
             std::size_t subMeshIndex;
-            uint32_t mainImageIndex;
+            uint32_t mainImageIndex;                    // MainImage の SRV。未設定時は白 Texture
         };
 
-        std::vector<PreparedDraw> m_draws;
+        std::vector<PreparedDraw> m_draws;              // Priority 順に安定ソート済み
     };
 }
 

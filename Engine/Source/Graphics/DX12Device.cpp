@@ -23,6 +23,7 @@ using namespace Hestia;
 
 namespace
 {
+    // アダプタが最低デバイス要件を満たす場合だけ Device を作成して返す
     bool TryCreateQualifiedDevice(IDXGIAdapter* adapter, ComPtr<ID3D12Device>& outDevice)
     {
         // Feature Level 12_0・Shader Model 6.6・Resource Binding Tier 3 をすべて満たす候補だけ採用する
@@ -79,7 +80,7 @@ bool DX12Device::CreateDevice(ComPtr<IDXGIFactory7>& dxgiFactory, bool forceWarp
         if (desc.Flags & DXGI_ADAPTER_FLAG3_SOFTWARE)
             continue;
 
-        if (TryCreateQualifiedDevice(adapter.Get(), m_Device))
+        if (TryCreateQualifiedDevice(adapter.Get(), m_device))
         {
 #if HESTIA_PROFILER_ENABLED
             m_adapter = std::move(adapter);
@@ -89,11 +90,11 @@ bool DX12Device::CreateDevice(ComPtr<IDXGIFactory7>& dxgiFactory, bool forceWarp
     }
 
     // 有効なハードウェアがない場合は、テスト・ヘッドレス検証向けに WARP を同条件で検査する
-    if (!m_Device)
+    if (!m_device)
     {
         ComPtr<IDXGIAdapter4> warpAdapter;
         if (SUCCEEDED(dxgiFactory->EnumWarpAdapter(IID_PPV_ARGS(warpAdapter.GetAddressOf()))) &&
-            TryCreateQualifiedDevice(warpAdapter.Get(), m_Device))
+            TryCreateQualifiedDevice(warpAdapter.Get(), m_device))
         {
 #if HESTIA_PROFILER_ENABLED
             m_adapter = std::move(warpAdapter);
@@ -101,7 +102,7 @@ bool DX12Device::CreateDevice(ComPtr<IDXGIFactory7>& dxgiFactory, bool forceWarp
         }
     }
 
-    if (!m_Device)
+    if (!m_device)
     {
         Logger::Fatal("No Direct3D 12 adapter meets the minimum requirements (Feature Level 12_0, Shader Model 6.6, Resource Binding Tier 3).");
         return false;
@@ -131,14 +132,14 @@ bool DX12Device::CreateQueue()
     queueDesc.NodeMask = 0;
     queueDesc.Priority = D3D12_COMMAND_QUEUE_PRIORITY_NORMAL;
 
-    hr = m_Device->CreateCommandQueue(
-        &queueDesc, IID_PPV_ARGS(m_CommandQueue.GetAddressOf()));
+    hr = m_device->CreateCommandQueue(
+        &queueDesc, IID_PPV_ARGS(m_commandQueue.GetAddressOf()));
 
     if (!CheckDX12Result(hr, L"Failed to create command queue.")) return false;
 
 #if HESTIA_PROFILE_GPU || HESTIA_TEST
     // Timestamp非対応でもQueueは描画に使用する
-    if (FAILED(m_CommandQueue->GetTimestampFrequency(&m_timestampFrequency)))
+    if (FAILED(m_commandQueue->GetTimestampFrequency(&m_timestampFrequency)))
         m_timestampFrequency = 0;
 #endif
 
@@ -149,46 +150,46 @@ bool DX12Device::CreateFence()
 {
     HRESULT hr;
     // Fenceの作成
-    hr = m_Device->CreateFence(
+    hr = m_device->CreateFence(
         0,
         D3D12_FENCE_FLAG_NONE,
-        IID_PPV_ARGS(m_Fence.GetAddressOf()));
+        IID_PPV_ARGS(m_fence.GetAddressOf()));
     if (!CheckDX12Result(hr, L"Failed to create fence.")) return false;
 
     // FenceEventの作成
-    m_FenceEvent = CreateEvent(nullptr, FALSE, FALSE, nullptr);
-    if (!m_FenceEvent) return false;
+    m_fenceEvent = CreateEvent(nullptr, FALSE, FALSE, nullptr);
+    if (!m_fenceEvent) return false;
 
 
-    if (!CheckDX12Result(m_Fence->Signal(0), L"Failed to initialize fence.")) return false;
+    if (!CheckDX12Result(m_fence->Signal(0), L"Failed to initialize fence.")) return false;
 
     return true;
 }
 
 bool DX12Device::WaitForGPU()
 {
-    if (!m_CommandQueue || !m_Fence)
+    if (!m_commandQueue || !m_fence)
         return true;
 
     const UINT64 fenceValue = NextFenceValue();
-    if (FAILED(m_CommandQueue->Signal(m_Fence.Get(), fenceValue)))
+    if (FAILED(m_commandQueue->Signal(m_fence.Get(), fenceValue)))
         return false;
 
-    if (m_Fence->GetCompletedValue() >= fenceValue)
+    if (m_fence->GetCompletedValue() >= fenceValue)
         return true;
 
     // 途中まで初期化された状態でも、フェンスを待ってから資源を解放する。
-    HANDLE eventHandle = m_FenceEvent;
+    HANDLE eventHandle = m_fenceEvent;
     const bool ownsEvent = eventHandle == nullptr;
     if (ownsEvent)
         eventHandle = CreateEvent(nullptr, FALSE, FALSE, nullptr);
     if (!eventHandle)
         return false;
 
-    const bool eventSet = SUCCEEDED(m_Fence->SetEventOnCompletion(fenceValue, eventHandle));
+    const bool eventSet = SUCCEEDED(m_fence->SetEventOnCompletion(fenceValue, eventHandle));
     const bool completed = eventSet &&
         WaitForSingleObject(eventHandle, INFINITE) == WAIT_OBJECT_0 &&
-        m_Fence->GetCompletedValue() >= fenceValue;
+        m_fence->GetCompletedValue() >= fenceValue;
     if (ownsEvent)
         CloseHandle(eventHandle);
 
@@ -197,17 +198,17 @@ bool DX12Device::WaitForGPU()
 void DX12Device::Finalize()
 {
     // Queue を待った後に呼び出し、次回初期化に備えて番号も戻す。
-    m_CommandQueue.Reset();
-    m_Fence.Reset();
-    m_Device.Reset();
+    m_commandQueue.Reset();
+    m_fence.Reset();
+    m_device.Reset();
     m_timestampFrequency = 0;
 #if HESTIA_PROFILER_ENABLED
     m_adapter.Reset();
 #endif
-    if (m_FenceEvent)
+    if (m_fenceEvent)
     {
-        CloseHandle(m_FenceEvent);
-        m_FenceEvent = nullptr;
+        CloseHandle(m_fenceEvent);
+        m_fenceEvent = nullptr;
     }
     m_globalFenceValue = 0;
 }

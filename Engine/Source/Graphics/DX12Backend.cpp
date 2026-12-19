@@ -88,14 +88,14 @@ bool DX12Backend::Initialize(HWND hWnd, int width, int height, Vector2 initialGa
 
     m_window = hWnd;
     m_clientSize = { width, height };
-    m_IsInitialized = true;
+    m_isInitialized = true;
     return true;
 }
 
 void DX12Backend::Finalize()
 {
     // 新規要求を止め、アップロードや描画が参照している資源の使用が終わってから解放する。
-    m_IsInitialized = false;
+    m_isInitialized = false;
     if (!m_device.WaitForGPU())
         return;
 
@@ -123,13 +123,13 @@ void DX12Backend::Finalize()
 
 void DX12Backend::Update()
 {
-    if (m_IsInitialized)
+    if (m_isInitialized)
         m_resources.Update(m_device);
 }
 
 bool DX12Backend::ResizeBackBuffer(int width, int height)
 {
-    if (!m_IsInitialized)
+    if (!m_isInitialized)
         return false;
 
     if (width <= 0 || height <= 0)
@@ -144,7 +144,7 @@ bool DX12Backend::ResizeBackBuffer(int width, int height)
     if (!m_device.WaitForGPU() ||
         !m_presentation.ResizeBackBuffers(m_device.GetDevice(), m_descriptors, width, height))
     {
-        m_IsInitialized = false;
+        m_isInitialized = false;
         return false;
     }
 
@@ -165,7 +165,7 @@ bool DX12Backend::ResizeScreen(int width, int height)
 
 bool DX12Backend::ResizeRenderTarget(const RenderTarget* target, int width, int height)
 {
-    if (!m_IsInitialized || !target)
+    if (!m_isInitialized || !target)
         return false;
     if (m_presentation.HasTargetWithSize(target, width, height))
         return true;
@@ -214,7 +214,9 @@ bool DX12Backend::BeginDraw(const RenderFramePacket& packet,
     m_skyTexture = skyTexture ? skyTexture->handle : AssetHandle<Texture>{};
     m_skyMaterial = m_resources.GetMaterial(AssetSystem::GetLoaded<Material>(sceneSettings.skyMaterial));
 
-    const CameraSubmission submission{ m_gameTarget, gameCamera, clearMode, true };
+    // 互換経路は呼び出し側と同じスレッドで動くため、描画先の寸法を直接読む
+    const CameraSubmission submission{ m_gameTarget, gameCamera, clearMode, true,
+        m_gameTarget->GetWidth(), m_gameTarget->GetHeight() };
     return BeginFrameInternal(std::span(&submission, 1), packet, directionalLight,
         TimeSystem::TotalTime());
 }
@@ -232,7 +234,7 @@ void DX12Backend::EndDraw()
 bool DX12Backend::BeginFrameInternal(std::span<const CameraSubmission> cameras, const RenderFramePacket& packet,
     const std::optional<DirectionalLightData>& directionalLight, float totalTime)
 {
-    if (!m_IsInitialized || packet.dynamicSubmissions.size() + packet.uiItems.size() > MAX_DRAW_COUNT)
+    if (!m_isInitialized || packet.dynamicSubmissions.size() + packet.uiItems.size() > MAX_DRAW_COUNT)
         return false;
 
     m_views.clear();
@@ -248,8 +250,9 @@ bool DX12Backend::BeginFrameInternal(std::span<const CameraSubmission> cameras, 
         if (!submission.target)
             continue;
 
-        const int width = submission.target->GetWidth();
-        const int height = submission.target->GetHeight();
+        // メインスレッド所有の target は読まず、提出時に写した寸法を使う
+        const int width = submission.targetWidth;
+        const int height = submission.targetHeight;
         DXRenderTarget* colorTarget = m_presentation.FindTarget(submission.target);
         if (!colorTarget && width > 0 && height > 0)
             colorTarget = m_presentation.EnsureColorTarget(device, m_descriptors, submission.target, width, height);
@@ -532,7 +535,7 @@ bool DX12Backend::EndFrameInternal(std::size_t slotIndex)
         m_presentMain, presentTarget, drawnTargets, m_rawOverlayHooks, slotIndex);
     m_views.clear();
     if (!submitted)
-        m_IsInitialized = false;
+        m_isInitialized = false;
 #if HESTIA_PROFILER_ENABLED
     if (submitted && Profiler::IsRecordingRenderFrame())
         CollectMemoryStats();
@@ -563,11 +566,11 @@ void DX12Backend::CollectMemoryStats()
 
 bool DX12Backend::UploadMesh(AssetHandle<Mesh> handle, const Mesh& mesh)
 {
-    return m_IsInitialized && m_resources.UploadMesh(m_device, handle, mesh);
+    return m_isInitialized && m_resources.UploadMesh(m_device, handle, mesh);
 }
 
 bool DX12Backend::UploadTexture(AssetHandle<Texture> handle, const TextureDesc& desc,
     const void* pixels, size_t rowPitch, size_t slicePitch)
 {
-    return m_IsInitialized && m_resources.UploadTexture(m_device, m_descriptors, handle, desc, pixels, rowPitch, slicePitch);
+    return m_isInitialized && m_resources.UploadTexture(m_device, m_descriptors, handle, desc, pixels, rowPitch, slicePitch);
 }

@@ -75,6 +75,9 @@ namespace Hestia
         void DrawMesh(const DX12Resources& resources, const DXMesh& mesh, const SubMesh& range,
             PrimitiveTopologyType topology, std::span<const VertexStream> streams, UINT instanceCount);
 
+        /// @brief Shader Pass のトポロジ種別を IA に設定するリスト形式へ変換する
+        static D3D_PRIMITIVE_TOPOLOGY ToPrimitiveTopology(PrimitiveTopologyType topology);
+
         ID3D12GraphicsCommandList* GetCommandList() { return Current().commandList.Get(); }
 
 #if HESTIA_PROFILE_GPU || HESTIA_TEST
@@ -89,7 +92,7 @@ namespace Hestia
 
         private:
             DX12Frames& m_frames;
-            std::uint16_t m_index = NO_PARENT_SCOPE;
+            std::uint16_t m_index = NO_PARENT_SCOPE;    // 区間の添字。NO_PARENT_SCOPE は計測なしまたは上限超過
         };
 #endif
 
@@ -98,33 +101,35 @@ namespace Hestia
         static constexpr UINT TIMESTAMP_QUERY_COUNT = 128;
 #endif
 
+        // 同じ Fence 値で保護される 1 フレーム分の記録資源
         struct FrameContext
         {
+            // Draw ごとの定数とインスタンスデータを書き込む、常時 Map 済みの Upload ページ
             struct DrawDataPage
             {
                 ComPtr<ID3D12Resource> resource;
-                std::byte* mappedData = nullptr;
+                std::byte* mappedData = nullptr;        // Finalize まで Map を維持した書き込み先
             };
 
             ComPtr<ID3D12CommandAllocator> commandAllocator;
             ComPtr<ID3D12GraphicsCommandList> commandList;
             ComPtr<ID3D12Resource> perFrameCB;
-            std::unordered_map<const DXMaterial*, D3D12_GPU_VIRTUAL_ADDRESS> materialBindings;
-            std::vector<DrawDataPage> drawDataPages;
-            std::size_t drawDataOffset = 0;
+            std::unordered_map<const DXMaterial*, D3D12_GPU_VIRTUAL_ADDRESS> materialBindings; // 今フレームで転送済みの Material 定数
+            std::vector<DrawDataPage> drawDataPages;    // 不足時だけ追加し、フレームをまたいで再利用する
+            std::size_t drawDataOffset = 0;             // 全ページを通した次の書き込み位置（バイト）
 
             // この番号が完了するまで Allocator と定数を上書きしない。
             UINT64 fenceValue = 0;
 
 #if HESTIA_PROFILE_GPU || HESTIA_TEST
-            ComPtr<ID3D12QueryHeap> timestampHeap;
+            ComPtr<ID3D12QueryHeap> timestampHeap;      // 0・1 はフレーム全体、2 以降は区間ごとの開始・終了
             ComPtr<ID3D12Resource> timestampReadback;
             std::array<GpuScopeEvent, TIMESTAMP_QUERY_COUNT / 2 - 1> gpuScopes{};
-            std::uint64_t gpuFrameId = 0;
+            std::uint64_t gpuFrameId = 0;               // 0 はこのフレームを計測しない
             ProfileRecordMode gpuMode = ProfileRecordMode::Off;
             UINT gpuScopeCount = 0;
-            std::uint16_t gpuParent = NO_PARENT_SCOPE;
-            bool gpuPending = false;
+            std::uint16_t gpuParent = NO_PARENT_SCOPE;  // 現在開いている区間の添字
+            bool gpuPending = false;                    // 送信済みで、Fence 完了後に回収する計測がある
 #endif
         };
 
@@ -134,16 +139,19 @@ namespace Hestia
             D3D12_GPU_VIRTUAL_ADDRESS gpuAddress = 0;
         };
 
+        // 現在フレームの Upload ページから 256 バイト境界の領域を確保する
         DrawDataAllocation AllocateDrawData(ID3D12Device* device, std::size_t byteSize);
 
 #if HESTIA_PROFILE_GPU || HESTIA_TEST
+        // Fence 完了済みのフレームから Timestamp を読み出して Profiler へ提出する
         void CollectGpuTimestamps(FrameContext& frame);
-        UINT64 m_timestampFrequency = 0;
+        UINT64 m_timestampFrequency = 0;                // Timestamp の Tick 毎秒。0 は計測なし
 #endif
 
-        FrameContext& Current() { return m_FrameContexts[m_frameIndex]; }
-        FrameContext m_FrameContexts[DX12_FRAME_COUNT];
-        int m_frameIndex = 0;
+        // 記録中のフレームの FrameContext を返す
+        FrameContext& Current() { return m_frameContexts[m_frameIndex]; }
+        FrameContext m_frameContexts[DX12_FRAME_COUNT];
+        int m_frameIndex = 0;                           // BeginDraw で進める記録中のフレーム
     };
 }
 

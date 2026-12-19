@@ -69,18 +69,8 @@ namespace Hestia
         /// @return 登録済み Resource: 非 null / 無効または不一致: null
         TGpuResource* Get(AssetHandle<TAsset> handle)
         {
-            if (!handle.IsValid())
-                return nullptr;
-
-            const size_t index = static_cast<size_t>(handle.m_index);
-            if (index >= m_slots.size())
-                return nullptr;
-
-            Slot& slot = m_slots[index];
-            if (slot.m_generation != handle.m_generation)
-                return nullptr;
-
-            return slot.resource.get();
+            // 照合処理は const 版に一本化する
+            return const_cast<TGpuResource*>(std::as_const(*this).Get(handle));
         }
 
         /// @brief Index と Generation が一致する GPU Resource を取得
@@ -116,13 +106,14 @@ namespace Hestia
         }
 
     private:
+        // AssetHandle の Index 1 つ分の登録先
         struct Slot
         {
             uint32_t generation = 0;
-            std::unique_ptr<TGpuResource> resource;
+            std::unique_ptr<TGpuResource> resource;     // 再確保されてもアドレスを保つため個別に確保する
         };
 
-        std::vector<Slot> m_slots;
+        std::vector<Slot> m_slots;                      // AssetHandle の Index で直接引く
 #if HESTIA_PROFILER_ENABLED
         std::size_t m_count = 0;
 #endif

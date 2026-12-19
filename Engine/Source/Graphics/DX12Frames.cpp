@@ -34,6 +34,7 @@ using namespace Hestia;
 
 namespace
 {
+    // CBV と Root SRV の開始アドレスに必要な 256 バイト境界へ切り上げる
     constexpr UINT Align256(UINT size) { return (size + 255) & ~255u; }
     constexpr UINT FRAME_CONSTANTS_SIZE = Align256(sizeof(PerFrameConstants));
 }
@@ -46,7 +47,7 @@ bool DX12Frames::CreateCommandLists(ID3D12Device* device, [[maybe_unused]] UINT6
     {
         hr = device->CreateCommandAllocator(
             D3D12_COMMAND_LIST_TYPE_DIRECT,
-            IID_PPV_ARGS(m_FrameContexts[i].commandAllocator.GetAddressOf()));
+            IID_PPV_ARGS(m_frameContexts[i].commandAllocator.GetAddressOf()));
 
         if (!CheckDX12Result(hr, L"Failed to create command allocator.")) return false;
 
@@ -54,21 +55,21 @@ bool DX12Frames::CreateCommandLists(ID3D12Device* device, [[maybe_unused]] UINT6
         hr = device->CreateCommandList(
             0,
             D3D12_COMMAND_LIST_TYPE_DIRECT,
-            m_FrameContexts[i].commandAllocator.Get(),
+            m_frameContexts[i].commandAllocator.Get(),
             nullptr,
-            IID_PPV_ARGS(m_FrameContexts[i].commandList.GetAddressOf()));
+            IID_PPV_ARGS(m_frameContexts[i].commandList.GetAddressOf()));
 
         if (!CheckDX12Result(hr, L"Failed to create command list.")) return false;
 
         // CommandListを閉じる
-        m_FrameContexts[i].commandList->Close();
+        m_frameContexts[i].commandList->Close();
 
 #if HESTIA_PROFILE_GPU || HESTIA_TEST
         m_timestampFrequency = timestampFrequency;
         if (m_timestampFrequency != 0)
         {
             // 各Fenceで保護されるQueryとReadbackを用意し、確保に失敗した枠は描画のみ継続する
-            auto& frame = m_FrameContexts[i];
+            auto& frame = m_frameContexts[i];
             const D3D12_QUERY_HEAP_DESC queryDesc{ D3D12_QUERY_HEAP_TYPE_TIMESTAMP, TIMESTAMP_QUERY_COUNT, 0 };
             const CD3DX12_HEAP_PROPERTIES readbackHeap(D3D12_HEAP_TYPE_READBACK);
             const auto buffer = CD3DX12_RESOURCE_DESC::Buffer(TIMESTAMP_QUERY_COUNT * sizeof(UINT64));
@@ -111,7 +112,7 @@ bool DX12Frames::CreateConstants(ID3D12Device* device)
             &cbDesc,
             D3D12_RESOURCE_STATE_GENERIC_READ,
             nullptr,
-            IID_PPV_ARGS(m_FrameContexts[i].perFrameCB.GetAddressOf()));
+            IID_PPV_ARGS(m_frameContexts[i].perFrameCB.GetAddressOf()));
 
         if (!CheckDX12Result(hr, L"Failed to create PerFrame ConstantBuffer.")) return false;
     }
@@ -124,7 +125,7 @@ bool DX12Frames::BeginDraw(DX12Device& device, const DX12Pipelines& pipelines,
     [[maybe_unused]] std::uint64_t profileFrameId, [[maybe_unused]] ProfileRecordMode profileMode)
 {
     m_frameIndex = (m_frameIndex + 1) % DX12_FRAME_COUNT;
-    FrameContext& frame = m_FrameContexts[m_frameIndex];
+    FrameContext& frame = m_frameContexts[m_frameIndex];
     ID3D12GraphicsCommandList* cmd = frame.commandList.Get();
 
     // この Frame の前回の利用が終わるまで、Allocator や定数を書き換えない。
@@ -263,17 +264,21 @@ void DX12Frames::DrawMesh(const DX12Resources& resources, const DXMesh& mesh, co
         views[static_cast<std::size_t>(stream)] = resources.GetVertexBuffer(mesh, stream).view;
 
     // Shader Pass のトポロジで SubMesh の範囲を描画する
-    auto primitive = D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST;
-    if (topology == PrimitiveTopologyType::Line)
-        primitive = D3D_PRIMITIVE_TOPOLOGY_LINELIST;
-    else if (topology == PrimitiveTopologyType::Point)
-        primitive = D3D_PRIMITIVE_TOPOLOGY_POINTLIST;
-
     auto* commandList = GetCommandList();
-    commandList->IASetPrimitiveTopology(primitive);
+    commandList->IASetPrimitiveTopology(ToPrimitiveTopology(topology));
     commandList->IASetVertexBuffers(0, static_cast<UINT>(views.size()), views.data());
     commandList->IASetIndexBuffer(&mesh.indexView);
     commandList->DrawIndexedInstanced(range.indexCount, instanceCount, range.firstIndex, 0, 0);
+}
+
+D3D_PRIMITIVE_TOPOLOGY DX12Frames::ToPrimitiveTopology(PrimitiveTopologyType topology)
+{
+    switch (topology)
+    {
+    case PrimitiveTopologyType::Line:  return D3D_PRIMITIVE_TOPOLOGY_LINELIST;
+    case PrimitiveTopologyType::Point: return D3D_PRIMITIVE_TOPOLOGY_POINTLIST;
+    default:                           return D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST;
+    }
 }
 
 bool DX12Frames::EndDraw(DX12Device& device, DX12Presentation& presentation,
@@ -281,7 +286,7 @@ bool DX12Frames::EndDraw(DX12Device& device, DX12Presentation& presentation,
     std::span<DXRenderTarget* const> drawnTargets, std::span<IOverlayHook* const> overlayHooks,
     std::size_t slotIndex)
 {
-    ID3D12GraphicsCommandList* commandList = m_FrameContexts[m_frameIndex].commandList.Get();
+    ID3D12GraphicsCommandList* commandList = m_frameContexts[m_frameIndex].commandList.Get();
     const bool hasHooks = !overlayHooks.empty();
 
     // 出力先ターゲットとオーバーレイフックの組み合わせに応じて BackBuffer を準備する
@@ -367,7 +372,7 @@ bool DX12Frames::EndDraw(DX12Device& device, DX12Presentation& presentation,
     const UINT64 fenceValue = device.NextFenceValue();
     if (!CheckDX12Result(device.GetQueue()->Signal(device.GetFence(), fenceValue), L"Failed to signal frame fence."))
         return false;
-    m_FrameContexts[m_frameIndex].fenceValue = device.LastFenceValue();
+    m_frameContexts[m_frameIndex].fenceValue = device.LastFenceValue();
 
 #if HESTIA_PROFILE_GPU || HESTIA_TEST
     Current().gpuPending = Current().gpuFrameId != 0;
@@ -452,7 +457,7 @@ DX12Frames::DrawDataAllocation DX12Frames::AllocateDrawData(ID3D12Device* device
         return {};
 
     const auto size = Align256(static_cast<UINT>(byteSize));
-    auto& frame = m_FrameContexts[m_frameIndex];
+    auto& frame = m_frameContexts[m_frameIndex];
     auto offset = frame.drawDataOffset;
     if (offset % pageSize + size > pageSize)
         offset += pageSize - offset % pageSize;
@@ -502,7 +507,7 @@ D3D12_GPU_VIRTUAL_ADDRESS DX12Frames::UploadDrawData(ID3D12Device* device, std::
 std::uint64_t DX12Frames::GetDrawDataUploadBytes() const
 {
     std::uint64_t bytes = 0;
-    for (const auto& frame : m_FrameContexts)
+    for (const auto& frame : m_frameContexts)
         bytes += frame.drawDataPages.size() * DRAW_DATA_PAGE_SIZE;
     return bytes;
 }
@@ -511,7 +516,7 @@ std::uint64_t DX12Frames::GetDrawDataUploadBytes() const
 void DX12Frames::Finalize()
 {
     // Frame が使った Upload ページも GPU 完了後にマップ解除する。
-    for (auto& frame : m_FrameContexts)
+    for (auto& frame : m_frameContexts)
     {
         frame.commandList.Reset();
         frame.commandAllocator.Reset();

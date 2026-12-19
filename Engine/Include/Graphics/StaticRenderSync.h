@@ -30,8 +30,8 @@ namespace Hestia
         static void PreRender();
 
     private:
-        inline static std::unordered_set<EntityHandle, EntityHandleHash> s_dirty;
-        inline static bool s_reset = false;
+        inline static std::unordered_set<EntityHandle, EntityHandleHash> s_dirty; // 同じフレームの複数回の変更を 1 回の送信にまとめる
+        inline static bool s_reset = false;             // 次の PreRender で個別の差分より先に全解除を積む
     };
 }
 

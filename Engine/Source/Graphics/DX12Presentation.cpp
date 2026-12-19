@@ -62,7 +62,7 @@ bool DX12Presentation::CreateSwapChain(IDXGIFactory7* dxgiFactory, ID3D12Command
         &allowTearing,
         sizeof(allowTearing));
 
-    m_AllowTearing = allowTearing == TRUE;
+    m_allowTearing = allowTearing == TRUE;
 
     DXGI_SWAP_CHAIN_DESC1 desc{};
     desc.Width = width;
@@ -79,7 +79,7 @@ bool DX12Presentation::CreateSwapChain(IDXGIFactory7* dxgiFactory, ID3D12Command
     desc.Scaling = DXGI_SCALING_STRETCH;
     desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
     desc.AlphaMode = DXGI_ALPHA_MODE_IGNORE;
-    desc.Flags = m_AllowTearing ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0;
+    desc.Flags = m_allowTearing ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0;
 
     ComPtr<IDXGISwapChain1> swapChain;
     hr = dxgiFactory->CreateSwapChainForHwnd(
@@ -90,7 +90,7 @@ bool DX12Presentation::CreateSwapChain(IDXGIFactory7* dxgiFactory, ID3D12Command
         nullptr,
         swapChain.GetAddressOf());
     if (!CheckDX12Result(hr, L"Failed to create swap chain.")) return false;
-    if (!CheckDX12Result(swapChain.As(&m_SwapChain), L"Failed to query swap chain.")) return false;
+    if (!CheckDX12Result(swapChain.As(&m_swapChain), L"Failed to query swap chain.")) return false;
 
     // 起動モードは App が管理し、DXGI の Alt+Enter による切り替えを抑止する
     if (!CheckDX12Result(dxgiFactory->MakeWindowAssociation(hWnd, DXGI_MWA_NO_ALT_ENTER),
@@ -103,7 +103,7 @@ bool DX12Presentation::GetBackBuffers()
 {
     for (UINT index = 0; index < MAX_BACKBUFFER_COUNT; ++index)
     {
-        const auto hr = m_SwapChain->GetBuffer(index, IID_PPV_ARGS(m_BackBuffers[index].GetAddressOf()));
+        const auto hr = m_swapChain->GetBuffer(index, IID_PPV_ARGS(m_backBuffers[index].GetAddressOf()));
         if (!CheckDX12Result(hr, L"Failed to get back buffer.")) return false;
     }
     return true;
@@ -114,7 +114,7 @@ bool DX12Presentation::CreateBackBufferViews(ID3D12Device* device, DX12Descripto
     for (size_t index = 0; index < MAX_BACKBUFFER_COUNT; ++index)
     {
         auto& rtvIndex = m_backBufferRtvIndices[index];
-        auto* buffer = m_BackBuffers[index].Get();
+        auto* buffer = m_backBuffers[index].Get();
         if (rtvIndex >= 0)
             device->CreateRenderTargetView(buffer, nullptr, descriptors.GetRTVHandle(rtvIndex));
         else if (!descriptors.CreateRenderTargetView(device, buffer, rtvIndex))
@@ -137,15 +137,9 @@ DXRenderTarget* DX12Presentation::EnsureColorTarget(ID3D12Device* device, DX12De
     if (!key || width <= 0 || height <= 0)
         return nullptr;
 
-    auto& entry = m_targets[key];
-    if (!entry)
-        entry = std::make_unique<DXRenderTarget>();
-
-    DXRenderTarget& target = *entry;
-    if (target.color &&
-        target.viewport.Width == static_cast<float>(width) &&
-        target.viewport.Height == static_cast<float>(height))
-        return &target;
+    // 寸法が一致する既存の描画先はそのまま使う
+    if (HasTargetWithSize(key, width, height))
+        return FindTarget(key);
 
     const DXGI_FORMAT colorFormat = key->GetColorFormat() != DXGI_FORMAT_UNKNOWN
         ? key->GetColorFormat() : DXGI_FORMAT_R8G8B8A8_UNORM;
@@ -172,11 +166,20 @@ DXRenderTarget* DX12Presentation::EnsureColorTarget(ID3D12Device* device, DX12De
     if (!CheckDX12Result(depthResult, L"Failed to create depth stencil."))
         return nullptr;
 
-    // 既存のスロットに新しい資源を結び付ける
+    // 資源の作成に成功してから登録し、失敗時に空の描画先が検索で見つからないようにする
+    auto& entry = m_targets[key];
+    if (!entry)
+        entry = std::make_unique<DXRenderTarget>();
+    DXRenderTarget& target = *entry;
+
+    // 既存のスロットに新しい資源を結び付ける。初回の View 作成に失敗した場合は登録を取り消す
     if (target.rtv >= 0)
         device->CreateRenderTargetView(color.Get(), nullptr, descriptors.GetRTVHandle(target.rtv));
     else if (!descriptors.CreateRenderTargetView(device, color.Get(), target.rtv))
+    {
+        m_targets.erase(key);
         return nullptr;
+    }
 
     int dsvIndex = target.dsvs.empty() ? -1 : target.dsvs[0];
     if (dsvIndex >= 0)
@@ -184,7 +187,11 @@ DXRenderTarget* DX12Presentation::EnsureColorTarget(ID3D12Device* device, DX12De
     else
     {
         if (!descriptors.CreateDepthStencilView(device, depth.Get(), dsvIndex))
+        {
+            if (!target.color)
+                m_targets.erase(key);
             return nullptr;
+        }
         target.dsvs.push_back(dsvIndex);
     }
 
@@ -205,9 +212,8 @@ DXRenderTarget* DX12Presentation::EnsureShadowMap(ID3D12Device* device, DX12Desc
     if (!ownerKey)
         return nullptr;
 
-    auto& entry = m_shadowMaps[ownerKey];
-    if (entry && entry->depth)
-        return entry.get();
+    if (const auto found = m_shadowMaps.find(ownerKey); found != m_shadowMaps.end())
+        return found->second.get();
 
     // Color の寸法変更とは独立して同じ深度配列を使う
     const auto heap = CD3DX12_HEAP_PROPERTIES(D3D12_HEAP_TYPE_DEFAULT);
@@ -247,8 +253,8 @@ DXRenderTarget* DX12Presentation::EnsureShadowMap(ID3D12Device* device, DX12Desc
     shadow->scissor = { 0, 0, static_cast<LONG>(DX12_SHADOW_MAP_SIZE), static_cast<LONG>(DX12_SHADOW_MAP_SIZE) };
     shadow->depthState = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
 
-    entry = std::move(shadow);
-    return entry.get();
+    // すべての View を作れた深度配列だけを登録する
+    return m_shadowMaps.emplace(ownerKey, std::move(shadow)).first->second.get();
 }
 
 DXRenderTarget* DX12Presentation::FindTarget(const RenderTarget* key)
@@ -266,10 +272,10 @@ const DXRenderTarget* DX12Presentation::FindTarget(const RenderTarget* key) cons
 bool DX12Presentation::ResizeBackBuffers(ID3D12Device* device, DX12Descriptors& descriptors, int width, int height)
 {
     // GPU 待機後に BackBuffer の参照を手放し、Flip Model のまま寸法を変更する
-    for (auto& buffer : m_BackBuffers)
+    for (auto& buffer : m_backBuffers)
         buffer.Reset();
-    const UINT flags = m_AllowTearing ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0;
-    const auto hr = m_SwapChain->ResizeBuffers(0, static_cast<UINT>(width), static_cast<UINT>(height),
+    const UINT flags = m_allowTearing ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0;
+    const auto hr = m_swapChain->ResizeBuffers(0, static_cast<UINT>(width), static_cast<UINT>(height),
         DXGI_FORMAT_UNKNOWN, flags);
     if (!CheckDX12Result(hr, L"Failed to resize swap chain.") || !GetBackBuffers())
         return false;
@@ -314,8 +320,8 @@ void DX12Presentation::TransitionTargetsForOverlay(ID3D12GraphicsCommandList* cm
 D3D12_CPU_DESCRIPTOR_HANDLE DX12Presentation::PrepareBackBufferForOverlay(ID3D12GraphicsCommandList* cmd,
     const DX12Descriptors& descriptors, bool clearBackBuffer)
 {
-    const auto index = m_SwapChain->GetCurrentBackBufferIndex();
-    const auto barrier = CD3DX12_RESOURCE_BARRIER::Transition(m_BackBuffers[index].Get(),
+    const auto index = m_swapChain->GetCurrentBackBufferIndex();
+    const auto barrier = CD3DX12_RESOURCE_BARRIER::Transition(m_backBuffers[index].Get(),
         D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_RENDER_TARGET);
     cmd->ResourceBarrier(1, &barrier);
 
@@ -337,17 +343,17 @@ void DX12Presentation::RecordBackBufferCopy(ID3D12GraphicsCommandList* commandLi
 
     // ランタイムの描画出力を BackBuffer へコピーする
     auto* color = source.color.Get();
-    const size_t backBufferIndex = m_SwapChain->GetCurrentBackBufferIndex();
+    const size_t backBufferIndex = m_swapChain->GetCurrentBackBufferIndex();
 
     source.TransitionColor(commandList, D3D12_RESOURCE_STATE_COPY_SOURCE);
     const auto toDest = CD3DX12_RESOURCE_BARRIER::Transition(
-        m_BackBuffers[backBufferIndex].Get(),
+        m_backBuffers[backBufferIndex].Get(),
         D3D12_RESOURCE_STATE_PRESENT,
         D3D12_RESOURCE_STATE_COPY_DEST);
     commandList->ResourceBarrier(1, &toDest);
 
     commandList->CopyResource(
-        m_BackBuffers[backBufferIndex].Get(),
+        m_backBuffers[backBufferIndex].Get(),
         color);
 
     if (keepAsRenderTarget)
@@ -355,7 +361,7 @@ void DX12Presentation::RecordBackBufferCopy(ID3D12GraphicsCommandList* commandLi
         // 後続のオーバーレイ描画に備えて BackBuffer を RTV、コピー元を SRV 状態にする
         source.TransitionColor(commandList, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
         const auto toRenderTarget = CD3DX12_RESOURCE_BARRIER::Transition(
-            m_BackBuffers[backBufferIndex].Get(),
+            m_backBuffers[backBufferIndex].Get(),
             D3D12_RESOURCE_STATE_COPY_DEST,
             D3D12_RESOURCE_STATE_RENDER_TARGET);
         commandList->ResourceBarrier(1, &toRenderTarget);
@@ -366,7 +372,7 @@ void DX12Presentation::RecordBackBufferCopy(ID3D12GraphicsCommandList* commandLi
 
     source.TransitionColor(commandList, D3D12_RESOURCE_STATE_RENDER_TARGET);
     const auto toPresent = CD3DX12_RESOURCE_BARRIER::Transition(
-        m_BackBuffers[backBufferIndex].Get(),
+        m_backBuffers[backBufferIndex].Get(),
         D3D12_RESOURCE_STATE_COPY_DEST,
         D3D12_RESOURCE_STATE_PRESENT);
     commandList->ResourceBarrier(1, &toPresent);
@@ -374,22 +380,22 @@ void DX12Presentation::RecordBackBufferCopy(ID3D12GraphicsCommandList* commandLi
 
 void DX12Presentation::EndOverlayDraw(ID3D12GraphicsCommandList* cmd)
 {
-    const auto index = m_SwapChain->GetCurrentBackBufferIndex();
-    const auto barrier = CD3DX12_RESOURCE_BARRIER::Transition(m_BackBuffers[index].Get(),
+    const auto index = m_swapChain->GetCurrentBackBufferIndex();
+    const auto barrier = CD3DX12_RESOURCE_BARRIER::Transition(m_backBuffers[index].Get(),
         D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PRESENT);
     cmd->ResourceBarrier(1, &barrier);
 }
 
 D3D12_CPU_DESCRIPTOR_HANDLE DX12Presentation::GetCurrentBackBufferRtv(const DX12Descriptors& descriptors) const
 {
-    const auto index = m_SwapChain->GetCurrentBackBufferIndex();
+    const auto index = m_swapChain->GetCurrentBackBufferIndex();
     return descriptors.GetRTVHandle(m_backBufferRtvIndices[index]);
 }
 
 bool DX12Presentation::Present()
 {
-    const UINT presentFlags = m_AllowTearing ? DXGI_PRESENT_ALLOW_TEARING : 0;
-    const HRESULT result = m_SwapChain->Present(0, presentFlags);
+    const UINT presentFlags = m_allowTearing ? DXGI_PRESENT_ALLOW_TEARING : 0;
+    const HRESULT result = m_swapChain->Present(0, presentFlags);
     if (SUCCEEDED(result))
         return true;
 
@@ -403,10 +409,10 @@ void DX12Presentation::Finalize()
     // GPU 完了後に描画先を解放する
     m_targets.clear();
     m_shadowMaps.clear();
-    for (auto& backBuffer : m_BackBuffers)
+    for (auto& backBuffer : m_backBuffers)
         backBuffer.Reset();
-    m_SwapChain.Reset();
+    m_swapChain.Reset();
     for (auto& index : m_backBufferRtvIndices)
         index = -1;
-    m_AllowTearing = false;
+    m_allowTearing = false;
 }

@@ -58,13 +58,15 @@ namespace Hestia
         }
 
 #if HESTIA_EDITOR
+        // Inspector の Cascade Split 欄が描画のたびに参照する Camera の現在値
         struct CascadeSplitContext
         {
-            std::uint32_t count = 1;
-            float minimum = 0.0f;
-            float maximum = 0.0f;
+            std::uint32_t count = 1;                    // 1〜4 に丸めた有効なカスケード数
+            float minimum = 0.0f;                       // 目盛りの始点となるカメラからの距離（Near）
+            float maximum = 0.0f;                       // 目盛りの終点となる距離（影の描画距離と Far の小さい方）
         };
 
+        // Inspector の描画前に、編集対象の Camera から CascadeSplitContext を更新する
         void UpdateCascadeSplitContext(EntityHandle entity, void* ctx)
         {
             // 全項目を現在の Camera から読み、距離の目盛りを Shadow Map の深度範囲に合わせる
@@ -76,6 +78,7 @@ namespace Hestia
                 ? std::min(camera.farZ, camera.shadowDistance) : camera.nearZ;
         }
 
+        // 有効なカスケード分の重みを距離の区間として編集する Inspector 欄を描く
         InspectorEditState DrawCascadeSplits(const char* name, Vector4& value, void* ctx, InspectorItemFlags flags)
         {
             // 有効な区間のコピーを正規化し、共通の Split に渡す

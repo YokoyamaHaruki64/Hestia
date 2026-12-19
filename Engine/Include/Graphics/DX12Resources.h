@@ -61,12 +61,13 @@ namespace Hestia
 #endif
 
     private:
+        // 転送が終わるまで解放できない Resource と、解放可能になる Fence 値の組
         struct WaitingResource
         {
             ComPtr<ID3D12Resource> resource;
             uint64_t fenceValue;
 #if HESTIA_PROFILER_ENABLED
-            std::uint64_t uploadBytes = 0;
+            std::uint64_t uploadBytes = 0;              // Upload 用 Resource の場合だけ統計に計上するバイト数
 #endif
         };
 
@@ -74,20 +75,22 @@ namespace Hestia
         class UploadContextPool
         {
         private:
+            // 転送 1 回分の記録先
             struct UploadContext
             {
                 ComPtr<ID3D12CommandAllocator> allocator;
                 ComPtr<ID3D12GraphicsCommandList> commandList;
 
-                UINT64 fenceValue = 0;
+                UINT64 fenceValue = 0;                  // この値の完了後に Allocator を再利用できる
 
                 bool isFree{ true };
             };
 
-            ComPtr<ID3D12Device> m_Device;
+            ComPtr<ID3D12Device> m_device;
             static constexpr int INITIAL_CONTEXT_COUNT = 16; // 初期コンテキスト数
 
-            std::vector<UploadContext> contexts;
+            std::vector<UploadContext> m_contexts;        // 空きがなければ末尾へ追加し、縮小はしない
+            // 閉じた状態の Allocator と CommandList を 1 組作成する
             bool CreateUploadContext(UploadContext& context);
 
         public:
@@ -103,37 +106,43 @@ namespace Hestia
         DXTexture m_blackTexture; // System Texture が未設定の場合に使う黒 Texture
         GPUResourceStorage<Mesh, DXMesh> m_gpuMeshes;
         GPUResourceStorage<Texture, DXTexture> m_gpuTextures;
-        std::unordered_map<const Material*, std::unique_ptr<DXMaterial>> m_gpuMaterials;
-        std::array<DXVertexBuffer, static_cast<size_t>(VertexStream::Count)> m_defaultStreamBuffers;
-        std::array<size_t, static_cast<size_t>(VertexStream::Count)> m_defaultStreamCapacities{};
-        UploadContextPool m_UploadContextPool;
-        std::queue<WaitingResource> m_WaitingResources;
+        std::unordered_map<const Material*, std::unique_ptr<DXMaterial>> m_gpuMaterials; // キーは AssetSystem 所有の Material。レンダースレッドは値を読まない
+        std::array<DXVertexBuffer, static_cast<size_t>(VertexStream::Count)> m_defaultStreamBuffers; // Mesh にない Stream を補う共用の既定値
+        std::array<size_t, static_cast<size_t>(VertexStream::Count)> m_defaultStreamCapacities{};   // 既定値バッファの頂点数。より大きな Mesh で作り直す
+        UploadContextPool m_uploadContextPool;
+        std::queue<WaitingResource> m_waitingResources; // 同じ Queue の送信順なので Fence 値は先頭ほど小さい
 #if HESTIA_PROFILER_ENABLED
         std::uint64_t m_waitingUploadBytes = 0;
 #endif
-        std::vector<DXTexture> m_SystemTextures;
 
+        // 必須の Position、存在する任意 Stream、Index と SubMesh 範囲から GPU Mesh を作る
         bool CreateMesh(DX12Device& device, const Mesh& mesh, DXMesh& result);
+        // 任意 Stream の既定値バッファを vertexCount 以上の容量に揃える
         bool EnsureDefaultStreamBuffers(DX12Device& device, size_t vertexCount);
+        // Stream の頂点形式に応じたストライドで Vertex Buffer を作成する
         bool CreateVertexStreamBuffer(
             DX12Device& device, 
             VertexStream stream,
             const void* data,
             size_t vertexCount,
             DXVertexBuffer& result);
+        // 32 ビット Index Buffer を作成する
         bool CreateIndexBuffer(
             DX12Device& device, 
             const uint32_t* indices,
             size_t indexCount,
             ComPtr<ID3D12Resource>& indexBuffer,
             D3D12_INDEX_BUFFER_VIEW& indexBufferView);
+        // Upload 経由で Default Heap Buffer へ転送し、完了 Fence まで両 Resource を保持する
         bool UploadBufferToDefault(
             DX12Device& device, 
             const void* data,
             size_t byteSize,
             D3D12_RESOURCE_STATES finalState,
             ComPtr<ID3D12Resource>& resource);
+        // 送信済みの描画が参照し得る Resource を、最後の Fence 完了まで保持する
         void RetireResource(const DX12Device& device, ComPtr<ID3D12Resource> resource);
+        // RGBA8 Texture を作成して画素を転送し、成功時に SRV を割り当てる
         bool UploadTextureResource(
             DX12Device& device, DX12Descriptors& descriptors, 
             DXTexture& texture,

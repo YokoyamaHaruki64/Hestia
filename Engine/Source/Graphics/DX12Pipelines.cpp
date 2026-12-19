@@ -22,7 +22,7 @@ using namespace Hestia;
 bool DX12Pipelines::Initialize(ID3D12Device* device)
 {
     HRESULT hr;
-    // 全 Pass で共通の Root CBV を b0〜b4 に配置する
+    // 全 Pass で共通の Root CBV を Frame b0、Camera b1、Light b2、Material b3 に配置する
     constexpr auto rootParamCount = static_cast<UINT>(DX12RootParameterIndex::Count);
     std::array<CD3DX12_ROOT_PARAMETER, rootParamCount> rootParams{};
     rootParams[static_cast<UINT>(DX12RootParameterIndex::PerFrameCBV)].InitAsConstantBufferView(0);
@@ -110,7 +110,7 @@ bool DX12Pipelines::Initialize(ID3D12Device* device)
         0,
         signatureBlob->GetBufferPointer(),
         signatureBlob->GetBufferSize(),
-        IID_PPV_ARGS(m_RootSignature.GetAddressOf()));
+        IID_PPV_ARGS(m_rootSignature.GetAddressOf()));
     if (!CheckDX12Result(hr, L"Failed to create root signature.")) return false;
 
 
@@ -123,8 +123,8 @@ bool DX12Pipelines::Initialize(ID3D12Device* device)
         { "TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT,       2, 0, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
         { "COLOR",    0, DXGI_FORMAT_R32G32B32A32_FLOAT, 3, 0, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
     };
-    m_InputLayoutDesc.NumElements = _countof(inputElementDescs);
-    m_InputLayoutDesc.pInputElementDescs = inputElementDescs;
+    m_inputLayoutDesc.NumElements = _countof(inputElementDescs);
+    m_inputLayoutDesc.pInputElementDescs = inputElementDescs;
 
     return true;
 }
@@ -132,6 +132,6 @@ bool DX12Pipelines::Initialize(ID3D12Device* device)
 void DX12Pipelines::Finalize()
 {
     m_materialPipelines.clear();
-    m_RootSignature.Reset();
-    m_InputLayoutDesc = {};
+    m_rootSignature.Reset();
+    m_inputLayoutDesc = {};
 }

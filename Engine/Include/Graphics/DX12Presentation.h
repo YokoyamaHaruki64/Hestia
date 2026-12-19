@@ -29,14 +29,14 @@ namespace Hestia
     /// @brief 描画先および ShadowMap の GPU 資源と遷移状態を統合管理する
     struct DXRenderTarget
     {
-        ComPtr<ID3D12Resource> color;
+        ComPtr<ID3D12Resource> color;                   // ShadowMap では null
         ComPtr<ID3D12Resource> depth;
-        int rtv = -1;
-        std::vector<int> dsvs;
-        uint32_t depthSrvIndex = UINT32_MAX;
-        D3D12_VIEWPORT viewport{};
+        int rtv = -1;                                   // DX12Descriptors の RTV 位置。-1 は未作成
+        std::vector<int> dsvs;                          // 描画先は 1 件、ShadowMap はスライスごとに 4 件
+        uint32_t depthSrvIndex = UINT32_MAX;            // ShadowMap の全スライスを読む SRV。UINT32_MAX は未作成
+        D3D12_VIEWPORT viewport{};                      // 資源の寸法と一致させ、寸法比較にも使う
         D3D12_RECT scissor{};
-        D3D12_RESOURCE_STATES colorState = D3D12_RESOURCE_STATE_RENDER_TARGET;
+        D3D12_RESOURCE_STATES colorState = D3D12_RESOURCE_STATE_RENDER_TARGET; // 記録済みバリア後の状態。不要な遷移を省く
         D3D12_RESOURCE_STATES depthState = D3D12_RESOURCE_STATE_DEPTH_WRITE;
 
         void TransitionColor(ID3D12GraphicsCommandList* cmd, D3D12_RESOURCE_STATES state);
@@ -92,16 +92,17 @@ namespace Hestia
 #endif
 
     private:
+        // SwapChain から全 BackBuffer の参照を取得し直す
         bool GetBackBuffers();
 
         static constexpr int MAX_BACKBUFFER_COUNT = 3;
-        static constexpr float CLEAR_COLOR[4] = { 0.1f, 0.4f, 0.5f, 1.0f };
-        ComPtr<IDXGISwapChain4> m_SwapChain;
-        ComPtr<ID3D12Resource> m_BackBuffers[MAX_BACKBUFFER_COUNT];
-        int m_backBufferRtvIndices[MAX_BACKBUFFER_COUNT] = { -1, -1, -1 };
-        bool m_AllowTearing = false;
-        std::unordered_map<const RenderTarget*, std::unique_ptr<DXRenderTarget>> m_targets;
-        std::unordered_map<const RenderTarget*, std::unique_ptr<DXRenderTarget>> m_shadowMaps;
+        static constexpr float CLEAR_COLOR[4] = { 0.1f, 0.4f, 0.5f, 1.0f }; // 描画先の作成時の最適クリア値と一致させる
+        ComPtr<IDXGISwapChain4> m_swapChain;
+        ComPtr<ID3D12Resource> m_backBuffers[MAX_BACKBUFFER_COUNT];
+        int m_backBufferRtvIndices[MAX_BACKBUFFER_COUNT] = { -1, -1, -1 }; // リサイズ後も同じ RTV 位置へ作り直す
+        bool m_allowTearing = false;
+        std::unordered_map<const RenderTarget*, std::unique_ptr<DXRenderTarget>> m_targets;    // キーはメインスレッド所有の RenderTarget。値は読まない
+        std::unordered_map<const RenderTarget*, std::unique_ptr<DXRenderTarget>> m_shadowMaps; // 描画先ごとの影用深度配列
     };
 }
 

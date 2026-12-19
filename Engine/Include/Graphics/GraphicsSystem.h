@@ -134,39 +134,42 @@ namespace Hestia
         std::size_t GetWriteSlotIndex() const { return m_writeIndex; }
 
     private:
+        // メインが書き込み、引き渡し後はレンダースレッドだけが読む 1 フレーム分の受け渡し枠
         struct FrameSlot
         {
-            std::vector<std::unique_ptr<IRenderCommand>> commands;
+            std::vector<std::unique_ptr<IRenderCommand>> commands; // フレーム先頭で Order 順に消化する非同期コマンド
             RenderFramePacket packet;
         };
 
+        // レンダースレッド起動後は書き込み枠へ積み、起動前は WorldMutation 以外を即時実行する
         void EnqueueCommand(std::unique_ptr<IRenderCommand> command);
+        // 引き渡された枠のコマンド消化と描画を、停止要求まで繰り返す
         void RenderThreadMain();
 
-        inline static GraphicsSystem* s_instance = nullptr;
+        inline static GraphicsSystem* s_instance = nullptr; // static 提出 API の接続先。Initialize から Finalize まで有効
 
         std::array<FrameSlot, DX12_FRAME_COUNT> m_slots;
-        std::mutex m_mutex;
-        std::condition_variable m_cv;
-        std::size_t m_writeIndex = 0;
-        std::size_t m_readIndex = DX12_FRAME_COUNT;
+        std::mutex m_mutex;                                 // m_writeIndex の更新、m_readIndex、m_stopRequested を保護
+        std::condition_variable m_cv;                       // 枠の引き渡しと消化完了をメインとレンダーの双方へ通知
+        std::size_t m_writeIndex = 0;                       // メインが次に書き込む枠。書き換えはメインだけがロック下で行う
+        std::size_t m_readIndex = DX12_FRAME_COUNT;         // レンダーが処理中の枠。DX12_FRAME_COUNT は未処理の枠なし
         bool m_stopRequested = false;
         std::thread m_renderThread;
 
-        CameraConstants m_gameCamera;
+        CameraConstants m_gameCamera;                       // 次の SetGameCamera まで保持するゲーム描画の視点
 #if HESTIA_PROFILE_COUNTERS
         std::string m_gameCameraName = "DefaultCamera";
 #endif
-        std::optional<DirectionalLightData> m_directionalLight;
-        CameraClearMode m_cameraClearMode = CameraClearMode::ClearColor;
-        bool m_autoSubmitGameCamera = true;
+        std::optional<DirectionalLightData> m_directionalLight; // 今フレーム最初に提出された平行光。Render で packet へ移す
+        CameraClearMode m_cameraClearMode = CameraClearMode::ClearColor; // 次の Render だけに使い、Render ごとに ClearColor へ戻す
+        bool m_autoSubmitGameCamera = true;                 // Editor 構成ではゲームカメラを Editor が提出するため false
         std::uint64_t m_currentFrameNumber = 0;
         ProfileRecordMode m_currentProfileMode = ProfileRecordMode::Off;
-        AssetHandle<Texture> m_lastSkyTexture;
+        AssetHandle<Texture> m_lastSkyTexture;              // 変化時だけ SetSkyTextureCommand を積むための前回値
         RenderTarget m_gameTarget;
-        Vector2 m_screenSize;
+        Vector2 m_screenSize;                               // 再作成に成功したゲーム描画先の寸法（ピクセル）
 
-        std::unique_ptr<DX12Backend> m_DX12Backend;
+        std::unique_ptr<DX12Backend> m_dx12Backend;         // 起動後はレンダースレッド専有。メインは起動前と Flush 後だけ直接触れる
     };
 }
 

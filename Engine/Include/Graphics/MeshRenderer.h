@@ -85,6 +85,7 @@ namespace Hestia
         static InspectorLayout BuildInspector(InspectorBuilder builder);
 
     private:
+        // 保存済みの Material 参照に、Mesh が参照する未割り当ての Slot を補った列を返す
         static std::vector<AssetGuid> GetInspectorMaterials(EntityHandle entity);
 #endif
     };

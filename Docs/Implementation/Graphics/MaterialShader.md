@@ -29,11 +29,11 @@ Parser は DSL の空白とコメントを読み飛ばす。HLSL 本文は境界
 
 Property は Bool、Int、Float、Vector2/3/4、Color、Matrix3x3/4x4、Texture2D を扱う。 `Range` は端点の順序を検証し、値型は Float として保持する。固定描画設定は `RenderType`、`RenderQueue`、`ShadingModel`、`Fill`、`Cull`、`Blend`、`Topology`、`ZWrite`、`ZTest` を受け付ける。Forward では vertex と pixel が必須、[ShadowCaster](../../Design/ShadowMap.md) では vertex が必須で pixel は任意。ShadingModel は `None`。GBuffer では Parser が vertex と surface の指定を確認し、Compiler が未実装エラーを返す。
 
-生成する数値宣言は `PerMaterial` CBuffer にまとめる。Texture は宣言順に `t0` から割り当て、16 枠を超える宣言を拒否する。Reflection は使われた定数の Offset・サイズ・行列方向、使われた Texture の Slot を確定し、Stage／Pass 間の不一致を拒否する。
+生成する数値宣言は `PerMaterial` CBuffer（`b3`）にまとめる。Texture は同じ CBuffer 内に `uint __hestia_srv_<name>` として SRV インデックスを置き、`<name>` をそのインデックスで `ResourceDescriptorHeap` から取得するマクロとして定義する。Reflection は使われた定数の Offset・サイズ・行列方向を確定し、Stage／Pass 間の不一致を拒否する。
 
 ### インスタンシング
 
-`[InstancedStruct]` はShader直下に1つ指定できる。対応するフィールドは宣言順に `float4x4 worldMatrix` と `float4 color`。Compilerが名前付き構造体と `StructuredBuffer` の `Instances` を生成する。全PassのVSがこのBufferを参照し、各StageはObject定数の `b1, space0` を使用しない。VSは `SV_InstanceID` を使って各個体を参照する。 [Unlit_Inst.matsh](../../../BuiltinAssets/Shaders/MatShaders/Unlit_Inst.matsh)
+`[InstancedStruct]` はShader直下に1つ指定できる。対応するフィールドは宣言順に `float4x4 worldMatrix` と `float4 color`。Compilerが名前付き構造体と `StructuredBuffer` の `Instances` を生成する。全PassのVSがこのBuffer（`t0`）を参照する。VSは `SV_InstanceID` を使って各個体を参照する。 [Unlit_Inst.matsh](../../../BuiltinAssets/Shaders/MatShaders/Unlit_Inst.matsh)
 
 ## 提出から描画まで
 
@@ -48,11 +48,13 @@ Compiler は VS Reflection のシステム値を除外し、頂点入力のセ�
 
 | Root Signature の用途 | レジスタ |
 | --- | --- |
-| フレーム・オブジェクト・Material の CBV | `b0`、`b1`、`b2`、いずれも space 0 |
-| System Texture テーブル | `t0–t15`, space 0 |
-| Material Texture テーブル | `t0–t15`, space 1 |
-| インスタンスBufferのRoot SRV | `t0`, space 2 |
-| 静的 Sampler | `s0–s3`、Linear／Point × Wrap／Clamp |
+| Frame・Camera・Light・Material の Root CBV | `b0`、`b1`、`b2`、`b3` |
+| Draw ごとの Root Constants（UI の `mainImageIndex`） | `b5`、32 ビット × 4 |
+| インスタンスBufferのRoot SRV | `t0` |
+| Texture | Root 引数なし。`ResourceDescriptorHeap` から SRV インデックスで直接参照 |
+| 静的 Sampler | `s0–s3` が Linear／Point × Wrap／Clamp、`s4` が U Wrap・V Clamp の Linear、`s5` が影の比較用 |
+
+すべて space 0。
 
 ### 定数とSRVの割り当て
 

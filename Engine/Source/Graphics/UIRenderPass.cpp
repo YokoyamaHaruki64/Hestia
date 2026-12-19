@@ -27,10 +27,11 @@ namespace Hestia
 {
     namespace
     {
+        // UI 1 件分を Upload 領域へ書く形式。先頭を Instances、後ろを Color Stream として参照する
         struct ImageConstants
         {
             Matrix4x4_SIMD world;
-            std::array<ColorVertex, 4> colors;
+            std::array<ColorVertex, 4> colors;          // 矩形の 4 頂点ぶん。すべて同じ色
         };
     }
 
@@ -116,19 +117,13 @@ namespace Hestia
             views[static_cast<std::size_t>(VertexStream::Color)] = {
                 address + offsetof(ImageConstants, colors), sizeof(constants.colors), sizeof(ColorVertex) };
 
-            auto topology = D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST;
-            if (pass.pipeline.topology == PrimitiveTopologyType::Line)
-                topology = D3D_PRIMITIVE_TOPOLOGY_LINELIST;
-            else if (pass.pipeline.topology == PrimitiveTopologyType::Point)
-                topology = D3D_PRIMITIVE_TOPOLOGY_POINTLIST;
-
             const auto& subMesh = item.mesh->subMeshes[item.subMeshIndex];
             auto* pipeline = context.pipelines.GetMaterialPipeline(context.device, pass);
             if (pipeline == nullptr)
                 continue;
 
             commandList->SetPipelineState(pipeline);
-            commandList->IASetPrimitiveTopology(topology);
+            commandList->IASetPrimitiveTopology(DX12Frames::ToPrimitiveTopology(pass.pipeline.topology));
             commandList->IASetVertexBuffers(0, static_cast<UINT>(views.size()), views.data());
             commandList->IASetIndexBuffer(&item.mesh->indexView);
             commandList->DrawIndexedInstanced(
