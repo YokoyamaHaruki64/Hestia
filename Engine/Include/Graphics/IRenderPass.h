@@ -32,8 +32,8 @@ namespace Hestia
     /// @brief 描画Pass間で共有する描画先ターゲット
     struct PassTargets
     {
-        DXRenderTarget* m_color = nullptr;
-        DXRenderTarget* m_shadowMap = nullptr;
+        DXRenderTarget* color = nullptr;
+        DXRenderTarget* shadowMap = nullptr;
     };
 
     using SortKey = std::uint64_t;
@@ -41,33 +41,33 @@ namespace Hestia
     /// @brief 描画パスへ振り分けた RenderItem と Shader Pass の組
     struct DrawCommand
     {
-        std::size_t m_renderItemIndex;
-        const MaterialShaderPass* m_shaderPass; // AssetSystem が所有する Pass を記録完了まで借用
-        SortKey m_sortKey{};
+        std::size_t renderItemIndex;
+        const MaterialShaderPass* shaderPass; // AssetSystem が所有する Pass を記録完了まで借用
+        SortKey sortKey{};
     };
 
     /// @brief 1 Drawで記録するソート済みコマンド列の範囲
     struct DrawBatch
     {
-        std::size_t m_first;
-        std::size_t m_count;
+        std::size_t first;
+        std::size_t count;
     };
 
     /// @brief Recordが現在のフレームで借用するDX12の記録先と資源
     struct RenderPassRecordContext
     {
-        ID3D12Device* m_device;
-        DX12Frames& m_frames;
-        const DX12Resources& m_resources;
-        const DX12Descriptors& m_descriptors;
-        DX12Pipelines& m_pipelines;
-        PassTargets m_targets;
-        const CameraConstants& m_camera;
-        CameraClearMode m_cameraClearMode;
-        const DXMaterial* m_skyMaterial = nullptr;
-        std::span<const Matrix4x4_SIMD> m_worldMatrices;
-        std::span<const RenderItem> m_renderItems;
-        std::array<D3D12_GPU_VIRTUAL_ADDRESS, 4> m_shadowLightAddresses;
+        ID3D12Device* device;
+        DX12Frames& frames;
+        const DX12Resources& resources;
+        const DX12Descriptors& descriptors;
+        DX12Pipelines& pipelines;
+        PassTargets targets;
+        const CameraConstants& camera;
+        CameraClearMode cameraClearMode;
+        const DXMaterial* skyMaterial = nullptr;
+        std::span<const Matrix4x4_SIMD> worldMatrices;
+        std::span<const RenderItem> renderItems;
+        std::array<D3D12_GPU_VIRTUAL_ADDRESS, 4> shadowLightAddresses;
     };
 }
 

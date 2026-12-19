@@ -37,12 +37,12 @@ namespace Hestia
 
     struct GameEngineAPI
     {
-        const TimeAPI* m_time = nullptr;
-        const EntityAPI* m_entity = nullptr;
-        const ECSProcessAPI* m_ecsProcess = nullptr;
-        const LogAPI* m_log = nullptr;
-        const AssetAPI* m_asset = nullptr;
-        const SceneAPI* m_scene = nullptr;
+        const TimeAPI* time = nullptr;
+        const EntityAPI* entity = nullptr;
+        const ECSProcessAPI* ecsProcess = nullptr;
+        const LogAPI* log = nullptr;
+        const AssetAPI* asset = nullptr;
+        const SceneAPI* scene = nullptr;
     };
 
     // Script の照会と値の読み書きの型は共有ヘッダーで定義

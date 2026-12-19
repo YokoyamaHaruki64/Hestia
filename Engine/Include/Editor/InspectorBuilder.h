@@ -96,14 +96,14 @@ namespace Hestia
         /// @brief Getter を指定する
         InspectorPropertyBuilder& Getter(T (*getter)(EntityHandle))
         {
-            m_property.m_access.m_getter = getter;
+            m_property.m_access.getter = getter;
             return *this;
         }
 
         /// @brief Setter を指定する
         InspectorPropertyBuilder& Setter(bool (*setter)(EntityHandle, const T&))
         {
-            m_property.m_access.m_setter = setter;
+            m_property.m_access.setter = setter;
             return *this;
         }
 
@@ -129,7 +129,7 @@ namespace Hestia
             if (m_acceptsDragOptions)
             {
                 if constexpr (std::same_as<T, Quaternion>)
-                    static_cast<InspectorUI::DragRotationContext*>(m_property.m_ctx.get())->m_speed = speed;
+                    static_cast<InspectorUI::DragRotationContext*>(m_property.m_ctx.get())->speed = speed;
                 else
                     SetContext(InspectorUI::DragContext{ speed });
             }

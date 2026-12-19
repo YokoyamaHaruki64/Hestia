@@ -50,8 +50,8 @@ namespace Hestia
     /// @brief Editor の履歴が所有する Component の型付きコピー
     struct ComponentSnapshot
     {
-        ComponentTypeId m_type;
-        std::shared_ptr<const void> m_value;
+        ComponentTypeId type;
+        std::shared_ptr<const void> value;
     };
 
     /// @brief 登録名とComponent型の対応および寿命操作を所有する。

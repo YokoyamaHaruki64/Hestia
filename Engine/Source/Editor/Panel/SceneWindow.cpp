@@ -20,11 +20,13 @@
 
 namespace Hestia
 {
-    void SceneWindow::Draw(std::uint64_t textureId)
+    void SceneWindow::Draw(std::uint64_t textureId, const RenderTarget* target)
     {
         m_request.reset();
-        if (Begin(ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse))
+        if (Begin(ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_MenuBar))
         {
+            m_stats.DrawToolbar();
+
             // Scene は内容領域のアスペクト比をそのまま使う
             const auto available = ImGui::GetContentRegionAvail();
             const auto maxSize = static_cast<float>(D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION);
@@ -38,11 +40,14 @@ namespace Hestia
                     ImGui::IsMouseHoveringRect(origin, { origin.x + size.x, origin.y + size.y }));
 
                 // 描画サイズに合う投影設定を、行列と一緒に次の描画へ渡す
-                const CameraProjection projection{ .m_aspect = size.x / size.y };
+                const CameraProjection projection{ .aspect = size.x / size.y };
                 m_request = SceneViewRequest{ size, ImGui::GetWindowViewport()->ID,
                     CameraConstants::FromPose(m_position, m_rotation, projection) };
                 if (textureId)
+                {
                     ImGui::Image(static_cast<ImTextureID>(textureId), { size.x, size.y });
+                    m_stats.Draw(target, ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
+                }
             }
         }
         if (!m_request)

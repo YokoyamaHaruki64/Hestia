@@ -58,10 +58,10 @@ namespace Hestia
                 return false;
 
             const auto value = ReadYamlValue(active);
-            const auto* flag = value ? std::get_if<bool>(&value->m_value) : nullptr;
+            const auto* flag = value ? std::get_if<bool>(&value->value) : nullptr;
             if (!flag)
                 return false;
-            entity.m_active = *flag;
+            entity.active = *flag;
 
             // Script参照は型の主Assetだけを許可し、同じ型を二度付けない
             const auto scripts = row.find_child("scripts");
@@ -79,9 +79,9 @@ namespace Hestia
                 const auto guid = node.find_child("guid");
                 const auto fields = node.find_child("fields");
                 if (!guid.readable() || !guid.has_val() ||
-                    !(script.m_guid = AssetMetadata::ParseGuid(View(guid.val()))) ||
+                    !(script.guid = AssetMetadata::ParseGuid(View(guid.val()))) ||
                     node.num_children() != (fields.readable() ? 2 : 1) ||
-                    std::ranges::find(entity.m_scripts, script.m_guid, &SerializedScript::m_guid) != entity.m_scripts.end())
+                    std::ranges::find(entity.scripts, script.guid, &SerializedScript::guid) != entity.scripts.end())
                     return false;
 
                 // フィールド名は DLL の登録情報と独立に読み、未知の項目もスナップショットへ残す
@@ -93,11 +93,11 @@ namespace Hestia
                     {
                         auto value = ReadYamlValue(field);
                         if (!field.has_key() || field.key().empty() || !value ||
-                            !script.m_fields.emplace(View(field.key()), std::move(*value)).second)
+                            !script.fields.emplace(View(field.key()), std::move(*value)).second)
                             return false;
                     }
                 }
-                entity.m_scripts.push_back(std::move(script));
+                entity.scripts.push_back(std::move(script));
             }
             return true;
         }
@@ -164,9 +164,9 @@ namespace Hestia
                     value = AssetMetadata::ParseGuid(View(guid.val()));
                     return static_cast<bool>(value);
                 };
-                if (!readReference("skyMaterial", result.m_settings.m_skyMaterial))
+                if (!readReference("skyMaterial", result.settings.skyMaterial))
                     return fail("invalid Scene sky material reference");
-                if (!readReference("skyTexture", result.m_settings.m_skyTexture))
+                if (!readReference("skyTexture", result.settings.skyTexture))
                     return fail("invalid Scene sky texture reference");
             }
         }
@@ -201,16 +201,16 @@ namespace Hestia
             const auto components = row.find_child("components");
             if (!components.readable() || !components.is_map())
                 return fail("expected a Component map");
-            auto& destination = entry->second.m_components;
+            auto& destination = entry->second.components;
             for (const auto component : components.children())
             {
                 const auto typeName = View(component.key());
                 const auto* schema = registry->FindInfo(typeName);
                 if (!schema || !component.is_map() ||
-                    std::ranges::find(destination, typeName, &SerializedComponent::m_typeName) != destination.end())
+                    std::ranges::find(destination, typeName, &SerializedComponent::typeName) != destination.end())
                     return fail("invalid or duplicate Component: " + std::string(typeName));
 
-                auto& fields = destination.emplace_back(schema->name).m_fields;
+                auto& fields = destination.emplace_back(schema->name).fields;
                 for (const auto fieldNode : component.children())
                 {
                     const auto key = View(fieldNode.key());
@@ -231,13 +231,13 @@ namespace Hestia
             auto entity = std::move(byId.extract(id).mapped());
             if (const auto found = children.find(id); found != children.end())
             {
-                entity.m_children.reserve(found->second.size());
+                entity.children.reserve(found->second.size());
                 for (const auto child : found->second)
-                    entity.m_children.push_back(self(child));
+                    entity.children.push_back(self(child));
             }
             return entity;
         };
-        auto& roots = result.m_roots;
+        auto& roots = result.roots;
         roots.reserve(rootIds.size());
         for (const auto id : rootIds)
             roots.push_back(build(id));
@@ -255,9 +255,9 @@ namespace Hestia
             return {};
 
         auto prefab = std::make_unique<Prefab>();
-        prefab->m_name = std::move(name);
-        prefab->m_root = std::move(scene->m_roots.front());
-        return AssetSystem::RegisterFromLoader(info.m_guid, std::move(prefab));
+        prefab->name = std::move(name);
+        prefab->root = std::move(scene->roots.front());
+        return AssetSystem::RegisterFromLoader(info.guid, std::move(prefab));
     }
 
     std::optional<std::vector<SerializedEntity>> EntityYamlReader::LoadScene(const std::filesystem::path& path)
@@ -265,7 +265,7 @@ namespace Hestia
         auto scene = ReadEntities(path, nullptr);
         if (!scene)
             return std::nullopt;
-        return std::move(scene->m_roots);
+        return std::move(scene->roots);
     }
 
     std::optional<SceneSnapshot> EntityYamlReader::LoadSceneSnapshot(const std::filesystem::path& path)

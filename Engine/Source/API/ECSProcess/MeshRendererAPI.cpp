@@ -39,8 +39,8 @@ namespace Hestia
     AssetGuid MeshRenderer::GetMeshReference(EntityHandle entity)
     {
         const auto* renderer = ResolveMeshRenderer(entity);
-        return renderer != nullptr && renderer->m_mesh != nullptr
-            ? AssetSystem::GetReference(renderer->m_mesh->m_handle) : AssetGuid{};
+        return renderer != nullptr && renderer->mesh != nullptr
+            ? AssetSystem::GetReference(renderer->mesh->handle) : AssetGuid{};
     }
 
     bool MeshRenderer::SetMeshReference(EntityHandle entity, const AssetGuid& ref)
@@ -52,8 +52,8 @@ namespace Hestia
         // 解決できなかった参照は、診断を出して未設定として復元する
         const auto* mesh = ref ? AssetSystem::Get(AssetSystem::Load<Mesh>(ref)) : nullptr;
         if (ref && !mesh)
-            Logger::Error(std::format("Missing Mesh '{}' on Entity {}", AssetMetadata::FormatGuid(ref), entity.m_index));
-        renderer->m_mesh = mesh;
+            Logger::Error(std::format("Missing Mesh '{}' on Entity {}", AssetMetadata::FormatGuid(ref), entity.index));
+        renderer->mesh = mesh;
         if (ECSSystem::IsStatic(entity))
             StaticRenderSync::MarkDirty(entity);
         return true;
@@ -66,8 +66,8 @@ namespace Hestia
         if (!renderer)
             return refs;
 
-        refs.reserve(renderer->m_materials.size());
-        for (const auto* material : renderer->m_materials)
+        refs.reserve(renderer->materials.size());
+        for (const auto* material : renderer->materials)
             refs.push_back(material ? AssetSystem::GetReference(material->GetHandle()) : AssetGuid{});
         return refs;
     }
@@ -87,10 +87,10 @@ namespace Hestia
             const auto* material = ref ? AssetSystem::Get(AssetSystem::Load<Material>(ref)) : nullptr;
             if (ref && !material)
                 Logger::Error(std::format("Missing Material '{}' on Entity {}, slot {}",
-                    AssetMetadata::FormatGuid(ref), entity.m_index, index));
+                    AssetMetadata::FormatGuid(ref), entity.index, index));
             materials.push_back(material);
         }
-        renderer->m_materials = std::move(materials);
+        renderer->materials = std::move(materials);
         if (ECSSystem::IsStatic(entity))
             StaticRenderSync::MarkDirty(entity);
         return true;
@@ -103,7 +103,7 @@ namespace Hestia
             .IsActive = [](EntityHandle entity) noexcept
             {
                 const auto* renderer = ResolveMeshRenderer(entity);
-                return renderer != nullptr && renderer->m_active;
+                return renderer != nullptr && renderer->active;
             },
             .SetActive = [](EntityHandle entity, bool active) noexcept
             {
@@ -111,7 +111,7 @@ namespace Hestia
                 if (renderer == nullptr)
                     return false;
 
-                renderer->m_active = active;
+                renderer->active = active;
                 if (ECSSystem::IsStatic(entity))
                     StaticRenderSync::MarkDirty(entity);
                 return true;
@@ -119,10 +119,10 @@ namespace Hestia
             .GetMesh = [](EntityHandle entity) noexcept
             {
                 const auto* renderer = ResolveMeshRenderer(entity);
-                if (renderer == nullptr || renderer->m_mesh == nullptr)
+                if (renderer == nullptr || renderer->mesh == nullptr)
                     return AssetHandle<Mesh>{};
 
-                return renderer->m_mesh->m_handle;
+                return renderer->mesh->handle;
             },
             .SetMesh = [](EntityHandle entity, AssetHandle<Mesh> mesh)
             {
@@ -135,7 +135,7 @@ namespace Hestia
                 if (mesh.IsValid() && asset == nullptr)
                     return false;
 
-                renderer->m_mesh = asset;
+                renderer->mesh = asset;
                 if (ECSSystem::IsStatic(entity))
                     StaticRenderSync::MarkDirty(entity);
                 return true;
@@ -143,15 +143,15 @@ namespace Hestia
             .GetMaterialCount = [](EntityHandle entity) noexcept -> std::size_t
             {
                 const auto* renderer = ResolveMeshRenderer(entity);
-                return renderer != nullptr ? renderer->m_materials.size() : 0;
+                return renderer != nullptr ? renderer->materials.size() : 0;
             },
             .GetMaterial = [](EntityHandle entity, std::size_t index) noexcept
             {
                 const auto* renderer = ResolveMeshRenderer(entity);
-                if (renderer == nullptr || index >= renderer->m_materials.size())
+                if (renderer == nullptr || index >= renderer->materials.size())
                     return AssetHandle<Material>{};
 
-                const auto* material = renderer->m_materials[index];
+                const auto* material = renderer->materials[index];
                 return material != nullptr ? material->GetHandle() : AssetHandle<Material>{};
             },
             .SetMaterial = [](EntityHandle entity, std::size_t index, AssetHandle<Material> material)
@@ -165,7 +165,7 @@ namespace Hestia
                 if (material.IsValid() && asset == nullptr)
                     return false;
 
-                auto& materials = renderer->m_materials;
+                auto& materials = renderer->materials;
                 if (index >= materials.size())
                 {
                     // 既存 Slot の解除では配列を伸ばさず、設定時は間を未設定のまま残す

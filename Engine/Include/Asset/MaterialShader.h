@@ -85,59 +85,59 @@ namespace Hestia
 
     struct RasterizerState
     {
-        FillMode m_fill = FillMode::Solid;
-        CullMode m_cull = CullMode::Back;
-        bool m_depthClip = true;
+        FillMode fill = FillMode::Solid;
+        CullMode cull = CullMode::Back;
+        bool depthClip = true;
     };
 
     struct DepthStencilState
     {
-        bool m_depthTest = true;
-        bool m_depthWrite = true;
-        CompareFunc m_depthFunc = CompareFunc::LessEqual;
+        bool depthTest = true;
+        bool depthWrite = true;
+        CompareFunc depthFunc = CompareFunc::LessEqual;
     };
 
     struct ShaderPipelineDesc
     {
-        std::vector<std::byte> m_vertexShader;
-        std::vector<std::byte> m_pixelShader;
-        std::vector<VertexStream> m_requiredVertexStreams; ///< VS が要求する Stream。重複なし
-        RasterizerState m_rasterizer;
-        BlendMode m_blend = BlendMode::None;
-        DepthStencilState m_depthStencil;
-        PrimitiveTopologyType m_topology = PrimitiveTopologyType::Triangle;
+        std::vector<std::byte> vertexShader;
+        std::vector<std::byte> pixelShader;
+        std::vector<VertexStream> requiredVertexStreams; ///< VS が要求する Stream。重複なし
+        RasterizerState rasterizer;
+        BlendMode blend = BlendMode::None;
+        DepthStencilState depthStencil;
+        PrimitiveTopologyType topology = PrimitiveTopologyType::Triangle;
     };
 
     struct ShaderPassInfo
     {
-        std::string m_name;
-        RenderType m_renderType = RenderType::GBuffer;
-        std::uint16_t m_renderQueue = static_cast<std::uint16_t>(RenderQueue::Geometry);
-        uint8_t m_shadingModelID = 0;
+        std::string name;
+        RenderType renderType = RenderType::GBuffer;
+        std::uint16_t renderQueue = static_cast<std::uint16_t>(RenderQueue::Geometry);
+        uint8_t shadingModelID = 0;
     };
 
     struct MaterialShaderPass
     {
-        ShaderPipelineDesc m_pipeline;
-        ShaderPassInfo m_info;
+        ShaderPipelineDesc pipeline;
+        ShaderPassInfo info;
     };
 
     /// @brief StructuredBuffer のカスタムフィールドの型・既定値・配置
     struct InstanceFieldDesc
     {
-        MaterialPropertyID m_id = 0;
-        std::string m_name;
-        MaterialPropertyValue m_defaultValue;
-        uint32_t m_offset = 0;
-        uint32_t m_size = 0;
+        MaterialPropertyID id = 0;
+        std::string name;
+        MaterialPropertyValue defaultValue;
+        uint32_t offset = 0;
+        uint32_t size = 0;
     };
 
     /// @brief 先頭64バイトの World 行列と、密に配置されたカスタムフィールド
     struct InstanceLayout
     {
-        uint32_t m_stride = 64;
-        std::vector<InstanceFieldDesc> m_fields;
-        std::vector<std::byte> m_defaultTemplate;
+        uint32_t stride = 64;
+        std::vector<InstanceFieldDesc> fields;
+        std::vector<std::byte> defaultTemplate;
     };
 
     /// @brief StructuredBuffer 用に数値を密に書き込む。行列は行優先

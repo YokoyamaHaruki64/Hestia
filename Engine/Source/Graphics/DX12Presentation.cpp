@@ -26,28 +26,28 @@ using namespace Hestia;
 
 ID3D12Resource* OverlayContext::GetColor(const RenderTarget* target) const
 {
-    const auto* found = m_presentation ? m_presentation->FindTarget(target) : nullptr;
-    return found ? found->m_color.Get() : nullptr;
+    const auto* found = presentation ? presentation->FindTarget(target) : nullptr;
+    return found ? found->color.Get() : nullptr;
 }
 
 void DXRenderTarget::TransitionColor(ID3D12GraphicsCommandList* cmd, D3D12_RESOURCE_STATES state)
 {
-    if (!m_color || m_colorState == state)
+    if (!color || colorState == state)
         return;
 
-    const auto barrier = CD3DX12_RESOURCE_BARRIER::Transition(m_color.Get(), m_colorState, state);
+    const auto barrier = CD3DX12_RESOURCE_BARRIER::Transition(color.Get(), colorState, state);
     cmd->ResourceBarrier(1, &barrier);
-    m_colorState = state;
+    colorState = state;
 }
 
 void DXRenderTarget::TransitionDepth(ID3D12GraphicsCommandList* cmd, D3D12_RESOURCE_STATES state)
 {
-    if (!m_depth || m_depthState == state)
+    if (!depth || depthState == state)
         return;
 
-    const auto barrier = CD3DX12_RESOURCE_BARRIER::Transition(m_depth.Get(), m_depthState, state);
+    const auto barrier = CD3DX12_RESOURCE_BARRIER::Transition(depth.Get(), depthState, state);
     cmd->ResourceBarrier(1, &barrier);
-    m_depthState = state;
+    depthState = state;
 }
 
 bool DX12Presentation::CreateSwapChain(IDXGIFactory7* dxgiFactory, ID3D12CommandQueue* queue, HWND hWnd,
@@ -126,9 +126,9 @@ bool DX12Presentation::CreateBackBufferViews(ID3D12Device* device, DX12Descripto
 bool DX12Presentation::HasTargetWithSize(const RenderTarget* key, int width, int height) const
 {
     const auto* target = FindTarget(key);
-    return target && target->m_color &&
-        target->m_viewport.Width == static_cast<float>(width) &&
-        target->m_viewport.Height == static_cast<float>(height);
+    return target && target->color &&
+        target->viewport.Width == static_cast<float>(width) &&
+        target->viewport.Height == static_cast<float>(height);
 }
 
 DXRenderTarget* DX12Presentation::EnsureColorTarget(ID3D12Device* device, DX12Descriptors& descriptors,
@@ -142,9 +142,9 @@ DXRenderTarget* DX12Presentation::EnsureColorTarget(ID3D12Device* device, DX12De
         entry = std::make_unique<DXRenderTarget>();
 
     DXRenderTarget& target = *entry;
-    if (target.m_color &&
-        target.m_viewport.Width == static_cast<float>(width) &&
-        target.m_viewport.Height == static_cast<float>(height))
+    if (target.color &&
+        target.viewport.Width == static_cast<float>(width) &&
+        target.viewport.Height == static_cast<float>(height))
         return &target;
 
     const DXGI_FORMAT colorFormat = key->GetColorFormat() != DXGI_FORMAT_UNKNOWN
@@ -173,29 +173,29 @@ DXRenderTarget* DX12Presentation::EnsureColorTarget(ID3D12Device* device, DX12De
         return nullptr;
 
     // 既存のスロットに新しい資源を結び付ける
-    if (target.m_rtv >= 0)
-        device->CreateRenderTargetView(color.Get(), nullptr, descriptors.GetRTVHandle(target.m_rtv));
-    else if (!descriptors.CreateRenderTargetView(device, color.Get(), target.m_rtv))
+    if (target.rtv >= 0)
+        device->CreateRenderTargetView(color.Get(), nullptr, descriptors.GetRTVHandle(target.rtv));
+    else if (!descriptors.CreateRenderTargetView(device, color.Get(), target.rtv))
         return nullptr;
 
-    int dsvIndex = target.m_dsvs.empty() ? -1 : target.m_dsvs[0];
+    int dsvIndex = target.dsvs.empty() ? -1 : target.dsvs[0];
     if (dsvIndex >= 0)
         device->CreateDepthStencilView(depth.Get(), nullptr, descriptors.GetDSVHandle(dsvIndex));
     else
     {
         if (!descriptors.CreateDepthStencilView(device, depth.Get(), dsvIndex))
             return nullptr;
-        target.m_dsvs.push_back(dsvIndex);
+        target.dsvs.push_back(dsvIndex);
     }
 
-    target.m_color = std::move(color);
-    target.m_depth = std::move(depth);
+    target.color = std::move(color);
+    target.depth = std::move(depth);
 
     // 各ビューの描画範囲を新しい資源の寸法に合わせる
-    target.m_viewport = { 0.0f, 0.0f, static_cast<float>(width), static_cast<float>(height), 0.0f, 1.0f };
-    target.m_scissor = { 0, 0, width, height };
-    target.m_colorState = D3D12_RESOURCE_STATE_RENDER_TARGET;
-    target.m_depthState = D3D12_RESOURCE_STATE_DEPTH_WRITE;
+    target.viewport = { 0.0f, 0.0f, static_cast<float>(width), static_cast<float>(height), 0.0f, 1.0f };
+    target.scissor = { 0, 0, width, height };
+    target.colorState = D3D12_RESOURCE_STATE_RENDER_TARGET;
+    target.depthState = D3D12_RESOURCE_STATE_DEPTH_WRITE;
     return &target;
 }
 
@@ -206,7 +206,7 @@ DXRenderTarget* DX12Presentation::EnsureShadowMap(ID3D12Device* device, DX12Desc
         return nullptr;
 
     auto& entry = m_shadowMaps[ownerKey];
-    if (entry && entry->m_depth)
+    if (entry && entry->depth)
         return entry.get();
 
     // Color の寸法変更とは独立して同じ深度配列を使う
@@ -216,7 +216,7 @@ DXRenderTarget* DX12Presentation::EnsureShadowMap(ID3D12Device* device, DX12Desc
     const CD3DX12_CLEAR_VALUE clear(DX12_SHADOW_DEPTH_FORMAT, 1.0f, 0);
     auto shadow = std::make_unique<DXRenderTarget>();
     if (!CheckDX12Result(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc,
-        D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, &clear, IID_PPV_ARGS(shadow->m_depth.GetAddressOf())),
+        D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, &clear, IID_PPV_ARGS(shadow->depth.GetAddressOf())),
         L"Failed to create shadow map."))
         return nullptr;
 
@@ -232,20 +232,20 @@ DXRenderTarget* DX12Presentation::EnsureShadowMap(ID3D12Device* device, DX12Desc
     srv.Texture2DArray.MipLevels = 1;
     srv.Texture2DArray.ArraySize = 4;
 
-    auto* resource = shadow->m_depth.Get();
-    shadow->m_dsvs.resize(4, -1);
+    auto* resource = shadow->depth.Get();
+    shadow->dsvs.resize(4, -1);
     for (UINT slice = 0; slice < 4; ++slice)
     {
         dsv.Texture2DArray.FirstArraySlice = slice;
-        if (!descriptors.CreateDepthStencilView(device, resource, shadow->m_dsvs[slice], &dsv))
+        if (!descriptors.CreateDepthStencilView(device, resource, shadow->dsvs[slice], &dsv))
             return nullptr;
     }
-    if (!descriptors.CreateShaderResourceView(device, resource, shadow->m_depthSrvIndex, &srv))
+    if (!descriptors.CreateShaderResourceView(device, resource, shadow->depthSrvIndex, &srv))
         return nullptr;
 
-    shadow->m_viewport = { 0.0f, 0.0f, static_cast<float>(DX12_SHADOW_MAP_SIZE), static_cast<float>(DX12_SHADOW_MAP_SIZE), 0.0f, 1.0f };
-    shadow->m_scissor = { 0, 0, static_cast<LONG>(DX12_SHADOW_MAP_SIZE), static_cast<LONG>(DX12_SHADOW_MAP_SIZE) };
-    shadow->m_depthState = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+    shadow->viewport = { 0.0f, 0.0f, static_cast<float>(DX12_SHADOW_MAP_SIZE), static_cast<float>(DX12_SHADOW_MAP_SIZE), 0.0f, 1.0f };
+    shadow->scissor = { 0, 0, static_cast<LONG>(DX12_SHADOW_MAP_SIZE), static_cast<LONG>(DX12_SHADOW_MAP_SIZE) };
+    shadow->depthState = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
 
     entry = std::move(shadow);
     return entry.get();
@@ -280,7 +280,7 @@ bool DX12Presentation::ResizeBackBuffers(ID3D12Device* device, DX12Descriptors& 
 void DX12Presentation::BeginDraw(ID3D12GraphicsCommandList* cmd, const DX12Descriptors& descriptors,
     DXRenderTarget& target)
 {
-    if (!target.m_color || !target.m_depth || target.m_rtv < 0 || target.m_dsvs.empty())
+    if (!target.color || !target.depth || target.rtv < 0 || target.dsvs.empty())
         return;
 
     // 直前の参照が終わった後に、同じ Queue 上で描画先へ戻す
@@ -288,12 +288,12 @@ void DX12Presentation::BeginDraw(ID3D12GraphicsCommandList* cmd, const DX12Descr
     target.TransitionDepth(cmd, D3D12_RESOURCE_STATE_DEPTH_WRITE);
 
     // Viewport と ScissorRect の設定
-    cmd->RSSetViewports(1, &target.m_viewport);
-    cmd->RSSetScissorRects(1, &target.m_scissor);
+    cmd->RSSetViewports(1, &target.viewport);
+    cmd->RSSetScissorRects(1, &target.scissor);
 
     // RenderTarget と DepthStencil の設定
-    const auto rtvHandle = descriptors.GetRTVHandle(target.m_rtv);
-    const auto dsvHandle = descriptors.GetDSVHandle(target.m_dsvs[0]);
+    const auto rtvHandle = descriptors.GetRTVHandle(target.rtv);
+    const auto dsvHandle = descriptors.GetDSVHandle(target.dsvs[0]);
     cmd->OMSetRenderTargets(1, &rtvHandle, FALSE, &dsvHandle);
 
     // このビューの Color と Depth をクリアする
@@ -332,11 +332,11 @@ D3D12_CPU_DESCRIPTOR_HANDLE DX12Presentation::PrepareBackBufferForOverlay(ID3D12
 void DX12Presentation::RecordBackBufferCopy(ID3D12GraphicsCommandList* commandList,
     const DX12Descriptors& descriptors, DXRenderTarget& source, bool keepAsRenderTarget)
 {
-    if (!source.m_color)
+    if (!source.color)
         return;
 
     // ランタイムの描画出力を BackBuffer へコピーする
-    auto* color = source.m_color.Get();
+    auto* color = source.color.Get();
     const size_t backBufferIndex = m_SwapChain->GetCurrentBackBufferIndex();
 
     source.TransitionColor(commandList, D3D12_RESOURCE_STATE_COPY_SOURCE);

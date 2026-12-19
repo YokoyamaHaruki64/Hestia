@@ -45,9 +45,9 @@ namespace Hestia
         EditorCommandResult Restore(EditorCommandHistory& history, const GameRuntimeAPI& api, void* runtime);
         EditorCommandResult Destroy(EditorCommandHistory& history);
 
-        std::vector<SerializedEntity> m_data;
-        std::vector<EntityHandle> m_parents;
-        InstantiatedEntityHierarchies m_instances;
+        std::vector<SerializedEntity> data;
+        std::vector<EntityHandle> parents;
+        InstantiatedEntityHierarchies instances;
     };
 
     /// @brief 既定構成の Entity を指定した親の下に作成する

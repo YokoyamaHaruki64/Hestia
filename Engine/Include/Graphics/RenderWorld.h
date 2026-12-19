@@ -24,10 +24,10 @@ namespace Hestia
     /// @brief 内側を正とする正規化平面。左、右、下、上、近、遠の順
     struct FrustumPlanes
     {
-        std::array<float, 6> m_nx{};
-        std::array<float, 6> m_ny{};
-        std::array<float, 6> m_nz{};
-        std::array<float, 6> m_d{};
+        std::array<float, 6> nx{};
+        std::array<float, 6> ny{};
+        std::array<float, 6> nz{};
+        std::array<float, 6> d{};
 
         /// @brief 行ベクトル用の view * projection から深度 [0, 1] の平面を抽出する
         static FrustumPlanes FromViewProjection(const Matrix4x4_SIMD& viewProjection);
@@ -58,7 +58,7 @@ namespace Hestia
     private:
         struct alignas(16) Block
         {
-            float m_values[4]{};
+            float values[4]{};
         };
 
         std::size_t m_size = 0;
@@ -108,16 +108,16 @@ namespace Hestia
     private:
         struct StaticSubMeshCache
         {
-            const MaterialShader* m_shader = nullptr;
-            std::vector<std::byte> m_bytes;
+            const MaterialShader* shader = nullptr;
+            std::vector<std::byte> bytes;
         };
 
         struct DynamicEntry
         {
-            const DXMesh* m_mesh;
-            std::size_t m_materialOffset;
-            std::size_t m_materialCount;
-            std::span<const InstancePropertyOverride> m_overrides{};
+            const DXMesh* mesh;
+            std::size_t materialOffset;
+            std::size_t materialCount;
+            std::span<const InstancePropertyOverride> overrides{};
         };
 
         BoundsSoA m_staticBounds;

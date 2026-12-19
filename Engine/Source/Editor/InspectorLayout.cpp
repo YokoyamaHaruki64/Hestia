@@ -30,8 +30,8 @@ namespace Hestia
 
         // Layout と Entity をスコープに入れ、タイトルが同じ項目も宣言順で区別する
         ImGui::PushID(this);
-        ImGui::PushID(static_cast<int>(entity.m_index));
-        ImGui::PushID(static_cast<int>(entity.m_generation));
+        ImGui::PushID(static_cast<int>(entity.index));
+        ImGui::PushID(static_cast<int>(entity.generation));
         for (std::size_t index = 0; index < m_items.size(); ++index)
         {
             ImGui::PushID(static_cast<int>(index));

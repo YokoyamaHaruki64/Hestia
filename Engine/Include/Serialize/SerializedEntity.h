@@ -29,21 +29,21 @@ namespace Hestia
     {
         using Array = std::vector<SerializedValue>;
 
-        std::variant<bool, int64_t, uint64_t, double, std::string, Array, AssetGuid> m_value;
+        std::variant<bool, int64_t, uint64_t, double, std::string, Array, AssetGuid> value;
         bool operator==(const SerializedValue&) const = default;
     };
 
     struct SerializedComponent
     {
-        std::string m_typeName;
-        std::unordered_map<std::string, SerializedValue> m_fields;
+        std::string typeName;
+        std::unordered_map<std::string, SerializedValue> fields;
     };
 
     /// @brief Script 型の永続 GUID と .scene に保存する値の差分。
     struct SerializedScript
     {
-        AssetGuid m_guid;
-        std::unordered_map<std::string, SerializedValue> m_fields;
+        AssetGuid guid;
+        std::unordered_map<std::string, SerializedValue> fields;
     };
 
     using SerializedScriptsByEntity = std::unordered_map<EntityHandle, std::vector<SerializedScript>, EntityHandleHash>;
@@ -51,25 +51,25 @@ namespace Hestia
     /// @brief EntityのComponent構成と保存フィールド。階層を保持する場合は子を所有する
     struct SerializedEntity
     {
-        EntityHandle m_source;
-        std::vector<SerializedComponent> m_components;
-        std::vector<SerializedEntity> m_children;
-        bool m_active = true;
-        std::vector<SerializedScript> m_scripts;
+        EntityHandle source;
+        std::vector<SerializedComponent> components;
+        std::vector<SerializedEntity> children;
+        bool active = true;
+        std::vector<SerializedScript> scripts;
     };
 
     /// @brief Scene設定とEntity階層をまとめた保存データ。
     struct SceneSnapshot
     {
-        SceneSettings m_settings;
-        std::vector<SerializedEntity> m_roots;
+        SceneSettings settings;
+        std::vector<SerializedEntity> roots;
     };
 
     /// @brief 階層の構築結果。全 Entity は保存データを親から子へ辿った順に並ぶ
     struct InstantiatedEntityHierarchies
     {
-        std::vector<EntityHandle> m_roots;
-        std::vector<EntityHandle> m_entities;
+        std::vector<EntityHandle> roots;
+        std::vector<EntityHandle> entities;
     };
 }
 

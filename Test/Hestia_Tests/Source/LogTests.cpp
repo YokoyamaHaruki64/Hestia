@@ -38,7 +38,7 @@ namespace
     Hestia::LogEntry MakeEntry(const std::string& message)
     {
         Hestia::LogEntry entry;
-        entry.m_message = message;
+        entry.message = message;
         return entry;
     }
 
@@ -85,7 +85,7 @@ namespace
         ASSERT_EQ(entries.size(), 5);
         for (std::size_t index = 0; index < entries.size(); ++index)
         {
-            EXPECT_EQ(entries[index].m_message, std::to_string(index));
+            EXPECT_EQ(entries[index].message, std::to_string(index));
         }
         EXPECT_TRUE(m_storage.IsEmpty());
     }
@@ -103,7 +103,7 @@ namespace
         std::vector<Hestia::LogEntry> entries;
         EXPECT_EQ(m_storage.Drain(entries, 4), 1);
         ASSERT_EQ(entries.size(), 1);
-        EXPECT_EQ(entries.front().m_message, "accepted");
+        EXPECT_EQ(entries.front().message, "accepted");
         EXPECT_TRUE(m_storage.IsEmpty());
 
         m_storage.Open();
@@ -123,7 +123,7 @@ namespace
         EXPECT_EQ(m_storage.Drain(entries, 0), 0);
         EXPECT_TRUE(entries.empty());
         EXPECT_EQ(m_storage.Drain(entries, 1), 1);
-        EXPECT_EQ(entries.front().m_message, "0");
+        EXPECT_EQ(entries.front().message, "0");
     }
 
     TEST_F(LogStorageTest, ConcurrentProducersAndConsumerKeepEveryRecordAndPerProducerOrder)
@@ -175,10 +175,10 @@ namespace
         std::array<int, PRODUCER_COUNT> nextIndex{};
         for (const auto& entry : entries)
         {
-            const auto separator = entry.m_message.find(':');
+            const auto separator = entry.message.find(':');
             ASSERT_NE(separator, std::string::npos);
-            const int producer = std::stoi(entry.m_message.substr(0, separator));
-            const int index = std::stoi(entry.m_message.substr(separator + 1));
+            const int producer = std::stoi(entry.message.substr(0, separator));
+            const int index = std::stoi(entry.message.substr(separator + 1));
             ASSERT_GE(producer, 0);
             ASSERT_LT(producer, PRODUCER_COUNT);
             EXPECT_EQ(index, nextIndex[producer]++);
@@ -204,17 +204,17 @@ namespace
         std::vector<Hestia::LogEntry> entries;
         EXPECT_EQ(m_storage.Drain(entries, 4), 4);
         ASSERT_EQ(entries.size(), 4);
-        EXPECT_EQ(entries[0].m_message, "日本語の本文");
-        EXPECT_EQ(entries[0].m_level, Hestia::LogLevel::Log);
-        EXPECT_EQ(entries[1].m_level, Hestia::LogLevel::Warning);
-        EXPECT_EQ(entries[2].m_level, Hestia::LogLevel::Error);
-        EXPECT_EQ(entries[3].m_level, Hestia::LogLevel::Fatal);
-        EXPECT_EQ(entries[0].m_fileName, source.file_name());
-        EXPECT_EQ(entries[0].m_functionName, source.function_name());
-        EXPECT_EQ(entries[0].m_line, source.line());
-        EXPECT_EQ(entries[0].m_threadId, std::this_thread::get_id());
-        EXPECT_GE(entries[0].m_timestamp, earliest);
-        EXPECT_LE(entries[0].m_timestamp, latest);
+        EXPECT_EQ(entries[0].message, "日本語の本文");
+        EXPECT_EQ(entries[0].level, Hestia::LogLevel::Log);
+        EXPECT_EQ(entries[1].level, Hestia::LogLevel::Warning);
+        EXPECT_EQ(entries[2].level, Hestia::LogLevel::Error);
+        EXPECT_EQ(entries[3].level, Hestia::LogLevel::Fatal);
+        EXPECT_EQ(entries[0].fileName, source.file_name());
+        EXPECT_EQ(entries[0].functionName, source.function_name());
+        EXPECT_EQ(entries[0].line, source.line());
+        EXPECT_EQ(entries[0].threadId, std::this_thread::get_id());
+        EXPECT_GE(entries[0].timestamp, earliest);
+        EXPECT_LE(entries[0].timestamp, latest);
     }
 
     TEST_F(LogStorageTest, DetachedLoggerIsSilentAndSecondRegistrationDoesNotReplaceOwner)
@@ -238,7 +238,7 @@ namespace
         std::vector<Hestia::LogEntry> entries;
         EXPECT_EQ(m_storage.Drain(entries, 4), 1);
         ASSERT_EQ(entries.size(), 1);
-        EXPECT_EQ(entries.front().m_message, "owner");
+        EXPECT_EQ(entries.front().message, "owner");
     }
 
     class LogSystemTest : public ::testing::Test
@@ -282,19 +282,19 @@ namespace
         RecordProperty("target", "LogSystem::Initialize rollback / Finalize");
         auto settings = Settings();
         auto invalid = settings;
-        invalid.m_filePath.clear();
+        invalid.filePath.clear();
         EXPECT_FALSE(m_system.Initialize(invalid));
         invalid = settings;
-        invalid.m_storageCapacity = 0;
+        invalid.storageCapacity = 0;
         EXPECT_FALSE(m_system.Initialize(invalid));
         invalid = settings;
-        invalid.m_drainCount = 0;
+        invalid.drainCount = 0;
         EXPECT_FALSE(m_system.Initialize(invalid));
         invalid = settings;
-        invalid.m_drainCount = invalid.m_storageCapacity + 1;
+        invalid.drainCount = invalid.storageCapacity + 1;
         EXPECT_FALSE(m_system.Initialize(invalid));
         invalid = settings;
-        invalid.m_filePath = m_directory / "missing" / "output.log";
+        invalid.filePath = m_directory / "missing" / "output.log";
         EXPECT_FALSE(m_system.Initialize(invalid));
 
         m_system.Finalize();
@@ -302,7 +302,7 @@ namespace
         Hestia::Logger::Log("recovered");
         m_system.Finalize();
         m_system.Finalize();
-        EXPECT_NE(Read(settings.m_filePath).find("recovered"), std::string::npos);
+        EXPECT_NE(Read(settings.filePath).find("recovered"), std::string::npos);
     }
 
     TEST_F(LogSystemTest, DoubleInitializeDoesNotChangeActiveOutputAndOtherSystemCannotRegister)
@@ -319,15 +319,15 @@ namespace
         other.Finalize();
         Hestia::Logger::Log("after");
         m_system.Finalize();
-        const auto output = Read(first.m_filePath);
+        const auto output = Read(first.filePath);
         EXPECT_NE(output.find("before"), std::string::npos);
         EXPECT_NE(output.find("after"), std::string::npos);
-        EXPECT_FALSE(std::filesystem::exists(second.m_filePath));
+        EXPECT_FALSE(std::filesystem::exists(second.filePath));
 
         ASSERT_TRUE(m_system.Initialize(second));
         Hestia::Logger::Log("reinitialized");
         m_system.Finalize();
-        EXPECT_NE(Read(second.m_filePath).find("reinitialized"), std::string::npos);
+        EXPECT_NE(Read(second.filePath).find("reinitialized"), std::string::npos);
     }
 
     TEST_F(LogSystemTest, LoggerRegistrationFailureRollsBackThreadAndOutput)
@@ -349,12 +349,12 @@ namespace
         EXPECT_EQ(storage.Drain(entries, 4), 1);
         storage.Finalize();
         ASSERT_EQ(entries.size(), 1);
-        EXPECT_EQ(entries.front().m_message, "external-owner");
+        EXPECT_EQ(entries.front().message, "external-owner");
 
         ASSERT_TRUE(m_system.Initialize(settings));
         Hestia::Logger::Log("recovered");
         m_system.Finalize();
-        EXPECT_NE(Read(settings.m_filePath).find("recovered"), std::string::npos);
+        EXPECT_NE(Read(settings.filePath).find("recovered"), std::string::npos);
     }
 
     TEST_F(LogSystemTest, FinalizeSavesAllRecordsInOrderAndAppendsWithoutLosingCallSite)
@@ -362,7 +362,7 @@ namespace
         RecordProperty("target", "LogAPI source forwarding / LogSystem::Finalize / LogProcess");
         const auto settings = Settings();
         {
-            std::ofstream stream(settings.m_filePath, std::ios::binary);
+            std::ofstream stream(settings.filePath, std::ios::binary);
             stream << "existing-content\n";
         }
 
@@ -380,7 +380,7 @@ namespace
 
         m_api.Finalize();
         m_system.Finalize();
-        const auto output = Read(settings.m_filePath);
+        const auto output = Read(settings.filePath);
         EXPECT_TRUE(output.starts_with("existing-content\n"));
         EXPECT_NE(output.find(")\n  日本語\n  次の行\n"), std::string::npos);
         EXPECT_NE(output.find(")\n  literal\\ntext\n"), std::string::npos);
@@ -431,7 +431,7 @@ namespace
         }
 
         m_system.Finalize();
-        const auto output = Read(settings.m_filePath);
+        const auto output = Read(settings.filePath);
         EXPECT_EQ(std::count(output.begin(), output.end(), '\n'), 256);
         for (int producer = 0; producer < 4; ++producer)
         {

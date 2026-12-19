@@ -36,7 +36,7 @@ namespace Hestia
         const Entity* liveEntity = world.GetEntity(entity);
         const auto* hierarchy = liveEntity != nullptr && !liveEntity->IsDestroy()
             ? world.GetComponent<const TransformHierarchy>(entity) : nullptr;
-        return hierarchy != nullptr ? hierarchy->m_parent : EntityHandle{};
+        return hierarchy != nullptr ? hierarchy->parent : EntityHandle{};
     }
 
     std::span<const EntityHandle> EntityHierarchy::GetChildren(EntityHandle entity)
@@ -48,7 +48,7 @@ namespace Hestia
         const Entity* liveEntity = system->m_world.GetEntity(entity);
         const auto* hierarchy = liveEntity != nullptr && !liveEntity->IsDestroy()
             ? system->m_world.GetComponent<const TransformHierarchy>(entity) : nullptr;
-        return hierarchy != nullptr ? std::span<const EntityHandle>(hierarchy->m_children) :
+        return hierarchy != nullptr ? std::span<const EntityHandle>(hierarchy->children) :
             std::span<const EntityHandle>{};
     }
 
@@ -81,7 +81,7 @@ namespace Hestia
         for (std::size_t index = 0; index < entities.size(); ++index)
         {
             const auto* hierarchy = world.GetComponent<const TransformHierarchy>(entities[index]);
-            for (const auto child : hierarchy->m_children)
+            for (const auto child : hierarchy->children)
                 appendLive(child);
         }
         return entities;
@@ -109,7 +109,7 @@ namespace Hestia
                         continue;
                     const auto handle = rows[row].GetHandle();
                     const auto* hierarchy = static_cast<const TransformHierarchy*>(chunk.GetElement(column, row));
-                    if (!hierarchy->m_parent.IsValid())
+                    if (!hierarchy->parent.IsValid())
                         roots.push_back(handle);
                     if (entities != nullptr)
                         entities->push_back(handle);
@@ -137,7 +137,7 @@ namespace Hestia
                 return false;
         }
 
-        if (childHierarchy->m_parent == parent)
+        if (childHierarchy->parent == parent)
             return true;
 
         // 新しい親の祖先に自身があれば循環する
@@ -149,7 +149,7 @@ namespace Hestia
 
         // 親変更の確定時にメモリ確保が起きないよう子一覧の容量を先に確保する
         if (parentHierarchy != nullptr)
-            parentHierarchy->m_children.reserve(parentHierarchy->m_children.size() + 1);
+            parentHierarchy->children.reserve(parentHierarchy->children.size() + 1);
         return true;
     }
 
@@ -175,22 +175,22 @@ namespace Hestia
     void EntityHierarchy::LinkParent(ECSWorld& world, EntityHandle entity, EntityHandle parent)
     {
         auto& hierarchy = *world.GetComponent<TransformHierarchy>(entity);
-        if (hierarchy.m_parent == parent)
+        if (hierarchy.parent == parent)
             return;
 
         // 旧親から外して新親へ加え、最後に子の親Handleを確定する
-        if (hierarchy.m_parent.IsValid())
-            UnlinkFromParent(world, entity, hierarchy.m_parent);
+        if (hierarchy.parent.IsValid())
+            UnlinkFromParent(world, entity, hierarchy.parent);
         if (parent.IsValid())
-            world.GetComponent<TransformHierarchy>(parent)->m_children.push_back(entity);
-        hierarchy.m_parent = parent;
+            world.GetComponent<TransformHierarchy>(parent)->children.push_back(entity);
+        hierarchy.parent = parent;
     }
 
     void EntityHierarchy::UnlinkFromParent(ECSWorld& world, EntityHandle entity, EntityHandle parent)
     {
         auto* hierarchy = world.GetComponent<TransformHierarchy>(parent);
         if (hierarchy != nullptr)
-            std::erase(hierarchy->m_children, entity);
+            std::erase(hierarchy->children, entity);
     }
 
     void EntityHierarchy::UnlinkDestroyed(ECSWorld& world, std::span<const EntityHandle> entities)
@@ -199,8 +199,8 @@ namespace Hestia
         for (const auto entity : entities)
         {
             const auto* hierarchy = world.GetComponent<const TransformHierarchy>(entity);
-            if (hierarchy != nullptr && hierarchy->m_parent.IsValid())
-                UnlinkFromParent(world, entity, hierarchy->m_parent);
+            if (hierarchy != nullptr && hierarchy->parent.IsValid())
+                UnlinkFromParent(world, entity, hierarchy->parent);
         }
     }
 }

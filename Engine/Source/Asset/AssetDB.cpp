@@ -41,22 +41,22 @@ namespace Hestia
             // SDK とゲームの両方を同じ相対パス・GUID 空間に登録する
             for (auto& info : scanned)
             {
-                auto key = ToLowerAscii(info.m_path);
+                auto key = ToLowerAscii(info.path);
                 const auto existingPath = paths.find(key);
-                const auto existingGuid = entries.find(existingPath == paths.end() ? info.m_guid : existingPath->second);
+                const auto existingGuid = entries.find(existingPath == paths.end() ? info.guid : existingPath->second);
                 if (existingGuid != entries.end())
                 {
                     const auto& existing = existingGuid->second;
-                    const auto& existingRoot = existing.m_builtin ? builtinRoot : assetsRoot;
+                    const auto& existingRoot = existing.builtin ? builtinRoot : assetsRoot;
                     Logger::Error(std::format("AssetDB duplicate {}: '{}' and '{}'",
                         existingPath == paths.end() ? "GUID" : "path",
-                        PathToUtf8(existingRoot / PathFromUtf8(existing.m_path)),
-                        PathToUtf8(root / PathFromUtf8(info.m_path))));
+                        PathToUtf8(existingRoot / PathFromUtf8(existing.path)),
+                        PathToUtf8(root / PathFromUtf8(info.path))));
                     return false;
                 }
-                info.m_builtin = builtin;
-                paths.emplace(std::move(key), info.m_guid);
-                entries.emplace(info.m_guid, std::move(info));
+                info.builtin = builtin;
+                paths.emplace(std::move(key), info.guid);
+                entries.emplace(info.guid, std::move(info));
             }
             return true;
         };
@@ -86,8 +86,8 @@ namespace Hestia
 
     std::string AssetDB::SourcePath(const AssetInfo& info) const
     {
-        const auto& root = info.m_builtin ? m_builtinRoot : m_root;
-        return PathToUtf8(root / PathFromUtf8(info.m_path));
+        const auto& root = info.builtin ? m_builtinRoot : m_root;
+        return PathToUtf8(root / PathFromUtf8(info.path));
     }
 
     std::filesystem::path AssetDB::SourcePath(std::string_view relativePath) const
@@ -107,7 +107,7 @@ namespace Hestia
 
         const auto path = PathToUtf8(source.lexically_relative(m_root));
         if (const auto* existing = FindByPath(path))
-            return !existing->m_builtin;
+            return !existing->builtin;
 
         // 書き出し時に確定した .meta を読み、同じ GUID で索引に追加する
         AssetInfo info;
@@ -123,14 +123,14 @@ namespace Hestia
             Logger::Error("AssetDB " + error);
             return false;
         }
-        if (m_entries.contains(info.m_guid))
+        if (m_entries.contains(info.guid))
         {
             Logger::Error("AssetDB duplicate GUID for '" + path + "'");
             return false;
         }
 
-        info.m_path = path;
-        const auto guid = info.m_guid;
+        info.path = path;
+        const auto guid = info.guid;
         m_entries.emplace(guid, std::move(info));
         m_paths.emplace(ToLowerAscii(path), guid);
         ++m_revision;
@@ -140,7 +140,7 @@ namespace Hestia
     bool AssetDB::UpdatePath(const AssetGuid& guid, std::string_view relativePath)
     {
         const auto found = m_entries.find(guid);
-        if (found == m_entries.end() || found->second.m_builtin)
+        if (found == m_entries.end() || found->second.builtin)
             return false;
 
         // 大文字小文字だけの改名では既存のパス索引がそのまま使える
@@ -149,7 +149,7 @@ namespace Hestia
             return false;
         auto path = PathToUtf8(source.lexically_relative(m_root));
         const auto key = ToLowerAscii(path);
-        const auto previous = ToLowerAscii(found->second.m_path);
+        const auto previous = ToLowerAscii(found->second.path);
         if (key != previous)
         {
             if (!m_paths.emplace(key, guid).second)
@@ -157,7 +157,7 @@ namespace Hestia
             m_paths.erase(previous);
         }
 
-        found->second.m_path = std::move(path);
+        found->second.path = std::move(path);
         ++m_revision;
         return true;
     }
@@ -165,10 +165,10 @@ namespace Hestia
     void AssetDB::Unregister(const AssetGuid& guid)
     {
         const auto found = m_entries.find(guid);
-        if (found == m_entries.end() || found->second.m_builtin)
+        if (found == m_entries.end() || found->second.builtin)
             return;
 
-        m_paths.erase(ToLowerAscii(found->second.m_path));
+        m_paths.erase(ToLowerAscii(found->second.path));
         m_entries.erase(found);
         ++m_revision;
     }

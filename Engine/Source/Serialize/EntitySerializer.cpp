@@ -48,19 +48,19 @@ namespace Hestia
         {
             // フィールドはMapの反復順に依存せず、Registryの宣言順で出力する
             components |= ryml::MAP;
-            for (const auto& component : entity.m_components)
+            for (const auto& component : entity.components)
             {
-                const auto* info = registry.FindInfo(component.m_typeName);
+                const auto* info = registry.FindInfo(component.typeName);
                 if (info == nullptr)
                 {
-                    Logger::Error("Entity YAML contains an unregistered Component: " + component.m_typeName);
+                    Logger::Error("Entity YAML contains an unregistered Component: " + component.typeName);
                     return false;
                 }
 
-                const ryml::csubstr typeName(component.m_typeName.data(), component.m_typeName.size());
+                const ryml::csubstr typeName(component.typeName.data(), component.typeName.size());
                 if (components.has_child(typeName))
                 {
-                    Logger::Error("Entity YAML contains a duplicate Component: " + component.m_typeName);
+                    Logger::Error("Entity YAML contains a duplicate Component: " + component.typeName);
                     return false;
                 }
                 auto fields = components.append_child();
@@ -70,8 +70,8 @@ namespace Hestia
                 size_t writtenFields = 0;
                 for (const auto& field : info->serializeFields)
                 {
-                    const auto found = component.m_fields.find(std::string(field.name));
-                    if (found == component.m_fields.end())
+                    const auto found = component.fields.find(std::string(field.name));
+                    if (found == component.fields.end())
                         continue;
 
                     auto fieldNode = fields.append_child();
@@ -79,9 +79,9 @@ namespace Hestia
                     WriteYamlValue(fieldNode, found->second);
                     ++writtenFields;
                 }
-                if (writtenFields != component.m_fields.size())
+                if (writtenFields != component.fields.size())
                 {
-                    Logger::Error("Entity YAML fields do not match the Registry: " + component.m_typeName);
+                    Logger::Error("Entity YAML fields do not match the Registry: " + component.typeName);
                     return false;
                 }
             }
@@ -99,28 +99,28 @@ namespace Hestia
 
             if (scene)
             {
-                entry["active"].set_val(entity.m_active ? "true" : "false");
-                if (!entity.m_scripts.empty())
+                entry["active"].set_val(entity.active ? "true" : "false");
+                if (!entity.scripts.empty())
                 {
                     auto scripts = entry["scripts"];
                     scripts |= ryml::SEQ;
-                    for (const auto& script : entity.m_scripts)
+                    for (const auto& script : entity.scripts)
                     {
-                        if (!script.m_guid)
+                        if (!script.guid)
                         {
                             Logger::Error("Scene YAML contains an invalid Script reference");
                             return false;
                         }
                         auto item = scripts.append_child();
                         item |= ryml::MAP;
-                        item["guid"].save(ryml::to_csubstr(AssetMetadata::FormatGuid(script.m_guid)));
-                        if (!script.m_fields.empty())
+                        item["guid"].save(ryml::to_csubstr(AssetMetadata::FormatGuid(script.guid)));
+                        if (!script.fields.empty())
                         {
                             // 保存順を名前で固定し、同じ値で保存し直したときの差分を抑える
-                            using Field = decltype(script.m_fields)::value_type;
+                            using Field = decltype(script.fields)::value_type;
                             std::vector<const Field*> orderedFields;
-                            orderedFields.reserve(script.m_fields.size());
-                            for (const auto& field : script.m_fields)
+                            orderedFields.reserve(script.fields.size());
+                            for (const auto& field : script.fields)
                                 orderedFields.push_back(&field);
                             std::ranges::sort(orderedFields, {}, &Field::first);
 
@@ -157,7 +157,7 @@ namespace Hestia
                 if (!WriteEntity(entities, entity, *registry, id, parentId, scene))
                     return false;
 
-                for (const auto& child : entity.m_children)
+                for (const auto& child : entity.children)
                 {
                     if (!self(child, id))
                         return false;
@@ -192,7 +192,7 @@ namespace Hestia
         auto document = tree.rootref();
         document |= ryml::MAP;
         document["version"].save(2);
-        if (sceneSettings.m_skyMaterial || sceneSettings.m_skyTexture)
+        if (sceneSettings.skyMaterial || sceneSettings.skyTexture)
         {
             // 指定のあるAsset参照だけを書き出し、省略時の復元はSceneSystemに任せる
             auto settings = document["settings"];
@@ -205,8 +205,8 @@ namespace Hestia
                 reference |= ryml::MAP;
                 reference["guid"].save(ryml::to_csubstr(AssetMetadata::FormatGuid(guid)));
             };
-            writeReference("skyMaterial", sceneSettings.m_skyMaterial);
-            writeReference("skyTexture", sceneSettings.m_skyTexture);
+            writeReference("skyMaterial", sceneSettings.skyMaterial);
+            writeReference("skyTexture", sceneSettings.skyTexture);
         }
         auto entities = document["entities"];
         entities |= ryml::SEQ;

@@ -28,8 +28,8 @@ namespace Hestia
         // Matrix4x4が64Byteであるため、最大64Byteまでのパックを想定
         struct PackedConstant
         {
-            std::array<std::byte, 64> m_bytes{};
-            std::size_t m_size = 0;
+            std::array<std::byte, 64> bytes{};
+            std::size_t size = 0;
         };
 
         PackedConstant PackConstant(const MaterialPropertyValue& value, bool rowMajor)
@@ -39,17 +39,17 @@ namespace Hestia
             // std::visit で型ごとに処理するための Visitor
             struct Visitor
             {
-                PackedConstant& m_result;
-                bool m_rowMajor;
+                PackedConstant& result;
+                bool rowMajor;
 
-                Visitor(PackedConstant& result, bool rowMajor) : m_result(result), m_rowMajor(rowMajor) {}
+                Visitor(PackedConstant& result, bool rowMajor) : result(result), rowMajor(rowMajor) {}
                 ~Visitor() = default;
 
                 // 書き込みの共通処理
                 void Write(const void* data, std::size_t size)
                 {
-                    m_result.m_size = size;
-                    std::memcpy(m_result.m_bytes.data(), data, size);
+                    result.size = size;
+                    std::memcpy(result.bytes.data(), data, size);
                 }
 
                 // 型ごとの書き込み処理
@@ -68,23 +68,23 @@ namespace Hestia
                 void operator()(const Matrix3x3& value)
                 {
                     constexpr std::size_t vectorStride = sizeof(float) * 4;
-                    m_result.m_size = vectorStride * 3;
+                    result.size = vectorStride * 3;
 
                     // Reflection の major 順に各行列ベクトルを 16-byte stride で配置
                     for (std::size_t majorIndex = 0; majorIndex < 3; ++majorIndex)
                     {
                         for (std::size_t minorIndex = 0; minorIndex < 3; ++minorIndex)
                         {
-                            const std::size_t row = m_rowMajor ? majorIndex : minorIndex;
-                            const std::size_t column = m_rowMajor ? minorIndex : majorIndex;
+                            const std::size_t row = rowMajor ? majorIndex : minorIndex;
+                            const std::size_t column = rowMajor ? minorIndex : majorIndex;
                             const std::size_t offset = majorIndex * vectorStride + minorIndex * sizeof(float);
-                            std::memcpy(m_result.m_bytes.data() + offset, &value.m[row][column], sizeof(float));
+                            std::memcpy(result.bytes.data() + offset, &value.m[row][column], sizeof(float));
                         }
                     }
                 }
                 void operator()(const Matrix4x4& value)
                 {
-                    if (m_rowMajor) Write(&value, sizeof(Matrix4x4));
+                    if (rowMajor) Write(&value, sizeof(Matrix4x4));
                     else
                     {
                         auto transposed = value.Transpose();
@@ -108,7 +108,7 @@ namespace Hestia
 
     std::size_t Material::GetPackedConstantSize(const MaterialPropertyDesc& property)
     {
-        return PackConstant(property.m_defaultValue, property.m_rowMajor).m_size;
+        return PackConstant(property.defaultValue, property.rowMajor).size;
     }
 
     Material::~Material()
@@ -169,22 +169,22 @@ namespace Hestia
             constants.resize(shader->m_constantBufferSize);
             for (const MaterialPropertyDesc& property : shader->m_properties)
             {
-                const MaterialPropertyValue* value = &property.m_defaultValue;
+                const MaterialPropertyValue* value = &property.defaultValue;
                 if (m_shader != nullptr)
                 {
-                    const auto previous = m_shader->m_propertyIndices.find(MakePropertyID(property.m_name));
+                    const auto previous = m_shader->m_propertyIndices.find(MakePropertyID(property.name));
                     if (previous != m_shader->m_propertyIndices.end() &&
-                        m_shader->m_properties[previous->second].m_name == property.m_name &&
+                        m_shader->m_properties[previous->second].name == property.name &&
                         m_values[previous->second].index() == value->index())
                         value = &m_values[previous->second];
                 }
 
                 values.push_back(*value);
                 // Texture の SRV インデックスは GPU 側の同期処理で解決する
-                if (property.m_offset != UINT32_MAX && !std::holds_alternative<AssetHandle<Texture>>(*value))
+                if (property.offset != UINT32_MAX && !std::holds_alternative<AssetHandle<Texture>>(*value))
                 {
-                    const PackedConstant packed = PackConstant(*value, property.m_rowMajor);
-                    std::memcpy(constants.data() + property.m_offset, packed.m_bytes.data(), packed.m_size);
+                    const PackedConstant packed = PackConstant(*value, property.rowMajor);
+                    std::memcpy(constants.data() + property.offset, packed.bytes.data(), packed.size);
                 }
             }
 
@@ -205,7 +205,7 @@ namespace Hestia
     bool Material::SetProperty(MaterialPropertyID id, const MaterialPropertyValue& value)
     {
         const MaterialPropertyDesc* property = m_shader != nullptr ? m_shader->FindProperty(id) : nullptr;
-        if (property == nullptr || property->m_defaultValue.index() != value.index())
+        if (property == nullptr || property->defaultValue.index() != value.index())
         {
             Logger::Error("Material property is missing or has a different type");
             return false;
@@ -217,19 +217,19 @@ namespace Hestia
         if (const auto* texture = std::get_if<AssetHandle<Texture>>(&value))
         {
             const auto previous = std::get<AssetHandle<Texture>>(current);
-            if (previous.m_index == texture->m_index && previous.m_generation == texture->m_generation)
+            if (previous.index == texture->index && previous.generation == texture->generation)
                 return true;
         }
         else
         {
-            const PackedConstant packed = PackConstant(value, property->m_rowMajor);
-            if (packed.m_bytes == PackConstant(current, property->m_rowMajor).m_bytes)
+            const PackedConstant packed = PackConstant(value, property->rowMajor);
+            if (packed.bytes == PackConstant(current, property->rowMajor).bytes)
                 return true;
 
-            if (property->m_offset != UINT32_MAX)
+            if (property->offset != UINT32_MAX)
             {
-                std::memcpy(m_constantBuffer.data() + property->m_offset,
-                    packed.m_bytes.data(), packed.m_size);
+                std::memcpy(m_constantBuffer.data() + property->offset,
+                    packed.bytes.data(), packed.size);
             }
         }
 
@@ -246,9 +246,9 @@ namespace Hestia
         if (const auto* texture = std::get_if<AssetHandle<Texture>>(&left))
         {
             const auto other = std::get<AssetHandle<Texture>>(right);
-            return texture->m_index == other.m_index && texture->m_generation == other.m_generation;
+            return texture->index == other.index && texture->generation == other.generation;
         }
-        return PackConstant(left, false).m_bytes == PackConstant(right, false).m_bytes;
+        return PackConstant(left, false).bytes == PackConstant(right, false).bytes;
     }
 
     const MaterialPropertyValue* Material::FindPropertyValue(MaterialPropertyID id) const

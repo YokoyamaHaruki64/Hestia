@@ -26,12 +26,12 @@ namespace HestiaGame::Detail
     GameRuntime* GameRuntime::Create(const Hestia::GameEngineAPI* api,
         bool (*registerScripts)(), bool (*createInitialScripts)())
     {
-        if (World::s_runtime != nullptr || api == nullptr || api->m_time == nullptr ||
-            api->m_entity == nullptr || api->m_ecsProcess == nullptr)
+        if (World::s_runtime != nullptr || api == nullptr || api->time == nullptr ||
+            api->entity == nullptr || api->ecsProcess == nullptr)
             return nullptr;
 
         // 公開境界で必須操作を確認し、以降はテーブルの有効性を前提とする
-        const auto& entity = *api->m_entity;
+        const auto& entity = *api->entity;
         if (!entity.CreateEntity ||
             !entity.DestroyEntity ||
             !entity.Exists ||
@@ -50,11 +50,11 @@ namespace HestiaGame::Detail
             return nullptr;
 
         World::s_runtime = runtime;
-        Time::Bind(api->m_time);
-        Logger::Bind(api->m_log);
-        Assets::Bind(api->m_asset);
-        Scene::Bind(api->m_scene);
-        Input::Bind(api->m_input);
+        Time::Bind(api->time);
+        Logger::Bind(api->log);
+        Assets::Bind(api->asset);
+        Scene::Bind(api->scene);
+        Input::Bind(api->input);
 
         // 初期配置のコールバックから Active を変更する場合も ECS から通知を受ける
         entity.SetActiveChangedCallback(runtime, [](void* context, Hestia::EntityHandle handle, bool active)
@@ -83,7 +83,7 @@ namespace HestiaGame::Detail
     {
         // OnDestroy が既存の Facade を利用できる状態で Script の実体を先に解放する
         m_initialized = false;
-        m_engineAPI.m_entity->SetActiveChangedCallback(nullptr, nullptr);
+        m_engineAPI.entity->SetActiveChangedCallback(nullptr, nullptr);
         for (auto& storage : m_storages)
             storage->DestroyAll();
 
@@ -116,7 +116,7 @@ namespace HestiaGame::Detail
         // 破棄通知が完了してから、次のフレームに向けた追加を反映する
         // OnDestroy 中にも破棄予約が増えるため、Handle を一件ずつ現在の列から読む
         Hestia::EntityHandle entity;
-        for (std::size_t index = 0; m_engineAPI.m_entity->TryGetPendingDestroy(index, &entity); ++index)
+        for (std::size_t index = 0; m_engineAPI.entity->TryGetPendingDestroy(index, &entity); ++index)
         {
             for (auto& storage : m_storages)
                 storage->Remove(entity);
@@ -197,7 +197,7 @@ namespace HestiaGame::Detail
                     std::size_t overrideCount = 0;
                     for (std::size_t fieldIndex = 0; fieldIndex < fields.size(); ++fieldIndex)
                     {
-                        if (fields[fieldIndex].m_value == defaults[fieldIndex].m_value)
+                        if (fields[fieldIndex].value == defaults[fieldIndex].value)
                             continue;
                         if (overrideCount != fieldIndex)
                             fields[overrideCount] = std::move(fields[fieldIndex]);
@@ -243,7 +243,7 @@ namespace HestiaGame::Detail
     Hestia::SceneScriptResult GameRuntime::AttachSceneScript(Hestia::EntityHandle entity, Hestia::AssetGuid guid)
     {
         using Hestia::SceneScriptResult;
-        if (!m_initialized || !m_engineAPI.m_entity->Exists(entity))
+        if (!m_initialized || !m_engineAPI.entity->Exists(entity))
             return SceneScriptResult::Failed;
 
         const auto found = m_guidStorageIndices.find(guid);
@@ -303,7 +303,7 @@ namespace HestiaGame::Detail
         {
             const auto change = m_activeChanges[index];
             for (auto& storage : m_storages)
-                storage->NotifyActive(change.m_entity, change.m_active, change.m_lastAttachment);
+                storage->NotifyActive(change.entity, change.active, change.lastAttachment);
         }
         m_activeChanges.clear();
     }

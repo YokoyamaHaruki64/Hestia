@@ -58,18 +58,18 @@ namespace Hestia
             return EditorCommandResult::Expired;
 
         // 同じフィールドをゲーム側が変更していたら、その変更を履歴で上書きしない
-        struct FieldState { SerializedValue m_value; InspectorMode m_mode; };
+        struct FieldState { SerializedValue value; InspectorMode mode; };
         auto collect = [](void* context, const ScriptFieldValue& field)
         {
-            *static_cast<FieldState*>(context) = { field.m_value, field.m_options.m_mode };
+            *static_cast<FieldState*>(context) = { field.value, field.options.mode };
         };
         FieldState current{};
         if (!m_api.ReadScriptField(m_runtime, m_entity, m_script, m_name, &current, collect) ||
-            (expected && current.m_value != *expected))
+            (expected && current.value != *expected))
             return EditorCommandResult::Expired;
-        if (current.m_mode != InspectorMode::Editable)
+        if (current.mode != InspectorMode::Editable)
             return EditorCommandResult::Rejected;
-        if (current.m_value == value)
+        if (current.value == value)
             return EditorCommandResult::NoChange;
         if (!m_api.WriteScriptField(m_runtime, m_entity, m_script, m_name, value))
             return EditorCommandResult::Rejected;
@@ -80,10 +80,10 @@ namespace Hestia
             FieldState actual{};
             if (!m_api.ReadScriptField(m_runtime, m_entity, m_script, m_name, &actual, collect))
                 return EditorCommandResult::Expired;
-            if (actual.m_value == current.m_value)
+            if (actual.value == current.value)
                 return EditorCommandResult::NoChange;
-            m_before = std::move(current.m_value);
-            m_after = std::move(actual.m_value);
+            m_before = std::move(current.value);
+            m_after = std::move(actual.value);
         }
         return EditorCommandResult::Applied;
     }
@@ -264,16 +264,16 @@ namespace Hestia
     {
         // 描画後に共有関係が変わっていても、他の Process が使う Component は取り除かない
         const auto plan = ECSSystem::GetEditorProcessRemoval(m_entity, m_process);
-        if (plan.m_status == EditorProcessRemoval::Status::Unavailable)
+        if (plan.status == EditorProcessRemoval::Status::Unavailable)
             return EditorCommandResult::Expired;
-        if (plan.m_status != EditorProcessRemoval::Status::Available)
+        if (plan.status != EditorProcessRemoval::Status::Available)
             return redo ? EditorCommandResult::Expired : EditorCommandResult::Rejected;
-        if (redo && !std::ranges::equal(plan.m_types, m_removed, {}, std::identity{}, &ComponentSnapshot::m_type))
+        if (redo && !std::ranges::equal(plan.types, m_removed, {}, std::identity{}, &ComponentSnapshot::type))
             return EditorCommandResult::Expired;
 
         // Component のコピーを揃えてから削除し、成功時だけ次の Undo 用に保存する
-        auto snapshots = ECSSystem::CaptureEditorComponents(m_entity, plan.m_types);
-        if (!snapshots || !ECSSystem::RemoveEditorComponents(m_entity, plan.m_types))
+        auto snapshots = ECSSystem::CaptureEditorComponents(m_entity, plan.types);
+        if (!snapshots || !ECSSystem::RemoveEditorComponents(m_entity, plan.types))
             return EditorCommandResult::Rejected;
         m_removed = std::move(*snapshots);
         return EditorCommandResult::Applied;
@@ -324,7 +324,7 @@ namespace Hestia
         struct Capture
         {
             AssetGuid m_guid;
-            std::optional<SerializedScript> m_result;
+            std::optional<SerializedScript> result;
         } capture{ m_script, std::nullopt };
         const auto collect = [](void* context, EntityHandle, AssetGuid guid, std::string_view,
             const ScriptFieldValue* fields, std::size_t count)
@@ -333,16 +333,16 @@ namespace Hestia
             if (guid != state.m_guid)
                 return;
 
-            auto& saved = state.m_result.emplace(guid);
+            auto& saved = state.result.emplace(guid);
             for (std::size_t index = 0; index < count; ++index)
-                saved.m_fields.emplace(fields[index].m_name, fields[index].m_value);
+                saved.fields.emplace(fields[index].name, fields[index].value);
         };
         if (!m_api.QueryAttachedScripts(m_runtime, &m_entity, 1, ScriptQueryMode::All, &capture, collect))
             return EditorCommandResult::Rejected;
-        if (!capture.m_result || !m_api.DetachSceneScript(m_runtime, m_entity, m_script))
+        if (!capture.result || !m_api.DetachSceneScript(m_runtime, m_entity, m_script))
             return EditorCommandResult::Expired;
 
-        m_removed = std::move(capture.m_result);
+        m_removed = std::move(capture.result);
         return EditorCommandResult::Applied;
     }
 
@@ -354,7 +354,7 @@ namespace Hestia
             return EditorCommandResult::Rejected;
 
         // 追加待ちの Script へ書き込み、復元できない場合は追加予約を取り消す
-        for (const auto& [name, value] : m_removed->m_fields)
+        for (const auto& [name, value] : m_removed->fields)
         {
             if (!m_api.WriteScriptField(m_runtime, m_entity, m_script, name, value))
             {
@@ -373,9 +373,9 @@ namespace Hestia
         // 同じフレームの Undo で追加待ちになった Script も名前で照会する
         const auto collect = [](void* context, const ScriptFieldValue& field)
         {
-            *static_cast<SerializedValue*>(context) = field.m_value;
+            *static_cast<SerializedValue*>(context) = field.value;
         };
-        for (const auto& [name, value] : m_removed->m_fields)
+        for (const auto& [name, value] : m_removed->fields)
         {
             SerializedValue current;
             if (!m_api.ReadScriptField(m_runtime, m_entity, m_script, name, &current, collect) || current != value)

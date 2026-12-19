@@ -119,22 +119,22 @@ namespace Hestia
     void EditorCommandHistory::Execute(Entry entry, const std::function<void(AssetGuid)>& onChange)
     {
         // パネルごとの連番はコマンド種別と組にして、競合後に止めるドラッグを区別する
-        const DragOperation drag{ entry.m_dragId, entry.m_continue };
-        if (drag.m_id != 0 && drag == m_interruptedDrag)
+        const DragOperation drag{ entry.dragId, entry.continueEdit };
+        if (drag.id != 0 && drag == m_interruptedDrag)
             return;
-        if (drag.m_id != 0 && drag == m_drag && !m_undo.empty() &&
-            m_undo.back().m_dragId == drag.m_id && m_undo.back().m_continue == drag.m_continue)
+        if (drag.id != 0 && drag == m_drag && !m_undo.empty() &&
+            m_undo.back().dragId == drag.id && m_undo.back().continueEdit == drag.continueEdit)
         {
             auto& previousEntry = m_undo.back();
             bool hasChange = false;
-            const auto result = entry.m_continue(*previousEntry.m_command, *entry.m_command, hasChange);
+            const auto result = entry.continueEdit(*previousEntry.command, *entry.command, hasChange);
             if (result == EditorCommandResult::Expired)
                 m_interruptedDrag = drag;
-            ShowResult(result, previousEntry.m_name);
+            ShowResult(result, previousEntry.name);
             if (result == EditorCommandResult::Applied)
             {
-                if (onChange && entry.m_saveTarget)
-                    onChange(*entry.m_saveTarget);
+                if (onChange && entry.saveTarget)
+                    onChange(*entry.saveTarget);
                 if (!hasChange)
                     m_undo.pop_back();
             }
@@ -143,11 +143,11 @@ namespace Hestia
 
         // 初回の適用に成功した操作だけを履歴に積む
         m_drag = drag;
-        const auto result = entry.m_command->Execute();
-        ShowResult(result, entry.m_name);
-        if (result == EditorCommandResult::Applied && onChange && entry.m_saveTarget)
-            onChange(*entry.m_saveTarget);
-        if (result == EditorCommandResult::Applied && entry.m_command->CanUndo())
+        const auto result = entry.command->Execute();
+        ShowResult(result, entry.name);
+        if (result == EditorCommandResult::Applied && onChange && entry.saveTarget)
+            onChange(*entry.saveTarget);
+        if (result == EditorCommandResult::Applied && entry.command->CanUndo())
         {
             m_redo.clear();
             m_undo.push_back(std::move(entry));
@@ -159,7 +159,7 @@ namespace Hestia
     void EditorCommandHistory::MoveHistory(bool undo, const std::function<void(AssetGuid)>& onChange)
     {
         // 履歴操作によって適用先が変わるため、進行中のドラッグを終了する
-        if (m_drag.m_id != 0)
+        if (m_drag.id != 0)
             m_interruptedDrag = m_drag;
         m_drag = {};
 
@@ -170,13 +170,13 @@ namespace Hestia
 
         // 失効した要素を飛び越えて別の編集を戻さない
         auto& entry = from.back();
-        const bool resolved = undo ? entry.m_command->ResolveUndoEntities(*this) : entry.m_command->ResolveEntities(*this);
-        const auto result = resolved ? (undo ? entry.m_command->Undo() : entry.m_command->Redo()) : EditorCommandResult::Expired;
-        ShowResult(result, entry.m_name);
+        const bool resolved = undo ? entry.command->ResolveUndoEntities(*this) : entry.command->ResolveEntities(*this);
+        const auto result = resolved ? (undo ? entry.command->Undo() : entry.command->Redo()) : EditorCommandResult::Expired;
+        ShowResult(result, entry.name);
         if (result == EditorCommandResult::Applied)
         {
-            if (onChange && entry.m_saveTarget)
-                onChange(*entry.m_saveTarget);
+            if (onChange && entry.saveTarget)
+                onChange(*entry.saveTarget);
             to.push_back(std::move(entry));
             from.pop_back();
         }

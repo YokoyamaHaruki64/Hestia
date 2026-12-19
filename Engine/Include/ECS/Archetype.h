@@ -13,6 +13,8 @@
 #ifndef _ARCHETYPE_H_
 #define _ARCHETYPE_H_
 
+#include "Profiler/ProfilerConfig.h"
+
 #include <cstddef>
 #include <memory>
 #include <vector>
@@ -31,7 +33,7 @@ namespace Hestia
     /// @note Component型IDはRegistryで決定的に生成されるため、Archetypeの署名として使用
     struct ArchetypeSignature
     {
-        std::vector<ComponentTypeId> m_types;
+        std::vector<ComponentTypeId> types;
 
         bool operator==(const ArchetypeSignature&) const noexcept = default;
     };
@@ -39,17 +41,17 @@ namespace Hestia
     /// @brief Archetype内の各Component列の配置情報
     struct ComponentLayout
     {
-        ComponentTypeId m_type = 0;     // Component型ID
-        size_t m_offset = 0;            // Chunk内の先頭からのbyte offset
-        const ComponentInfo* m_info = nullptr;  // Component情報
+        ComponentTypeId type = 0;     // Component型ID
+        size_t offset = 0;            // Chunk内の先頭からのbyte offset
+        const ComponentInfo* info = nullptr;  // Component情報
     };
 
     struct ChunkLayout
     {
-        size_t m_byteSize = 0;  // Chunk全体のbyte容量
-        size_t m_capacity = 0;  // Chunk内の最大row数
-        size_t m_alignment = 0; // Chunkの最大alignment
-        std::vector<ComponentLayout> m_components;  // Archetype内の各Component列の配置情報
+        size_t byteSize = 0;  // Chunk全体のbyte容量
+        size_t capacity = 0;  // Chunk内の最大row数
+        size_t alignment = 0; // Chunkの最大alignment
+        std::vector<ComponentLayout> components;  // Archetype内の各Component列の配置情報
     };
 
     /// @brief 共通Layoutと、それを使用するChunk群を所有する。
@@ -105,6 +107,10 @@ namespace Hestia
         std::vector<std::unique_ptr<Chunk>> m_chunks;
 #if HESTIA_EDITOR
         std::vector<ProcessHandle> m_matchingProcesses;
+#endif
+#if HESTIA_PROFILER_ENABLED
+        const char* m_profileLabel = "";
+        std::size_t m_profileEntityCount = 0;
 #endif
         bool m_isValid = false;
 

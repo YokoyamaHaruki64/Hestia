@@ -23,17 +23,17 @@ namespace Hestia
         if (std::holds_alternative<AssetHandle<Texture>>(value))
             return false;
 
-        const auto found = std::ranges::find(m_overrides, id, &InstancePropertyOverride::m_id);
+        const auto found = std::ranges::find(m_overrides, id, &InstancePropertyOverride::id);
         if (found == m_overrides.end())
             m_overrides.push_back({ id, value });
         else
-            found->m_value = value;
+            found->value = value;
         return true;
     }
 
     bool InstancePropertyBlock::Remove(MaterialPropertyID id)
     {
-        const auto found = std::ranges::find(m_overrides, id, &InstancePropertyOverride::m_id);
+        const auto found = std::ranges::find(m_overrides, id, &InstancePropertyOverride::id);
         if (found == m_overrides.end())
             return false;
 

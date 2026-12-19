@@ -78,21 +78,21 @@ namespace Hestia
             }
 
             auto mesh = std::make_unique<Mesh>();
-            mesh->m_positions.reserve(static_cast<std::size_t>(vertexCount));
+            mesh->positions.reserve(static_cast<std::size_t>(vertexCount));
             if (hasNormalTangents)
-                mesh->m_normalTangents.resize(static_cast<std::size_t>(vertexCount));
+                mesh->normalTangents.resize(static_cast<std::size_t>(vertexCount));
             if (hasUVs)
-                mesh->m_primaryTexCoords.resize(static_cast<std::size_t>(vertexCount));
+                mesh->primaryTexCoords.resize(static_cast<std::size_t>(vertexCount));
             if (hasColors)
-                mesh->m_colors.resize(static_cast<std::size_t>(vertexCount), ColorVertex{{ 1.0f, 1.0f, 1.0f, 1.0f }});
-            mesh->m_indices.reserve(static_cast<std::size_t>(indexCount));
-            mesh->m_subMeshes.reserve(node.mNumMeshes);
+                mesh->colors.resize(static_cast<std::size_t>(vertexCount), ColorVertex{{ 1.0f, 1.0f, 1.0f, 1.0f }});
+            mesh->indices.reserve(static_cast<std::size_t>(indexCount));
+            mesh->subMeshes.reserve(node.mNumMeshes);
 
             for (unsigned int i = 0; i < node.mNumMeshes; ++i)
             {
                 const aiMesh& source = *scene.mMeshes[node.mMeshes[i]];
-                const auto firstVertex = static_cast<uint32_t>(mesh->m_positions.size());
-                const auto firstIndex = static_cast<uint32_t>(mesh->m_indices.size());
+                const auto firstVertex = static_cast<uint32_t>(mesh->positions.size());
+                const auto firstIndex = static_cast<uint32_t>(mesh->indices.size());
 
                 // Mesh内の頂点番号を共有Index列へ移し、SubMeshに描画範囲を記録
                 for (unsigned int faceIndex = 0; faceIndex < source.mNumFaces; ++faceIndex)
@@ -105,11 +105,11 @@ namespace Hestia
                         const unsigned int index = face.mIndices[corner];
                         if (index >= source.mNumVertices)
                             return fail("Face refers to an invalid vertex index");
-                        mesh->m_indices.push_back(firstVertex + index);
+                        mesh->indices.push_back(firstVertex + index);
                     }
                 }
-                mesh->m_subMeshes.push_back({
-                    firstIndex, static_cast<uint32_t>(mesh->m_indices.size()) - firstIndex,
+                mesh->subMeshes.push_back({
+                    firstIndex, static_cast<uint32_t>(mesh->indices.size()) - firstIndex,
                     materialSlots[source.mMaterialIndex]
                 });
 
@@ -122,29 +122,29 @@ namespace Hestia
                 {
                     const auto dst = firstVertex + vertex;
                     const auto& position = source.mVertices[vertex];
-                    mesh->m_positions.push_back({{ position.x, position.y, position.z }});
+                    mesh->positions.push_back({{ position.x, position.y, position.z }});
                     if (hasNormals)
                     {
                         const auto& normal = source.mNormals[vertex];
-                        mesh->m_normalTangents[dst].m_normal = { normal.x, normal.y, normal.z };
+                        mesh->normalTangents[dst].normal = { normal.x, normal.y, normal.z };
                     }
                     if (hasTangents)
                     {
-                        const auto& n = mesh->m_normalTangents[dst].m_normal;
+                        const auto& n = mesh->normalTangents[dst].normal;
                         const auto& t = source.mTangents[vertex];
                         const auto& b = source.mBitangents[vertex];
                         const float sign = ((aiVector3D(n[0], n[1], n[2]) ^ t) * b) < 0.0f ? -1.0f : 1.0f;
-                        mesh->m_normalTangents[dst].m_tangent = { t.x, t.y, t.z, sign };
+                        mesh->normalTangents[dst].tangent = { t.x, t.y, t.z, sign };
                     }
                     if (hasSourceUVs)
                     {
                         const auto& uv = source.mTextureCoords[0][vertex];
-                        mesh->m_primaryTexCoords[dst].m_uv = { uv.x, uv.y };
+                        mesh->primaryTexCoords[dst].uv = { uv.x, uv.y };
                     }
                     if (hasSourceColors)
                     {
                         const auto& color = source.mColors[0][vertex];
-                        mesh->m_colors[dst].m_color = { color.r, color.g, color.b, color.a };
+                        mesh->colors[dst].color = { color.r, color.g, color.b, color.a };
                     }
                 }
             }
@@ -193,16 +193,16 @@ namespace Hestia
 
         struct MeshOutput
         {
-            AssetInfo m_info;
-            std::unique_ptr<Mesh> m_mesh;
-            std::vector<uint32_t> m_materialIndices;
-            SerializedEntity* m_entity = nullptr;
+            AssetInfo info;
+            std::unique_ptr<Mesh> mesh;
+            std::vector<uint32_t> materialIndices;
+            SerializedEntity* entity = nullptr;
         };
 
         struct MaterialOutput
         {
-            AssetInfo m_info;
-            MaterialProperties m_properties;
+            AssetInfo info;
+            MaterialProperties properties;
         };
     }
 
@@ -267,9 +267,9 @@ namespace Hestia
             return abort("scene is incomplete or has no meshes");
 
         const auto* shader = database.FindByPath("Shaders/MatShaders/DefaultPBR.matsh");
-        if (!shader || shader->m_type != AssetType::MaterialShader)
+        if (!shader || shader->type != AssetType::MaterialShader)
             return abort("built-in DefaultPBR.matsh is unavailable");
-        const AssetGuid shaderGuid = shader->m_guid;
+        const AssetGuid shaderGuid = shader->guid;
 
         // 命名とGUIDの発行をメモリ上で完了させる
         const auto outputRelative = output.lexically_relative(root);
@@ -306,7 +306,7 @@ namespace Hestia
             aiVector3D position;
             aiQuaternion rotation;
             aiDecomposeMatrix(&node.mTransformation, &scale, &rotation, &position);
-            entity.m_components = {
+            entity.components = {
                 { "Hestia::Name", { { "value", ToSerializedValue(name) } } },
                 { "Hestia::Tag", {} },
                 { "Hestia::Layer", {} },
@@ -323,34 +323,34 @@ namespace Hestia
             {
                 auto& mesh = meshes.emplace_back();
                 std::string_view meshError;
-                mesh.m_mesh = BuildMesh(*scene, node, mesh.m_materialIndices, meshError);
-                if (!mesh.m_mesh)
+                mesh.mesh = BuildMesh(*scene, node, mesh.materialIndices, meshError);
+                if (!mesh.mesh)
                 {
                     error = std::format("{}: {}", name, meshError);
                     return false;
                 }
 
-                mesh.m_info = makeInfo(sourceName, "Mesh", ".mesh", AssetType::Mesh);
-                mesh.m_entity = &entity;
-                for (const auto index : mesh.m_materialIndices)
+                mesh.info = makeInfo(sourceName, "Mesh", ".mesh", AssetType::Mesh);
+                mesh.entity = &entity;
+                for (const auto index : mesh.materialIndices)
                 {
                     auto& material = materials[index];
-                    if (!material.m_info.m_path.empty())
+                    if (!material.info.path.empty())
                         continue;
 
                     const auto& sourceMaterial = *scene->mMaterials[index];
                     aiString materialName;
                     aiGetMaterialString(&sourceMaterial, AI_MATKEY_NAME, &materialName);
-                    material.m_info = makeInfo(materialName.C_Str(), "Material", ".material", AssetType::Material);
-                    material.m_properties = ReadMaterialProperties(sourceMaterial);
+                    material.info = makeInfo(materialName.C_Str(), "Material", ".material", AssetType::Material);
+                    material.properties = ReadMaterialProperties(sourceMaterial);
                 }
             }
 
             // 配列を先に確保し、Meshの参照先Entityのアドレスを固定する
-            entity.m_children.resize(node.mNumChildren);
+            entity.children.resize(node.mNumChildren);
             for (unsigned int i = 0; i < node.mNumChildren; ++i)
             {
-                if (!self(self, *node.mChildren[i], entity.m_children[i], false))
+                if (!self(self, *node.mChildren[i], entity.children[i], false))
                     return false;
             }
             return true;
@@ -362,58 +362,58 @@ namespace Hestia
         // 作成予定の全パスとGUIDを、書き込み前に既存の索引と照合する
         std::vector<const AssetInfo*> outputs{ &prefabInfo };
         for (const auto& mesh : meshes)
-            outputs.push_back(&mesh.m_info);
+            outputs.push_back(&mesh.info);
         for (const auto& material : materials)
         {
-            if (!material.m_info.m_path.empty())
-                outputs.push_back(&material.m_info);
+            if (!material.info.path.empty())
+                outputs.push_back(&material.info);
         }
         std::unordered_set<AssetGuid, AssetGuid::Hash> guids;
         for (const auto* info : outputs)
         {
-            if (!info->m_guid || !guids.emplace(info->m_guid).second || database.FindByGuid(info->m_guid) ||
-                database.FindByPath(info->m_path))
-                return abort("output GUID or path is unavailable: " + info->m_path);
+            if (!info->guid || !guids.emplace(info->guid).second || database.FindByGuid(info->guid) ||
+                database.FindByPath(info->path))
+                return abort("output GUID or path is unavailable: " + info->path);
         }
 
         // 確定したGUIDをPrefabのMeshRendererへ、サブメッシュのSlot順で書き込む
         for (const auto& mesh : meshes)
         {
             std::vector<AssetGuid> references;
-            for (const auto index : mesh.m_materialIndices)
-                references.push_back(materials[index].m_info.m_guid);
+            for (const auto index : mesh.materialIndices)
+                references.push_back(materials[index].info.guid);
 
-            auto& renderer = mesh.m_entity->m_components.emplace_back("Hestia::MeshRenderer");
-            renderer.m_fields.emplace("mesh", ToSerializedValue(mesh.m_info.m_guid));
-            renderer.m_fields.emplace("materials", ToSerializedValue(references));
+            auto& renderer = mesh.entity->components.emplace_back("Hestia::MeshRenderer");
+            renderer.fields.emplace("mesh", ToSerializedValue(mesh.info.guid));
+            renderer.fields.emplace("materials", ToSerializedValue(references));
         }
 
         // ファイルを書き切ってから索引へ登録する
         const auto destination = [&output](const AssetInfo& info)
         {
-            return output / PathFromUtf8(info.m_path).filename();
+            return output / PathFromUtf8(info.path).filename();
         };
         for (const auto& mesh : meshes)
         {
-            const auto path = destination(mesh.m_info);
-            if (!Serializer<Mesh>::Write(*mesh.m_mesh, path))
-                return abort("could not write " + mesh.m_info.m_path);
+            const auto path = destination(mesh.info);
+            if (!Serializer<Mesh>::Write(*mesh.mesh, path))
+                return abort("could not write " + mesh.info.path);
             written.push_back(path);
         }
         for (const auto& material : materials)
         {
-            if (material.m_info.m_path.empty())
+            if (material.info.path.empty())
                 continue;
-            const auto tree = Serializer<Material>::Serialize(shaderGuid, material.m_properties);
-            const auto path = destination(material.m_info);
+            const auto tree = Serializer<Material>::Serialize(shaderGuid, material.properties);
+            const auto path = destination(material.info);
             if (!tree || !WinFileSystem::WriteFile(path, false, WriteYaml, &*tree))
-                return abort("could not write " + material.m_info.m_path);
+                return abort("could not write " + material.info.path);
             written.push_back(path);
         }
         const auto tree = Serializer<Prefab>::Serialize(prefab, prefabName);
         const auto prefabPath = destination(prefabInfo);
         if (!tree || !WinFileSystem::WriteFile(prefabPath, false, WriteYaml, &*tree))
-            return abort("could not write " + prefabInfo.m_path);
+            return abort("could not write " + prefabInfo.path);
         written.push_back(prefabPath);
 
         for (const auto* info : outputs)
@@ -430,13 +430,13 @@ namespace Hestia
         added.reserve(outputs.size());
         for (const auto* info : outputs)
         {
-            if (!database.RegisterFile(info->m_path))
+            if (!database.RegisterFile(info->path))
             {
                 for (const auto& guid : added)
                     database.Unregister(guid);
-                return abort("could not register " + info->m_path);
+                return abort("could not register " + info->path);
             }
-            added.push_back(info->m_guid);
+            added.push_back(info->guid);
         }
         if (registered)
             registered->insert(registered->end(), added.begin(), added.end());

@@ -19,6 +19,12 @@
     </ProjectConfiguration>
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="Include\Profiler\Profiler.h" />
+    <ClInclude Include="Include\Profiler\ProfilerConfig.h" />
+    <ClInclude Include="Include\Profiler\ProfilerTypes.h" />
+    <ClCompile Include="Source\Profiler\Profiler.cpp" />
+  </ItemGroup>
+  <ItemGroup>
     <ClCompile Include="Source\DllMain.cpp" />
     <ClCompile Include="Source\Engine.cpp" />
     <ClCompile Include="Source\API\EngineAPI.cpp" />
@@ -263,7 +269,6 @@
     <ClInclude Include="Include\Editor\Panel\HierarchyWindow.h" />
     <ClInclude Include="Include\Editor\Panel\InspectorWindow.h" />
     <ClInclude Include="Include\Editor\Panel\MaterialEditor.h" />
-    <ClInclude Include="Include\Editor\Panel\PerformanceWindow.h" />
     <ClInclude Include="Include\Editor\Panel\SceneWindow.h" />
     <ClInclude Include="Include\Editor\Panel\SettingsWindow.h" />
     <ClCompile Include="Source\Editor\ImGuiUtil.cpp" />
@@ -277,13 +282,21 @@
     <ClCompile Include="Source\Editor\Panel\HierarchyWindow.cpp" />
     <ClCompile Include="Source\Editor\Panel\InspectorWindow.cpp" />
     <ClCompile Include="Source\Editor\Panel\MaterialEditor.cpp" />
-    <ClCompile Include="Source\Editor\Panel\PerformanceWindow.cpp" />
     <ClCompile Include="Source\Editor\Panel\SceneWindow.cpp" />
     <ClCompile Include="Source\Editor\Panel\SettingsWindow.cpp" />
     <ClInclude Include="Include\Editor\Editor.h" />
-    <ClInclude Include="Include\Editor\Profiler.h" />
+    <ClInclude Include="Include\Editor\Profiler\IProfilerModule.h" />
+    <ClInclude Include="Include\Editor\Profiler\ProfilerDetailsBuilder.h" />
+    <ClInclude Include="Include\Editor\Profiler\ProfilerGraphHelper.h" />
+    <ClInclude Include="Include\Editor\Profiler\ProfilerModules.h" />
+    <ClInclude Include="Include\Editor\Profiler\ProfilerViewState.h" />
+    <ClInclude Include="Include\Editor\Profiler\ProfilerWindow.h" />
+    <ClInclude Include="Include\Editor\Profiler\ViewStatsOverlay.h" />
     <ClCompile Include="Source\Editor\Editor.cpp" />
-    <ClCompile Include="Source\Editor\Profiler.cpp" />
+    <ClCompile Include="Source\Editor\Profiler\ProfilerGraphHelper.cpp" />
+    <ClCompile Include="Source\Editor\Profiler\ProfilerModules.cpp" />
+    <ClCompile Include="Source\Editor\Profiler\ProfilerWindow.cpp" />
+    <ClCompile Include="Source\Editor\Profiler\ViewStatsOverlay.cpp" />
     <ClCompile Include="..\ThirdParty\Source\ImGui\imgui.cpp;..\ThirdParty\Source\ImGui\imgui_draw.cpp;..\ThirdParty\Source\ImGui\imgui_tables.cpp;..\ThirdParty\Source\ImGui\imgui_widgets.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
@@ -343,4 +356,7 @@
   </Target>
   <ImportGroup Label="ExtensionTargets">
   </ImportGroup>
+  <ItemGroup Condition="'$(Configuration)'=='Editor' Or '$(Configuration)'=='Test'">
+    <ClCompile Include="Source\Editor\Profiler\ProfilerDetailsBuilder.cpp" />
+  </ItemGroup>
 </Project>

@@ -11,7 +11,7 @@ UI 導入時に共用する親子リンクと 3D／UI の座標更新の分担�
 ---
 **役割**
 
-Local TRSと親のWorld行列からWorld行列を計算し、更新が必要なEntityのCacheを確定する。
+Local TRSと親のWorld行列からWorld行列を計算し、更新が必要なEntityのCacheと`TransformVersion`を確定する（`cache.worldMatrix`更新直後に`++version.value;`し、後続キャッシュ側へ逆依存しない）。
 Engine内のProcessとGame向けFacadeで、座標変換・dirty伝播・Cache更新の処理を共有する。
 
 ```cpp
@@ -20,8 +20,9 @@ namespace Hestia
     class TransformProcess
     {
     public:
-        static void Run(size_t count, const Entity* entities, Transform* transforms,
-            TransformCache* caches, const TransformHierarchy* hierarchies);
+        static void Run(size_t count, const Entity* entities, Write<Transform> transforms,
+            Write<TransformCache> caches, Write<TransformVersion> versions,
+            Read<TransformHierarchy> hierarchies);
 
         static bool SetLocalTRS(Transform& transform, const TransformHierarchy& hierarchy,
             const Vector3& position, const Quaternion& rotation, const Vector3& scale);
@@ -55,12 +56,12 @@ namespace Hestia
 {
     struct Transform
     {
-        Vector3 m_localPosition = Vector3::Zero();
-        Quaternion m_localRotation = Quaternion::Identity();
-        Vector3 m_localScale = Vector3::One();
-        Matrix4x4_SIMD m_localMatrix = Matrix4x4_SIMD::Identity();
-        bool m_localDirty = false;
-        bool m_worldDirty = false;
+        Vector3 localPosition = Vector3::Zero();
+        Quaternion localRotation = Quaternion::Identity();
+        Vector3 localScale = Vector3::One();
+        Matrix4x4_SIMD localMatrix = Matrix4x4_SIMD::Identity();
+        bool localDirty = false;
+        bool worldDirty = false;
     };
 }
 ```
@@ -86,7 +87,7 @@ namespace Hestia
 {
     struct TransformCache
     {
-        Matrix4x4_SIMD m_worldMatrix = Matrix4x4_SIMD::Identity();
+        Matrix4x4_SIMD worldMatrix = Matrix4x4_SIMD::Identity();
     };
 }
 ```
@@ -94,6 +95,24 @@ namespace Hestia
 [Transform](#transform) ・ [TransformProcess](#transformprocess)
 
 World 行列だけを格納する。`PreRender` は Transform を先に実行し、MeshRenderer は描画提出にこの列を読む。 [RenderPass の設計](RenderPass.md)
+
+### TransformVersion
+---
+**役割**
+
+`TransformCache`の更新世代を4バイト連続列として保持し、`TransformCache`（64バイト固定）のサイズ・レイアウトを変えずに後続キャッシュ（`WorldBounds`等）へ変更を伝える。
+
+```cpp
+namespace Hestia
+{
+    struct TransformVersion
+    {
+        uint32_t value = 1; // WorldBounds初期値0と必ず不一致になり初回計算される
+    };
+}
+```
+
+`TransformProcess`は`cache.worldMatrix`を書き換えた直後に`++version.value;`のみを行い、後続キャッシュ側の型やComponentを参照しない。非更新フレームでは後続の`WorldBoundsProcess`がこの4バイト配列を走査してスキップ判定を行う。 [RenderWorldとカリングの設計](Graphics/RenderWorld.md)
 
 ### TransformHierarchy
 ---
@@ -106,8 +125,8 @@ namespace Hestia
 {
     struct TransformHierarchy
     {
-        EntityHandle m_parent;
-        std::vector<EntityHandle> m_children;
+        EntityHandle parent;
+        std::vector<EntityHandle> children;
     };
 }
 ```
@@ -126,7 +145,7 @@ Engine 内部で親子関係を読むときは `TransformProcess` を通す。`G
 
 **寿命**
 
-Entity には `Transform`、`TransformCache`、`TransformHierarchy` を必須として付与する。親の破棄要求では `GetAllHierarchy` で得た対象を `ECSWorld` に渡す。EndFrame では行を解放する前に Transform が親の子一覧から参照を外す。 [ECS の破棄順序](ECS.md#破棄と-game-との受け渡し)
+Entity には `Transform`、`TransformCache`、`TransformHierarchy`、`TransformVersion` を必須として付与する（3D Entityの必須構成）。親の破棄要求では `GetAllHierarchy` で得た対象を `ECSWorld` に渡す。EndFrame では行を解放する前に Transform が親の子一覧から参照を外す。 [ECS の破棄順序](ECS.md#破棄と-game-との受け渡し)
 
 ### HestiaGame::Transform
 ---

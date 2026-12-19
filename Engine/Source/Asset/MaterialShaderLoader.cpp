@@ -61,9 +61,9 @@ namespace Hestia
             return fail(error);
 
         // 名前付きTextureはAssetDBで解決し、whiteは既定Texture用に空Handleを保持
-        for (std::size_t index = 0; index < compiled.m_properties.size(); ++index)
+        for (std::size_t index = 0; index < compiled.properties.size(); ++index)
         {
-            const std::string& textureName = parsed.m_properties[index].m_textureName;
+            const std::string& textureName = parsed.properties[index].textureName;
             if (textureName.empty() || textureName == "white")
                 continue;
 
@@ -71,13 +71,13 @@ namespace Hestia
             if (!texture.IsValid())
                 return fail("could not resolve Texture '" + textureName + "'");
 
-            compiled.m_properties[index].m_defaultValue = texture;
+            compiled.properties[index].defaultValue = texture;
         }
 
         auto shader = MaterialShader::Create(
-            std::move(parsed.m_name), std::move(compiled.m_properties),
-            compiled.m_constantBufferSize, std::move(compiled.m_passes),
-            std::move(compiled.m_instanceLayout), compiled.m_usesInstances);
+            std::move(parsed.name), std::move(compiled.properties),
+            compiled.constantBufferSize, std::move(compiled.passes),
+            std::move(compiled.instanceLayout), compiled.usesInstances);
 
         if (!shader)
             return fail("invalid MaterialShader definition");

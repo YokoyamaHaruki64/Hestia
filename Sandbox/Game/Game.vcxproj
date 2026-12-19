@@ -32,6 +32,7 @@
     <ProjectReference Include="..\..\Utility\Utility.vcxproj">
       <Project>{1cad1a6f-c175-4541-be2c-a87882b3a27d}</Project>
       <SetConfiguration>Configuration=$(HestiaLibraryConfiguration)</SetConfiguration>
+      <LinkLibraryDependencies Condition="'$(Configuration)'=='Editor'">false</LinkLibraryDependencies>
     </ProjectReference>
   </ItemGroup>
   <PropertyGroup Label="Globals">
@@ -95,6 +96,13 @@
     </Link>
   </ItemDefinitionGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <!-- Engine 用とは別構成の Utility を、Game の入力記録を開始する前に更新する。 -->
+  <Target Name="BuildEditorGameUtility" BeforeTargets="InvalidateEditorGameInputs"
+    Condition="'$(Configuration)'=='Editor' and '$(DesignTimeBuild)'!='true'">
+    <MSBuild Projects="..\..\Utility\Utility.vcxproj" Targets="Build"
+      Properties="Configuration=$(HestiaUtilityConfiguration);Platform=$(Platform)"
+      RemoveProperties="CurrentSolutionConfigurationContents;BuildingSolutionFile;BuildingInsideVisualStudio" />
+  </Target>
   <ImportGroup Label="ExtensionTargets">
   </ImportGroup>
 </Project>

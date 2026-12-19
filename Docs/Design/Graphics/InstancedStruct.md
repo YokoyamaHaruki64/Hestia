@@ -98,29 +98,29 @@ Unity風の4点マクロやVSへの`SV_InstanceID`手書きを不要とするた
 ```cpp
 struct InstanceFieldDesc
 {
-    MaterialPropertyID m_id = 0;         // Material::MakePropertyID(m_name)
-    std::string m_name;
-    MaterialPropertyValue m_defaultValue;
-    uint32_t m_offset = 0;               // 先頭64B(worldMatrix)の後ろを含む先頭からのバイトオフセット
-    uint32_t m_size = 0;                 // StructuredBuffer規則上のバイト数
+    MaterialPropertyID id = 0;         // Material::MakePropertyID(name)
+    std::string name;
+    MaterialPropertyValue defaultValue;
+    uint32_t offset = 0;               // 先頭64B(worldMatrix)の後ろを含む先頭からのバイトオフセット
+    uint32_t size = 0;                 // StructuredBuffer規則上のバイト数
 };
 
 struct InstanceLayout
 {
-    uint32_t m_stride = 64;                   // 既定はworldMatrixのみの64B
-    std::vector<InstanceFieldDesc> m_fields;  // カスタムフィールドのみ
-    std::vector<std::byte> m_defaultTemplate; // m_stride分の既定値テンプレート（先頭64BはIdentity）
+    uint32_t stride = 64;                   // 既定はworldMatrixのみの64B
+    std::vector<InstanceFieldDesc> fields;  // カスタムフィールドのみ
+    std::vector<std::byte> defaultTemplate; // stride分の既定値テンプレート（先頭64BはIdentity）
 };
 ```
 
 - `StructuredBuffer<T>`は`cbuffer`と異なり16バイト境界跨ぎパディングが入らない密パック規則（4バイトアライン：`bool` / `int32_t` / `float` = 4B、`Vector2` = 8B、`Vector3` = 12B、`Vector4` / `Color` = 16B、`Matrix3x3` = 36B、`Matrix4x4` = 64B、構造体全体は4バイト倍数）に従う。
-- `DXMaterialShaderCompiler`はC++側で上記規則に沿って`m_offset`・`m_size`・`m_stride`を算出し、コンパイル時にDXC Reflectionが返す`Instances`のストライド（`D3D12_SHADER_INPUT_BIND_DESC::NumSamples`＝`StructuredBuffer`の`ByteStride`）と`m_stride`の一致を検証する。
+- `DXMaterialShaderCompiler`はC++側で上記規則に沿って`offset`・`size`・`stride`を算出し、コンパイル時にDXC Reflectionが返す`Instances`のストライド（`D3D12_SHADER_INPUT_BIND_DESC::NumSamples`＝`StructuredBuffer`の`ByteStride`）と`stride`の一致を検証する。
 
 ## `InstancePropertyBlock`と`MeshRenderer`
 
 - `Material`と同じ操作規約（`SetBool`・`SetInt`・`SetFloat`・`SetVector2` / `SetVector3` / `SetVector4`・`SetColor`・`SetMatrix3x3`・`SetMatrix4x4`の`MaterialPropertyID`版と`std::string_view`転送版、`Remove`・`Clear`・`IsEmpty`）を持つ`InstancePropertyBlock`を導入する。
-- 内部は`std::vector<InstancePropertyOverride>`（`MaterialPropertyID m_id`と`MaterialPropertyValue m_value`の組）で保持し、未設定のEntityは空のままヒープ確保ゼロとする。Shader非依存のID管理とすることで、Material / Shader差し替えやSubMeshごとに異なるShaderが割り当てられた場合でも整合性を保てる。
-- `MeshRenderer`の`m_instanceColor`を廃止し、`InstancePropertyBlock m_instanceProperties;`へ一本化する（Static Entityへの設定・更新時は`StaticRenderSync::MarkDirty`を発火する）。
+- 内部は`std::vector<InstancePropertyOverride>`（`MaterialPropertyID id`と`MaterialPropertyValue value`の組）で保持し、未設定のEntityは空のままヒープ確保ゼロとする。Shader非依存のID管理とすることで、Material / Shader差し替えやSubMeshごとに異なるShaderが割り当てられた場合でも整合性を保てる。
+- `MeshRenderer`の`instanceColor`を廃止し、`InstancePropertyBlock instanceProperties;`へ一本化する（Static Entityへの設定・更新時は`StaticRenderSync::MarkDirty`を発火する）。
 
 ## `RenderWorld`接続と事前パック・バッチ記録
 
@@ -128,20 +128,20 @@ struct InstanceLayout
 
 ### Dynamic・Staticそれぞれの保持とパック
 
-- **Dynamic列**：`DynamicRenderSubmission`へ`m_overrideOffset` / `m_overrideCount`を、`RenderFramePacket`へ共有フラット配列`m_dynamicOverrides`を追加する（`InstancePropertyBlock`が空のEntityは`m_overrideCount = 0`で何も積まない）。`RenderWorld`は`m_dynamicMaterials[slot]`と同じ添字`slot`を持つ並列配列`m_dynamicPackedOffsets[slot]`（未パックは`UINT32_MAX`）と共有フラット`m_dynamicPackedBytes`を保持し、フレーム開始時の`PushDynamic`で非空Entity×カスタムフィールド持ちShaderのSubMesh分だけ`worldMatrix`＋既定値テンプレート＋オーバーライド適用済み`stride`バイトを1回パックする。
-- **Static列**：SparseSetの各`denseIndex`に`m_staticOverrides[s]`と`m_staticSubMeshCaches[s][subMeshIndex]`（`{ const MaterialShader* m_shader; std::vector<std::byte> m_bytes; }`、空Entityは空配列で0バイト）を保持し、`UpsertStatic`時に1回だけパックする。`MaterialShader`はロード後不変のため、`CollectVisible`時に`cache.m_shader == currentShader`のポインタ比較1回で有効性を検証し、EditorでのShader差し替え時のみ再パックする。
+- **Dynamic列**：`DynamicRenderSubmission`へ`overrideOffset` / `overrideCount`を、`RenderFramePacket`へ共有フラット配列`dynamicOverrides`を追加する（`InstancePropertyBlock`が空のEntityは`overrideCount = 0`で何も積まない）。`RenderWorld`は`m_dynamicMaterials[slot]`と同じ添字`slot`を持つ並列配列`m_dynamicPackedOffsets[slot]`（未パックは`UINT32_MAX`）と共有フラット`m_dynamicPackedBytes`を保持し、フレーム開始時の`PushDynamic`で非空Entity×カスタムフィールド持ちShaderのSubMesh分だけ`worldMatrix`＋既定値テンプレート＋オーバーライド適用済み`stride`バイトを1回パックする。
+- **Static列**：SparseSetの各`denseIndex`に`m_staticOverrides[s]`と`m_staticSubMeshCaches[s][subMeshIndex]`（`{ const MaterialShader* shader; std::vector<std::byte> bytes; }`、空Entityは空配列で0バイト）を保持し、`UpsertStatic`時に1回だけパックする。`MaterialShader`はロード後不変のため、`CollectVisible`時に`cache.shader == currentShader`のポインタ比較1回で有効性を検証し、EditorでのShader差し替え時のみ再パックする。
 
 ### Passへの受け渡しと記録ループ
 
 - 80バイトの`InstanceConstants`を廃止し、オブジェクト共通の変換配列は64バイトの`Matrix4x4_SIMD`配列（`m_worldMatrices`）へスリム化する。
-- `RenderItem`へ`const std::byte* m_packedInstance = nullptr;`を追加し、`CollectVisible`でStaticの`cache.m_bytes.data()`またはDynamicの`m_dynamicPackedBytes.data() + byteOffset`を設定する（`PushDynamic` / `UpsertStatic`後の`CollectVisible`〜`Record`区間では再確保が起きないため、ポインタはフレーム完了まで有効）。
-- `ForwardRenderPass` / `ShadowPass`はバッチ先頭で`layout = item.m_shader->GetInstanceLayout()`と`stride = layout.m_stride`を1回取得し、以下の通り連続作業領域へ詰めて`UploadDrawData`後にRoot SRV `t0`（`InstancesSRV`）へバインドする。
-  - `layout.m_fields.empty()`（通常シェーダー・64Bのみ）：分岐なしで`worldMatrix`を`memcpy`。
-  - カスタムフィールドあり：`cmdItem.m_packedInstance`が非nullなら`memcpy` 1回、nullなら`m_defaultTemplate`を`memcpy`＋先頭64バイトへ`worldMatrix`を上書き。
+- `RenderItem`へ`const std::byte* packedInstance = nullptr;`を追加し、`CollectVisible`でStaticの`cache.bytes.data()`またはDynamicの`m_dynamicPackedBytes.data() + byteOffset`を設定する（`PushDynamic` / `UpsertStatic`後の`CollectVisible`〜`Record`区間では再確保が起きないため、ポインタはフレーム完了まで有効）。
+- `ForwardRenderPass` / `ShadowPass`はバッチ先頭で`layout = item.shader->GetInstanceLayout()`と`stride = layout.stride`を1回取得し、以下の通り連続作業領域へ詰めて`UploadDrawData`後にRoot SRV `t0`（`InstancesSRV`）へバインドする。
+  - `layout.fields.empty()`（通常シェーダー・64Bのみ）：分岐なしで`worldMatrix`を`memcpy`。
+  - カスタムフィールドあり：`cmdItem.packedInstance`が非nullなら`memcpy` 1回、nullなら`defaultTemplate`を`memcpy`＋先頭64バイトへ`worldMatrix`を上書き。
 
 ## Root SignatureとUIの整理（`PerObjectCBV`廃止）
 
-- [UIRenderPass.cpp](../../../Engine/Source/Graphics/UIRenderPass.cpp)の`ImageConstants`先頭64バイト（`m_world`）を`PerObjectCBV`（`b4`）ではなく`InstancesSRV`（`t0`）へバインドし、UI用シェーダーも`GetWorldMatrix()`を使用する。
+- [UIRenderPass.cpp](../../../Engine/Source/Graphics/UIRenderPass.cpp)の`ImageConstants`先頭64バイト（`world`）を`PerObjectCBV`（`b4`）ではなく`InstancesSRV`（`t0`）へバインドし、UI用シェーダーも`GetWorldMatrix()`を使用する。
 - [DX12Pipelines.cpp](../../../Engine/Source/Graphics/DX12Pipelines.cpp)のRoot Signatureから`PerObjectCBV`（`b4`）を撤去し、計6パラメータ（`b0` `PerFrameCBV`、`b1` `CameraCBV`、`b2` `LightCBV`、`b3` `PerMaterialCBV`、`b5` `DrawConstants`、`t0` `InstancesSRV`、計14 DWORDs）へ整理する。
 - `ForwardRenderPass` / `ShadowPass`の`if (IsInstancing())`分岐と、非インスタンス用の`PerObjectBuffer`定数更新経路を完全に撤去する（既存の`Unlit`・`DefaultPBR`・`UI`等の組み込みシェーダーも同契約へ揃える）。
 

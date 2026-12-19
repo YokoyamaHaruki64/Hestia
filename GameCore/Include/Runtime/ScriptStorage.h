@@ -115,44 +115,44 @@ namespace HestiaGame::Detail
     struct ScriptState
     {
         ScriptState(Hestia::EntityHandle entity, T* script, std::size_t attachment)
-            : m_entity(entity), m_reference(new ScriptReference<T>{ script }), m_attachment(attachment)
+            : entity(entity), reference(new ScriptReference<T>{ script }), attachment(attachment)
         {
         }
 
         // noexcept コピー
         ScriptState(ScriptState&& other) noexcept
-            : m_entity(other.m_entity), m_reference(std::exchange(other.m_reference, nullptr)),
-              m_attachment(other.m_attachment), m_enabled(other.m_enabled),
-              m_entityActive(other.m_entityActive), m_started(other.m_started), m_removed(other.m_removed)
+            : entity(other.entity), reference(std::exchange(other.reference, nullptr)),
+              attachment(other.attachment), enabled(other.enabled),
+              entityActive(other.entityActive), started(other.started), removed(other.removed)
         {
         }
 
         // noexcept ムーブ
         ScriptState& operator=(ScriptState&& other) noexcept
         {
-            std::swap(m_reference, other.m_reference);
-            m_entity = other.m_entity;
-            m_attachment = other.m_attachment;
-            m_enabled = other.m_enabled;
-            m_entityActive = other.m_entityActive;
-            m_started = other.m_started;
-            m_removed = other.m_removed;
+            std::swap(reference, other.reference);
+            entity = other.entity;
+            attachment = other.attachment;
+            enabled = other.enabled;
+            entityActive = other.entityActive;
+            started = other.started;
+            removed = other.removed;
             return *this;
         }
 
         ~ScriptState()
         {
-            if (m_reference != nullptr)
-                m_reference->Release();
+            if (reference != nullptr)
+                reference->Release();
         }
 
-        Hestia::EntityHandle m_entity;
-        ScriptReference<T>* m_reference;
-        std::size_t m_attachment;
-        bool m_enabled = true;
-        bool m_entityActive = false;
-        bool m_started = false;
-        bool m_removed = false;
+        Hestia::EntityHandle entity;
+        ScriptReference<T>* reference;
+        std::size_t attachment;
+        bool enabled = true;
+        bool entityActive = false;
+        bool started = false;
+        bool removed = false;
     };
 
     /// @brief ScriptStorageの具体型
@@ -182,10 +182,10 @@ namespace HestiaGame::Detail
 
             // 追加通知の中で別の Script を追加しても、コールバック中の実体を移動しない
             auto& pending = m_pending.emplace_back(entity, attachment, std::forward<Args>(args)...);
-            ScriptRef<T> reference(pending.m_state.m_reference);
-            pending.m_state.m_entityActive = m_engineAPI.m_entity->IsActive(entity);
+            ScriptRef<T> reference(pending.state.reference);
+            pending.state.entityActive = m_engineAPI.entity->IsActive(entity);
             if (start)
-                Start(pending.m_state);
+                Start(pending.state);
 
             return reference;
         }
@@ -193,7 +193,7 @@ namespace HestiaGame::Detail
         ScriptRef<T> Get(Hestia::EntityHandle entity) noexcept
         {
             auto* state = Find(entity);
-            return state != nullptr ? ScriptRef<T>(state->m_reference) : ScriptRef<T>{};
+            return state != nullptr ? ScriptRef<T>(state->reference) : ScriptRef<T>{};
         }
 
         bool SetEnabled(Hestia::EntityHandle entity, bool enabled)
@@ -201,11 +201,11 @@ namespace HestiaGame::Detail
             auto* state = Find(entity);
             if (state == nullptr)
                 return false;
-            if (state->m_enabled == enabled)
+            if (state->enabled == enabled)
                 return true;
 
-            state->m_enabled = enabled;
-            if (state->m_started && state->m_entityActive)
+            state->enabled = enabled;
+            if (state->started && state->entityActive)
                 NotifyEnabled(*state, enabled);
             return true;
         }
@@ -215,17 +215,17 @@ namespace HestiaGame::Detail
             std::vector<Hestia::EntityHandle> entities;
             for (const auto& page : m_pages)
             {
-                for (const auto& state : page->m_states)
+                for (const auto& state : page->states)
                 {
-                    if (!state.m_removed && m_engineAPI.m_entity->Exists(state.m_entity))
-                        entities.push_back(state.m_entity);
+                    if (!state.removed && m_engineAPI.entity->Exists(state.entity))
+                        entities.push_back(state.entity);
                 }
             }
             for (const auto& pending : m_pending)
             {
-                const auto& state = pending.m_state;
-                if (!state.m_removed && m_engineAPI.m_entity->Exists(state.m_entity))
-                    entities.push_back(state.m_entity);
+                const auto& state = pending.state;
+                if (!state.removed && m_engineAPI.entity->Exists(state.entity))
+                    entities.push_back(state.entity);
             }
             return entities;
         }
@@ -258,12 +258,12 @@ namespace HestiaGame::Detail
         void NotifyActive(Hestia::EntityHandle entity, bool active, std::size_t lastAttachment) override
         {
             auto* state = Find(entity);
-            if (state == nullptr || state->m_attachment > lastAttachment || state->m_entityActive == active)
+            if (state == nullptr || state->attachment > lastAttachment || state->entityActive == active)
                 return;
 
             // コールバックから enabled を切り替える場合も、受け取った Active 設定を使う
-            state->m_entityActive = active;
-            if (state->m_started && state->m_enabled)
+            state->entityActive = active;
+            if (state->started && state->enabled)
                 NotifyEnabled(*state, active);
         }
 
@@ -272,8 +272,8 @@ namespace HestiaGame::Detail
             const auto index = FindDenseIndex(entity);
             if (index != INVALID_INDEX)
             {
-                auto& state = GetPage(index).m_states[index % PAGE_CAPACITY];
-                if (!state.m_removed)
+                auto& state = GetPage(index).states[index % PAGE_CAPACITY];
+                if (!state.removed)
                 {
                     // Handle を削除待ち配列へ入れ、反映時点の DenseIndex を解決する
                     m_pendingRemovals.push_back(entity);
@@ -284,9 +284,9 @@ namespace HestiaGame::Detail
 
             for (auto& pending : m_pending)
             {
-                if (pending.m_state.m_entity == entity && !pending.m_state.m_removed)
+                if (pending.state.entity == entity && !pending.state.removed)
                 {
-                    NotifyDestroy(pending.m_state);
+                    NotifyDestroy(pending.state);
                     return true;
                 }
             }
@@ -296,10 +296,10 @@ namespace HestiaGame::Detail
         void DestroyAll() override
         {
             for (const auto& page : m_pages)
-                for (auto& state : page->m_states)
+                for (auto& state : page->states)
                     NotifyDestroy(state);
             for (auto& pending : m_pending)
-                NotifyDestroy(pending.m_state);
+                NotifyDestroy(pending.state);
 
             // 型のStorageを残し、旧Sceneの実体と位置情報だけを解放する
             m_pages.clear();
@@ -321,7 +321,7 @@ namespace HestiaGame::Detail
         {
             for (const auto& page : m_pages)
             {
-                for (auto& state : page->m_states)
+                for (auto& state : page->states)
                     Start(state);
             }
         }
@@ -329,7 +329,7 @@ namespace HestiaGame::Detail
         void* FindInstance(Hestia::EntityHandle entity) noexcept override
         {
             const auto* state = Find(entity);
-            return state ? state->m_reference->m_script : nullptr;
+            return state ? state->reference->script : nullptr;
         }
 
         std::vector<Hestia::ScriptFieldValue> ReadDefaultFields() const override
@@ -361,10 +361,10 @@ namespace HestiaGame::Detail
             while (!m_pending.empty())
             {
                 auto& pending = m_pending.front();
-                if (!pending.m_state.m_removed)
+                if (!pending.state.removed)
                 {
                     const auto index = m_denseCount;
-                    const auto entity = pending.m_state.m_entity;
+                    const auto entity = pending.state.entity;
                     std::vector<std::size_t>* attached = nullptr;
                     try
                     {
@@ -372,8 +372,8 @@ namespace HestiaGame::Detail
                         ReserveFor(entity);
                         attached = &attachments[entity];
                         attached->reserve(attached->size() + 1);
-                        GetPage(index).m_scripts.emplace_back(
-                            std::move_if_noexcept(pending.m_script));    // ムーブが例外を投げ得る場合はコピーを使う(move_if_noexceptの機能)
+                        GetPage(index).scripts.emplace_back(
+                            std::move_if_noexcept(pending.script));    // ムーブが例外を投げ得る場合はコピーを使う(move_if_noexceptの機能)
                     }
                     catch (...)
                     {
@@ -385,9 +385,9 @@ namespace HestiaGame::Detail
 
                     // Stateの設定とSparseの更新はScriptの配置に成功してから行う
                     auto& page = GetPage(index);
-                    auto& state = page.m_states.emplace_back(std::move(pending.m_state));
-                    state.m_reference->m_script = &page.m_scripts.back();       // ScriptRefの参照先を更新
-                    m_sparse[state.m_entity.m_index] = { state.m_entity.m_generation, index };
+                    auto& state = page.states.emplace_back(std::move(pending.state));
+                    state.reference->script = &page.scripts.back();       // ScriptRefの参照先を更新
+                    m_sparse[state.entity.index] = { state.entity.generation, index };
                     attached->push_back(storageIndex);
                     ++m_denseCount;
                 }
@@ -399,26 +399,26 @@ namespace HestiaGame::Detail
     private:
         void Start(ScriptState<T>& state)
         {
-            if (state.m_started || state.m_removed)
+            if (state.started || state.removed)
                 return;
 
             // OnEnable 中の状態変更や削除にも、開始済みの実体として応答する
-            state.m_started = true;
-            if (state.m_entityActive && state.m_enabled)
+            state.started = true;
+            if (state.entityActive && state.enabled)
                 NotifyEnabled(state, true);
 
-            const auto entity = state.m_entity;
+            const auto entity = state.entity;
             if constexpr (requires(T& script) { script.OnStart(entity); })
             {
-                if (!state.m_removed)
-                    Invoke([&] { state.m_reference->m_script->OnStart(entity); });
+                if (!state.removed)
+                    Invoke([&] { state.reference->script->OnStart(entity); });
             }
         }
 
         void NotifyEnabled(ScriptState<T>& state, bool enabled)
         {
-            T& script = *state.m_reference->m_script;
-            const auto self = state.m_entity;
+            T& script = *state.reference->script;
+            const auto self = state.entity;
             if (enabled)
             {
                 if constexpr (requires { script.OnEnable(self); })
@@ -440,12 +440,12 @@ namespace HestiaGame::Detail
         {
             Page()
             {
-                m_scripts.reserve(PAGE_CAPACITY);
-                m_states.reserve(PAGE_CAPACITY);
+                scripts.reserve(PAGE_CAPACITY);
+                states.reserve(PAGE_CAPACITY);
             }
 
-            std::vector<T> m_scripts;
-            std::vector<ScriptState<T>> m_states;
+            std::vector<T> scripts;
+            std::vector<ScriptState<T>> states;
         };
 
         Page& GetPage(std::size_t index) noexcept
@@ -456,8 +456,8 @@ namespace HestiaGame::Detail
         // Sparse配列の要素
         struct SparseEntry
         {
-            std::uint32_t m_generation = 0;
-            std::size_t m_denseIndex = INVALID_INDEX;
+            std::uint32_t generation = 0;
+            std::size_t denseIndex = INVALID_INDEX;
         };
 
         // Scriptの追加待ちの要素
@@ -465,13 +465,13 @@ namespace HestiaGame::Detail
         {
             template<class... Args>
             PendingAdd(Hestia::EntityHandle entity, std::size_t attachment, Args&&... args)
-                : m_script(std::forward<Args>(args)...),
-                  m_state{ entity, &m_script, attachment }
+                : script(std::forward<Args>(args)...),
+                  state{ entity, &script, attachment }
             {
             }
 
-            T m_script;
-            ScriptState<T> m_state;
+            T script;
+            ScriptState<T> state;
         };
 
         // 関数呼出の本体
@@ -499,18 +499,18 @@ namespace HestiaGame::Detail
             for (std::size_t pageIndex = 0; pageIndex < pageCount; ++pageIndex)
             {
                 auto& page = *m_pages[pageIndex];
-                for (std::size_t index = 0; index < page.m_states.size(); ++index)
+                for (std::size_t index = 0; index < page.states.size(); ++index)
                 {
-                    auto& state = page.m_states[index];
-                    const auto self = state.m_entity;
+                    auto& state = page.states[index];
+                    const auto self = state.entity;
 
                     // ScriptStateの状態を確認し、コールバックを呼び出す
-                    if (state.m_removed || !state.m_started ||
-                        !state.m_enabled ||
-                        !m_engineAPI.m_entity->IsActive(self))  // API経由なのでアクセスコスト大。最適化の候補に
+                    if (state.removed || !state.started ||
+                        !state.enabled ||
+                        !m_engineAPI.entity->IsActive(self))  // API経由なのでアクセスコスト大。最適化の候補に
                         continue;
 
-                    T& script = page.m_scripts[index];
+                    T& script = page.scripts[index];
 
                     Invoke([&] { callback(script, self); });
                 }
@@ -519,17 +519,17 @@ namespace HestiaGame::Detail
 
         void NotifyDestroy(ScriptState<T>& state)
         {
-            if (state.m_removed)
+            if (state.removed)
                 return;
 
             // 削除フラグを立て、OnDestroyを呼ぶ
-            T& script = *state.m_reference->m_script;
-            state.m_removed = true;
-            state.m_reference->m_script = nullptr;
-            if constexpr (requires { script.OnDestroy(state.m_entity); })
+            T& script = *state.reference->script;
+            state.removed = true;
+            state.reference->script = nullptr;
+            if constexpr (requires { script.OnDestroy(state.entity); })
             {
-                if (state.m_started)
-                    Invoke([&] { script.OnDestroy(state.m_entity); });
+                if (state.started)
+                    Invoke([&] { script.OnDestroy(state.entity); });
             }
         }
 
@@ -539,33 +539,33 @@ namespace HestiaGame::Detail
 
             if (index != INVALID_INDEX)
             {
-                auto& state = GetPage(index).m_states[index % PAGE_CAPACITY];
-                if (!state.m_removed)
+                auto& state = GetPage(index).states[index % PAGE_CAPACITY];
+                if (!state.removed)
                     return &state;
             }
 
             for (auto& pending : m_pending)
             {
-                if (pending.m_state.m_entity == entity && !pending.m_state.m_removed)
-                    return &pending.m_state;
+                if (pending.state.entity == entity && !pending.state.removed)
+                    return &pending.state;
             }
             return nullptr;
         }
 
         std::size_t FindDenseIndex(Hestia::EntityHandle entity) const noexcept
         {
-            if (entity.m_index >= m_sparse.size())
+            if (entity.index >= m_sparse.size())
                 return INVALID_INDEX;
 
-            const auto& entry = m_sparse[entity.m_index];
-            return entry.m_generation == entity.m_generation ? entry.m_denseIndex : INVALID_INDEX;
+            const auto& entry = m_sparse[entity.index];
+            return entry.generation == entity.generation ? entry.denseIndex : INVALID_INDEX;
         }
 
         /// @brief 指定されたEntityのScriptを追加するためのリザーブを行う
         void ReserveFor(Hestia::EntityHandle entity)
         {
-            if (entity.m_index >= m_sparse.size())
-                m_sparse.resize(static_cast<std::size_t>(entity.m_index) + 1);
+            if (entity.index >= m_sparse.size())
+                m_sparse.resize(static_cast<std::size_t>(entity.index) + 1);
 
             // 空きのあるページを使い、全ページが満杯のときだけ増設する
             if (m_denseCount / PAGE_CAPACITY < m_pages.size())
@@ -592,25 +592,25 @@ namespace HestiaGame::Detail
             if (index != last)
             {
                 if constexpr (std::is_move_assignable_v<T>)
-                    destination.m_scripts[slot] = std::move(source.m_scripts.back());
+                    destination.scripts[slot] = std::move(source.scripts.back());
                 else
-                    destination.m_scripts[slot] = std::as_const(source.m_scripts.back());
+                    destination.scripts[slot] = std::as_const(source.scripts.back());
             }
 
             // 削除対象のStateが残っている間にSparseを解除する
-            auto& state = destination.m_states[slot];
-            m_sparse[state.m_entity.m_index] = {};
+            auto& state = destination.states[slot];
+            m_sparse[state.entity.index] = {};
 
             if (index != last)
             {
-                state = std::move(source.m_states.back());
-                if (!state.m_removed)
-                    state.m_reference->m_script = &destination.m_scripts[slot];
-                m_sparse[state.m_entity.m_index].m_denseIndex = index;
+                state = std::move(source.states.back());
+                if (!state.removed)
+                    state.reference->script = &destination.scripts[slot];
+                m_sparse[state.entity.index].denseIndex = index;
             }
 
-            source.m_scripts.pop_back();
-            source.m_states.pop_back();
+            source.scripts.pop_back();
+            source.states.pop_back();
             --m_denseCount;
         }
         const Hestia::GameEngineAPI& m_engineAPI;

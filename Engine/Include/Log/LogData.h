@@ -34,22 +34,22 @@ namespace Hestia
     /// @brief LogSystem の初期化設定
     struct LogSettings
     {
-        std::filesystem::path m_filePath;
-        std::size_t m_storageCapacity = 0;
-        std::size_t m_drainCount = 0;
+        std::filesystem::path filePath;
+        std::size_t storageCapacity = 0;
+        std::size_t drainCount = 0;
     };
 
     /// @brief 受付時の本文・呼び出し情報を所有するログ記録
     /// @note source_location や呼び出し元の文字列への参照を保持しない。
     struct LogEntry
     {
-        LogLevel m_level = LogLevel::Log;
-        std::string m_message;
-        std::chrono::system_clock::time_point m_timestamp;
-        std::string m_fileName;
-        std::string m_functionName;
-        std::uint_least32_t m_line = 0;
-        std::thread::id m_threadId;
+        LogLevel level = LogLevel::Log;
+        std::string message;
+        std::chrono::system_clock::time_point timestamp;
+        std::string fileName;
+        std::string functionName;
+        std::uint_least32_t line = 0;
+        std::thread::id threadId;
     };
 }
 

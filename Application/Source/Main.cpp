@@ -19,6 +19,9 @@ int APIENTRY wWinMain(
     LPWSTR lpCmdLine,
     int nCmdShow)
 {
+    // メインスレッドをデバッガーやプロファイラーで識別できるようにする
+    SetThreadDescription(GetCurrentThread(), L"Main");
+
     Application app;
 
     if (!app.Initialize(nCmdShow)) return -1;

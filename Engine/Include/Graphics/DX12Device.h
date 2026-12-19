@@ -15,6 +15,7 @@
 
 #include "Graphics/DX12Object.h"
 #include <dxgi1_6.h>
+#include "Profiler/ProfilerConfig.h"
 
 namespace Hestia
 {
@@ -22,13 +23,21 @@ namespace Hestia
     class DX12Device
     {
     public:
-        bool CreateDevice(ComPtr<IDXGIFactory7>& dxgiFactory);
+        bool CreateDevice(ComPtr<IDXGIFactory7>& dxgiFactory, bool forceWarp = false);
         bool CreateQueue();
         bool CreateFence();
         bool WaitForGPU();
         void Finalize();
 
         ID3D12Device* GetDevice() const { return m_Device.Get(); }
+        /// @brief Direct QueueのTimestamp周波数を返す。取得不能時は0
+        UINT64 GetTimestampFrequency() const { return m_timestampFrequency; }
+
+#if HESTIA_PROFILER_ENABLED
+        /// @brief 選定済みAdapterのローカルメモリ使用量と予算を取得する。取得不能時は両方0
+        void QueryLocalVideoMemory(std::uint64_t& usageBytes, std::uint64_t& budgetBytes) const;
+#endif
+
         ID3D12CommandQueue* GetQueue() const { return m_CommandQueue.Get(); }
         ID3D12Fence* GetFence() const { return m_Fence.Get(); }
         HANDLE GetFenceEvent() const { return m_FenceEvent; }
@@ -38,6 +47,10 @@ namespace Hestia
         UINT64 LastFenceValue() const { return m_globalFenceValue; }
 
     private:
+        UINT64 m_timestampFrequency = 0;
+#if HESTIA_PROFILER_ENABLED
+        ComPtr<IDXGIAdapter4> m_adapter;
+#endif
         ComPtr<ID3D12Device> m_Device;
         ComPtr<ID3D12CommandQueue> m_CommandQueue;
         ComPtr<ID3D12Fence> m_Fence;

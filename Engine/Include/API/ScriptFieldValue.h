@@ -45,17 +45,17 @@ namespace Hestia
     /// @brief SERIALIZE 属性から生成するフィールドの表示設定。
     struct InspectorFieldOptions
     {
-        InspectorMode m_mode = InspectorMode::Editable;
+        InspectorMode mode = InspectorMode::Editable;
     };
 
     /// @brief Script フィールドの名前、表示設定、現在値。名前は Game が所有する。
     struct ScriptFieldValue
     {
-        std::string_view m_name;
-        InspectorFieldKind m_kind = InspectorFieldKind::Default;
-        InspectorFieldOptions m_options;
-        SerializedValue m_value;
-        AssetType m_assetType = AssetType::None;
+        std::string_view name;
+        InspectorFieldKind kind = InspectorFieldKind::Default;
+        InspectorFieldOptions options;
+        SerializedValue value;
+        AssetType assetType = AssetType::None;
     };
 }
 

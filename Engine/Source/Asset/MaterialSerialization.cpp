@@ -88,7 +88,7 @@ namespace Hestia
 
         bool DecodeFloats(const SerializedValue& value, std::span<float> output)
         {
-            const auto* entries = std::get_if<SerializedValue::Array>(&value.m_value);
+            const auto* entries = std::get_if<SerializedValue::Array>(&value.value);
             if (!entries || entries->size() != output.size())
                 return false;
             for (size_t i = 0; i < output.size(); ++i)
@@ -109,7 +109,7 @@ namespace Hestia
             {
                 if constexpr (std::is_same_v<T, AssetHandle<Texture>>)
                 {
-                    const auto* ref = std::get_if<AssetGuid>(&value.m_value);
+                    const auto* ref = std::get_if<AssetGuid>(&value.value);
                     if (!ref)
                         return std::nullopt;
                     if (!*ref)
@@ -122,7 +122,7 @@ namespace Hestia
                 else if constexpr (std::is_same_v<T, Matrix3x3> || std::is_same_v<T, Matrix4x4>)
                 {
                     T decoded{};
-                    const auto* rows = std::get_if<SerializedValue::Array>(&value.m_value);
+                    const auto* rows = std::get_if<SerializedValue::Array>(&value.value);
                     if (!rows || rows->size() != std::size(decoded.m))
                         return std::nullopt;
                     for (size_t i = 0; i < rows->size(); ++i)
@@ -153,7 +153,7 @@ namespace Hestia
                         return *decoded;
                 }
                 return std::nullopt;
-            }, property.m_defaultValue);
+            }, property.defaultValue);
         }
     }
 
@@ -171,18 +171,18 @@ namespace Hestia
         std::vector<std::pair<std::string_view, SerializedValue>> overrides;
         for (const auto& property : shader->GetProperties())
         {
-            const auto* current = material.FindPropertyValue(Material::MakePropertyID(property.m_name));
+            const auto* current = material.FindPropertyValue(Material::MakePropertyID(property.name));
             const auto encoded = current ? EncodeProperty(*current) : std::nullopt;
             if (!encoded)
             {
-                Logger::Error("Could not serialize Material Property '" + property.m_name + "'");
+                Logger::Error("Could not serialize Material Property '" + property.name + "'");
                 return std::nullopt;
             }
-            const auto defaultValue = EncodeProperty(property.m_defaultValue);
+            const auto defaultValue = EncodeProperty(property.defaultValue);
             if (defaultValue && *defaultValue == *encoded)
                 continue;
 
-            overrides.emplace_back(property.m_name, *encoded);
+            overrides.emplace_back(property.name, *encoded);
         }
         return Serialize(shaderRef, overrides);
     }
@@ -238,7 +238,7 @@ namespace Hestia
             return fail("expected version, shader and optional properties");
 
         const auto shaderValue = ReadYamlValue(root.find_child("shader"));
-        const auto* shaderRef = shaderValue ? std::get_if<AssetGuid>(&shaderValue->m_value) : nullptr;
+        const auto* shaderRef = shaderValue ? std::get_if<AssetGuid>(&shaderValue->value) : nullptr;
         if (!shaderRef || !*shaderRef)
             return fail("invalid MaterialShader reference");
         auto* shader = AssetSystem::Get(AssetSystem::Load<MaterialShader>(*shaderRef));

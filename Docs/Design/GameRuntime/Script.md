@@ -30,17 +30,17 @@ ScriptStorage<Enemy>
 
 | 型 | 内部メンバ | 役割 |
 | --- | --- | --- |
-| `ScriptState<T>` | `EntityHandle m_entity`、`bool m_enabled`、`bool m_entityActive`、`bool m_removed`、`ScriptReference<T>* m_reference`、`std::size_t m_attachment` | 有効状態、削除予約、追加順を保持し、Storage 参照を一つ所有する |
-| `ScriptReference<T>` | `T* m_script`、整数の `m_refCount` | Script 本体の現在アドレスを非所有で保持し、所有参照を数える |
+| `ScriptState<T>` | `EntityHandle entity`、`bool enabled`、`bool entityActive`、`bool removed`、`ScriptReference<T>* reference`、`std::size_t attachment` | 有効状態、削除予約、追加順を保持し、Storage 参照を一つ所有する |
+| `ScriptReference<T>` | `T* script`、整数の `refCount` | Script 本体の現在アドレスを非所有で保持し、所有参照を数える |
 | `ScriptRef<T>` | `ScriptReference<T>* m_reference` | 参照先を一つ所有し、値としてコピー・ムーブできる。空の値では `m_reference` が `nullptr` |
 
 `World::GetScript<T>(entity)` と `World::AddScript<T>(entity, ...)` は `ScriptRef<T>` を値で返す。取得を繰り返しても、同じインスタンスに対しては `ScriptState<T>` が持つ同じ参照先を共有する。対象が見つからない場合や追加に失敗した場合は空の値を返す。
 
 - **コピー・破棄**。コピーで参照カウントを増やし、ムーブでは参照の所有権を移す。破棄でカウントを減らし、ゼロで `ScriptReference<T>` を解放する。初版は同一 GameRuntime スレッドで扱うため、カウントは通常の整数とする。カウントの型は内部実装に閉じる。
-- **実体の移動**。保留領域からページへ移すときとSwap Removeで同じ参照先の `m_script` を新しいアドレスに更新する。
-- **実体の削除**。削除予約時に `m_script` を `nullptr` にする。Storage は `OnDestroy` を実体に直接呼び、走査後に `ScriptState<T>` を除去する。その時点で Storage の参照が外れ、最後の `ScriptRef<T>` が破棄されたときに参照先も解放される。同じ Entity に同型の Script を付け直すと、新しいインスタンス用の参照先を作る。
+- **実体の移動**。保留領域からページへ移すときとSwap Removeで同じ参照先の `script` を新しいアドレスに更新する。
+- **実体の削除**。削除予約時に `script` を `nullptr` にする。Storage は `OnDestroy` を実体に直接呼び、走査後に `ScriptState<T>` を除去する。その時点で Storage の参照が外れ、最後の `ScriptRef<T>` が破棄されたときに参照先も解放される。同じ Entity に同型の Script を付け直すと、新しいインスタンス用の参照先を作る。
 
-`explicit operator bool()` は `m_reference` と `m_script` の両方を確認する。`operator->()` も内部で null を確認し、有効なら `T*` を返す。無効な参照への `->` は契約違反として停止する。どちらの演算子も参照カウントの変更や Sparse Index の検索を行わない。
+`explicit operator bool()` は `m_reference` と `script` の両方を確認する。`operator->()` も内部で null を確認し、有効なら `T*` を返す。無効な参照への `->` は契約違反として停止する。どちらの演算子も参照カウントの変更や Sparse Index の検索を行わない。
 
 ```cpp
 if (m_health)

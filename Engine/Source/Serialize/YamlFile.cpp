@@ -61,7 +61,7 @@ namespace Hestia
         }
 
         // RapidYAMLの構文エラーはAssetの読み込み失敗として扱う
-        struct ParseError { std::string m_message; };
+        struct ParseError { std::string message; };
         auto callbacks = ryml::get_callbacks();
         callbacks.set_error_parse([](ryml::csubstr message, const ryml::ErrorDataParse&, void*)
         {
@@ -75,7 +75,7 @@ namespace Hestia
         }
         catch (const ParseError& failure)
         {
-            error = failure.m_message;
+            error = failure.message;
             return std::nullopt;
         }
     }
@@ -141,47 +141,47 @@ namespace Hestia
     {
         struct WriteYamlValueVisitor
         {
-            ryml::NodeRef m_node;
+            ryml::NodeRef node;
 
             void operator()(const SerializedValue::Array& items)
             {
-                m_node |= ryml::SEQ | ryml::FLOW_SL;
+                node |= ryml::SEQ | ryml::FLOW_SL;
                 for (const auto& element : items)
-                    std::visit(WriteYamlValueVisitor{ m_node.append_child() }, element.m_value);
+                    std::visit(WriteYamlValueVisitor{ node.append_child() }, element.value);
             }
             void operator()(const std::string& item)
             {
-                m_node.save(ryml::csubstr(item.data(), item.size()), ryml::VAL_DQUO);
+                node.save(ryml::csubstr(item.data(), item.size()), ryml::VAL_DQUO);
             }
-            void operator()(bool item) { m_node.set_val(item ? "true" : "false"); }
-            void operator()(int64_t item) { m_node.save(item); }
-            void operator()(uint64_t item) { m_node.save(item); }
+            void operator()(bool item) { node.set_val(item ? "true" : "false"); }
+            void operator()(int64_t item) { node.save(item); }
+            void operator()(uint64_t item) { node.save(item); }
 
             void operator()(const AssetGuid& item)
             {
                 if (!item)
                 {
-                    m_node.set_val("null");
+                    node.set_val("null");
                     return;
                 }
 
-                m_node |= ryml::MAP | ryml::FLOW_SL;
-                m_node["guid"].save(ryml::to_csubstr(AssetMetadata::FormatGuid(item)));
+                node |= ryml::MAP | ryml::FLOW_SL;
+                node["guid"].save(ryml::to_csubstr(AssetMetadata::FormatGuid(item)));
             }
 
             void operator()(double item)
             {
                 // 指数表記で精度を保ち、整数に見える値も浮動小数として保存する
                 if (std::isnan(item))
-                    m_node.set_val(".nan");
+                    node.set_val(".nan");
                 else if (std::isinf(item))
-                    m_node.set_val(std::signbit(item) ? "-.inf" : ".inf");
+                    node.set_val(std::signbit(item) ? "-.inf" : ".inf");
                 else
                 {
                     char buffer[32];
                     const auto result = std::to_chars(buffer, buffer + sizeof(buffer), item,
                         std::chars_format::scientific);
-                    m_node.save(ryml::csubstr(buffer, static_cast<size_t>(result.ptr - buffer)));
+                    node.save(ryml::csubstr(buffer, static_cast<size_t>(result.ptr - buffer)));
                 }
             }
         };
@@ -189,6 +189,6 @@ namespace Hestia
 
     void WriteYamlValue(ryml::NodeRef node, const SerializedValue& value)
     {
-        std::visit(WriteYamlValueVisitor{ node }, value.m_value);
+        std::visit(WriteYamlValueVisitor{ node }, value.value);
     }
 }

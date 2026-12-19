@@ -24,12 +24,12 @@ namespace Hestia
         : m_layout(&layout)
     {
         // Layoutが要求するアラインメントで領域を確保し、Entity列の配列寿命を開始する
-        const size_t alignment = std::max(layout.m_alignment, alignof(std::max_align_t));
+        const size_t alignment = std::max(layout.alignment, alignof(std::max_align_t));
         m_data = static_cast<std::byte*>(::operator new(
-            layout.m_byteSize, std::align_val_t(alignment)));
+            layout.byteSize, std::align_val_t(alignment)));
 
         // 保存領域の先頭をEntity列として使い、Component列はLayoutのoffsetに置く
-        ::new (m_data) Entity[layout.m_capacity];
+        ::new (m_data) Entity[layout.capacity];
     }
 
     Chunk::~Chunk()
@@ -38,15 +38,15 @@ namespace Hestia
         while (m_entityCount > 0)
         {
             const size_t row = m_entityCount - 1;
-            for (size_t column = m_layout->m_components.size(); column > 0; --column)
+            for (size_t column = m_layout->components.size(); column > 0; --column)
                 DestroyComponent(column - 1, row);
             DestroyEntity(row);
             --m_entityCount;
         }
 
-        std::destroy_n(reinterpret_cast<Entity*>(m_data), m_layout->m_capacity);
+        std::destroy_n(reinterpret_cast<Entity*>(m_data), m_layout->capacity);
 
-        const size_t alignment = std::max(m_layout->m_alignment, alignof(std::max_align_t));
+        const size_t alignment = std::max(m_layout->alignment, alignof(std::max_align_t));
         ::operator delete(m_data, std::align_val_t(alignment));
     }
 
@@ -77,25 +77,25 @@ namespace Hestia
 
     void Chunk::ConstructDefault(size_t columnIndex, size_t row)
     {
-        const ComponentLayout& column = m_layout->m_components[columnIndex];
+        const ComponentLayout& column = m_layout->components[columnIndex];
         // 型ごとにRegistryへ登録したコンストラクタでComponentを構築する
-        column.m_info->construct(GetElement(columnIndex, row));
+        column.info->construct(GetElement(columnIndex, row));
     }
 
     void Chunk::MoveConstruct(size_t destinationColumn, size_t destinationRow,
         Chunk& source, size_t sourceColumn, size_t sourceRow) noexcept
     {
         // 移行先の型情報に登録されたMoveコンストラクタでComponentを移す
-        const ComponentInfo* info = m_layout->m_components[destinationColumn].m_info;
+        const ComponentInfo* info = m_layout->components[destinationColumn].info;
         info->moveConstruct(GetElement(destinationColumn, destinationRow),
             source.GetElement(sourceColumn, sourceRow));
     }
 
     void Chunk::DestroyComponent(size_t columnIndex, size_t row) noexcept
     {
-        const ComponentLayout& column = m_layout->m_components[columnIndex];
+        const ComponentLayout& column = m_layout->components[columnIndex];
         // Componentの型に対応するデストラクタを呼び出す
-        column.m_info->destroy(GetElement(columnIndex, row));
+        column.info->destroy(GetElement(columnIndex, row));
     }
 
     void Chunk::DestroyEntity(size_t row) noexcept

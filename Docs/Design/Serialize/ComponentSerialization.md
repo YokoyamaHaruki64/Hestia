@@ -9,7 +9,7 @@ PrefabはEntityの親子関係、各EntityのComponent構成、復元するフ�
 ```cpp
 // Name の宣言内
 SERIALIZE_FIELDS(
-    ("value", &Name::m_value)
+    ("value", &Name::value)
 )
 ```
 
@@ -30,7 +30,7 @@ Scene／Prefab の保存と復元は、各宣言のメンバーまたは Getter 
 
 `ECSSystem::SerializeEntity(EntityHandle)` は、1 Entityの取得時点の値を `SerializedEntity` として返す。生成待ち、破棄予約済み、無効なHandle、構造変更の適用中は結果を返さない。非アクティブなEntityも取得できる。
 
-- `SerializedEntity` は取得元のHandle、Componentの配列、子を値として所有する `m_children` を持つ。単体取得では `m_children` を空にする。取得元のHandleはライブEntityから取得する場合に設定する。
+- `SerializedEntity` は取得元のHandle、Componentの配列、子を値として所有する `children` を持つ。単体取得では `children` を空にする。取得元のHandleはライブEntityから取得する場合に設定する。
 - `SerializedComponent` はRegistryの登録名と、フィールド名をキーとする `std::unordered_map<std::string, SerializedValue>` を持つ。Entityが持つ全Componentを記録し、保存対象がなければ空のMapにする。
 - 表示やYAML出力ではRegistryのフィールド宣言順にキーを引く。スナップショットは名前と値を所有し、ChunkやRegistryへの参照を持たない。
 - `Prefab` は `AssetHandle<Prefab>`、名前、ルートの `SerializedEntity` を持つ。YAMLから読み込んだPrefabと、モデルImporterが生成するPrefabは既存の `AssetStorage<Prefab>` に登録する。
@@ -46,11 +46,11 @@ Scene／Prefab の保存と復元は、各宣言のメンバーまたは Getter 
 
 未対応型の登録はコンパイル時にエラーにする。入れ子の構造体は、保存フィールドを宣言した型をキー付きのマップへ再帰変換する形で後から追加する。
 
-World上の `TransformHierarchy` は実行中のEntityをHandleで結び付ける。Prefabの子は `m_children` に格納し、取得時点の階層を保持する。展開後にWorldのEntityや親子関係を変更しても、Prefabの内容には反映しない。RapidYAMLはYAML入出力の境界で使う。
+World上の `TransformHierarchy` は実行中のEntityをHandleで結び付ける。Prefabの子は `children` に格納し、取得時点の階層を保持する。展開後にWorldのEntityや親子関係を変更しても、Prefabの内容には反映しない。RapidYAMLはYAML入出力の境界で使う。
 
 ## スナップショットの取得と保存
 
-`ECSSystem::SaveEntity()` は、Worldの `TransformHierarchy` をたどって、ルートと子孫を `std::optional<SerializedEntity>` で返す。単体の取得処理を再利用して子孫を `m_children` に格納し、破棄予約済みの子とその配下は除く。取得やScript照会に失敗したら、ログを出して `std::nullopt` を返す。
+`ECSSystem::SaveEntity()` は、Worldの `TransformHierarchy` をたどって、ルートと子孫を `std::optional<SerializedEntity>` で返す。単体の取得処理を再利用して子孫を `children` に格納し、破棄予約済みの子とその配下は除く。取得やScript照会に失敗したら、ログを出して `std::nullopt` を返す。
 
 | オーバーロード | Script参照の取得 |
 | --- | --- |
@@ -63,7 +63,7 @@ World上の `TransformHierarchy` は実行中のEntityをHandleで結び付け�
 
 Prefabの `AssetSystem::Save` は取得済みのルート、Prefab名、任意の保存先を受け取る。Editorなどが元のPrefabへ上書きする場合は、保存先を指定する。保存先を省略した新規保存では共通の規則で `Assets/` 直下に自動命名し、ファイル名として使える場合はPrefab名を使う。Scene上のインスタンスと元Prefabの関係を持つ `PrefabInstance` は後続作業とする。 [YAML Asset の保存](../AssetSystem.md#yaml-asset-の保存)
 
-Prefab用Serializerはルートから `m_children` の順に深さ優先でたどり、`id: 1` から採番する。子の `parent` には直近の親のIDを出力する。子がいなければルート1件を出力する。この階層変換はScene用Serializerとも共有する。
+Prefab用Serializerはルートから `children` の順に深さ優先でたどり、`id: 1` から採番する。子の `parent` には直近の親のIDを出力する。子がいなければルート1件を出力する。この階層変換はScene用Serializerとも共有する。
 
 Componentはスナップショットの配列順に、フィールドはRegistryの宣言順に出力する。保存対象がないComponentは `{}`、空の配列値は `[]` とする。
 
@@ -109,7 +109,7 @@ Asset参照は `{guid}` で保存し、復元時に型付きHandleへ解決す�
 
 `.prefab` はAssetDBに `type: Prefab` として登録し、`Assets::Load<Prefab>(path)` または `AssetGuid` で取得する。LoaderはYAMLの `entities` の各行を `SerializedEntity` に変換し、一時的に `id → SerializedEntity` と `親ID → 子IDの一覧` を作る。
 
-ルートから子IDをたどり、各 `SerializedEntity` を親の `m_children` に移して `Prefab` を構築する。ファイル内IDはこの組み立てに使い、完成したツリーの親子関係は `m_children` で表す。この処理はWorldのEntity生成から独立している。YAMLや親子関係が不正な場合、またはComponent名・フィールド名・値がRegistryの宣言と合わない場合は、ファイルパスと理由をログに出し、無効Handleを返す。
+ルートから子IDをたどり、各 `SerializedEntity` を親の `children` に移して `Prefab` を構築する。ファイル内IDはこの組み立てに使い、完成したツリーの親子関係は `children` で表す。この処理はWorldのEntity生成から独立している。YAMLや親子関係が不正な場合、またはComponent名・フィールド名・値がRegistryの宣言と合わない場合は、ファイルパスと理由をログに出し、無効Handleを返す。
 
 ## 復元
 

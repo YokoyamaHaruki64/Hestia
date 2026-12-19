@@ -92,9 +92,9 @@ SceneColor は DX12Presentation が所有する。Editor は最終 SceneColor �
 ```cpp
 struct WindowTransition
 {
-    std::optional<EditorWindowKind> m_from;
-    std::optional<EditorWindowKind> m_to;
-    EditorWindowState m_sourceState;
+    std::optional<EditorWindowKind> from;
+    std::optional<EditorWindowKind> to;
+    EditorWindowState sourceState;
 };
 
 constexpr auto ANY_WINDOW = std::nullopt;
@@ -144,7 +144,7 @@ Hierarchy は選択した Entity の `EntityHandle` を保持し、Inspector は
 
 Hierarchy の右クリックメニュー、Delete と Copy／Paste のショートカット、階層を取得・構築する関数は [Hierarchy の Entity 操作](Editor/Hierarchy.md) に定める。
 
-- **Hierarchy** は現在の Scene 名と親子ツリーを表示する。`TransformHierarchy` の Archetype クエリでルートを収集し、ルートは Handle のインデックス順、展開した子は `m_children` の順に表示する。非 Active は薄く表示し、破棄予約済みは表示対象から除く。行クリックで単一選択、余白クリックで解除し、展開矢印は開閉を担当する。行の ImGui ID は表示名から独立させ、Handle のインデックスと世代を使う。 [Transform の親子関係](Transform.md#transformhierarchy) ・ [Dear ImGui の ID Stack](https://github.com/ocornut/imgui/blob/v1.93.1-docking/docs/FAQ.md)
+- **Hierarchy** は現在の Scene 名と親子ツリーを表示する。`TransformHierarchy` の Archetype クエリでルートを収集し、ルートは Handle のインデックス順、展開した子は `children` の順に表示する。非 Active は薄く表示し、破棄予約済みは表示対象から除く。行クリックで単一選択、余白クリックで解除し、展開矢印は開閉を担当する。行の ImGui ID は表示名から独立させ、Handle のインデックスと世代を使う。 [Transform の親子関係](Transform.md#transformhierarchy) ・ [Dear ImGui の ID Stack](https://github.com/ocornut/imgui/blob/v1.93.1-docking/docs/FAQ.md)
 - **Inspector** は選択中の Entity の共通項目、Archetype に一致する Process のセクション、Script を表示する。項目の定義、描画、編集の契約は [Process 単位の Inspector](Editor/Inspector.md) に定める。
 
 Component と Script の Material 参照欄では、設定済みの参照を開く操作を `Editor::OpenMaterial(AssetGuid)` に渡す。参照の差し替えは従来どおり Inspector のフィールド操作で行う。 [Material Editor の開き方](Editor/MaterialEditor.md#開き方とフォーカス)

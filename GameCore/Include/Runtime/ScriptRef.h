@@ -27,14 +27,14 @@ namespace HestiaGame
         template<class T>
         struct ScriptReference
         {
-            T* m_script;
-            std::size_t m_refCount = 1;
+            T* script;
+            std::size_t refCount = 1;
 
-            void AddRef() noexcept { ++m_refCount; }
+            void AddRef() noexcept { ++refCount; }
 
             void Release() noexcept
             {
-                if (--m_refCount == 0)
+                if (--refCount == 0)
                     delete this;
             }
         };
@@ -93,7 +93,7 @@ namespace HestiaGame
             m_reference->AddRef();
         }
 
-        T* Get() const noexcept { return m_reference != nullptr ? m_reference->m_script : nullptr; }
+        T* Get() const noexcept { return m_reference != nullptr ? m_reference->script : nullptr; }
 
         Detail::ScriptReference<T>* m_reference = nullptr;
     };

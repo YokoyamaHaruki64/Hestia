@@ -36,7 +36,7 @@ namespace Hestia
         size_t GetEntityCount() const noexcept { return m_entityCount; }
 
         /// @brief Layoutから計算した最大row数を返す。
-        size_t GetCapacity() const noexcept { return m_layout->m_capacity; }
+        size_t GetCapacity() const noexcept { return m_layout->capacity; }
 
         /// @brief Archetypeが所有する共通Layoutを取得する。
         const ChunkLayout& GetLayout() const noexcept { return *m_layout; }
@@ -52,13 +52,13 @@ namespace Hestia
         /// @brief Component列の指定rowを取得する。
         void* GetElement(size_t columnIndex, size_t row) noexcept
         {
-            const ComponentLayout& column = m_layout->m_components[columnIndex];
-            return m_data + column.m_offset + row * column.m_info->size;
+            const ComponentLayout& column = m_layout->components[columnIndex];
+            return m_data + column.offset + row * column.info->size;
         }
         const void* GetElement(size_t columnIndex, size_t row) const noexcept
         {
-            const ComponentLayout& column = m_layout->m_components[columnIndex];
-            return m_data + column.m_offset + row * column.m_info->size;
+            const ComponentLayout& column = m_layout->components[columnIndex];
+            return m_data + column.offset + row * column.info->size;
         }
 
         /// @brief Entity実体を未使用rowへ構築する。

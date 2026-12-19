@@ -70,10 +70,10 @@ namespace Hestia
 #if HESTIA_EDITOR
         struct ScaleLinkContext
         {
-            InspectorUI::DragContext m_drag;
-            Vector3 m_start{};
-            ImGuiID m_activeId = 0;
-            bool m_linked = false;
+            InspectorUI::DragContext drag;
+            Vector3 start{};
+            ImGuiID activeId = 0;
+            bool linked = false;
         };
 
         InspectorEditState DrawScale(const char* name, Vector3& value, void* ctx, InspectorItemFlags flags)
@@ -83,21 +83,21 @@ namespace Hestia
             // ゼロをまたぐ操作でも最初の比率を使えるよう、操作の開始値を覚える
             const Vector3 before = value;
             const ImGuiID previousId = ImGui::GetActiveID();
-            const auto edit = InspectorUI::DragVector3(name, value, &context.m_drag, flags);
-            const ImGuiID activeId = edit.m_active ? ImGui::GetActiveID() : 0;
-            if (context.m_activeId == 0 || context.m_activeId != previousId ||
+            const auto edit = InspectorUI::DragVector3(name, value, &context.drag, flags);
+            const ImGuiID activeId = edit.active ? ImGui::GetActiveID() : 0;
+            if (context.activeId == 0 || context.activeId != previousId ||
                 (activeId != 0 && activeId != previousId))
-                context.m_start = before;
-            context.m_activeId = activeId;
+                context.start = before;
+            context.activeId = activeId;
 
             // 4 枠目を Link のチェックボックスとして使い、値と同じ行に置く
             ImGui::SameLine();
             ImGui::BeginDisabled(InspectorDetail::IsReadOnly(flags));
-            ImGui::Checkbox("##LinkXYZ", &context.m_linked);
+            ImGui::Checkbox("##LinkXYZ", &context.linked);
             ImGui::SetItemTooltip("Link XYZ");
             ImGui::EndDisabled();
 
-            if (!edit.m_changed || !context.m_linked)
+            if (!edit.changed || !context.linked)
                 return edit;
 
             // 操作軸の倍率を残りの軸へ適用する。操作軸がゼロから始まったときは倍率を求めない
@@ -107,14 +107,14 @@ namespace Hestia
                 if (before.*axis == value.*axis)
                     continue;
 
-                const float start = context.m_start.*axis;
+                const float start = context.start.*axis;
                 if (start == 0.0f)
                     break;
 
                 const double ratio = static_cast<double>(value.*axis) / start;
                 for (const auto other : axes)
                     if (other != axis)
-                        value.*other = static_cast<float>(context.m_start.*other * ratio);
+                        value.*other = static_cast<float>(context.start.*other * ratio);
                 break;
             }
             return edit;
@@ -127,11 +127,11 @@ namespace Hestia
     {
         // 編集と履歴適用を Local Setter に統一し、子孫まで行列を無効化する
         builder
-            .Property<&Transform::m_localPosition>("Position")
+            .Property<&Transform::localPosition>("Position")
                 .Setter(&TransformAPIImpl::SetLocalPosition)
-            .Property<&Transform::m_localRotation>("Rotation")
+            .Property<&Transform::localRotation>("Rotation")
                 .Setter(&TransformAPIImpl::SetLocalRotation)
-            .Property<&Transform::m_localScale>("Scale")
+            .Property<&Transform::localScale>("Scale")
                 .Custom(&DrawScale, ScaleLinkContext{})
                 .Setter(&TransformAPIImpl::SetLocalScale);
         return builder.Build();
@@ -205,7 +205,7 @@ namespace Hestia
         }
 
         auto& hierarchy = *world->GetComponent<TransformHierarchy>(entity);
-        if (hierarchy.m_parent == parent)
+        if (hierarchy.parent == parent)
             return true;
 
         // KeepWorldは旧階層のWorldで逆算し、Static切替に失敗した場合に戻せるようLocalを記録する
@@ -237,12 +237,12 @@ namespace Hestia
         const TransformHierarchy& hierarchy)
     {
         // dirtyな枝は伝播済みで、再計算も親が先なので再通知は不要
-        if (transform.m_worldDirty)
+        if (transform.worldDirty)
             return;
 
         // 自身のCacheを無効化し、生存中の子へ通知を伝える
-        transform.m_worldDirty = true;
-        for (EntityHandle child : hierarchy.m_children)
+        transform.worldDirty = true;
+        for (EntityHandle child : hierarchy.children)
         {
             const Entity* entity = world.GetEntity(child);
             if (entity == nullptr || entity->IsDestroy())
@@ -260,30 +260,30 @@ namespace Hestia
         TransformCache& cache, const TransformHierarchy& hierarchy)
     {
         // Cacheが有効なら、親を検索せずに済む
-        if (!transform.m_worldDirty)
+        if (!transform.worldDirty)
             return;
 
         // Chunkの走査順に関係なく、合成に使う親のWorldを先に確定する
         const Matrix4x4_SIMD* parentWorld = nullptr;
-        if (hierarchy.m_parent.IsValid())
-            parentWorld = &EnsureWorld(world, hierarchy.m_parent);
+        if (hierarchy.parent.IsValid())
+            parentWorld = &EnsureWorld(world, hierarchy.parent);
 
         // 親だけが変わった場合はLocal行列を再利用する
-        if (transform.m_localDirty)
+        if (transform.localDirty)
         {
-            const Vector3& scale = transform.m_localScale;
-            const Vector3& position = transform.m_localPosition;
-            transform.m_localMatrix = Matrix4x4_SIMD::Scaling(scale.x, scale.y, scale.z);
-            transform.m_localMatrix *= RotationMatrix(transform.m_localRotation);
-            transform.m_localMatrix.Translate(position.x, position.y, position.z);
-            transform.m_localDirty = false;
+            const Vector3& scale = transform.localScale;
+            const Vector3& position = transform.localPosition;
+            transform.localMatrix = Matrix4x4_SIMD::Scaling(scale.x, scale.y, scale.z);
+            transform.localMatrix *= RotationMatrix(transform.localRotation);
+            transform.localMatrix.Translate(position.x, position.y, position.z);
+            transform.localDirty = false;
         }
 
         // Localを親のWorldと合成し、書き込みが済んでからCacheを有効にする
-        cache.m_worldMatrix = transform.m_localMatrix;
+        cache.worldMatrix = transform.localMatrix;
         if (parentWorld != nullptr)
-            cache.m_worldMatrix *= *parentWorld;
-        transform.m_worldDirty = false;
+            cache.worldMatrix *= *parentWorld;
+        transform.worldDirty = false;
 
         // 遅延取得と PreRender のどちらで確定しても同じ差分を通知する
         world.NotifyStaticEntityChanged(handle);
@@ -302,7 +302,7 @@ namespace Hestia
         // 現在の列をHandleから解決し、PreRenderと同じ更新経路に渡す
         auto& cache = *world.GetComponent<TransformCache>(handle);
         UpdateWorld(world, handle, *transform, cache, *world.GetComponent<TransformHierarchy>(handle));
-        return cache.m_worldMatrix;
+        return cache.worldMatrix;
     }
 
     void TransformProcess::Run(size_t count, const Entity* entities, Write<Transform> transforms,
@@ -332,12 +332,12 @@ namespace Hestia
         }
 
         // 回転を正規化してLocalの正本を確定する
-        transform.m_localPosition = position;
-        transform.m_localRotation = rotation.Normalized();
-        transform.m_localScale = scale;
+        transform.localPosition = position;
+        transform.localRotation = rotation.Normalized();
+        transform.localScale = scale;
 
         // 行列の再計算は遅延させ、子孫のWorldまで無効化する
-        transform.m_localDirty = true;
+        transform.localDirty = true;
         MarkWorldDirty(world, transform, hierarchy);
         return true;
     }
@@ -365,8 +365,8 @@ namespace Hestia
             const auto* transform = world.GetComponent<Transform>(handle);
             if (transform == nullptr)
                 break;
-            rotation = (rotation * transform->m_localRotation).Normalized();
-            handle = world.GetComponent<TransformHierarchy>(handle)->m_parent;
+            rotation = (rotation * transform->localRotation).Normalized();
+            handle = world.GetComponent<TransformHierarchy>(handle)->parent;
         }
         return rotation;
     }
@@ -385,10 +385,10 @@ namespace Hestia
     {
         const auto& transform = *world.GetComponent<Transform>(handle);
         const Vector3 factors = ScaleFactors(world,
-            world.GetComponent<TransformHierarchy>(handle)->m_parent,
-            transform.m_localRotation, WorldRotation(world, handle));
-        return { transform.m_localScale.x * factors.x,
-            transform.m_localScale.y * factors.y, transform.m_localScale.z * factors.z };
+            world.GetComponent<TransformHierarchy>(handle)->parent,
+            transform.localRotation, WorldRotation(world, handle));
+        return { transform.localScale.x * factors.x,
+            transform.localScale.y * factors.y, transform.localScale.z * factors.z };
     }
 
     bool TransformProcess::TryLocalPosition(const Matrix4x4_SIMD& parentWorld,
@@ -534,10 +534,10 @@ namespace Hestia
             if (!entities[index].IsActive())
                 continue;
 
-            transforms[index].m_localDirty = true;
-            transforms[index].m_worldDirty = true;
+            transforms[index].localDirty = true;
+            transforms[index].worldDirty = true;
 
-            transforms[index].m_localRotation = Quaternion::EulerToQuat({ 0.0f, 0.0f, 0.01f }) * transforms[index].m_localRotation;
+            transforms[index].localRotation = Quaternion::EulerToQuat({ 0.0f, 0.0f, 0.01f }) * transforms[index].localRotation;
         }
     }
 }

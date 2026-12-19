@@ -48,7 +48,7 @@ namespace Hestia
         inline static float DeltaTime()
         {
             assert(s_instance != nullptr);
-            return s_instance->m_data.m_deltaTime;
+            return s_instance->m_data.deltaTime;
         }
 
         /// @brief 通常更新の実経過時間（秒）。
@@ -57,7 +57,7 @@ namespace Hestia
         inline static float UnscaledDeltaTime()
         {
             assert(s_instance != nullptr);
-            return s_instance->m_data.m_unscaledDeltaTime;
+            return s_instance->m_data.unscaledDeltaTime;
         }
 
         /// @brief 通常更新で累積したスケール適用済み時間（秒）。
@@ -66,7 +66,7 @@ namespace Hestia
         inline static float TotalTime()
         {
             assert(s_instance != nullptr);
-            return s_instance->m_data.m_totalTime;
+            return s_instance->m_data.totalTime;
         }
 
         /// @brief 通常更新で累積した実時間（秒）。
@@ -75,7 +75,7 @@ namespace Hestia
         inline static float UnscaledTotalTime()
         {
             assert(s_instance != nullptr);
-            return s_instance->m_data.m_unscaledTotalTime;
+            return s_instance->m_data.unscaledTotalTime;
         }
 
         /// @brief 固定更新のスケール適用済み刻み（秒）。
@@ -84,7 +84,7 @@ namespace Hestia
         inline static float FixedDeltaTime()
         {
             assert(s_instance != nullptr);
-            return s_instance->m_data.m_fixedDeltaTime;
+            return s_instance->m_data.fixedDeltaTime;
         }
 
         /// @brief 固定更新の実時間刻み（秒）。
@@ -93,7 +93,7 @@ namespace Hestia
         inline static float UnscaledFixedDeltaTime()
         {
             assert(s_instance != nullptr);
-            return s_instance->m_data.m_unscaledFixedDeltaTime;
+            return s_instance->m_data.unscaledFixedDeltaTime;
         }
 
         /// @brief 現在の時間倍率。
@@ -102,7 +102,7 @@ namespace Hestia
         inline static float TimeScale()
         {
             assert(s_instance != nullptr);
-            return s_instance->m_data.m_timeScale;
+            return s_instance->m_data.timeScale;
         }
 
         /// @brief 時間倍率を設定する。更新済みの時間値には遡って適用しない。

@@ -31,17 +31,17 @@ namespace Hestia
     {
         auto refs = MeshRenderer::GetMaterialReferences(entity);
         const auto* renderer = ECSSystem::GetComponent<MeshRenderer>(entity);
-        if (renderer == nullptr || renderer->m_mesh == nullptr)
+        if (renderer == nullptr || renderer->mesh == nullptr)
             return refs;
 
         // 保存値の並びを保ち、Mesh が参照する未割り当てスロットを末尾に補う
-        const Mesh& mesh = *renderer->m_mesh;
+        const Mesh& mesh = *renderer->mesh;
         std::size_t slotCount = refs.size();
         for (std::size_t index = 0; index < mesh.GetSubMeshCount(); ++index)
         {
             SubMesh subMesh;
             if (mesh.GetSubMesh(index, subMesh))
-                slotCount = std::max(slotCount, static_cast<std::size_t>(subMesh.m_materialSlot) + 1);
+                slotCount = std::max(slotCount, static_cast<std::size_t>(subMesh.materialSlot) + 1);
         }
         refs.resize(slotCount);
         return refs;
@@ -67,7 +67,7 @@ namespace Hestia
     {
         const auto* owner = ECSSystem::GetEntity(entity);
         auto* renderer = owner && !owner->IsDestroy() ? ECSSystem::GetComponent<MeshRenderer>(entity) : nullptr;
-        if (!renderer || !renderer->m_instanceProperties.SetProperty(id, value))
+        if (!renderer || !renderer->instanceProperties.SetProperty(id, value))
             return false;
 
         if (ECSSystem::IsStatic(entity))
@@ -79,7 +79,7 @@ namespace Hestia
     {
         const auto* owner = ECSSystem::GetEntity(entity);
         auto* renderer = owner && !owner->IsDestroy() ? ECSSystem::GetComponent<MeshRenderer>(entity) : nullptr;
-        if (!renderer || !renderer->m_instanceProperties.Remove(id))
+        if (!renderer || !renderer->instanceProperties.Remove(id))
             return false;
 
         if (ECSSystem::IsStatic(entity))
@@ -94,9 +94,9 @@ namespace Hestia
         if (!renderer)
             return false;
 
-        if (!renderer->m_instanceProperties.IsEmpty())
+        if (!renderer->instanceProperties.IsEmpty())
         {
-            renderer->m_instanceProperties.Clear();
+            renderer->instanceProperties.Clear();
             if (ECSSystem::IsStatic(entity))
                 StaticRenderSync::MarkDirty(entity);
         }
@@ -110,12 +110,12 @@ namespace Hestia
         {
             // 描画可能なMeshだけを提出する。Materialの代替は描画パスが決める
             const MeshRenderer& renderer = renderers[index];
-            if (!entities[index].IsActive() || !renderer.m_active || !renderer.m_mesh)
+            if (!entities[index].IsActive() || !renderer.active || !renderer.mesh)
                 continue;
 
             // Chunkの移動後も記録できるよう、行列とSlot配列は描画キューへコピー
-            GraphicsSystem::SubmitDynamic(caches[index].m_worldMatrix, renderer.m_mesh->m_handle,
-                renderer.m_materials, renderer.m_instanceProperties.GetOverrides());
+            GraphicsSystem::SubmitDynamic(caches[index].worldMatrix, renderer.mesh->handle,
+                renderer.materials, renderer.instanceProperties.GetOverrides());
         }
     }
 }

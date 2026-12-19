@@ -69,8 +69,8 @@ Phase 1（[レンダースレッド分離](RenderThread.md)）に続く**Phase 2
 
 ### Material同期データとテクスチャ上限撤去
 
-- `MaterialSyncData`のTexture配列は固定長`std::array<AssetHandle<Texture>, MAX_MATERIAL_TEXTURE>`から可変長`std::vector<MaterialTextureSync>`（`m_offset`と`m_handle`の組）へ変更し、マテリアルあたりのテクスチャ数上限を撤去する。
-- `DX12Resources::SyncMaterial`で各Textureハンドルを`DXTexture`へ解決し、`DXMaterial::m_constantBuffer`の該当`m_offset`位置へ4バイトのSRVインデックスを書き込む。CPU側の`Material`自体はGPUのSRVインデックスを保持しない。
+- `MaterialSyncData`のTexture配列は固定長`std::array<AssetHandle<Texture>, MAX_MATERIAL_TEXTURE>`から可変長`std::vector<MaterialTextureSync>`（`offset`と`handle`の組）へ変更し、マテリアルあたりのテクスチャ数上限を撤去する。
+- `DX12Resources::SyncMaterial`で各Textureハンドルを`DXTexture`へ解決し、`DXMaterial::constantBuffer`の該当`offset`位置へ4バイトのSRVインデックスを書き込む。CPU側の`Material`自体はGPUのSRVインデックスを保持しない。
 
 ## Shader Model 6.6と`DXMaterialShaderCompiler`・HLSL記法
 
@@ -93,7 +93,7 @@ cbuffer PerMaterial : register(b3)
 - `Properties`の`Texture2D`は`cbuffer PerMaterial : register(b3)`内に`uint __hestia_srv_<name>;`として配置し、直後に`#define <name> _HestiaGetTexture2D(__hestia_srv_<name>)`を出力する。
 - DXC 1.9ではCスタイルキャスト`((Texture2D)ResourceDescriptorHeap[idx])`がInternal Compiler Errorを起こすため、必ず関数経由で取得する。
 - `.matsh`ソース自体には`#define`を含めないため、エディタ拡張機能やLSPからは従来通り`Texture2D`型のPropertyとして扱える。
-- Reflection（`MergeMaterialReflection`）はTextureプロパティを`"__hestia_srv_" + name`のCBuffer変数として照合し、`m_offset`と`m_size`（`4`）を取得する（`m_resourceSlot`は廃止）。
+- Reflection（`MergeMaterialReflection`）はTextureプロパティを`"__hestia_srv_" + name`のCBuffer変数として照合し、`offset`と`size`（`4`）を取得する（`m_resourceSlot`は廃止）。
 
 ### 共通HLSLと組み込みシェーダー
 

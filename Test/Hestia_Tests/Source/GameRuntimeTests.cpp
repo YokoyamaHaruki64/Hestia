@@ -62,51 +62,51 @@ namespace
 
     struct LifecycleScript
     {
-        std::vector<std::string_view>* m_events;
+        std::vector<std::string_view>* events;
 
-        void OnEnable(EntityHandle) { m_events->push_back("enable"); }
-        void OnDisable(EntityHandle) { m_events->push_back("disable"); }
-        void OnStart(EntityHandle) { m_events->push_back("start"); }
-        void FixedUpdate(EntityHandle) { m_events->push_back("fixed"); }
-        void Update(EntityHandle) { m_events->push_back("update"); }
-        void LateUpdate(EntityHandle) { m_events->push_back("late"); }
-        void OnDestroy(EntityHandle) { m_events->push_back("destroy"); }
+        void OnEnable(EntityHandle) { events->push_back("enable"); }
+        void OnDisable(EntityHandle) { events->push_back("disable"); }
+        void OnStart(EntityHandle) { events->push_back("start"); }
+        void FixedUpdate(EntityHandle) { events->push_back("fixed"); }
+        void Update(EntityHandle) { events->push_back("update"); }
+        void LateUpdate(EntityHandle) { events->push_back("late"); }
+        void OnDestroy(EntityHandle) { events->push_back("destroy"); }
     };
 
     struct SpawnScript
     {
-        EntityHandle m_target;
-        EntityHandle m_victim;
-        std::vector<std::string_view>* m_events;
+        EntityHandle target;
+        EntityHandle victim;
+        std::vector<std::string_view>* events;
 
         void FixedUpdate(EntityHandle self)
         {
-            EXPECT_TRUE(World::AddScript<LifecycleScript>(m_target, m_events));
-            EXPECT_TRUE(World::RemoveScript<LifecycleScript>(m_victim));
+            EXPECT_TRUE(World::AddScript<LifecycleScript>(target, events));
+            EXPECT_TRUE(World::RemoveScript<LifecycleScript>(victim));
             EXPECT_TRUE(World::RemoveScript<SpawnScript>(self));
-            m_events->push_back("spawned");
+            events->push_back("spawned");
         }
     };
 
     struct ValueScript
     {
-        int m_value;
-        int m_valueAtStart = -1;
-        int m_updates = 0;
-        int* m_destroyCount = nullptr;
+        int value;
+        int valueAtStart = -1;
+        int updates = 0;
+        int* destroyCount = nullptr;
 
-        void OnStart(EntityHandle) { m_valueAtStart = m_value; }
-        void Update(EntityHandle) { ++m_updates; }
+        void OnStart(EntityHandle) { valueAtStart = value; }
+        void Update(EntityHandle) { ++updates; }
         void OnDestroy(EntityHandle)
         {
-            if (m_destroyCount)
-                ++*m_destroyCount;
+            if (destroyCount)
+                ++*destroyCount;
         }
 
         Hestia::ScriptFieldValue ReadValue() const
         {
             return { "m_value", Hestia::InspectorFieldKind::Default, { Hestia::InspectorMode::Hide },
-                Hestia::SerializedValue{ static_cast<int64_t>(m_value) } };
+                Hestia::SerializedValue{ static_cast<int64_t>(value) } };
         }
     };
 
@@ -117,60 +117,60 @@ namespace
     struct RelocationScript
     {
         RelocationScript(int value, int& constructions) noexcept
-            : m_value(value), m_constructions(&constructions)
+            : value(value), constructions(&constructions)
         {
         }
 
         RelocationScript(RelocationScript&& other) noexcept
-            : m_value(other.m_value), m_constructions(other.m_constructions)
+            : value(other.value), constructions(other.constructions)
         {
-            ++*m_constructions;
+            ++*constructions;
         }
 
         RelocationScript& operator=(RelocationScript&&) noexcept = default;
 
-        int m_value;
-        int* m_constructions;
+        int value;
+        int* constructions;
     };
 
     struct ReactivateScript
     {
-        std::vector<std::string_view>* m_events;
+        std::vector<std::string_view>* events;
 
         void OnDisable(EntityHandle self)
         {
-            m_events->push_back("reactivating");
+            events->push_back("reactivating");
             EXPECT_TRUE(World::SetActive(self, true));
         }
-        void OnEnable(EntityHandle) { m_events->push_back("reactivated"); }
+        void OnEnable(EntityHandle) { events->push_back("reactivated"); }
     };
 
     struct DisableOnStartScript
     {
-        int m_starts = 0;
-        int m_updates = 0;
+        int starts = 0;
+        int updates = 0;
 
         void OnStart(EntityHandle self)
         {
-            ++m_starts;
+            ++starts;
             EXPECT_TRUE(World::SetScriptEnabled<DisableOnStartScript>(self, false));
         }
-        void Update(EntityHandle) { ++m_updates; }
+        void Update(EntityHandle) { ++updates; }
     };
 
     struct DestroyScript
     {
-        EntityHandle m_next;
-        std::vector<EntityHandle>* m_destroyed;
+        EntityHandle next;
+        std::vector<EntityHandle>* destroyed;
 
         void Update(EntityHandle) { ADD_FAILURE() << "Destroy-reserved script was updated"; }
 
         void OnDestroy(EntityHandle self)
         {
             EXPECT_NE(ECSSystem::GetEntity(self), nullptr);
-            m_destroyed->push_back(self);
-            if (m_next.IsValid())
-                World::DestroyEntity(m_next);
+            destroyed->push_back(self);
+            if (next.IsValid())
+                World::DestroyEntity(next);
         }
     };
 
@@ -187,9 +187,9 @@ namespace
             // Engine が Runtime に渡すものと同じ API で、描画環境なしに境界を検証する
             m_entityAPI = ECSSystem::CreateEntityAPI();
             m_engineAPI = { &m_time, &m_entityAPI, &m_ecs.GetProcessAPI() };
-            m_engineAPI.m_asset = &m_assetAPI;
-            m_engineAPI.m_scene = &Hestia::SceneAPI::Get();
-            m_engineAPI.m_input = &InputSystem::GetAPI();
+            m_engineAPI.asset = &m_assetAPI;
+            m_engineAPI.scene = &Hestia::SceneAPI::Get();
+            m_engineAPI.input = &InputSystem::GetAPI();
             m_runtimeAPI = GetGameRuntimeAPI();
             ASSERT_NE(m_runtimeAPI, nullptr);
             m_runtime = HestiaGame::Detail::GameRuntime::Create(&m_engineAPI, []
@@ -210,10 +210,10 @@ namespace
                         },
                         [](void* instance, std::string_view name, const Hestia::SerializedValue& value)
                         {
-                            const auto* number = std::get_if<int64_t>(&value.m_value);
+                            const auto* number = std::get_if<int64_t>(&value.value);
                             if (name != "m_value" || !number)
                                 return false;
-                            static_cast<ValueScript*>(instance)->m_value = static_cast<int>(*number);
+                            static_cast<ValueScript*>(instance)->value = static_cast<int>(*number);
                             return true;
                         }) &&
                     World::RegisterScript<RelocationScript>({ { 6, 0 } }) &&
@@ -324,8 +324,8 @@ namespace
         ASSERT_TRUE(generator.IsValid());
         const auto snapshot = ECSSystem::SaveEntity(generator);
         ASSERT_TRUE(snapshot);
-        ASSERT_EQ(snapshot->m_scripts.size(), 1u);
-        EXPECT_EQ(snapshot->m_scripts.front().m_guid, Hestia::AssetMetadata::ParseGuid("feb7a48d-7059-4edb-9dd3-646b29b6f37c"));
+        ASSERT_EQ(snapshot->scripts.size(), 1u);
+        EXPECT_EQ(snapshot->scripts.front().guid, Hestia::AssetMetadata::ParseGuid("feb7a48d-7059-4edb-9dd3-646b29b6f37c"));
 
         // 実際の生成コードが宣言順・表示設定・初期値を DLL 境界へ渡すことを確認する
         std::vector<Hestia::ScriptFieldValue> fields;
@@ -338,13 +338,13 @@ namespace
                     static_cast<std::vector<Hestia::ScriptFieldValue>*>(output)->assign(values, values + count);
             }));
         ASSERT_EQ(fields.size(), 3u);
-        EXPECT_EQ(fields[0].m_name, "m_spacing");
-        EXPECT_EQ(fields[0].m_value, (Hestia::SerializedValue{ 10.0 }));
-        EXPECT_EQ(fields[1].m_name, "m_scale");
-        EXPECT_EQ(fields[1].m_options.m_mode, Hestia::InspectorMode::Hide);
-        EXPECT_EQ(fields[2].m_name, "m_material");
-        EXPECT_EQ(fields[2].m_assetType, Hestia::AssetType::Material);
-        EXPECT_EQ(fields[2].m_value, (Hestia::SerializedValue{ Hestia::AssetGuid{} }));
+        EXPECT_EQ(fields[0].name, "m_spacing");
+        EXPECT_EQ(fields[0].value, (Hestia::SerializedValue{ 10.0 }));
+        EXPECT_EQ(fields[1].name, "m_scale");
+        EXPECT_EQ(fields[1].options.mode, Hestia::InspectorMode::Hide);
+        EXPECT_EQ(fields[2].name, "m_material");
+        EXPECT_EQ(fields[2].assetType, Hestia::AssetType::Material);
+        EXPECT_EQ(fields[2].value, (Hestia::SerializedValue{ Hestia::AssetGuid{} }));
 
         // 全Cubeが組み込みMeshと同じMaterialを持つことを確認する
         const auto cubes = World::FindEntitiesWithProcess<HestiaGame::MeshRenderer>();
@@ -354,13 +354,13 @@ namespace
         EXPECT_TRUE(std::ranges::all_of(cubes, [mesh, sharedMaterial](EntityHandle cube)
         {
             const auto* renderer = ECSSystem::GetComponent<Hestia::MeshRenderer>(cube);
-            return renderer && renderer->m_mesh == mesh && renderer->m_materials.size() == 1 &&
-                renderer->m_materials.front() == sharedMaterial;
+            return renderer && renderer->mesh == mesh && renderer->materials.size() == 1 &&
+                renderer->materials.front() == sharedMaterial;
         }));
 
         // 生成済み Script の Facade 欄は GUID を書き戻せ、解決不能な値は既存の参照を壊さない
-        const auto scriptGuid = snapshot->m_scripts.front().m_guid;
-        const auto materialGuid = assets.GetDatabase().FindByPath("Materials/DebugCube.material")->m_guid;
+        const auto scriptGuid = snapshot->scripts.front().guid;
+        const auto materialGuid = assets.GetDatabase().FindByPath("Materials/DebugCube.material")->guid;
         ASSERT_TRUE(runtimeAPI->WriteScriptField(runtime.get(), generator, scriptGuid, "m_material",
             Hestia::SerializedValue{ materialGuid }));
         const auto shaderGuid = AssetSystem::GetReference(sharedMaterial->GetShader()->GetHandle());
@@ -383,7 +383,7 @@ namespace
             {
                 *static_cast<Hestia::ScriptFieldValue*>(out) = field;
             }));
-        EXPECT_EQ(restored.m_value, (Hestia::SerializedValue{ materialGuid }));
+        EXPECT_EQ(restored.value, (Hestia::SerializedValue{ materialGuid }));
 
         ECSSystem::BindScriptAttachmentQuery(nullptr, nullptr);
         std::filesystem::remove_all(directory);
@@ -466,17 +466,17 @@ namespace
         EXPECT_EQ(World::FindEntitiesByTag("Spinner"), (std::vector<EntityHandle>{ restored }));
         EXPECT_TRUE(World::FindEntitiesByTag("UnsavedTag").empty());
         ASSERT_TRUE(World::GetScript<ValueScript>(restored));
-        EXPECT_EQ(World::GetScript<ValueScript>(restored)->m_value, 42);
-        EXPECT_EQ(World::GetScript<ValueScript>(restored)->m_valueAtStart, 42);
+        EXPECT_EQ(World::GetScript<ValueScript>(restored)->value, 42);
+        EXPECT_EQ(World::GetScript<ValueScript>(restored)->valueAtStart, 42);
 
         // ファイルを読み直し、未登録の型と未知フィールドを次回保存まで保持する
         auto current = ECSSystem::SaveEntity(restored);
         ASSERT_TRUE(current);
-        ASSERT_EQ(current->m_scripts.size(), 1u);
-        current->m_active = false;
+        ASSERT_EQ(current->scripts.size(), 1u);
+        current->active = false;
         const Hestia::AssetGuid missingGuid{ { 90, 1 } };
-        current->m_scripts.front().m_fields.emplace("m_unknown", Hestia::SerializedValue{ 3.5 });
-        current->m_scripts.push_back({ missingGuid, { { "m_removed", Hestia::SerializedValue{ true } } } });
+        current->scripts.front().fields.emplace("m_unknown", Hestia::SerializedValue{ 3.5 });
+        current->scripts.push_back({ missingGuid, { { "m_removed", Hestia::SerializedValue{ true } } } });
         ASSERT_TRUE(Hestia::AssetSystem::Save(std::span<const Hestia::SerializedEntity>{ &*current, 1 }, "NewScene.scene"));
         ASSERT_TRUE(SceneSystem::LoadScene("NewScene.scene"));
         ASSERT_TRUE(SceneSystem::CheckScene(database, *m_runtimeAPI, m_runtime));
@@ -486,18 +486,18 @@ namespace
         EXPECT_FALSE(World::IsActive(reopened));
         const auto script = World::GetScript<ValueScript>(reopened);
         ASSERT_TRUE(script);
-        EXPECT_EQ(script->m_valueAtStart, 0);
+        EXPECT_EQ(script->valueAtStart, 0);
         ASSERT_TRUE(SceneSystem::SaveScene());
         ASSERT_TRUE(SceneSystem::SerializeScene());
         const auto saved = Hestia::EntityYamlReader::LoadScene(directory / "NewScene.scene");
         ASSERT_TRUE(saved);
         ASSERT_EQ(saved->size(), 1u);
-        const auto& scripts = saved->front().m_scripts;
+        const auto& scripts = saved->front().scripts;
         ASSERT_EQ(scripts.size(), 2u);
-        EXPECT_FALSE(scripts[0].m_fields.contains("m_value"));
-        EXPECT_EQ(scripts[0].m_fields.at("m_unknown"), (Hestia::SerializedValue{ 3.5 }));
-        EXPECT_EQ(scripts[1].m_guid, missingGuid);
-        EXPECT_EQ(scripts[1].m_fields.at("m_removed"), (Hestia::SerializedValue{ true }));
+        EXPECT_FALSE(scripts[0].fields.contains("m_value"));
+        EXPECT_EQ(scripts[0].fields.at("m_unknown"), (Hestia::SerializedValue{ 3.5 }));
+        EXPECT_EQ(scripts[1].guid, missingGuid);
+        EXPECT_EQ(scripts[1].fields.at("m_removed"), (Hestia::SerializedValue{ true }));
         EXPECT_FALSE(SceneSystem::LoadScene("../Saved.scene"));
         ASSERT_TRUE(SceneSystem::LoadScene("Missing.scene"));
         EXPECT_FALSE(SceneSystem::CheckScene(database, *m_runtimeAPI, m_runtime));
@@ -647,12 +647,12 @@ namespace
         const auto editScript = World::GetScript<ValueScript>(editEntity);
         ASSERT_TRUE(editScript);
         int destroyed = 0;
-        editScript->m_destroyCount = &destroyed;
+        editScript->destroyCount = &destroyed;
         m_runtimeAPI->Update(m_runtime);
         EndFrame();
-        EXPECT_EQ(editScript->m_value, 27);
-        EXPECT_EQ(editScript->m_valueAtStart, -1);
-        EXPECT_EQ(editScript->m_updates, 0);
+        EXPECT_EQ(editScript->value, 27);
+        EXPECT_EQ(editScript->valueAtStart, -1);
+        EXPECT_EQ(editScript->updates, 0);
         m_runtimeAPI->ClearSceneScripts(m_runtime);
         EXPECT_EQ(destroyed, 0);
         EXPECT_FALSE(editScript);
@@ -664,10 +664,10 @@ namespace
         ASSERT_TRUE(m_runtimeAPI->FlushScripts(m_runtime, true));
         const auto playScript = World::GetScript<ValueScript>(playEntity);
         ASSERT_TRUE(playScript);
-        playScript->m_destroyCount = &destroyed;
+        playScript->destroyCount = &destroyed;
         m_runtimeAPI->Update(m_runtime);
-        EXPECT_EQ(playScript->m_valueAtStart, 27);
-        EXPECT_EQ(playScript->m_updates, 1);
+        EXPECT_EQ(playScript->valueAtStart, 27);
+        EXPECT_EQ(playScript->updates, 1);
         m_runtimeAPI->ClearSceneScripts(m_runtime);
         EXPECT_EQ(destroyed, 1);
     }
@@ -684,7 +684,7 @@ namespace
         ASSERT_TRUE(TransformAPIImpl::SetParent(root, parent, ParentMode::KeepLocal));
         ASSERT_TRUE(TransformAPIImpl::SetParent(child, root, ParentMode::KeepLocal));
         ASSERT_TRUE(ECSSystem::SetActive(child, false));
-        ECSSystem::GetComponent<Name>(root)->m_value = "Original root";
+        ECSSystem::GetComponent<Name>(root)->value = "Original root";
 
         const AssetGuid guid{ { 5, 0 } };
         ASSERT_EQ(m_runtimeAPI->AttachSceneScript(m_runtime, child, guid), SceneScriptResult::Attached);
@@ -697,18 +697,18 @@ namespace
             history, *m_runtimeAPI, m_runtime));
         history.ApplyPending();
         ASSERT_TRUE(history.CanUndo());
-        const auto& siblings = ECSSystem::GetComponent<TransformHierarchy>(parent)->m_children;
+        const auto& siblings = ECSSystem::GetComponent<TransformHierarchy>(parent)->children;
         ASSERT_EQ(siblings.size(), 2u);
         const auto duplicate = siblings.back();
         EXPECT_NE(duplicate, root);
-        EXPECT_EQ(ECSSystem::GetComponent<Name>(duplicate)->m_value, "Original root");
-        const auto& children = ECSSystem::GetComponent<TransformHierarchy>(duplicate)->m_children;
+        EXPECT_EQ(ECSSystem::GetComponent<Name>(duplicate)->value, "Original root");
+        const auto& children = ECSSystem::GetComponent<TransformHierarchy>(duplicate)->children;
         ASSERT_EQ(children.size(), 1u);
         EXPECT_FALSE(ECSSystem::GetEntity(children.front())->IsActive());
         const auto copiedScript = World::GetScript<ValueScript>(children.front());
         ASSERT_TRUE(copiedScript);
-        EXPECT_EQ(copiedScript->m_value, 27);
-        EXPECT_EQ(copiedScript->m_valueAtStart, -1);
+        EXPECT_EQ(copiedScript->value, 27);
+        EXPECT_EQ(copiedScript->valueAtStart, -1);
     }
 
     TEST_F(GameRuntimeTests, UndoRenameResolvesEntityRestoredByUndoDelete)
@@ -718,9 +718,9 @@ namespace
         const auto parent = World::CreateEntity();
         const auto child = World::CreateEntity();
         ASSERT_TRUE(TransformAPIImpl::SetParent(child, parent, ParentMode::KeepLocal));
-        ECSSystem::GetComponent<Name>(child)->m_value = "Before";
+        ECSSystem::GetComponent<Name>(child)->value = "Before";
         EditorCommandHistory history;
-        history.EnqueueSceneEdit(MakeComponentPropertyEdit<&Name::m_value>(child, "After"), "Rename Entity");
+        history.EnqueueSceneEdit(MakeComponentPropertyEdit<&Name::value>(child, "After"), "Rename Entity");
         history.EnqueueSceneEdit(std::make_unique<DeleteEntitiesCmd>(std::vector{ child }, history,
             *m_runtimeAPI, m_runtime));
         history.ApplyPending();
@@ -729,23 +729,23 @@ namespace
 
         history.RequestUndo();
         history.ApplyPending();
-        const auto& children = ECSSystem::GetComponent<TransformHierarchy>(parent)->m_children;
+        const auto& children = ECSSystem::GetComponent<TransformHierarchy>(parent)->children;
         ASSERT_EQ(children.size(), 1u);
         const auto restored = children.front();
         ASSERT_NE(restored, child);
-        EXPECT_EQ(ECSSystem::GetComponent<Name>(restored)->m_value, "After");
+        EXPECT_EQ(ECSSystem::GetComponent<Name>(restored)->value, "After");
 
         // 削除前の Rename の履歴が、復元時に割り当てた Handle へ届く
         history.RequestUndo();
         history.ApplyPending();
-        EXPECT_EQ(ECSSystem::GetComponent<Name>(restored)->m_value, "Before");
+        EXPECT_EQ(ECSSystem::GetComponent<Name>(restored)->value, "Before");
         history.RequestRedo();
         history.ApplyPending();
-        EXPECT_EQ(ECSSystem::GetComponent<Name>(restored)->m_value, "After");
+        EXPECT_EQ(ECSSystem::GetComponent<Name>(restored)->value, "After");
         history.RequestRedo();
         history.ApplyPending();
         EndFrame();
-        EXPECT_TRUE(ECSSystem::GetComponent<TransformHierarchy>(parent)->m_children.empty());
+        EXPECT_TRUE(ECSSystem::GetComponent<TransformHierarchy>(parent)->children.empty());
     }
 
     TEST_F(GameRuntimeTests, PasteRedoUsesTheDataCapturedBeforeClipboardWasReplaced)
@@ -755,8 +755,8 @@ namespace
         const auto parent = World::CreateEntity();
         const auto first = World::CreateEntity();
         const auto second = World::CreateEntity();
-        ECSSystem::GetComponent<Name>(first)->m_value = "First Copy";
-        ECSSystem::GetComponent<Name>(second)->m_value = "Second Copy";
+        ECSSystem::GetComponent<Name>(first)->value = "First Copy";
+        ECSSystem::GetComponent<Name>(second)->value = "Second Copy";
         auto clipboard = SceneSystem::CaptureEntityHierarchies(std::span{ &first, 1 });
         ASSERT_TRUE(clipboard);
 
@@ -766,19 +766,19 @@ namespace
         clipboard = SceneSystem::CaptureEntityHierarchies(std::span{ &second, 1 });
         ASSERT_TRUE(clipboard);
         history.ApplyPending();
-        const auto& children = ECSSystem::GetComponent<TransformHierarchy>(parent)->m_children;
+        const auto& children = ECSSystem::GetComponent<TransformHierarchy>(parent)->children;
         ASSERT_EQ(children.size(), 1u);
-        EXPECT_EQ(ECSSystem::GetComponent<Name>(children.front())->m_value, "First Copy");
+        EXPECT_EQ(ECSSystem::GetComponent<Name>(children.front())->value, "First Copy");
 
         history.RequestUndo();
         history.ApplyPending();
         EndFrame();
-        ASSERT_TRUE(ECSSystem::GetComponent<TransformHierarchy>(parent)->m_children.empty());
+        ASSERT_TRUE(ECSSystem::GetComponent<TransformHierarchy>(parent)->children.empty());
         history.RequestRedo();
         history.ApplyPending();
-        const auto& restored = ECSSystem::GetComponent<TransformHierarchy>(parent)->m_children;
+        const auto& restored = ECSSystem::GetComponent<TransformHierarchy>(parent)->children;
         ASSERT_EQ(restored.size(), 1u);
-        EXPECT_EQ(ECSSystem::GetComponent<Name>(restored.front())->m_value, "First Copy");
+        EXPECT_EQ(ECSSystem::GetComponent<Name>(restored.front())->value, "First Copy");
     }
 
     TEST(EditorFrameStep, PermitsOnePausedAppFrameIncludingItsFixedUpdates)
@@ -896,16 +896,16 @@ namespace
         const auto entity = World::CreateEntity();
         auto script = World::AddScript<DisableOnStartScript>(entity);
         ASSERT_TRUE(script);
-        EXPECT_EQ(script->m_starts, 1);
+        EXPECT_EQ(script->starts, 1);
         EndFrame();
 
         m_runtimeAPI->Update(m_runtime);
-        EXPECT_EQ(script->m_starts, 1);
-        EXPECT_EQ(script->m_updates, 0);
+        EXPECT_EQ(script->starts, 1);
+        EXPECT_EQ(script->updates, 0);
         ASSERT_TRUE(World::SetScriptEnabled<DisableOnStartScript>(entity, true));
         m_runtimeAPI->Update(m_runtime);
-        EXPECT_EQ(script->m_starts, 1);
-        EXPECT_EQ(script->m_updates, 1);
+        EXPECT_EQ(script->starts, 1);
+        EXPECT_EQ(script->updates, 1);
     }
 
     TEST_F(GameRuntimeTests, ScriptRefFollowsMovesAndDoesNotReviveOnReattach)
@@ -923,19 +923,19 @@ namespace
         ASSERT_TRUE(World::RemoveScript<ValueScript>(first));
         EndFrame();
         ASSERT_TRUE(moved);
-        EXPECT_EQ(moved->m_value, 7);
+        EXPECT_EQ(moved->value, 7);
 
         // 追加でページが増えても、コピーした参照が同じ実体を指す
         for (int index = 0; index < 128; ++index)
             ASSERT_TRUE(World::AddScript<ValueScript>(World::CreateEntity(), index));
         EndFrame();
         ASSERT_TRUE(copied);
-        moved->m_value = 8;
-        EXPECT_EQ(copied->m_value, 8);
+        moved->value = 8;
+        EXPECT_EQ(copied->value, 8);
 
         auto replacement = World::AddScript<ValueScript>(first, 42);
         ASSERT_TRUE(replacement);
-        EXPECT_EQ(replacement->m_value, 42);
+        EXPECT_EQ(replacement->value, 42);
         EXPECT_FALSE(removed);
     }
 
@@ -967,7 +967,7 @@ namespace
         EXPECT_EQ(lastScript.operator->(), lastAddress);
         EndFrame();
         ASSERT_TRUE(lastScript);
-        EXPECT_EQ(lastScript->m_value, 128);
+        EXPECT_EQ(lastScript->value, 128);
         EXPECT_EQ(lastScript.operator->(), firstAddress);
         auto found = World::GetScript<RelocationScript>(last);
         ASSERT_TRUE(found);
@@ -1056,8 +1056,8 @@ namespace
         ASSERT_TRUE(assets.Initialize(&graphics, sdkRoot / "Test" / "Hestia_Tests" / "Assets"));
 
         auto mesh = std::make_unique<Hestia::Mesh>();
-        mesh->m_positions = { { { 0.0f, 0.0f, 0.0f } }, { { 1.0f, 0.0f, 0.0f } }, { { 0.0f, 1.0f, 0.0f } } };
-        mesh->m_indices = { 0, 1, 2 };
+        mesh->positions = { { { 0.0f, 0.0f, 0.0f } }, { { 1.0f, 0.0f, 0.0f } }, { { 0.0f, 1.0f, 0.0f } } };
+        mesh->indices = { 0, 1, 2 };
         const auto meshHandle = Hestia::AssetSystem::Register("MeshRendererTestMesh", mesh.release());
         ASSERT_TRUE(meshHandle.IsValid());
         m_assetAPI.Initialize(&assets);
@@ -1090,24 +1090,24 @@ namespace
         EXPECT_TRUE(World::IsActive(entity));
         ASSERT_TRUE(renderer.SetMesh(meshFacade));
         EXPECT_TRUE(renderer.GetMesh().IsValid());
-        EXPECT_EQ(ECSSystem::GetComponent<Hestia::MeshRenderer>(entity)->m_mesh, Hestia::AssetSystem::Get(meshHandle));
+        EXPECT_EQ(ECSSystem::GetComponent<Hestia::MeshRenderer>(entity)->mesh, Hestia::AssetSystem::Get(meshHandle));
 
         const Vector4 color{ 0.25f, 0.5f, 0.75f, 1.0f };
         ASSERT_TRUE(renderer.SetInstanceProperty("color", color));
         const auto* engineRenderer = ECSSystem::GetComponent<Hestia::MeshRenderer>(entity);
-        const auto overrides = engineRenderer->m_instanceProperties.GetOverrides();
+        const auto overrides = engineRenderer->instanceProperties.GetOverrides();
         ASSERT_EQ(overrides.size(), 1u);
-        EXPECT_EQ(overrides[0].m_id, Hestia::Material::MakePropertyID("color"));
-        const auto storedColor = std::get<Vector4>(overrides[0].m_value);
+        EXPECT_EQ(overrides[0].id, Hestia::Material::MakePropertyID("color"));
+        const auto storedColor = std::get<Vector4>(overrides[0].value);
         EXPECT_FLOAT_EQ(storedColor.x, color.x);
         EXPECT_FLOAT_EQ(storedColor.y, color.y);
         EXPECT_FLOAT_EQ(storedColor.z, color.z);
         EXPECT_FLOAT_EQ(storedColor.w, color.w);
         EXPECT_TRUE(renderer.RemoveInstanceProperty("color"));
-        EXPECT_TRUE(engineRenderer->m_instanceProperties.IsEmpty());
+        EXPECT_TRUE(engineRenderer->instanceProperties.IsEmpty());
         ASSERT_TRUE(renderer.SetInstanceProperty("dissolve", 0.25f));
         EXPECT_TRUE(renderer.ClearInstanceProperties());
-        EXPECT_TRUE(engineRenderer->m_instanceProperties.IsEmpty());
+        EXPECT_TRUE(engineRenderer->instanceProperties.IsEmpty());
 
         // Slot 2 に設定しても他の Slot は空のまま残り、空の Facade で解除できる
         ASSERT_TRUE(renderer.SetMaterial(2, materialFacade));
@@ -1115,7 +1115,7 @@ namespace
         EXPECT_FALSE(renderer.GetMaterial(1).IsValid());
         EXPECT_FALSE(renderer.GetMaterial(3).IsValid());
         EXPECT_TRUE(renderer.GetMaterial(2).IsValid());
-        EXPECT_EQ(ECSSystem::GetComponent<Hestia::MeshRenderer>(entity)->m_materials[2],
+        EXPECT_EQ(ECSSystem::GetComponent<Hestia::MeshRenderer>(entity)->materials[2],
             Hestia::AssetSystem::Get(materialHandle));
         ASSERT_TRUE(renderer.SetMaterial(2, {}));
         EXPECT_FALSE(renderer.GetMaterial(2).IsValid());

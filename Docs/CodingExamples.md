@@ -79,9 +79,9 @@ namespace Hestia
         for (const auto& entry : entries)
         {
             // 時刻の秒とミリ秒を取得
-            const auto seconds = std::chrono::floor<std::chrono::seconds>(entry.m_timestamp);
+            const auto seconds = std::chrono::floor<std::chrono::seconds>(entry.timestamp);
             const auto milliseconds = std::chrono::duration_cast<std::chrono::milliseconds>(
-                entry.m_timestamp - seconds).count();
+                entry.timestamp - seconds).count();
             const std::time_t time = std::chrono::system_clock::to_time_t(seconds);
 
             // UTC に変換
@@ -94,7 +94,7 @@ namespace Hestia
 
             // LogLevel を出力文字列に変換
             const char* level = "Log";
-            switch (entry.m_level)
+            switch (entry.level)
             {
             case LogLevel::Warning: level = "Warning"; break;
             case LogLevel::Error: level = "Error"; break;
@@ -105,16 +105,16 @@ namespace Hestia
             // ヘッダーを出力
             m_stream << '[' << std::put_time(&utc, "%Y-%m-%dT%H:%M:%S")
                 << '.' << std::setfill('0') << std::setw(3) << milliseconds
-                << "Z] [" << level << "] [thread:" << entry.m_threadId << "] (";
+                << "Z] [" << level << "] [thread:" << entry.threadId << "] (";
 
-            WriteText(entry.m_fileName);
-            m_stream << ':' << entry.m_line << " ";
+            WriteText(entry.fileName);
+            m_stream << ':' << entry.line << " ";
 
-            WriteText(entry.m_functionName);
+            WriteText(entry.functionName);
             m_stream << ")\n";
 
             // 本文を出力
-            WriteMessage(entry.m_message);
+            WriteMessage(entry.message);
 
             if (!m_stream.good())
                 return;

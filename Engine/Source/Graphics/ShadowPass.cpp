@@ -11,6 +11,7 @@
 =============================================================================*/
 
 #include "pch.h"
+#include "Profiler/Profiler.h"
 #include "Graphics/ShadowPass.h"
 
 #include "Asset/MaterialShader.h"
@@ -36,7 +37,7 @@ namespace Hestia
         float& worldTexelSize)
     {
         constexpr float casterPadding = 50.0f;
-        const auto& frustum = camera.m_frustum;
+        const auto& frustum = camera.frustum;
 
         if (!std::isfinite(nearZ) || !std::isfinite(farZ) || farZ <= nearZ)
             return false;
@@ -44,21 +45,21 @@ namespace Hestia
         // カメラローカルのNear・Far面のサイズを算出
         float nearHalfHeight;
         float farHalfHeight;
-        if (frustum.m_type == CameraProjection::Type::Perspective)
+        if (frustum.type == CameraProjection::Type::Perspective)
         {
             // h = d * tan(fov/2)
-            const float tanHalfFov = Math::Tan(frustum.m_fovY * 0.5f);
+            const float tanHalfFov = Math::Tan(frustum.fovY * 0.5f);
             nearHalfHeight = nearZ * tanHalfFov;
             farHalfHeight = farZ * tanHalfFov;
         }
         else
         {
-            nearHalfHeight = frustum.m_orthographicHeight * 0.5f;
+            nearHalfHeight = frustum.orthographicHeight * 0.5f;
             farHalfHeight = nearHalfHeight;
         }
 
-        const float nearHalfWidth = nearHalfHeight * frustum.m_aspect;
-        const float farHalfWidth = farHalfHeight * frustum.m_aspect;
+        const float nearHalfWidth = nearHalfHeight * frustum.aspect;
+        const float farHalfWidth = farHalfHeight * frustum.aspect;
 
         std::array<Vector3_SIMD, 8> corners{{
             { -nearHalfWidth, -nearHalfHeight, nearZ }, { nearHalfWidth, -nearHalfHeight, nearZ },
@@ -68,13 +69,13 @@ namespace Hestia
         }};
 
         // 原点から光の進行方向を向く View と、拡縮を含まないカメラ姿勢で8頂点を変換する
-        const auto& direction = light.m_direction;
+        const auto& direction = light.direction;
         const auto up = std::abs(direction.y) < 0.99f ? Vector3_SIMD::Up() : Vector3_SIMD(0.0f, 0.0f, 1.0f);
         const auto lightView = Matrix4x4_SIMD::LookToLH({}, Vector3_SIMD::Load(direction), up);
 
         // カメラ→ワールド→ライトの変換
-        auto cameraToLight = Quaternion_SIMD::Load(camera.m_rotation).ToMatrix();
-        cameraToLight.Translate(camera.m_position.x, camera.m_position.y, camera.m_position.z);
+        auto cameraToLight = Quaternion_SIMD::Load(camera.rotation).ToMatrix();
+        cameraToLight.Translate(camera.position.x, camera.position.y, camera.position.z);
         cameraToLight *= lightView;
 
         for (auto& corner : corners)
@@ -118,18 +119,18 @@ namespace Hestia
         // 描画順に意味がないため、Pass・Material・Mesh・SubMesh の順で状態をまとめる
         std::ranges::sort(commands, [&items](const DrawCommand& left, const DrawCommand& right)
         {
-            if (left.m_shaderPass != right.m_shaderPass)
-                return std::less<>{}(left.m_shaderPass, right.m_shaderPass);
+            if (left.shaderPass != right.shaderPass)
+                return std::less<>{}(left.shaderPass, right.shaderPass);
 
-            const auto& leftItem = items[left.m_renderItemIndex];
-            const auto& rightItem = items[right.m_renderItemIndex];
-            if (leftItem.m_material != rightItem.m_material)
-                return std::less<>{}(leftItem.m_material, rightItem.m_material);
-            if (leftItem.m_mesh != rightItem.m_mesh)
-                return std::less<>{}(leftItem.m_mesh, rightItem.m_mesh);
-            if (leftItem.m_subMeshIndex != rightItem.m_subMeshIndex)
-                return leftItem.m_subMeshIndex < rightItem.m_subMeshIndex;
-            return left.m_renderItemIndex < right.m_renderItemIndex;
+            const auto& leftItem = items[left.renderItemIndex];
+            const auto& rightItem = items[right.renderItemIndex];
+            if (leftItem.material != rightItem.material)
+                return std::less<>{}(leftItem.material, rightItem.material);
+            if (leftItem.mesh != rightItem.mesh)
+                return std::less<>{}(leftItem.mesh, rightItem.mesh);
+            if (leftItem.subMeshIndex != rightItem.subMeshIndex)
+                return leftItem.subMeshIndex < rightItem.subMeshIndex;
+            return left.renderItemIndex < right.renderItemIndex;
         });
 
         // 同じ描画状態を使うインスタンスだけを1 Drawにまとめる
@@ -138,16 +139,16 @@ namespace Hestia
         {
             const auto first = next++;
             const auto& draw = commands[first];
-            const auto& item = items[draw.m_renderItemIndex];
+            const auto& item = items[draw.renderItemIndex];
             const auto batchLimit = std::min(maxInstancesPerDraw,
-                DX12Frames::DRAW_DATA_PAGE_SIZE / item.m_shader->GetInstanceLayout().m_stride);
+                DX12Frames::DRAW_DATA_PAGE_SIZE / item.shader->GetInstanceLayout().stride);
             while (next < commands.size() && next - first < batchLimit)
             {
                 const auto& candidate = commands[next];
-                const auto& candidateItem = items[candidate.m_renderItemIndex];
-                if (candidate.m_shaderPass != draw.m_shaderPass ||
-                    candidateItem.m_material != item.m_material || candidateItem.m_mesh != item.m_mesh ||
-                    candidateItem.m_subMeshIndex != item.m_subMeshIndex)
+                const auto& candidateItem = items[candidate.renderItemIndex];
+                if (candidate.shaderPass != draw.shaderPass ||
+                    candidateItem.material != item.material || candidateItem.mesh != item.mesh ||
+                    candidateItem.subMeshIndex != item.subMeshIndex)
                     break;
                 ++next;
             }
@@ -157,12 +158,12 @@ namespace Hestia
 
     bool ShadowPass::BeginView(const RenderPassRecordContext& context)
     {
-        auto* shadowMap = context.m_targets.m_shadowMap;
-        if (!shadowMap || shadowMap->m_dsvs.size() < context.m_camera.m_cascadeCount)
+        auto* shadowMap = context.targets.shadowMap;
+        if (!shadowMap || shadowMap->dsvs.size() < context.camera.cascadeCount)
             return false;
 
         // ビューの深度配列を DSV に切り替え、カラーなしで記録する
-        auto& frames = context.m_frames;
+        auto& frames = context.frames;
         auto* commandList = frames.GetCommandList();
         shadowMap->TransitionDepth(commandList, D3D12_RESOURCE_STATE_DEPTH_WRITE);
         const CD3DX12_VIEWPORT viewport(0.0f, 0.0f, DX12_SHADOW_MAP_SIZE, DX12_SHADOW_MAP_SIZE);
@@ -177,39 +178,52 @@ namespace Hestia
         const RenderPassRecordContext& context)
     {
         // 前フレームの深度を持ち越さず、対象スライスと Light 定数を揃える
-        auto* shadowMap = context.m_targets.m_shadowMap;
-        auto& frames = context.m_frames;
+        auto* shadowMap = context.targets.shadowMap;
+        auto& frames = context.frames;
         auto* commandList = frames.GetCommandList();
-        const auto dsv = context.m_descriptors.GetDSVHandle(shadowMap->m_dsvs[cascade]);
+        const auto dsv = context.descriptors.GetDSVHandle(shadowMap->dsvs[cascade]);
         commandList->OMSetRenderTargets(0, nullptr, FALSE, &dsv);
         commandList->ClearDepthStencilView(dsv, D3D12_CLEAR_FLAG_DEPTH, 1.0f, 0, 0, nullptr);
-        frames.BindLight(context.m_shadowLightAddresses[cascade]);
+        frames.BindLight(context.shadowLightAddresses[cascade]);
+
+#if HESTIA_PROFILE_COUNTERS
+        RenderCounters counters;
+        const bool countDraws = Profiler::IsRecordingRenderStats();
+#endif
 
         for (std::size_t index = 0; index < m_batches.size(); ++index)
         {
             const auto& batch = m_batches[index];
-            const auto& draw = commands[batch.m_first];
-            const auto& item = context.m_renderItems[draw.m_renderItemIndex];
-            const auto& pass = *draw.m_shaderPass;
-            auto* pipeline = context.m_pipelines.GetMaterialPipeline(context.m_device, pass);
-            if (!pipeline || !frames.BindMaterial(context.m_device, *item.m_material))
+            const auto& draw = commands[batch.first];
+            const auto& item = context.renderItems[draw.renderItemIndex];
+            const auto& pass = *draw.shaderPass;
+            auto* pipeline = context.pipelines.GetMaterialPipeline(context.device, pass);
+            if (!pipeline || !frames.BindMaterial(context.device, *item.material))
                 continue;
 
             // 影の各バッチも同じストライドで転送する
-            if (!frames.BindInstances(context.m_device, item.m_shader->GetInstanceLayout(),
-                commands.subspan(batch.m_first, batch.m_count), context.m_renderItems, context.m_worldMatrices))
+            if (!frames.BindInstances(context.device, item.shader->GetInstanceLayout(),
+                commands.subspan(batch.first, batch.count), context.renderItems, context.worldMatrices))
                 continue;
             commandList->SetPipelineState(pipeline);
-            const auto& subMesh = item.m_mesh->m_subMeshes[item.m_subMeshIndex];
-            frames.DrawMesh(context.m_resources, *item.m_mesh, subMesh, pass.m_pipeline.m_topology,
-                pass.m_pipeline.m_requiredVertexStreams, static_cast<UINT>(batch.m_count));
+            const auto& subMesh = item.mesh->subMeshes[item.subMeshIndex];
+            frames.DrawMesh(context.resources, *item.mesh, subMesh, pass.pipeline.topology,
+                pass.pipeline.requiredVertexStreams, static_cast<UINT>(batch.count));
+#if HESTIA_PROFILE_COUNTERS
+            if (countDraws)
+                counters.AddIndexedDraw(item.mesh->subMeshUniqueVertexCounts[item.subMeshIndex],
+                    subMesh.indexCount, pass.pipeline.topology == PrimitiveTopologyType::Triangle,
+                    static_cast<std::uint32_t>(batch.count));
+#endif
         }
+
+        HE_PROFILE_SUBMIT_RENDER(counters);
     }
 
     void ShadowPass::EndView(const RenderPassRecordContext& context)
     {
-        auto* shadowMap = context.m_targets.m_shadowMap;
-        auto* commandList = context.m_frames.GetCommandList();
+        auto* shadowMap = context.targets.shadowMap;
+        auto* commandList = context.frames.GetCommandList();
 
         // 同じビューの Forward が読み、次フレームもこの状態から書き込みを始める
         commandList->OMSetRenderTargets(0, nullptr, FALSE, nullptr);

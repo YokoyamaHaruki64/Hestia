@@ -221,7 +221,7 @@ namespace
 int WatchScripts(const ScriptGenerationPaths& paths)
 {
     // 初回照合の前からAssets・プロジェクト設定の変更を受け付ける
-    const std::array directories{paths.m_assets, Path("Game"), Path("Props")};
+    const std::array directories{paths.assets, Path("Game"), Path("Props")};
     std::array<DirectoryWatch, directories.size()> watches;
     std::array<HANDLE, watches.size()> events;
     for (size_t index = 0; index < watches.size(); ++index)

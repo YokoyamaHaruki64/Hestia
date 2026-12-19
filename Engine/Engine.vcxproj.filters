@@ -655,9 +655,6 @@
     <ClInclude Include="Include\Editor\Panel\MaterialEditor.h">
       <Filter>_Include\Editor\Panel</Filter>
     </ClInclude>
-    <ClInclude Include="Include\Editor\Panel\PerformanceWindow.h">
-      <Filter>_Include\Editor\Panel</Filter>
-    </ClInclude>
     <ClInclude Include="Include\Editor\Panel\SceneWindow.h">
       <Filter>_Include\Editor\Panel</Filter>
     </ClInclude>
@@ -697,9 +694,6 @@
     <ClCompile Include="Source\Editor\Panel\MaterialEditor.cpp">
       <Filter>_Source\Editor\Panel</Filter>
     </ClCompile>
-    <ClCompile Include="Source\Editor\Panel\PerformanceWindow.cpp">
-      <Filter>_Source\Editor\Panel</Filter>
-    </ClCompile>
     <ClCompile Include="Source\Editor\Panel\SceneWindow.cpp">
       <Filter>_Source\Editor\Panel</Filter>
     </ClCompile>
@@ -712,14 +706,20 @@
     <ClInclude Include="Include\Editor\EditorState.h">
       <Filter>_Include\Editor</Filter>
     </ClInclude>
-    <ClInclude Include="Include\Editor\Profiler.h">
-      <Filter>_Include\Editor</Filter>
+    <ClInclude Include="Include\Profiler\Profiler.h">
+      <Filter>_Include\Profiler</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\Profiler\ProfilerConfig.h">
+      <Filter>_Include\Profiler</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\Profiler\ProfilerTypes.h">
+      <Filter>_Include\Profiler</Filter>
     </ClInclude>
     <ClCompile Include="Source\Editor\Editor.cpp">
       <Filter>_Source\Editor</Filter>
     </ClCompile>
-    <ClCompile Include="Source\Editor\Profiler.cpp">
-      <Filter>_Source\Editor</Filter>
+    <ClCompile Include="Source\Profiler\Profiler.cpp">
+      <Filter>_Source\Profiler</Filter>
     </ClCompile>
     <ClCompile Include="..\ThirdParty\Source\ImGui\imgui.cpp">
       <Filter>ThirdParty</Filter>
@@ -745,5 +745,49 @@
     <ClCompile Include="..\ThirdParty\Source\ImPlot\implot_items.cpp">
       <Filter>ThirdParty</Filter>
     </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <Filter Include="_Include\Profiler" />
+    <Filter Include="_Source\Profiler" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="Include\Editor\Profiler\IProfilerModule.h">
+      <Filter>_Include\Editor\Profiler</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\Editor\Profiler\ProfilerDetailsBuilder.h">
+      <Filter>_Include\Editor\Profiler</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\Editor\Profiler\ProfilerGraphHelper.h">
+      <Filter>_Include\Editor\Profiler</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\Editor\Profiler\ProfilerModules.h">
+      <Filter>_Include\Editor\Profiler</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\Editor\Profiler\ProfilerViewState.h">
+      <Filter>_Include\Editor\Profiler</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\Editor\Profiler\ViewStatsOverlay.h">
+      <Filter>_Include\Editor\Profiler</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\Editor\Profiler\ProfilerWindow.h">
+      <Filter>_Include\Editor\Profiler</Filter>
+    </ClInclude>
+    <ClCompile Include="Source\Editor\Profiler\ProfilerDetailsBuilder.cpp">
+      <Filter>_Source\Editor\Profiler</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Editor\Profiler\ProfilerGraphHelper.cpp">
+      <Filter>_Source\Editor\Profiler</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Editor\Profiler\ProfilerModules.cpp">
+      <Filter>_Source\Editor\Profiler</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Editor\Profiler\ViewStatsOverlay.cpp">
+      <Filter>_Source\Editor\Profiler</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Editor\Profiler\ProfilerWindow.cpp">
+      <Filter>_Source\Editor\Profiler</Filter>
+    </ClCompile>
+    <Filter Include="_Include\Editor\Profiler" />
+    <Filter Include="_Source\Editor\Profiler" />
   </ItemGroup>
 </Project>

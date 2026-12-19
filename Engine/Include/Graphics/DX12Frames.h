@@ -15,6 +15,8 @@
 
 #include "Graphics/DX12Object.h"
 #include "Graphics/DX12Support.h"
+#include "Profiler/ProfilerConfig.h"
+#include "Profiler/ProfilerTypes.h"
 #include <span>
 #include <unordered_map>
 #include <vector>
@@ -29,7 +31,6 @@ namespace Hestia
     struct DrawCommand;
     struct InstanceLayout;
     struct DXRenderTarget;
-    struct RenderTimings;
     class IOverlayHook;
     enum class PrimitiveTopologyType;
 
@@ -39,11 +40,12 @@ namespace Hestia
     public:
         static constexpr std::size_t DRAW_DATA_PAGE_SIZE = 1u << 20;
 
-        bool CreateCommandLists(ID3D12Device* device);
+        bool CreateCommandLists(ID3D12Device* device, UINT64 timestampFrequency = 0);
         bool CreateConstants(ID3D12Device* device);
         /// @brief 描画を開始し、ビューがあれば共通ヒープとフレーム定数をバインドする
         bool BeginDraw(DX12Device& device, const DX12Pipelines& pipelines, const DX12Descriptors& descriptors,
-            bool hasViews, const PerFrameConstants& constants, RenderTimings* timings = nullptr);
+            bool hasViews, const PerFrameConstants& constants, std::uint64_t profileFrameId = 0,
+            ProfileRecordMode profileMode = ProfileRecordMode::Off);
         /// @brief 指定ビューの記録前に、そのフレームへ書き込んだカメラ定数をバインドする
         void BindCamera(D3D12_GPU_VIRTUAL_ADDRESS address);
         /// @brief 現在のビューの LightConstants を ShadowCaster と Forward へ接続する
@@ -52,9 +54,14 @@ namespace Hestia
             bool presentMain, DXRenderTarget* presentTarget,
             std::span<DXRenderTarget* const> drawnTargets = {},
             std::span<IOverlayHook* const> overlayHooks = {},
-            std::size_t slotIndex = 0, RenderTimings* timings = nullptr);
+            std::size_t slotIndex = 0);
         D3D12_GPU_VIRTUAL_ADDRESS UploadDrawData(ID3D12Device* device, std::span<const std::byte> bytes);
         void Finalize();
+
+#if HESTIA_PROFILER_ENABLED
+        /// @brief 各FrameContextが確保しているDraw Data用Uploadページの合計バイト数を返す
+        std::uint64_t GetDrawDataUploadBytes() const;
+#endif
 
         /// @brief フレーム内で共有する Material の Root CBV をバインドする
         /// @return 成功: true / 初回の Upload に失敗: false
@@ -70,7 +77,27 @@ namespace Hestia
 
         ID3D12GraphicsCommandList* GetCommandList() { return Current().commandList.Get(); }
 
+#if HESTIA_PROFILE_GPU || HESTIA_TEST
+        /// @brief 現在のDirect CommandListに入れ子のTimestamp区間を記録する
+        class GpuScope
+        {
+        public:
+            GpuScope(DX12Frames& frames, const char* name, GpuBreakdownCategory category);
+            ~GpuScope();
+            GpuScope(const GpuScope&) = delete;
+            GpuScope& operator=(const GpuScope&) = delete;
+
+        private:
+            DX12Frames& m_frames;
+            std::uint16_t m_index = NO_PARENT_SCOPE;
+        };
+#endif
+
     private:
+#if HESTIA_PROFILE_GPU || HESTIA_TEST
+        static constexpr UINT TIMESTAMP_QUERY_COUNT = 128;
+#endif
+
         struct FrameContext
         {
             struct DrawDataPage
@@ -82,21 +109,37 @@ namespace Hestia
             ComPtr<ID3D12CommandAllocator> commandAllocator;
             ComPtr<ID3D12GraphicsCommandList> commandList;
             ComPtr<ID3D12Resource> perFrameCB;
-            std::unordered_map<const DXMaterial*, D3D12_GPU_VIRTUAL_ADDRESS> m_materialBindings;
+            std::unordered_map<const DXMaterial*, D3D12_GPU_VIRTUAL_ADDRESS> materialBindings;
             std::vector<DrawDataPage> drawDataPages;
             std::size_t drawDataOffset = 0;
 
             // この番号が完了するまで Allocator と定数を上書きしない。
             UINT64 fenceValue = 0;
+
+#if HESTIA_PROFILE_GPU || HESTIA_TEST
+            ComPtr<ID3D12QueryHeap> timestampHeap;
+            ComPtr<ID3D12Resource> timestampReadback;
+            std::array<GpuScopeEvent, TIMESTAMP_QUERY_COUNT / 2 - 1> gpuScopes{};
+            std::uint64_t gpuFrameId = 0;
+            ProfileRecordMode gpuMode = ProfileRecordMode::Off;
+            UINT gpuScopeCount = 0;
+            std::uint16_t gpuParent = NO_PARENT_SCOPE;
+            bool gpuPending = false;
+#endif
         };
 
         struct DrawDataAllocation
         {
-            std::byte* m_mapped = nullptr;
-            D3D12_GPU_VIRTUAL_ADDRESS m_gpuAddress = 0;
+            std::byte* mapped = nullptr;
+            D3D12_GPU_VIRTUAL_ADDRESS gpuAddress = 0;
         };
 
         DrawDataAllocation AllocateDrawData(ID3D12Device* device, std::size_t byteSize);
+
+#if HESTIA_PROFILE_GPU || HESTIA_TEST
+        void CollectGpuTimestamps(FrameContext& frame);
+        UINT64 m_timestampFrequency = 0;
+#endif
 
         FrameContext& Current() { return m_FrameContexts[m_frameIndex]; }
         FrameContext m_FrameContexts[DX12_FRAME_COUNT];

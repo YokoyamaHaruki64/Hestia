@@ -27,7 +27,7 @@
     </_GameCppScript>
     <_GameCppScript Update="@(_GameCppScript)">
       <GeneratedSource>$(GameGeneratedRoot)\Scripts\$([System.IO.Path]::ChangeExtension('%(AssetPath)', '.generated.cpp'))</GeneratedSource>
-      <ObjectFileName>$(IntDir)GameScripts\$([System.IO.Path]::ChangeExtension('%(AssetPath)', '.obj'))</ObjectFileName>
+      <ObjectFileName>$(IntDir)</ObjectFileName>
     </_GameCppScript>
   </ItemGroup>
   <ItemDefinitionGroup>
@@ -35,9 +35,22 @@
       <AdditionalIncludeDirectories>$(GameGeneratedRoot)\Scripts;$(GameRepositoryRoot);$(HestiaRoot)GameCore\Include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
   </ItemDefinitionGroup>
-  <!-- 実行用 DLL のデバッガがリンク中の PDB を開かないよう、参照先を分ける。 -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Editor'">
+    <HestiaUtilityConfiguration>ReleaseIncremental</HestiaUtilityConfiguration>
+    <WholeProgramOptimization>false</WholeProgramOptimization>
+    <LinkIncremental>true</LinkIncremental>
+  </PropertyGroup>
+  <!-- SDK 利用側が Cpp.props で適用済みの最適化も、Editor の Game に限り差分リンク向けに戻す。 -->
   <ItemDefinitionGroup Condition="'$(Configuration)' == 'Editor'">
+    <ClCompile>
+      <WholeProgramOptimization>false</WholeProgramOptimization>
+    </ClCompile>
     <Link>
+      <LinkTimeCodeGeneration>Default</LinkTimeCodeGeneration>
+      <LinkTimeCodeGenerationObjectFile />
+      <OptimizeReferences>false</OptimizeReferences>
+      <EnableCOMDATFolding>false</EnableCOMDATFolding>
+      <!-- 実行用 DLL のデバッガがリンク中の PDB を開かないよう、参照先を分ける。 -->
       <AdditionalOptions>/PDBALTPATH:Game.pdb %(AdditionalOptions)</AdditionalOptions>
     </Link>
   </ItemDefinitionGroup>
@@ -45,7 +58,9 @@
     <!-- 生成ソースを IDE の一覧に載せず、ビルド時のコンパイル入力にだけ加える。 -->
     <ItemGroup>
       <ClCompile Include="@(_GameCppScript->'%(GeneratedSource)')" />
-      <ClCompile Include="$(GameGeneratedRoot)\GameSetup.generated.cpp" />
+      <ClCompile Include="$(GameGeneratedRoot)\GameSetup.generated.cpp">
+        <ObjectFileName>$(IntDir)</ObjectFileName>
+      </ClCompile>
     </ItemGroup>
   </Target>
   <Target Name="GenerateGameScripts" BeforeTargets="ClCompile">
@@ -60,7 +75,7 @@
     </ItemGroup>
     <GetOutOfDateItems Sources="@(_GameScriptGeneration)" OutputsMetadataName="Outputs" DependenciesMetadataName="AdditionalInputs" CommandMetadataName="Command" TLogDirectory="$(TLogLocation)" TLogNamePrefix="GameCodeGenerator" TrackFileAccess="$(TrackFileAccess)" />
     <!-- C++コンパイルの前に、メタデータと生成ソースを同じ入力順で揃える。 -->
-    <MakeDir Directories="$(IntDir);@(_GameCppScript->'$([System.IO.Path]::GetDirectoryName(%(ObjectFileName)))')" />
+    <MakeDir Directories="$(IntDir)" />
     <WriteLinesToFile File="$(IntDir)GameScriptInputs.txt" Lines="@(_GameCppScript->'%(AssetPath)')" Encoding="UTF-8" Overwrite="true" WriteOnlyWhenDifferent="true" />
     <!-- Generator が作業ディレクトリから探す相対配置に既存の MetaTool を揃える。 -->
     <Copy SourceFiles="$(GameMetaToolExe)" DestinationFolder="$(GameRepositoryRoot)\Tools\MetaTool" SkipUnchangedFiles="true" />

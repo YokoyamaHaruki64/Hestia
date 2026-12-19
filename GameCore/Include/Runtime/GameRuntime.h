@@ -86,7 +86,7 @@ namespace HestiaGame::Detail
                 return {};
 
             auto* storage = FindStorage<T>();
-            if (storage == nullptr || !m_engineAPI.m_entity->Exists(entity))
+            if (storage == nullptr || !m_engineAPI.entity->Exists(entity))
                 return {};
 
             try
@@ -125,7 +125,7 @@ namespace HestiaGame::Detail
             if (!m_initialized)
                 return false;
             auto* storage = FindStorage<T>();
-            if (storage == nullptr || !m_engineAPI.m_entity->Exists(entity))
+            if (storage == nullptr || !m_engineAPI.entity->Exists(entity))
                 return false;
 
             return storage->SetEnabled(entity, enabled);
@@ -144,9 +144,9 @@ namespace HestiaGame::Detail
 
         struct ActiveChange
         {
-            Hestia::EntityHandle m_entity;
-            bool m_active;
-            std::size_t m_lastAttachment;
+            Hestia::EntityHandle entity;
+            bool active;
+            std::size_t lastAttachment;
         };
 
         template<class T>

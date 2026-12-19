@@ -74,7 +74,7 @@ namespace Hestia
         /// @brief 保存時に使う永続参照を取得する。名前登録のAssetは空
         AssetGuid GetReference(AssetHandle<T> handle) const
         {
-            return Get(handle) != nullptr ? m_slots[handle.m_index].m_ref : AssetGuid{};
+            return Get(handle) != nullptr ? m_slots[handle.index].ref : AssetGuid{};
         }
 
         /// @brief 名前登録したAssetの索引名を保存時に取得する
@@ -84,7 +84,7 @@ namespace Hestia
         {
             for (const auto& [name, entry] : m_nameToHandle)
             {
-                if (entry.m_index == handle.m_index && entry.m_generation == handle.m_generation)
+                if (entry.index == handle.index && entry.generation == handle.generation)
                     return name;
             }
             return {};
@@ -98,15 +98,15 @@ namespace Hestia
             if (!handle.IsValid())
                 return nullptr;
 
-            const std::size_t index = static_cast<std::size_t>(handle.m_index);
+            const std::size_t index = static_cast<std::size_t>(handle.index);
             if (index >= m_slots.size())
                 return nullptr;
 
             Slot& slot = m_slots[index];
-            if (slot.m_generation != handle.m_generation)
+            if (slot.generation != handle.generation)
                 return nullptr;
 
-            return slot.m_asset.get();
+            return slot.asset.get();
         }
 
         /// @brief Index と Generation が一致する Asset を読み取り専用で借用する。
@@ -117,15 +117,15 @@ namespace Hestia
             if (!handle.IsValid())
                 return nullptr;
 
-            const std::size_t index = static_cast<std::size_t>(handle.m_index);
+            const std::size_t index = static_cast<std::size_t>(handle.index);
             if (index >= m_slots.size())
                 return nullptr;
 
             const Slot& slot = m_slots[index];
-            if (slot.m_generation != handle.m_generation)
+            if (slot.generation != handle.generation)
                 return nullptr;
 
-            return slot.m_asset.get();
+            return slot.asset.get();
         }
 
         /// @brief 正規化名が登録済みか確認する。
@@ -139,9 +139,9 @@ namespace Hestia
     private:
         struct Slot
         {
-            std::unique_ptr<T> m_asset;
-            uint32_t m_generation = 1;
-            AssetGuid m_ref;
+            std::unique_ptr<T> asset;
+            uint32_t generation = 1;
+            AssetGuid ref;
         };
 
         template<class Map, class Key>
@@ -154,8 +154,12 @@ namespace Hestia
             if (!index.emplace(std::move(key), handle).second)
                 return {};
 
-            asset->m_handle = handle;
-            m_slots.push_back({ std::move(asset), handle.m_generation, ref });
+            // struct 側の public handle と class 側の private m_handle（friend 経由）の両方に対応
+            if constexpr (requires { asset->handle; })
+                asset->handle = handle;
+            else
+                asset->m_handle = handle;
+            m_slots.push_back({ std::move(asset), handle.generation, ref });
             return handle;
         }
 

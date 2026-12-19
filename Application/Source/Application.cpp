@@ -205,8 +205,8 @@ LRESULT Application::WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
     if (s_instance && s_instance->m_engineAPI && s_instance->m_engine)
     {
         const auto result = s_instance->m_engineAPI->ProcessMessage(s_instance->m_engine, hwnd, msg, wParam, lParam);
-        if (result.m_handled)
-            return result.m_value;
+        if (result.handled)
+            return result.value;
     }
 
     switch (msg)

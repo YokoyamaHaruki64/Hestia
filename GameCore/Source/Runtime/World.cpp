@@ -17,7 +17,7 @@ namespace HestiaGame
 {
     const Hestia::EntityAPI* World::GetEntityAPI() noexcept
     {
-        return s_runtime != nullptr ? s_runtime->GetEngineAPI().m_entity : nullptr;
+        return s_runtime != nullptr ? s_runtime->GetEngineAPI().entity : nullptr;
     }
 
     Hestia::EntityHandle World::CreateEntity()

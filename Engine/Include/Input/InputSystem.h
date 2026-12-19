@@ -77,20 +77,20 @@ namespace Hestia
 
         struct KeyboardState
         {
-            std::bitset<256> m_held;
-            std::bitset<256> m_down;
-            std::bitset<256> m_released;
+            std::bitset<256> held;
+            std::bitset<256> down;
+            std::bitset<256> released;
         };
 
         static constexpr std::size_t MOUSE_BUTTON_COUNT = static_cast<std::size_t>(MouseButton::MouseButtonCount);
 
         struct MouseState
         {
-            std::bitset<MOUSE_BUTTON_COUNT> m_held;
-            std::bitset<MOUSE_BUTTON_COUNT> m_down;
-            std::bitset<MOUSE_BUTTON_COUNT> m_released;
-            Vector2 m_deltaPosition;
-            Vector2 m_deltaScroll;
+            std::bitset<MOUSE_BUTTON_COUNT> held;
+            std::bitset<MOUSE_BUTTON_COUNT> down;
+            std::bitset<MOUSE_BUTTON_COUNT> released;
+            Vector2 deltaPosition;
+            Vector2 deltaScroll;
         };
 
         static KeyboardState s_keyboard;

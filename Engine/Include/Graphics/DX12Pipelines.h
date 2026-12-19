@@ -31,6 +31,11 @@ namespace Hestia
         ID3D12PipelineState* GetMaterialPipeline(ID3D12Device* device, const MaterialShaderPass& pass);
         ID3D12RootSignature* GetRootSignature() const { return m_RootSignature.Get(); }
 
+#if HESTIA_PROFILER_ENABLED
+        /// @brief パイプラインキャッシュのPSO数を返す
+        std::size_t GetPipelineCount() const { return m_materialPipelines.size(); }
+#endif
+
     private:
         ComPtr<ID3D12RootSignature> m_RootSignature;
         std::unordered_map<const MaterialShaderPass*, ComPtr<ID3D12PipelineState>> m_materialPipelines;

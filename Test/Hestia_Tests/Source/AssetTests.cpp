@@ -98,7 +98,7 @@ namespace
         using namespace Hestia;
         ASSERT_NO_FATAL_FAILURE(WriteAssetFile(m_assets / "Before.scene", "entities: []\n"));
         ASSERT_TRUE(m_database.Initialize(m_assets));
-        const auto guid = m_database.FindByPath("Before.scene")->m_guid;
+        const auto guid = m_database.FindByPath("Before.scene")->guid;
 
         // メタデータ単体が衝突する場合も、元の本体と登録を保つ
         ASSERT_NO_FATAL_FAILURE(WriteAssetFile(m_assets / "After.scene.meta", "existing"));
@@ -106,21 +106,21 @@ namespace
         EXPECT_EQ(move.Execute(), EditorCommandResult::Rejected);
         EXPECT_TRUE(std::filesystem::exists(m_assets / "Before.scene"));
         EXPECT_FALSE(std::filesystem::exists(m_assets / "After.scene"));
-        EXPECT_EQ(m_database.FindByGuid(guid)->m_path, "Before.scene");
+        EXPECT_EQ(m_database.FindByGuid(guid)->path, "Before.scene");
 
         ASSERT_TRUE(std::filesystem::remove(m_assets / "After.scene.meta"));
         ASSERT_EQ(move.Execute(), EditorCommandResult::Applied);
         EXPECT_EQ(m_database.FindByPath("Before.scene"), nullptr);
-        EXPECT_EQ(m_database.FindByGuid(guid)->m_path, "After.scene");
+        EXPECT_EQ(m_database.FindByGuid(guid)->path, "After.scene");
         ASSERT_EQ(move.Undo(), EditorCommandResult::Applied);
         EXPECT_TRUE(std::filesystem::exists(m_assets / "Before.scene.meta"));
         ASSERT_EQ(move.Redo(), EditorCommandResult::Applied);
         EXPECT_TRUE(std::filesystem::exists(m_assets / "After.scene.meta"));
-        EXPECT_EQ(m_database.FindByGuid(guid)->m_path, "After.scene");
+        EXPECT_EQ(m_database.FindByGuid(guid)->path, "After.scene");
 
         MoveAssetItemCmd renameCase(m_database, guid, "After.scene", "after.scene");
         ASSERT_EQ(renameCase.Execute(), EditorCommandResult::Applied);
-        EXPECT_EQ(m_database.FindByGuid(guid)->m_path, "after.scene");
+        EXPECT_EQ(m_database.FindByGuid(guid)->path, "after.scene");
     }
 
     TEST_F(AssetBrowserFilesTest, CopiesFolderAndRegistersItsModelAfterCopyingDependencies)
@@ -144,7 +144,7 @@ namespace
         EXPECT_TRUE(m_dirty);
         EXPECT_TRUE(std::filesystem::exists(m_sources / "Sample.scene.meta"));
         EXPECT_FALSE(std::filesystem::exists(folder / "Body"));
-        EXPECT_EQ(m_database.FindByGuid(guid)->m_path, "Sample.scene");
+        EXPECT_EQ(m_database.FindByGuid(guid)->path, "Sample.scene");
         EXPECT_EQ(m_database.FindByPath("Collection/Body.obj"), nullptr);
         const auto* prefab = m_database.FindByPath("Collection/Body/Body.prefab");
         ASSERT_NE(prefab, nullptr);
@@ -157,9 +157,9 @@ namespace
         ASSERT_TRUE(second.Initialize(secondRoot, BUILTIN_ASSETS_ROOT));
         DropItemCmd transfer(second, { m_assets / "Collection" }, ".", m_dirty);
         ASSERT_EQ(transfer.Execute(), EditorCommandResult::Applied);
-        const auto* transferred = second.FindByGuid(prefab->m_guid);
+        const auto* transferred = second.FindByGuid(prefab->guid);
         ASSERT_NE(transferred, nullptr);
-        EXPECT_EQ(transferred->m_path, prefab->m_path);
+        EXPECT_EQ(transferred->path, prefab->path);
     }
 
     TEST_F(AssetBrowserFilesTest, NonUndoableDropPreservesExistingRedoAndUndo)
@@ -202,7 +202,7 @@ namespace
         ASSERT_TRUE(ecs.Initialize());
         ASSERT_NO_FATAL_FAILURE(WriteAssetFile(m_assets / "Existing.scene", "entities: []\n"));
         ASSERT_TRUE(m_database.Initialize(m_assets, BUILTIN_ASSETS_ROOT));
-        const auto guid = m_database.FindByPath("Existing.scene")->m_guid;
+        const auto guid = m_database.FindByPath("Existing.scene")->guid;
         const auto initialCount = m_database.GetEntries().size();
         ASSERT_NO_FATAL_FAILURE(WriteAssetFile(m_sources / "Fresh.scene", "entities: []\n"));
         ASSERT_NO_FATAL_FAILURE(WriteAssetFile(m_sources / "Invalid.obj", ""));
@@ -222,7 +222,7 @@ namespace
         EXPECT_EQ(m_database.GetEntries().size(), initialCount);
         EXPECT_TRUE(std::filesystem::exists(m_assets / "Existing.scene.meta"));
         EXPECT_TRUE(std::filesystem::exists(m_sources / "Fresh.scene"));
-        EXPECT_EQ(m_database.FindByGuid(guid)->m_path, "Existing.scene");
+        EXPECT_EQ(m_database.FindByGuid(guid)->path, "Existing.scene");
     }
 
     TEST_F(AssetBrowserFilesTest, WriteFailureOrConflictPreservesExistingFile)
@@ -300,9 +300,9 @@ namespace
         EXPECT_TRUE(body.IsValid());
         if (const auto* mesh = AssetSystem::Get(body))
         {
-            EXPECT_EQ(mesh->m_indices.size(), 6u);
-            ASSERT_EQ(mesh->m_subMeshes.size(), 2u);
-            EXPECT_EQ(mesh->m_subMeshes[1].m_materialSlot, 1u);
+            EXPECT_EQ(mesh->indices.size(), 6u);
+            ASSERT_EQ(mesh->subMeshes.size(), 2u);
+            EXPECT_EQ(mesh->subMeshes[1].materialSlot, 1u);
         }
         EXPECT_FALSE(AssetSystem::Load<Mesh>("Broken.mesh").IsValid());
         EXPECT_FALSE(AssetSystem::Load<Mesh>("BadCount.mesh").IsValid());
@@ -384,10 +384,10 @@ MaterialShader "Tests/Material"
         ASSERT_NE(material->GetShader(), nullptr);
         const auto* roughness = material->GetShader()->FindProperty("_Roughness");
         ASSERT_NE(roughness, nullptr);
-        EXPECT_EQ(roughness->m_displayName, "Surface Roughness");
-        ASSERT_TRUE(roughness->m_range);
-        EXPECT_FLOAT_EQ((*roughness->m_range)[0], 0.1f);
-        EXPECT_FLOAT_EQ((*roughness->m_range)[1], 0.9f);
+        EXPECT_EQ(roughness->displayName, "Surface Roughness");
+        ASSERT_TRUE(roughness->range);
+        EXPECT_FLOAT_EQ((*roughness->range)[0], 0.1f);
+        EXPECT_FLOAT_EQ((*roughness->range)[1], 0.9f);
         EXPECT_FLOAT_EQ(material->GetColor("_Color").r, 0.25f);
         EXPECT_FLOAT_EQ(material->GetFloat("_Roughness"), 0.5f);
         EXPECT_FALSE(material->GetTexture("_Albedo").IsValid());
@@ -455,7 +455,7 @@ MaterialShader "Tests/Material"
         auto& database = m_assets.GetDatabase();
         const auto* entry = database.FindByPath("Body.material");
         ASSERT_NE(entry, nullptr);
-        const auto guid = entry->m_guid;
+        const auto guid = entry->guid;
         EXPECT_FALSE(AssetSystem::Save(guid));
 
         // 改名後に現在のパスを引き直し、ディスクの旧値ではなく編集済みの実体を保存する
@@ -521,7 +521,7 @@ MaterialShader "Tests/Alternate"
             commands.EnqueueMaterialEdit(std::make_unique<SetMaterialPropertyCmd>(guid, property, value), 1);
             commands.ApplyPending(onChange);
         }
-        commands.EnqueueMaterialEdit(std::make_unique<SetMaterialShaderCmd>(guid, alternate->m_guid));
+        commands.EnqueueMaterialEdit(std::make_unique<SetMaterialShaderCmd>(guid, alternate->guid));
         commands.ApplyPending(onChange);
         ASSERT_NE(material->GetShader(), original);
         ASSERT_EQ(material->GetShader()->FindProperty("_Roughness"), nullptr);
@@ -576,10 +576,10 @@ MaterialShader "Tests/Alternate"
         ASSERT_EQ(children.size(), 1u);
         const auto* renderer = ECSSystem::GetComponent<MeshRenderer>(children.front());
         ASSERT_NE(renderer, nullptr);
-        EXPECT_NE(renderer->m_mesh, nullptr);
-        ASSERT_TRUE(renderer->m_mesh);
-        EXPECT_EQ(renderer->m_mesh->m_subMeshes.size(), 2u);
-        EXPECT_EQ(renderer->m_materials.size(), 2u);
+        EXPECT_NE(renderer->mesh, nullptr);
+        ASSERT_TRUE(renderer->mesh);
+        EXPECT_EQ(renderer->mesh->subMeshes.size(), 2u);
+        EXPECT_EQ(renderer->materials.size(), 2u);
         ECSSystem::DestroyEntity(children.front());
         EXPECT_TRUE(transform.GetChildren(root).empty());
 
@@ -598,7 +598,7 @@ MaterialShader "Tests/Alternate"
         ASSERT_TRUE(moved.IsValid());
         EXPECT_EQ(AssetSystem::GetReference(moved), meshGuid);
         ASSERT_EQ(transform.GetChildren(reopened).size(), 1u);
-        EXPECT_EQ(ECSSystem::GetComponent<MeshRenderer>(transform.GetChildren(reopened).front())->m_mesh,
+        EXPECT_EQ(ECSSystem::GetComponent<MeshRenderer>(transform.GetChildren(reopened).front())->mesh,
             AssetSystem::Get(moved));
         std::filesystem::remove_all(directory);
     }
@@ -628,7 +628,7 @@ MaterialShader "Tests/Alternate"
         const auto* second = database.FindByPath("Model/body_2.mesh");
         ASSERT_NE(first, nullptr);
         ASSERT_NE(second, nullptr);
-        EXPECT_NE(first->m_guid, second->m_guid);
+        EXPECT_NE(first->guid, second->guid);
         std::filesystem::remove_all(directory);
     }
 
@@ -650,14 +650,14 @@ MaterialShader "Tests/Alternate"
         const auto model = AssetSystem::Load<Prefab>("Triangle/Triangle.prefab");
         const auto root = ECSSystem::Instantiate(model);
         ASSERT_TRUE(root.IsValid());
-        const auto& children = ECSSystem::GetComponent<TransformHierarchy>(root)->m_children;
+        const auto& children = ECSSystem::GetComponent<TransformHierarchy>(root)->children;
         ASSERT_EQ(children.size(), 1u);
         const auto child = children.front();
         const auto* renderer = ECSSystem::GetComponent<MeshRenderer>(child);
-        ASSERT_TRUE(renderer && renderer->m_mesh);
-        const auto meshRef = AssetSystem::GetReference(renderer->m_mesh->m_handle);
+        ASSERT_TRUE(renderer && renderer->mesh);
+        const auto meshRef = AssetSystem::GetReference(renderer->mesh->handle);
         ASSERT_TRUE(meshRef);
-        ECSSystem::GetComponent<Name>(child)->m_value = "Saved Triangle";
+        ECSSystem::GetComponent<Name>(child)->value = "Saved Triangle";
         ASSERT_TRUE(TransformProcess::SetLocalTRS(*ECSSystem::GetComponent<Transform>(child),
             *ECSSystem::GetComponent<TransformHierarchy>(child), Vector3(4, 5, 6),
             Quaternion::Identity(), Vector3::One()));
@@ -676,32 +676,32 @@ MaterialShader "Tests/Alternate"
         const auto handle = AssetSystem::Load<Prefab>("Saved.prefab");
         const auto* prefab = AssetSystem::Get(handle);
         ASSERT_NE(prefab, nullptr);
-        EXPECT_EQ(prefab->m_name, "Saved");
+        EXPECT_EQ(prefab->name, "Saved");
         const auto first = ECSSystem::Instantiate(*prefab);
         const auto second = ECSSystem::Instantiate(handle, Vector3(1, 2, 3),
             Quaternion(0, 1, 0, 0), Vector3(2, 2, 2));
         ASSERT_TRUE(first.IsValid() && second.IsValid());
         EXPECT_NE(first, second);
-        const auto& firstChildren = ECSSystem::GetComponent<TransformHierarchy>(first)->m_children;
-        const auto& secondChildren = ECSSystem::GetComponent<TransformHierarchy>(second)->m_children;
+        const auto& firstChildren = ECSSystem::GetComponent<TransformHierarchy>(first)->children;
+        const auto& secondChildren = ECSSystem::GetComponent<TransformHierarchy>(second)->children;
         ASSERT_EQ(firstChildren.size(), 1u);
         ASSERT_EQ(secondChildren.size(), 1u);
         EXPECT_NE(firstChildren.front(), secondChildren.front());
         for (const auto instance : { first, second })
         {
-            const auto restored = ECSSystem::GetComponent<TransformHierarchy>(instance)->m_children.front();
-            EXPECT_EQ(ECSSystem::GetComponent<TransformHierarchy>(restored)->m_parent, instance);
-            EXPECT_EQ(ECSSystem::GetComponent<Name>(restored)->m_value, "Saved Triangle");
-            EXPECT_FLOAT_EQ(ECSSystem::GetComponent<Transform>(restored)->m_localPosition.x, 4.0f);
+            const auto restored = ECSSystem::GetComponent<TransformHierarchy>(instance)->children.front();
+            EXPECT_EQ(ECSSystem::GetComponent<TransformHierarchy>(restored)->parent, instance);
+            EXPECT_EQ(ECSSystem::GetComponent<Name>(restored)->value, "Saved Triangle");
+            EXPECT_FLOAT_EQ(ECSSystem::GetComponent<Transform>(restored)->localPosition.x, 4.0f);
             const auto* restoredRenderer = ECSSystem::GetComponent<MeshRenderer>(restored);
-            ASSERT_TRUE(restoredRenderer && restoredRenderer->m_mesh);
-            EXPECT_EQ(AssetSystem::GetReference(restoredRenderer->m_mesh->m_handle), meshRef);
+            ASSERT_TRUE(restoredRenderer && restoredRenderer->mesh);
+            EXPECT_EQ(AssetSystem::GetReference(restoredRenderer->mesh->handle), meshRef);
         }
-        EXPECT_FLOAT_EQ(ECSSystem::GetComponent<Transform>(first)->m_localPosition.x, 0.0f);
+        EXPECT_FLOAT_EQ(ECSSystem::GetComponent<Transform>(first)->localPosition.x, 0.0f);
         const auto* overrideTransform = ECSSystem::GetComponent<Transform>(second);
-        EXPECT_FLOAT_EQ(overrideTransform->m_localPosition.x, 1.0f);
-        EXPECT_FLOAT_EQ(overrideTransform->m_localRotation.y, 1.0f);
-        EXPECT_FLOAT_EQ(overrideTransform->m_localScale.x, 2.0f);
+        EXPECT_FLOAT_EQ(overrideTransform->localPosition.x, 1.0f);
+        EXPECT_FLOAT_EQ(overrideTransform->localRotation.y, 1.0f);
+        EXPECT_FLOAT_EQ(overrideTransform->localScale.x, 2.0f);
 
         std::filesystem::remove_all(directory);
     }
@@ -727,39 +727,39 @@ MaterialShader "Tests/Alternate"
             { "Hestia::Name", {} }, { "Hestia::Tag", {} }, { "Hestia::Layer", {} },
             { "Hestia::Transform", {} }, { "Hestia::TransformCache", {} }, { "Hestia::TransformHierarchy", {} }
         };
-        prefab.m_root.m_components = hierarchy;
-        prefab.m_root.m_components.push_back({ "Hestia::MeshRenderer", {
+        prefab.root.components = hierarchy;
+        prefab.root.components.push_back({ "Hestia::MeshRenderer", {
             { "mesh", SerializedValue{ cube } },
             { "materials", SerializeDetail::ToSerializedValue(std::vector{ missingMaterial, AssetGuid{} }) }
         } });
-        prefab.m_root.m_children.resize(1);
-        prefab.m_root.m_children.front().m_components = hierarchy;
-        prefab.m_root.m_children.front().m_components.push_back({ "Hestia::MeshRenderer", {
+        prefab.root.children.resize(1);
+        prefab.root.children.front().components = hierarchy;
+        prefab.root.children.front().components.push_back({ "Hestia::MeshRenderer", {
             { "mesh", SerializedValue{ missingMesh } }
         } });
         const auto instance = ECSSystem::Instantiate(prefab);
         ASSERT_TRUE(instance.IsValid());
         const auto* renderer = ECSSystem::GetComponent<MeshRenderer>(instance);
         ASSERT_TRUE(renderer);
-        ASSERT_EQ(renderer->m_materials.size(), 2u);
-        EXPECT_EQ(renderer->m_materials[0], nullptr);
-        EXPECT_EQ(renderer->m_materials[1], nullptr);
+        ASSERT_EQ(renderer->materials.size(), 2u);
+        EXPECT_EQ(renderer->materials[0], nullptr);
+        EXPECT_EQ(renderer->materials[1], nullptr);
 
         const auto snapshot = ECSSystem::SaveEntity(instance);
         ASSERT_TRUE(snapshot);
-        ASSERT_EQ(snapshot->m_children.size(), 1u);
+        ASSERT_EQ(snapshot->children.size(), 1u);
         const auto readRenderer = [](const auto& entity)
         {
-            return std::ranges::find(entity.m_components, "Hestia::MeshRenderer", &SerializedComponent::m_typeName);
+            return std::ranges::find(entity.components, "Hestia::MeshRenderer", &SerializedComponent::typeName);
         };
         const auto savedRenderer = readRenderer(*snapshot);
-        ASSERT_NE(savedRenderer, snapshot->m_components.end());
+        ASSERT_NE(savedRenderer, snapshot->components.end());
         EXPECT_EQ(SerializeDetail::FromSerializedValue<std::vector<AssetGuid>>(
-            savedRenderer->m_fields.at("materials")), (std::vector<AssetGuid>(2)));
-        const auto& child = snapshot->m_children.front();
+            savedRenderer->fields.at("materials")), (std::vector<AssetGuid>(2)));
+        const auto& child = snapshot->children.front();
         const auto savedChildRenderer = readRenderer(child);
-        ASSERT_NE(savedChildRenderer, child.m_components.end());
-        EXPECT_FALSE(std::get<AssetGuid>(savedChildRenderer->m_fields.at("mesh").m_value));
+        ASSERT_NE(savedChildRenderer, child.components.end());
+        EXPECT_FALSE(std::get<AssetGuid>(savedChildRenderer->fields.at("mesh").value));
 
         // 代替Materialも永続参照にならず、保存したスロットは未設定のまま復元される
         const auto path = AssetSystem::Save(*snapshot, "EmptyReferences");
@@ -768,13 +768,13 @@ MaterialShader "Tests/Alternate"
         ASSERT_TRUE(reopened.IsValid());
         const auto* restoredRenderer = ECSSystem::GetComponent<MeshRenderer>(reopened);
         ASSERT_NE(restoredRenderer, nullptr);
-        ASSERT_EQ(restoredRenderer->m_materials.size(), 2u);
-        EXPECT_EQ(restoredRenderer->m_materials[0], nullptr);
+        ASSERT_EQ(restoredRenderer->materials.size(), 2u);
+        EXPECT_EQ(restoredRenderer->materials[0], nullptr);
         const auto children = TransformAPIImpl::CreateAPI().GetChildren(reopened);
         ASSERT_EQ(children.size(), 1u);
         const auto* restoredChild = ECSSystem::GetComponent<MeshRenderer>(children.front());
         ASSERT_NE(restoredChild, nullptr);
-        EXPECT_EQ(restoredChild->m_mesh, nullptr);
+        EXPECT_EQ(restoredChild->mesh, nullptr);
         std::filesystem::remove_all(directory);
     }
 
@@ -794,8 +794,8 @@ MaterialShader "Tests/Alternate"
         EXPECT_NE(script, nullptr);
         if (scene && script)
         {
-            const auto sceneGuid = scene->m_guid;
-            const auto scriptGuid = script->m_guid;
+            const auto sceneGuid = scene->guid;
+            const auto scriptGuid = script->guid;
             EXPECT_NE(sceneGuid, scriptGuid);
             ASSERT_TRUE(db.Initialize(root));
             EXPECT_EQ(db.FindByGuid(sceneGuid), db.FindByPath("Main.scene"));
@@ -836,15 +836,15 @@ MaterialShader "Tests/Alternate"
         const auto parent = ECSSystem::CreateEntity();
         const auto child = ECSSystem::CreateEntity();
         const auto other = ECSSystem::CreateEntity();
-        ECSSystem::GetComponent<TransformHierarchy>(parent)->m_children.push_back(child);
-        ECSSystem::GetComponent<TransformHierarchy>(child)->m_parent = parent;
+        ECSSystem::GetComponent<TransformHierarchy>(parent)->children.push_back(child);
+        ECSSystem::GetComponent<TransformHierarchy>(child)->parent = parent;
         ASSERT_TRUE(ECSSystem::SetActive(child, false));
-        ECSSystem::GetComponent<Name>(other)->m_value = "Second root";
+        ECSSystem::GetComponent<Name>(other)->value = "Second root";
         ECSSystem::AddProcess<&MeshRendererProcess::Run>(child);
         auto* renderer = ECSSystem::GetComponent<MeshRenderer>(child);
         ASSERT_NE(renderer, nullptr);
-        renderer->m_mesh = AssetSystem::Get(AssetSystem::Load<Mesh>("Cube"));
-        ASSERT_NE(renderer->m_mesh, nullptr);
+        renderer->mesh = AssetSystem::Get(AssetSystem::Load<Mesh>("Cube"));
+        ASSERT_NE(renderer->mesh, nullptr);
         const AssetGuid guid{ { 8, 1 } };
         const SerializedScriptsByEntity scripts{ { child, { { guid, { { "m_speed", SerializedValue{ 4.25 } } } } } } };
         auto first = ECSSystem::SaveEntity(parent, scripts);
@@ -863,24 +863,24 @@ MaterialShader "Tests/Alternate"
         auto loaded = EntityYamlReader::LoadScene(path);
         ASSERT_TRUE(loaded);
         ASSERT_EQ(loaded->size(), 2u);
-        EXPECT_TRUE(loaded->at(0).m_active);
-        ASSERT_EQ(loaded->at(0).m_children.size(), 1u);
-        const auto& savedChild = loaded->at(0).m_children.front();
-        EXPECT_FALSE(savedChild.m_active);
-        ASSERT_EQ(savedChild.m_scripts.size(), 1u);
-        EXPECT_EQ(savedChild.m_scripts.front().m_guid, guid);
-        EXPECT_EQ(savedChild.m_scripts.front().m_fields.at("m_speed"), (SerializedValue{ 4.25 }));
-        EXPECT_FALSE(savedChild.m_source.IsValid());
-        EXPECT_TRUE(loaded->at(1).m_children.empty());
+        EXPECT_TRUE(loaded->at(0).active);
+        ASSERT_EQ(loaded->at(0).children.size(), 1u);
+        const auto& savedChild = loaded->at(0).children.front();
+        EXPECT_FALSE(savedChild.active);
+        ASSERT_EQ(savedChild.scripts.size(), 1u);
+        EXPECT_EQ(savedChild.scripts.front().guid, guid);
+        EXPECT_EQ(savedChild.scripts.front().fields.at("m_speed"), (SerializedValue{ 4.25 }));
+        EXPECT_FALSE(savedChild.source.IsValid());
+        EXPECT_TRUE(loaded->at(1).children.empty());
 
         std::vector<SceneScriptAttachment> restoredScripts;
         ASSERT_TRUE(ECSSystem::InstantiateScene(*loaded, restoredScripts));
         ASSERT_EQ(restoredScripts.size(), 1u);
-        const auto* restoredRenderer = ECSSystem::GetComponent<MeshRenderer>(restoredScripts.front().m_entity);
-        ASSERT_TRUE(restoredRenderer && restoredRenderer->m_mesh);
-        const auto* restoredMesh = restoredRenderer->m_mesh;
+        const auto* restoredRenderer = ECSSystem::GetComponent<MeshRenderer>(restoredScripts.front().entity);
+        ASSERT_TRUE(restoredRenderer && restoredRenderer->mesh);
+        const auto* restoredMesh = restoredRenderer->mesh;
         const auto cubeRef = AssetMetadata::ParseGuid("e9bba8da-8941-4ec8-9b7a-90ff8eee3708");
-        EXPECT_EQ(AssetSystem::GetReference(restoredMesh->m_handle), cubeRef);
+        EXPECT_EQ(AssetSystem::GetReference(restoredMesh->handle), cubeRef);
         EXPECT_EQ(AssetSystem::Get(AssetSystem::Load<Mesh>("Cube")), restoredMesh);
         std::filesystem::remove_all(directory);
     }
@@ -912,29 +912,29 @@ MaterialShader "Tests/Alternate"
         auto loaded = EntityYamlReader::LoadScene(directory / "Static.scene");
         ASSERT_TRUE(loaded);
         ASSERT_EQ(loaded->size(), 1u);
-        ASSERT_EQ(loaded->front().m_children.size(), 1u);
-        auto& savedChild = loaded->front().m_children.front();
-        const auto tag = std::ranges::find(savedChild.m_components, "Hestia::StaticTag",
-            &SerializedComponent::m_typeName);
-        ASSERT_NE(tag, savedChild.m_components.end());
-        EXPECT_TRUE(tag->m_fields.empty());
+        ASSERT_EQ(loaded->front().children.size(), 1u);
+        auto& savedChild = loaded->front().children.front();
+        const auto tag = std::ranges::find(savedChild.components, "Hestia::StaticTag",
+            &SerializedComponent::typeName);
+        ASSERT_NE(tag, savedChild.components.end());
+        EXPECT_TRUE(tag->fields.empty());
 
         std::vector<SceneScriptAttachment> scripts;
         InstantiatedEntityHierarchies restored;
         ASSERT_TRUE(ECSSystem::InstantiateScene(*loaded, scripts, {}, &restored));
-        ASSERT_EQ(restored.m_entities.size(), 3u);
-        EXPECT_TRUE(ECSSystem::IsStatic(restored.m_entities[0]));
-        EXPECT_TRUE(ECSSystem::IsStatic(restored.m_entities[1]));
-        EXPECT_FALSE(ECSSystem::IsStatic(restored.m_entities[2]));
+        ASSERT_EQ(restored.entities.size(), 3u);
+        EXPECT_TRUE(ECSSystem::IsStatic(restored.entities[0]));
+        EXPECT_TRUE(ECSSystem::IsStatic(restored.entities[1]));
+        EXPECT_FALSE(ECSSystem::IsStatic(restored.entities[2]));
 
         // Dynamic親の下にStaticの子孫が残る保存データも、リンク構築後に正規化される
-        std::erase_if(loaded->front().m_components,
-            [](const SerializedComponent& component) { return component.m_typeName == "Hestia::StaticTag"; });
-        ASSERT_EQ(savedChild.m_children.size(), 1u);
-        savedChild.m_children.front().m_components.emplace_back("Hestia::StaticTag");
+        std::erase_if(loaded->front().components,
+            [](const SerializedComponent& component) { return component.typeName == "Hestia::StaticTag"; });
+        ASSERT_EQ(savedChild.children.size(), 1u);
+        savedChild.children.front().components.emplace_back("Hestia::StaticTag");
         ASSERT_TRUE(ECSSystem::InstantiateScene(*loaded, scripts, {}, &restored));
-        ASSERT_EQ(restored.m_entities.size(), 3u);
-        for (const auto entity : restored.m_entities)
+        ASSERT_EQ(restored.entities.size(), 3u);
+        for (const auto entity : restored.entities)
             EXPECT_FALSE(ECSSystem::IsStatic(entity));
 
         const Prefab prefab{ {}, "Static", loaded->front() };
@@ -966,25 +966,25 @@ MaterialShader "Tests/Alternate"
     Hestia::Mesh MakeValidMesh()
     {
         Hestia::Mesh mesh;
-        mesh.m_positions.resize(3);
-        mesh.m_indices = { 0, 1, 2 };
+        mesh.positions.resize(3);
+        mesh.indices = { 0, 1, 2 };
         return mesh;
     }
 
     struct TrackedAsset
     {
         explicit TrackedAsset(int* destroyedCount)
-            : m_destroyedCount(destroyedCount)
+            : destroyedCount(destroyedCount)
         {
         }
 
         ~TrackedAsset()
         {
-            ++*m_destroyedCount;
+            ++*destroyedCount;
         }
 
-        Hestia::AssetHandle<TrackedAsset> m_handle;
-        int* m_destroyedCount;
+        Hestia::AssetHandle<TrackedAsset> handle;
+        int* destroyedCount;
     };
 
     TEST(AssetHandle, DefaultIsInvalidAndGenerationDoesNotDefineValidity)
@@ -992,9 +992,9 @@ MaterialShader "Tests/Alternate"
         Hestia::AssetHandle<Hestia::Mesh> handle;
         EXPECT_FALSE(handle.IsValid());
 
-        handle.m_index = 0;
+        handle.index = 0;
         EXPECT_TRUE(handle.IsValid());
-        EXPECT_EQ(handle.m_generation, 0u);
+        EXPECT_EQ(handle.generation, 0u);
     }
 
     TEST(TextureDesc, RequiresPositiveDimensionsAndOneMip)
@@ -1002,19 +1002,19 @@ MaterialShader "Tests/Alternate"
         Hestia::TextureDesc desc;
         EXPECT_FALSE(desc.IsValid());
 
-        desc.m_width = 1;
-        desc.m_height = 1;
+        desc.width = 1;
+        desc.height = 1;
         EXPECT_TRUE(desc.IsValid());
 
-        desc.m_width = 0;
+        desc.width = 0;
         EXPECT_FALSE(desc.IsValid());
 
-        desc.m_width = 1;
-        desc.m_mipLevels = 2;
+        desc.width = 1;
+        desc.mipLevels = 2;
         EXPECT_FALSE(desc.IsValid());
 
-        desc.m_mipLevels = 1;
-        desc.m_format = static_cast<Hestia::TextureFormat>(99);
+        desc.mipLevels = 1;
+        desc.format = static_cast<Hestia::TextureFormat>(99);
         EXPECT_FALSE(desc.IsValid());
     }
 
@@ -1023,10 +1023,10 @@ MaterialShader "Tests/Alternate"
         Hestia::Mesh mesh;
         EXPECT_FALSE(mesh.IsValid());
 
-        mesh.m_positions.resize(3);
+        mesh.positions.resize(3);
         EXPECT_FALSE(mesh.IsValid());
 
-        mesh.m_indices = { 0, 1, 2 };
+        mesh.indices = { 0, 1, 2 };
         EXPECT_TRUE(mesh.IsValid());
     }
 
@@ -1035,23 +1035,23 @@ MaterialShader "Tests/Alternate"
         Hestia::Mesh mesh = MakeValidMesh();
         EXPECT_TRUE(mesh.IsValid());
 
-        mesh.m_normalTangents.resize(2);
+        mesh.normalTangents.resize(2);
         EXPECT_FALSE(mesh.IsValid());
 
-        mesh.m_normalTangents.resize(3);
+        mesh.normalTangents.resize(3);
         EXPECT_TRUE(mesh.IsValid());
 
-        mesh.m_primaryTexCoords.resize(2);
+        mesh.primaryTexCoords.resize(2);
         EXPECT_FALSE(mesh.IsValid());
-        mesh.m_primaryTexCoords.resize(3);
+        mesh.primaryTexCoords.resize(3);
         EXPECT_TRUE(mesh.IsValid());
 
-        mesh.m_colors.resize(4);
+        mesh.colors.resize(4);
         EXPECT_FALSE(mesh.IsValid());
-        mesh.m_colors.resize(3);
+        mesh.colors.resize(3);
         EXPECT_TRUE(mesh.IsValid());
 
-        mesh.m_indices.back() = 3;
+        mesh.indices.back() = 3;
         EXPECT_FALSE(mesh.IsValid());
     }
 
@@ -1067,9 +1067,9 @@ MaterialShader "Tests/Alternate"
         EXPECT_TRUE(std::filesystem::exists(root / "One.PNG.meta"));
         const auto* texture = db.FindByPath("one.png");
         ASSERT_NE(texture, nullptr);
-        EXPECT_EQ(texture->m_type, Hestia::AssetType::Texture);
-        EXPECT_EQ(texture->m_path, "One.PNG");
-        const auto guid = texture->m_guid;
+        EXPECT_EQ(texture->type, Hestia::AssetType::Texture);
+        EXPECT_EQ(texture->path, "One.PNG");
+        const auto guid = texture->guid;
         EXPECT_EQ(db.FindByGuid(guid), texture);
 
         ASSERT_TRUE(db.Initialize(root));
@@ -1122,8 +1122,8 @@ MaterialShader "Tests/Alternate"
         const auto first = storage.Register("Primary", std::move(firstAsset));
         ASSERT_TRUE(first.IsValid());
         ASSERT_EQ(storage.Get(first), expectedAddress);
-        EXPECT_EQ(first.m_index, 0u);
-        EXPECT_EQ(first.m_generation, 1u);
+        EXPECT_EQ(first.index, 0u);
+        EXPECT_EQ(first.generation, 1u);
 
         for (uint32_t index = 0; index < 64; ++index)
         {
@@ -1134,7 +1134,7 @@ MaterialShader "Tests/Alternate"
         EXPECT_EQ(storage.Get(first), expectedAddress);
 
         auto stale = first;
-        ++stale.m_generation;
+        ++stale.generation;
         EXPECT_EQ(storage.Get(stale), nullptr);
     }
 
@@ -1146,8 +1146,8 @@ MaterialShader "Tests/Alternate"
 
         ASSERT_TRUE(handle.IsValid());
         const auto found = storage.Find("sTaTiCmEsH");
-        EXPECT_EQ(found.m_index, handle.m_index);
-        EXPECT_EQ(found.m_generation, handle.m_generation);
+        EXPECT_EQ(found.index, handle.index);
+        EXPECT_EQ(found.generation, handle.generation);
         EXPECT_FALSE(storage.Find("Missing").IsValid());
         EXPECT_FALSE(storage.Register("", std::make_unique<Hestia::Mesh>(MakeValidMesh())).IsValid());
         EXPECT_FALSE(storage.Register("NoAsset", nullptr).IsValid());
@@ -1202,16 +1202,16 @@ MaterialShader "Tests/Alternate"
         ASSERT_NE(Hestia::AssetSystem::Get<Hestia::Mesh>(handle), nullptr);
 
         const auto cached = Hestia::AssetSystem::Load<Hestia::Mesh>("sTaTiCmEsH");
-        EXPECT_EQ(cached.m_index, handle.m_index);
-        EXPECT_EQ(cached.m_generation, handle.m_generation);
+        EXPECT_EQ(cached.index, handle.index);
+        EXPECT_EQ(cached.generation, handle.generation);
 
         auto invalidIndex = handle;
-        invalidIndex.m_index = UINT32_MAX;
+        invalidIndex.index = UINT32_MAX;
         EXPECT_EQ(Hestia::AssetSystem::Get<Hestia::Mesh>(invalidIndex), nullptr);
         EXPECT_EQ(Hestia::AssetSystem::Get<Hestia::Mesh>({ 1024, 1 }), nullptr);
 
         auto stale = handle;
-        ++stale.m_generation;
+        ++stale.generation;
         EXPECT_EQ(Hestia::AssetSystem::Get<Hestia::Mesh>(stale), nullptr);
 
         system.Finalize();
@@ -1229,34 +1229,34 @@ MaterialShader "Tests/Alternate"
 
         const auto cube = Hestia::AssetSystem::Load<Hestia::Mesh>("cUbE");
         ASSERT_TRUE(cube.IsValid());
-        EXPECT_EQ(Hestia::AssetSystem::Load<Hestia::Mesh>("Cube").m_index, cube.m_index);
+        EXPECT_EQ(Hestia::AssetSystem::Load<Hestia::Mesh>("Cube").index, cube.index);
         const auto* cubeMesh = Hestia::AssetSystem::Get(cube);
         ASSERT_NE(cubeMesh, nullptr);
-        EXPECT_EQ(cubeMesh->m_positions.size(), 24u);
-        EXPECT_EQ(cubeMesh->m_indices.size(), 36u);
+        EXPECT_EQ(cubeMesh->positions.size(), 24u);
+        EXPECT_EQ(cubeMesh->indices.size(), 36u);
 
         const auto plane = Hestia::AssetSystem::Load<Hestia::Mesh>("Plane");
         const auto* planeMesh = Hestia::AssetSystem::Get(plane);
         ASSERT_NE(planeMesh, nullptr);
-        EXPECT_EQ(planeMesh->m_positions.size(), 121u);
-        EXPECT_EQ(planeMesh->m_indices.size(), 600u);
-        EXPECT_FLOAT_EQ(planeMesh->m_positions[1].m_position[0] -
-            planeMesh->m_positions[0].m_position[0], 1.0f);
+        EXPECT_EQ(planeMesh->positions.size(), 121u);
+        EXPECT_EQ(planeMesh->indices.size(), 600u);
+        EXPECT_FLOAT_EQ(planeMesh->positions[1].position[0] -
+            planeMesh->positions[0].position[0], 1.0f);
 
         const auto quad = Hestia::AssetSystem::Load<Hestia::Mesh>("Quad");
         const auto* quadMesh = Hestia::AssetSystem::Get(quad);
         ASSERT_NE(quadMesh, nullptr);
-        EXPECT_EQ(quadMesh->m_positions.size(), 4u);
-        EXPECT_EQ(quadMesh->m_indices.size(), 6u);
+        EXPECT_EQ(quadMesh->positions.size(), 4u);
+        EXPECT_EQ(quadMesh->indices.size(), 6u);
 
         const auto sphere = Hestia::AssetSystem::Load<Hestia::Mesh>("Sphere");
         const auto* sphereMesh = Hestia::AssetSystem::Get(sphere);
         ASSERT_NE(sphereMesh, nullptr);
-        EXPECT_EQ(sphereMesh->m_positions.size(), 153u);
-        EXPECT_EQ(sphereMesh->m_indices.size(), 768u);
-        for (const auto& vertex : sphereMesh->m_positions)
+        EXPECT_EQ(sphereMesh->positions.size(), 153u);
+        EXPECT_EQ(sphereMesh->indices.size(), 768u);
+        for (const auto& vertex : sphereMesh->positions)
         {
-            const auto& position = vertex.m_position;
+            const auto& position = vertex.position;
             const float radius = std::sqrt(
                 position[0] * position[0] + position[1] * position[1] + position[2] * position[2]);
             EXPECT_NEAR(radius, 1.0f, 0.00001f);
@@ -1271,8 +1271,8 @@ MaterialShader "Tests/Alternate"
             EXPECT_EQ(std::ranges::find(guids, ref), guids.end());
             guids.push_back(ref);
             const auto reloaded = Hestia::AssetSystem::Load<Hestia::Mesh>(ref);
-            EXPECT_EQ(reloaded.m_index, handle.m_index);
-            EXPECT_EQ(reloaded.m_generation, handle.m_generation);
+            EXPECT_EQ(reloaded.index, handle.index);
+            EXPECT_EQ(reloaded.generation, handle.generation);
         }
     }
 
@@ -1349,8 +1349,8 @@ MaterialShader "Tests/Alternate"
             m_logStorage.Drain(entries, 16);
             EXPECT_TRUE(std::any_of(entries.begin(), entries.end(), [diagnostic](const auto& entry)
             {
-                return entry.m_level == Hestia::LogLevel::Error
-                    && entry.m_message.find(diagnostic) != std::string::npos;
+                return entry.level == Hestia::LogLevel::Error
+                    && entry.message.find(diagnostic) != std::string::npos;
             })) << diagnostic;
 
             const auto valid = Hestia::AssetSystem::Load<Hestia::MaterialShader>("Shaders/MatShaders/Unlit.matsh");
@@ -1387,11 +1387,11 @@ MaterialShader "Tests/Alternate"
         std::string error;
         ASSERT_TRUE(tryParse("[InstancedStruct] struct Data { bool enabled = true; float3 scale; int count = -2; };",
             parsed, error)) << error;
-        ASSERT_EQ(parsed.m_instanceFields.size(), 3u);
-        EXPECT_EQ(parsed.m_instanceFields[0].m_name, "enabled");
-        EXPECT_TRUE(std::get<bool>(parsed.m_instanceFields[0].m_defaultValue));
-        EXPECT_EQ(std::get<Vector3>(parsed.m_instanceFields[1].m_defaultValue), Vector3::Zero());
-        EXPECT_EQ(std::get<int32_t>(parsed.m_instanceFields[2].m_defaultValue), -2);
+        ASSERT_EQ(parsed.instanceFields.size(), 3u);
+        EXPECT_EQ(parsed.instanceFields[0].name, "enabled");
+        EXPECT_TRUE(std::get<bool>(parsed.instanceFields[0].defaultValue));
+        EXPECT_EQ(std::get<Vector3>(parsed.instanceFields[1].defaultValue), Vector3::Zero());
+        EXPECT_EQ(std::get<int32_t>(parsed.instanceFields[2].defaultValue), -2);
         EXPECT_FALSE(tryParse("[InstancedStruct] struct Data { Texture2D image; };", parsed, error));
         EXPECT_NE(error.find("unsupported instance field type"), std::string::npos);
         EXPECT_FALSE(tryParse("[InstancedStruct] struct Data { float4x4 worldMatrix; };", parsed, error));
@@ -1451,23 +1451,23 @@ MaterialShader "Test/InstancePacking"
         DXMaterialShaderCompiler::Result compiled;
         ASSERT_TRUE(DXMaterialShaderCompiler::Compile(SDK_ROOT / "InstancePacking.matsh", parsed, compiled, error))
             << error;
-        EXPECT_TRUE(compiled.m_usesInstances);
-        const auto& layout = compiled.m_instanceLayout;
-        ASSERT_EQ(layout.m_stride, 120u); // 64 + 4 + 12 + 36 + 4
-        ASSERT_EQ(layout.m_fields.size(), 4u);
-        EXPECT_EQ(layout.m_fields[1].m_offset, 68u);
-        EXPECT_EQ(layout.m_fields[2].m_offset, 80u);
-        EXPECT_EQ(layout.m_fields[2].m_size, 36u);
-        EXPECT_EQ(layout.m_fields[3].m_offset, 116u);
-        ASSERT_EQ(layout.m_defaultTemplate.size(), 120u);
+        EXPECT_TRUE(compiled.usesInstances);
+        const auto& layout = compiled.instanceLayout;
+        ASSERT_EQ(layout.stride, 120u); // 64 + 4 + 12 + 36 + 4
+        ASSERT_EQ(layout.fields.size(), 4u);
+        EXPECT_EQ(layout.fields[1].offset, 68u);
+        EXPECT_EQ(layout.fields[2].offset, 80u);
+        EXPECT_EQ(layout.fields[2].size, 36u);
+        EXPECT_EQ(layout.fields[3].offset, 116u);
+        ASSERT_EQ(layout.defaultTemplate.size(), 120u);
         const auto readFloat = [&](std::size_t offset)
         {
             float value = 0;
-            std::memcpy(&value, layout.m_defaultTemplate.data() + offset, sizeof(value));
+            std::memcpy(&value, layout.defaultTemplate.data() + offset, sizeof(value));
             return value;
         };
         uint32_t enabled = 0;
-        std::memcpy(&enabled, layout.m_defaultTemplate.data() + 64, sizeof(enabled));
+        std::memcpy(&enabled, layout.defaultTemplate.data() + 64, sizeof(enabled));
         EXPECT_EQ(enabled, 1u);
         EXPECT_EQ(readFloat(0), 1.0f);
         EXPECT_EQ(readFloat(76), 3.0f);
@@ -1502,12 +1502,12 @@ MaterialShader "Test/InstancePacking"
             }
             EXPECT_EQ(found, expected);
         };
-        ASSERT_EQ(compiled.m_passes.size(), 2u);
-        for (std::size_t index = 0; index < compiled.m_passes.size(); ++index)
+        ASSERT_EQ(compiled.passes.size(), 2u);
+        for (std::size_t index = 0; index < compiled.passes.size(); ++index)
         {
-            const auto& pipeline = compiled.m_passes[index].m_pipeline;
-            checkSignature(pipeline.m_vertexShader, true, index == 0);
-            checkSignature(pipeline.m_pixelShader, false, index == 0);
+            const auto& pipeline = compiled.passes[index].pipeline;
+            checkSignature(pipeline.vertexShader, true, index == 0);
+            checkSignature(pipeline.pixelShader, false, index == 0);
         }
     }
 
@@ -1521,7 +1521,7 @@ MaterialShader "Test/InstancePacking"
             const auto* shader = AssetSystem::Get(handle);
             ASSERT_NE(shader, nullptr);
             EXPECT_EQ(shader->UsesInstances(), name != "Sky");
-            EXPECT_EQ(shader->GetInstanceLayout().m_stride, name == "Unlit_Inst" ? 80u : 64u);
+            EXPECT_EQ(shader->GetInstanceLayout().stride, name == "Unlit_Inst" ? 80u : 64u);
         }
     }
 
@@ -1533,24 +1533,24 @@ MaterialShader "Test/InstancePacking"
         const auto* shader = Hestia::AssetSystem::Get(handle);
         ASSERT_NE(shader, nullptr);
         EXPECT_EQ(shader->GetName(), "Hestia/Unlit");
-        EXPECT_EQ(shader->GetHandle().m_index, handle.m_index);
-        EXPECT_EQ(shader->GetHandle().m_generation, handle.m_generation);
+        EXPECT_EQ(shader->GetHandle().index, handle.index);
+        EXPECT_EQ(shader->GetHandle().generation, handle.generation);
 
         const auto cached = Hestia::AssetSystem::Load<Hestia::MaterialShader>("shaders/matshaders/uNLIT.matsh");
-        EXPECT_EQ(cached.m_index, handle.m_index);
-        EXPECT_EQ(cached.m_generation, handle.m_generation);
+        EXPECT_EQ(cached.index, handle.index);
+        EXPECT_EQ(cached.generation, handle.generation);
         EXPECT_EQ(Hestia::AssetSystem::Get(cached), shader);
 
         // Forward の両 Stage の出力と頂点入力を確認
         const auto passes = shader->GetPasses();
         ASSERT_FALSE(passes.empty());
         const auto& pass = passes.front();
-        EXPECT_EQ(pass.m_info.m_name, "Unlit");
-        EXPECT_EQ(pass.m_info.m_renderType, Hestia::RenderType::Forward);
-        EXPECT_FALSE(pass.m_pipeline.m_vertexShader.empty());
-        EXPECT_FALSE(pass.m_pipeline.m_pixelShader.empty());
+        EXPECT_EQ(pass.info.name, "Unlit");
+        EXPECT_EQ(pass.info.renderType, Hestia::RenderType::Forward);
+        EXPECT_FALSE(pass.pipeline.vertexShader.empty());
+        EXPECT_FALSE(pass.pipeline.pixelShader.empty());
 
-        const auto& streams = pass.m_pipeline.m_requiredVertexStreams;
+        const auto& streams = pass.pipeline.requiredVertexStreams;
         EXPECT_EQ(streams.size(), 2u);
         EXPECT_EQ(std::ranges::count(streams, Hestia::VertexStream::Position), 1);
         EXPECT_EQ(std::ranges::count(streams, Hestia::VertexStream::PrimaryTexCoord), 1);
@@ -1558,36 +1558,36 @@ MaterialShader "Test/InstancePacking"
         // PS と VS で使う値の配置、未使用の値、SRV インデックスの配置を一つのスキーマから取得
         const auto* tint = shader->FindProperty("_Tint");
         ASSERT_NE(tint, nullptr);
-        const auto* color = std::get_if<Color>(&tint->m_defaultValue);
+        const auto* color = std::get_if<Color>(&tint->defaultValue);
         ASSERT_NE(color, nullptr);
         EXPECT_FLOAT_EQ(color->r, 1.0f);
         EXPECT_FLOAT_EQ(color->g, 1.0f);
         EXPECT_FLOAT_EQ(color->b, 1.0f);
         EXPECT_FLOAT_EQ(color->a, 1.0f);
-        EXPECT_EQ(tint->m_offset, 0u);
-        EXPECT_EQ(tint->m_size, 16u);
+        EXPECT_EQ(tint->offset, 0u);
+        EXPECT_EQ(tint->size, 16u);
 
         const auto* scale = shader->FindProperty("_Scale");
         ASSERT_NE(scale, nullptr);
-        const auto* scaleDefault = std::get_if<float>(&scale->m_defaultValue);
+        const auto* scaleDefault = std::get_if<float>(&scale->defaultValue);
         ASSERT_NE(scaleDefault, nullptr);
         EXPECT_FLOAT_EQ(*scaleDefault, 1.0f);
-        EXPECT_EQ(scale->m_offset, 16u);
-        EXPECT_EQ(scale->m_size, 4u);
+        EXPECT_EQ(scale->offset, 16u);
+        EXPECT_EQ(scale->size, 4u);
         EXPECT_GE(shader->GetConstantBufferSize(), 20u);
 
         const auto* unused = shader->FindProperty("_Unused");
         ASSERT_NE(unused, nullptr);
-        const auto* unusedDefault = std::get_if<float>(&unused->m_defaultValue);
+        const auto* unusedDefault = std::get_if<float>(&unused->defaultValue);
         ASSERT_NE(unusedDefault, nullptr);
         EXPECT_FLOAT_EQ(*unusedDefault, 2.0f);
-        EXPECT_EQ(unused->m_offset, UINT32_MAX);
+        EXPECT_EQ(unused->offset, UINT32_MAX);
 
         const auto* baseMap = shader->FindProperty("_BaseMap");
         ASSERT_NE(baseMap, nullptr);
-        EXPECT_TRUE(std::holds_alternative<Hestia::AssetHandle<Hestia::Texture>>(baseMap->m_defaultValue));
-        EXPECT_EQ(baseMap->m_offset, 24u);
-        EXPECT_EQ(baseMap->m_size, 4u);
+        EXPECT_TRUE(std::holds_alternative<Hestia::AssetHandle<Hestia::Texture>>(baseMap->defaultValue));
+        EXPECT_EQ(baseMap->offset, 24u);
+        EXPECT_EQ(baseMap->size, 4u);
     }
 
     TEST_F(MaterialShaderLoaderTest, ReflectsMoreThanSixteenTextureProperties)
@@ -1651,9 +1651,9 @@ MaterialShader "Test/BindlessTextures"
             SCOPED_TRACE(name);
             const auto* property = shader->FindProperty(name);
             ASSERT_NE(property, nullptr);
-            EXPECT_TRUE(std::holds_alternative<Hestia::AssetHandle<Hestia::Texture>>(property->m_defaultValue));
-            EXPECT_EQ(property->m_offset, 4u * index);
-            EXPECT_EQ(property->m_size, 4u);
+            EXPECT_TRUE(std::holds_alternative<Hestia::AssetHandle<Hestia::Texture>>(property->defaultValue));
+            EXPECT_EQ(property->offset, 4u * index);
+            EXPECT_EQ(property->size, 4u);
         }
     }
 
@@ -1709,8 +1709,8 @@ MaterialShader "Test/NormalTangent"
         ASSERT_EQ(shader->GetPasses().size(), 3u);
         for (const auto& pass : shader->GetPasses())
         {
-            SCOPED_TRACE(pass.m_info.m_name);
-            EXPECT_EQ(pass.m_pipeline.m_requiredVertexStreams,
+            SCOPED_TRACE(pass.info.name);
+            EXPECT_EQ(pass.pipeline.requiredVertexStreams,
                 std::vector<Hestia::VertexStream>{ Hestia::VertexStream::NormalTangent });
         }
     }

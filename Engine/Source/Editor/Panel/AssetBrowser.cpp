@@ -35,8 +35,8 @@ namespace Hestia
     {
         struct TileStyle
         {
-            AssetType m_type;
-            const char* m_label;
+            AssetType type;
+            const char* label;
         };
 
         // 上段左から下段右まで、PNG のセル順と揃える
@@ -140,14 +140,14 @@ namespace Hestia
         auto assets = std::vector<Tile>{};
         for (const auto& [guid, info] : database.GetEntries())
         {
-            if (m_filter != AssetType::None && m_filter != info.m_type)
+            if (m_filter != AssetType::None && m_filter != info.type)
                 continue;
-            auto path = std::string(info.m_builtin ? "Builtin/" : "Assets/") + info.m_path;
+            auto path = std::string(info.builtin ? "Builtin/" : "Assets/") + info.path;
             if (search.empty() ? Parent(path) == m_currentDirectory :
-                path.starts_with(treePrefix) && ToLowerAscii(info.m_path).find(search) != std::string::npos)
-                assets.push_back({ std::move(path), guid, info.m_type });
+                path.starts_with(treePrefix) && ToLowerAscii(info.path).find(search) != std::string::npos)
+                assets.push_back({ std::move(path), guid, info.type });
         }
-        std::ranges::sort(assets, {}, &Tile::m_path);
+        std::ranges::sort(assets, {}, &Tile::path);
         m_tiles.insert(m_tiles.end(), std::make_move_iterator(assets.begin()), std::make_move_iterator(assets.end()));
         if (m_renaming && std::ranges::none_of(m_tiles, [this](const Tile& tile) { return IsSelected(tile); }))
         {
@@ -230,16 +230,16 @@ namespace Hestia
         if (ImGui::InputTextWithHint("##Search", "Search assets", m_search.data(), m_search.size()))
             m_listingDirty = true;
         ImGui::SameLine();
-        const auto selected = std::ranges::find(STYLES, m_filter, &TileStyle::m_type);
+        const auto selected = std::ranges::find(STYLES, m_filter, &TileStyle::type);
         ImGui::SetNextItemWidth(110.0f);
-        if (ImGui::BeginCombo("##AssetType", m_filter == AssetType::None ? "All types" : selected->m_label))
+        if (ImGui::BeginCombo("##AssetType", m_filter == AssetType::None ? "All types" : selected->label))
         {
             for (const auto& style : STYLES)
             {
-                if (ImGui::Selectable(style.m_type == AssetType::None ? "All types" : style.m_label,
-                    style.m_type == m_filter))
+                if (ImGui::Selectable(style.type == AssetType::None ? "All types" : style.label,
+                    style.type == m_filter))
                 {
-                    m_filter = style.m_type;
+                    m_filter = style.type;
                     m_listingDirty = true;
                 }
             }
@@ -318,9 +318,9 @@ namespace Hestia
         ImTextureRef iconAtlas)
     {
         // 内部ドロップには DB から再解決できる GUID だけを渡す
-        ImGui::PushID(tile.m_path.c_str());
-        const auto name = FileName(tile.m_path);
-        const bool folder = !tile.m_guid;
+        ImGui::PushID(tile.path.c_str());
+        const auto name = FileName(tile.path);
+        const bool folder = !tile.guid;
         const bool selected = IsSelected(tile);
         const bool renaming = selected && m_renaming;
         const float tileHeight = m_iconSize + ImGui::GetTextLineHeightWithSpacing();
@@ -331,13 +331,13 @@ namespace Hestia
         if (!renaming && ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
         {
             if (folder)
-                NavigateTo(tile.m_path);
-            else if (tile.m_type == AssetType::Material)
-                editor.OpenMaterial(tile.m_guid);
+                NavigateTo(tile.path);
+            else if (tile.type == AssetType::Material)
+                editor.OpenMaterial(tile.guid);
         }
-        if (tile.m_guid && ImGui::BeginDragDropSource())
+        if (tile.guid && ImGui::BeginDragDropSource())
         {
-            ImGui::SetDragDropPayload(ASSET_PAYLOAD, &tile.m_guid, sizeof(tile.m_guid));
+            ImGui::SetDragDropPayload(ASSET_PAYLOAD, &tile.guid, sizeof(tile.guid));
             ImGui::TextUnformatted(name.data(), name.data() + name.size());
             ImGui::EndDragDropSource();
         }
@@ -354,7 +354,7 @@ namespace Hestia
             draw->AddRectFilled(min, max, ImGui::GetColorU32(ImGuiCol_Header, highlight), 4.0f);
             draw->AddRect(min, max, ImGui::GetColorU32(ImGuiCol_HeaderActive, highlight), 4.0f);
         }
-        const auto style = std::ranges::find(STYLES, tile.m_type, &TileStyle::m_type);
+        const auto style = std::ranges::find(STYLES, tile.type, &TileStyle::type);
         // 正方形のアイコンの下に、ファイル名を一行表示する
         const ImVec2 iconMax{ max.x, min.y + m_iconSize };
         constexpr float cellU = 1.0f / ICON_COLUMNS;
@@ -372,10 +372,10 @@ namespace Hestia
                 { max.x - labelPadding, max.y }, max.x - labelPadding, name.data(), name.data() + name.size(), nullptr);
         }
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip))
-            ImGui::SetTooltip("%s", tile.m_path.c_str());
+            ImGui::SetTooltip("%s", tile.path.c_str());
 
         if (folder)
-            DirectoryDrop(tile.m_path, database, commands);
+            DirectoryDrop(tile.path, database, commands);
         else if (m_mainViewport && m_editing && GameDirectory(m_currentDirectory))
             RecordDropArea(min, max, {});
 
@@ -383,18 +383,18 @@ namespace Hestia
         if (ImGui::BeginPopupContextItem())
         {
             Select(tile);
-            const auto* info = database.FindByGuid(tile.m_guid);
+            const auto* info = database.FindByGuid(tile.guid);
             if (ImGui::MenuItem("Show in Explorer"))
             {
-                const auto path = info ? PathFromUtf8(database.SourcePath(*info)) : GameDirectory(tile.m_path) ?
-                    database.SourcePath(GameRelative(tile.m_path)) : database.GetBuiltinRoot() /
-                        PathFromUtf8(tile.m_path.size() > 7 ? tile.m_path.substr(8) : ".");
+                const auto path = info ? PathFromUtf8(database.SourcePath(*info)) : GameDirectory(tile.path) ?
+                    database.SourcePath(GameRelative(tile.path)) : database.GetBuiltinRoot() /
+                        PathFromUtf8(tile.path.size() > 7 ? tile.path.substr(8) : ".");
                 if (!path.empty() && !WinFileSystem::ShowInExplorer(path))
-                    Logger::Warning("Could not reveal Asset Browser item: " + tile.m_path);
+                    Logger::Warning("Could not reveal Asset Browser item: " + tile.path);
             }
             if (info && ImGui::MenuItem("Copy Asset Path"))
-                ImGui::SetClipboardText(info->m_path.c_str());
-            if (m_editing && GameDirectory(tile.m_path))
+                ImGui::SetClipboardText(info->path.c_str());
+            if (m_editing && GameDirectory(tile.path))
             {
                 ImGui::Separator();
                 if (ImGui::MenuItem("Rename", "F2"))
@@ -402,21 +402,21 @@ namespace Hestia
                 if (ImGui::MenuItem("Delete", "Del"))
                     DeleteSelection(database);
             }
-            if (tile.m_type == AssetType::Material)
+            if (tile.type == AssetType::Material)
             {
                 ImGui::Separator();
                 if (ImGui::MenuItem("Edit Material"))
-                    editor.OpenMaterial(tile.m_guid);
+                    editor.OpenMaterial(tile.guid);
             }
-            else if (folder || (m_editing && info && !info->m_builtin && info->m_type == AssetType::Scene))
+            else if (folder || (m_editing && info && !info->builtin && info->type == AssetType::Scene))
             {
                 ImGui::Separator();
                 if (ImGui::MenuItem(folder ? "Open" : "Open Scene"))
                 {
                     if (folder)
-                        NavigateTo(tile.m_path);
+                        NavigateTo(tile.path);
                     else
-                        editor.OpenScene(info->m_path);
+                        editor.OpenScene(info->path);
                 }
             }
             ImGui::EndPopup();
@@ -442,9 +442,9 @@ namespace Hestia
     bool AssetBrowser::IsSelected(const Tile& tile) const
     {
         if (const auto* guid = std::get_if<AssetGuid>(&m_selection))
-            return *guid == tile.m_guid;
+            return *guid == tile.guid;
         if (const auto* path = std::get_if<std::string>(&m_selection))
-            return !tile.m_guid && *path == tile.m_path;
+            return !tile.guid && *path == tile.path;
         return false;
     }
 
@@ -454,17 +454,17 @@ namespace Hestia
             return;
 
         ResetSelection();
-        if (tile.m_guid)
-            m_selection = tile.m_guid;
+        if (tile.guid)
+            m_selection = tile.guid;
         else
-            m_selection = tile.m_path;
+            m_selection = tile.path;
     }
 
     void AssetBrowser::BeginRename(const Tile& tile)
     {
         Select(tile);
-        const auto file = PathFromUtf8(FileName(tile.m_path));
-        const auto name = tile.m_guid ? PathToUtf8(file.stem()) : std::string(FileName(tile.m_path));
+        const auto file = PathFromUtf8(FileName(tile.path));
+        const auto name = tile.guid ? PathToUtf8(file.stem()) : std::string(FileName(tile.path));
         m_name.fill(0);
         std::ranges::copy_n(name.begin(), std::min(name.size(), m_name.size() - 1), m_name.begin());
         m_renaming = true;
@@ -503,13 +503,13 @@ namespace Hestia
             return;
         }
         m_renaming = false;
-        const auto path = GameRelative(tile.m_path);
+        const auto path = GameRelative(tile.path);
         const auto source = PathFromUtf8(path);
         auto target = source.parent_path() / PathFromUtf8(name);
-        if (tile.m_guid)
+        if (tile.guid)
         {
             target += source.extension().native();
-            commands.Enqueue(std::make_unique<MoveAssetItemCmd>(database, tile.m_guid, path, PathToUtf8(target)),
+            commands.Enqueue(std::make_unique<MoveAssetItemCmd>(database, tile.guid, path, PathToUtf8(target)),
                 "Rename Asset");
         }
         else
@@ -539,9 +539,9 @@ namespace Hestia
 
     void AssetBrowser::RequestDelete(const Tile& tile, AssetDB& database)
     {
-        const auto path = GameRelative(tile.m_path);
-        m_deleteRequest = DeleteRequest{ path, !tile.m_guid,
-            std::make_unique<DeleteAssetItemCmd>(database, tile.m_guid, path, m_foldersDirty) };
+        const auto path = GameRelative(tile.path);
+        m_deleteRequest = DeleteRequest{ path, !tile.guid,
+            std::make_unique<DeleteAssetItemCmd>(database, tile.guid, path, m_foldersDirty) };
     }
 
     std::optional<AssetBrowser::DeleteRequest> AssetBrowser::TakeDeleteRequest()
@@ -555,7 +555,7 @@ namespace Hestia
             return nullptr;
 
         const auto tile = std::ranges::find_if(m_tiles, [this](const Tile& item) { return IsSelected(item); });
-        return tile != m_tiles.end() && GameDirectory(tile->m_path) ? &*tile : nullptr;
+        return tile != m_tiles.end() && GameDirectory(tile->path) ? &*tile : nullptr;
     }
 
     void AssetBrowser::RenameSelection()
@@ -582,10 +582,10 @@ namespace Hestia
         {
             AssetGuid guid;
             std::memcpy(&guid, payload->Data, sizeof(guid));
-            if (const auto* info = database.FindByGuid(guid); info && !info->m_builtin)
+            if (const auto* info = database.FindByGuid(guid); info && !info->builtin)
             {
-                const auto target = PathFromUtf8(GameRelative(directory)) / PathFromUtf8(FileName(info->m_path));
-                commands.Enqueue(std::make_unique<MoveAssetItemCmd>(database, guid, info->m_path,
+                const auto target = PathFromUtf8(GameRelative(directory)) / PathFromUtf8(FileName(info->path));
+                commands.Enqueue(std::make_unique<MoveAssetItemCmd>(database, guid, info->path,
                     PathToUtf8(target.lexically_normal())), "Move Asset");
             }
         }
@@ -610,12 +610,12 @@ namespace Hestia
         // グリッド余白より後に描画したフォルダを優先し、Asset タイル上は受け取らない
         for (const auto& area : m_dropAreas | std::views::reverse)
         {
-            if (position.x < area.m_min.x || position.x >= area.m_max.x ||
-                position.y < area.m_min.y || position.y >= area.m_max.y)
+            if (position.x < area.min.x || position.x >= area.max.x ||
+                position.y < area.min.y || position.y >= area.max.y)
                 continue;
-            if (!area.m_directory.empty())
+            if (!area.directory.empty())
                 commands.Enqueue(std::make_unique<DropItemCmd>(database, std::move(sources),
-                    GameRelative(area.m_directory), m_foldersDirty), "Import Dropped Items");
+                    GameRelative(area.directory), m_foldersDirty), "Import Dropped Items");
             return;
         }
     }

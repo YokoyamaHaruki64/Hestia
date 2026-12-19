@@ -40,25 +40,25 @@ namespace Hestia
         if (!std::isfinite(scale) || scale < 0.0f)
             return;
 
-        m_data.m_timeScale = scale;
+        m_data.timeScale = scale;
     }
 
     void TimeSystem::Update(float deltaTime)
     {
         assert(std::isfinite(deltaTime) && deltaTime >= 0.0f);
 
-        m_data.m_unscaledDeltaTime = deltaTime;
-        m_data.m_deltaTime = deltaTime * m_data.m_timeScale;
+        m_data.unscaledDeltaTime = deltaTime;
+        m_data.deltaTime = deltaTime * m_data.timeScale;
 
-        m_data.m_unscaledTotalTime += m_data.m_unscaledDeltaTime;
-        m_data.m_totalTime += m_data.m_deltaTime;
+        m_data.unscaledTotalTime += m_data.unscaledDeltaTime;
+        m_data.totalTime += m_data.deltaTime;
     }
 
     void TimeSystem::UpdateFixed(float fixedDeltaTime)
     {
         assert(std::isfinite(fixedDeltaTime) && fixedDeltaTime >= 0.0f);
 
-        m_data.m_unscaledFixedDeltaTime = fixedDeltaTime;
-        m_data.m_fixedDeltaTime = fixedDeltaTime * m_data.m_timeScale;
+        m_data.unscaledFixedDeltaTime = fixedDeltaTime;
+        m_data.fixedDeltaTime = fixedDeltaTime * m_data.timeScale;
     }
 }

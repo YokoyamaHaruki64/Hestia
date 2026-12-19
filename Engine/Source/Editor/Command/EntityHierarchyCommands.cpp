@@ -40,17 +40,17 @@ namespace Hestia
 
         // 重複除去後のルート順で配置先を保持し、子孫は構築と同じ順で記録する
         EntityHierarchyEdit edit;
-        edit.m_data = std::move(*data);
+        edit.data = std::move(*data);
         const auto collect = [&](this const auto& self, const SerializedEntity& node) -> void
         {
-            edit.m_instances.m_entities.push_back(node.m_source);
-            for (const auto& child : node.m_children)
+            edit.instances.entities.push_back(node.source);
+            for (const auto& child : node.children)
                 self(child);
         };
-        for (const auto& root : edit.m_data)
+        for (const auto& root : edit.data)
         {
-            edit.m_instances.m_roots.push_back(root.m_source);
-            edit.m_parents.push_back(EntityHierarchy::GetParent(root.m_source));
+            edit.instances.roots.push_back(root.source);
+            edit.parents.push_back(EntityHierarchy::GetParent(root.source));
             collect(root);
         }
         return edit;
@@ -58,36 +58,36 @@ namespace Hestia
 
     EditorCommandResult EntityHierarchyEdit::Restore(EditorCommandHistory& history, const GameRuntimeAPI& api, void* runtime)
     {
-        for (auto& parent : m_parents)
+        for (auto& parent : parents)
         {
             if (parent.IsValid() && !history.ResolveEntity(parent))
                 return EditorCommandResult::Expired;
         }
 
-        auto restored = SceneSystem::InstantiateEntityHierarchies(m_data, m_parents, api, runtime);
+        auto restored = SceneSystem::InstantiateEntityHierarchies(data, parents, api, runtime);
         if (!restored)
             return EditorCommandResult::Rejected;
 
         // 初回の複製・貼り付けには、差し替える旧実体がない
-        if (!m_instances.m_entities.empty())
-            history.RecordRecreatedEntities(m_instances.m_entities, restored->m_entities);
-        m_instances = std::move(*restored);
+        if (!instances.entities.empty())
+            history.RecordRecreatedEntities(instances.entities, restored->entities);
+        instances = std::move(*restored);
         return EditorCommandResult::Applied;
     }
 
     EditorCommandResult EntityHierarchyEdit::Destroy(EditorCommandHistory& history)
     {
         // 全 Handle を先に解決し、後から加わった Entity を巻き込まずに削除できるか確認する
-        if (m_instances.m_roots.empty())
+        if (instances.roots.empty())
             return EditorCommandResult::Expired;
         std::unordered_set<EntityHandle, EntityHandleHash> expected;
-        for (auto& entity : m_instances.m_entities)
+        for (auto& entity : instances.entities)
         {
             if (!history.ResolveEntity(entity))
                 return EditorCommandResult::Expired;
             expected.insert(entity);
         }
-        for (auto& root : m_instances.m_roots)
+        for (auto& root : instances.roots)
         {
             if (!history.ResolveEntity(root))
                 return EditorCommandResult::Expired;
@@ -100,8 +100,8 @@ namespace Hestia
         if (!expected.empty())
             return EditorCommandResult::Expired;
 
-        history.RememberEntities(m_instances.m_entities);
-        for (const auto root : m_instances.m_roots)
+        history.RememberEntities(instances.entities);
+        for (const auto root : instances.roots)
             ECSSystem::DestroyEntity(root);
         return EditorCommandResult::Applied;
     }
@@ -164,7 +164,7 @@ namespace Hestia
         }
 
         // 既定の名前は Slot によって変わるため、初回の名前を Redo でも使う
-        auto& name = ECSSystem::GetComponent<Name>(created)->m_value;
+        auto& name = ECSSystem::GetComponent<Name>(created)->value;
         if (m_name)
             name = *m_name;
         else
@@ -363,10 +363,10 @@ namespace Hestia
 
         // 初回は元の Handle を残したまま、複製側の実体を新しく作る
         m_edit = std::move(*edit);
-        m_edit.m_instances = {};
+        m_edit.instances = {};
         const auto result = m_edit.Restore(m_history, m_api, m_runtime);
         if (result == EditorCommandResult::Applied && m_onCreated)
-            m_onCreated(m_edit.m_instances.m_roots.front());
+            m_onCreated(m_edit.instances.roots.front());
         return result;
     }
 
@@ -384,17 +384,17 @@ namespace Hestia
         const GameRuntimeAPI& api, void* runtime, EntityCreated onCreated)
         : m_history(history), m_api(api), m_runtime(runtime), m_onCreated(std::move(onCreated))
     {
-        m_edit.m_parents.assign(data.size(), parent);
-        m_edit.m_data = std::move(data);
+        m_edit.parents.assign(data.size(), parent);
+        m_edit.data = std::move(data);
     }
 
     EditorCommandResult PasteEntitiesCmd::Execute()
     {
-        if (m_edit.m_data.empty())
+        if (m_edit.data.empty())
             return EditorCommandResult::NoChange;
         const auto result = m_edit.Restore(m_history, m_api, m_runtime);
         if (result == EditorCommandResult::Applied && m_onCreated)
-            m_onCreated(m_edit.m_instances.m_roots.front());
+            m_onCreated(m_edit.instances.roots.front());
         return result;
     }
 

@@ -20,9 +20,9 @@ namespace Hestia
         // Shift / Control / Alt の左右を区別せず、共通の修飾キーとして扱うための構造体
         struct ModifierKeys
         {
-            UINT m_combined;
-            UINT m_left;
-            UINT m_right;
+            UINT combined;
+            UINT left;
+            UINT right;
         };
 
         constexpr ModifierKeys MODIFIERS[] = {
@@ -105,25 +105,25 @@ namespace Hestia
         if (s_editorCapturesKeyboard)
             return;
         const bool held = message == WM_KEYDOWN || message == WM_SYSKEYDOWN;
-        if ((!held && message != WM_KEYUP && message != WM_SYSKEYUP) || wParam >= s_keyboard.m_held.size())
+        if ((!held && message != WM_KEYUP && message != WM_SYSKEYUP) || wParam >= s_keyboard.held.size())
             return;
 
         // 修飾キーだけ左右を解決し、片側が押されている間は共通キーも保持する
         auto key = static_cast<UINT>(wParam);
         for (const auto& modifier : MODIFIERS)
         {
-            if (key == modifier.m_combined)
+            if (key == modifier.combined)
             {
                 const auto flags = HIWORD(lParam);
                 const UINT scanCode = MAKEWORD(LOBYTE(flags), (flags & KF_EXTENDED) ? 0xE0 : 0);
                 key = MapVirtualKeyW(scanCode, MAPVK_VSC_TO_VK_EX);
-                if (key != modifier.m_left && key != modifier.m_right)
+                if (key != modifier.left && key != modifier.right)
                     return;
             }
-            if (key == modifier.m_left || key == modifier.m_right)
+            if (key == modifier.left || key == modifier.right)
             {
                 SetKey(key, held);
-                SetKey(modifier.m_combined, s_keyboard.m_held[modifier.m_left] || s_keyboard.m_held[modifier.m_right]);
+                SetKey(modifier.combined, s_keyboard.held[modifier.left] || s_keyboard.held[modifier.right]);
                 return;
             }
         }
@@ -133,11 +133,11 @@ namespace Hestia
     void InputSystem::SetKey(std::size_t key, bool held) noexcept
     {
         // 実際の状態変化だけを記録し、同じフレームの押下と解放を両方残す
-        if (s_keyboard.m_held[key] == held)
+        if (s_keyboard.held[key] == held)
             return;
 
-        s_keyboard.m_held[key] = held;
-        (held ? s_keyboard.m_down : s_keyboard.m_released)[key] = true;
+        s_keyboard.held[key] = held;
+        (held ? s_keyboard.down : s_keyboard.released)[key] = true;
     }
 
     bool InputSystem::MouseHook(HWND window, UINT message, WPARAM wParam, LPARAM lParam, LRESULT& result) noexcept
@@ -200,16 +200,16 @@ namespace Hestia
         const RAWMOUSE& mouse = input.data.mouse;
         if ((mouse.usFlags & MOUSE_MOVE_ABSOLUTE) == 0)
         {
-            s_mouse.m_deltaPosition.x += static_cast<float>(mouse.lLastX);
-            s_mouse.m_deltaPosition.y += static_cast<float>(mouse.lLastY);
+            s_mouse.deltaPosition.x += static_cast<float>(mouse.lLastX);
+            s_mouse.deltaPosition.y += static_cast<float>(mouse.lLastY);
         }
 
         const USHORT flags = mouse.usButtonFlags;
         const float scroll = static_cast<float>(static_cast<SHORT>(mouse.usButtonData)) / WHEEL_DELTA;
         if (flags & RI_MOUSE_HWHEEL)
-            s_mouse.m_deltaScroll.x += scroll;
+            s_mouse.deltaScroll.x += scroll;
         if (flags & RI_MOUSE_WHEEL)
-            s_mouse.m_deltaScroll.y += scroll;
+            s_mouse.deltaScroll.y += scroll;
 
         // MouseButton の並びに対応させ、短いクリックの両方の遷移を記録する
         constexpr USHORT buttonFlags[MOUSE_BUTTON_COUNT][2] = {
@@ -230,11 +230,11 @@ namespace Hestia
 
     void InputSystem::SetMouseButton(std::size_t button, bool held) noexcept
     {
-        if (s_mouse.m_held[button] == held)
+        if (s_mouse.held[button] == held)
             return;
 
-        s_mouse.m_held[button] = held;
-        (held ? s_mouse.m_down : s_mouse.m_released)[button] = true;
+        s_mouse.held[button] = held;
+        (held ? s_mouse.down : s_mouse.released)[button] = true;
     }
 
     void InputSystem::ApplyCursorClip() noexcept
@@ -332,12 +332,12 @@ namespace Hestia
     void InputSystem::EndFrame() noexcept
     {
         // 押下状態を次のフレームへ持ち越し、遷移と差分だけを消す
-        s_keyboard.m_down.reset();
-        s_keyboard.m_released.reset();
-        s_mouse.m_down.reset();
-        s_mouse.m_released.reset();
-        s_mouse.m_deltaPosition = {};
-        s_mouse.m_deltaScroll = {};
+        s_keyboard.down.reset();
+        s_keyboard.released.reset();
+        s_mouse.down.reset();
+        s_mouse.released.reset();
+        s_mouse.deltaPosition = {};
+        s_mouse.deltaScroll = {};
     }
 
     const InputAPI& InputSystem::GetAPI() noexcept
@@ -353,35 +353,35 @@ namespace Hestia
 
     bool InputSystem::KeyHold(Key key) noexcept
     {
-        return s_keyboard.m_held[static_cast<std::size_t>(key)];
+        return s_keyboard.held[static_cast<std::size_t>(key)];
     }
 
     bool InputSystem::KeyDown(Key key) noexcept
     {
-        return s_keyboard.m_down[static_cast<std::size_t>(key)];
+        return s_keyboard.down[static_cast<std::size_t>(key)];
     }
 
     bool InputSystem::KeyRelease(Key key) noexcept
     {
-        return s_keyboard.m_released[static_cast<std::size_t>(key)];
+        return s_keyboard.released[static_cast<std::size_t>(key)];
     }
 
     bool InputSystem::MouseHold(MouseButton button) noexcept
     {
         const auto index = static_cast<std::size_t>(button);
-        return index < MOUSE_BUTTON_COUNT && s_mouse.m_held[index];
+        return index < MOUSE_BUTTON_COUNT && s_mouse.held[index];
     }
 
     bool InputSystem::MouseDown(MouseButton button) noexcept
     {
         const auto index = static_cast<std::size_t>(button);
-        return index < MOUSE_BUTTON_COUNT && s_mouse.m_down[index];
+        return index < MOUSE_BUTTON_COUNT && s_mouse.down[index];
     }
 
     bool InputSystem::MouseRelease(MouseButton button) noexcept
     {
         const auto index = static_cast<std::size_t>(button);
-        return index < MOUSE_BUTTON_COUNT && s_mouse.m_released[index];
+        return index < MOUSE_BUTTON_COUNT && s_mouse.released[index];
     }
 
     Vector2 InputSystem::MousePosition() noexcept
@@ -395,12 +395,12 @@ namespace Hestia
 
     Vector2 InputSystem::DeltaPosition() noexcept
     {
-        return s_mouse.m_deltaPosition;
+        return s_mouse.deltaPosition;
     }
 
     Vector2 InputSystem::DeltaScroll() noexcept
     {
-        return s_mouse.m_deltaScroll;
+        return s_mouse.deltaScroll;
     }
 
     void InputSystem::SetCursorLockMode(CursorLockMode mode) noexcept

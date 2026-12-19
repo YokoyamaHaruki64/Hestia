@@ -22,13 +22,13 @@ namespace Hestia
     /// @note indexは30bit、generation 0は無効値。全世代周回後の古いHandle再一致は許容する。
     struct EntityHandle
     {
-        uint32_t m_index = 0;
-        uint32_t m_generation = 0;
+        uint32_t index = 0;
+        uint32_t generation = 0;
 
         /// @brief Handle の形式が有効かを返す。Entity の生存は別途確認する。
         bool IsValid() const noexcept
         {
-            return m_generation != 0 && (m_index & 0xc0000000u) == 0;
+            return generation != 0 && (index & 0xc0000000u) == 0;
         }
 
         bool operator==(const EntityHandle&) const noexcept = default;
@@ -39,7 +39,7 @@ namespace Hestia
     {
         size_t operator()(const EntityHandle& handle) const noexcept
         {
-            return std::hash<uint64_t>{}((uint64_t{ handle.m_generation } << 32) | handle.m_index);
+            return std::hash<uint64_t>{}((uint64_t{ handle.generation } << 32) | handle.index);
         }
     };
 }

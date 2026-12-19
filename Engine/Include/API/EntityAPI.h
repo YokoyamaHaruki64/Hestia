@@ -25,10 +25,10 @@ namespace Hestia
     struct ProcessHandle
     {
         static constexpr std::size_t INVALID_INDEX = static_cast<std::size_t>(-1);
-        std::size_t m_index = INVALID_INDEX;
+        std::size_t index = INVALID_INDEX;
 
         /// @brief 登録時に発行されたハンドルか確認する。
-        bool IsValid() const noexcept { return m_index != INVALID_INDEX; }
+        bool IsValid() const noexcept { return index != INVALID_INDEX; }
     };
 
     /// @brief Engine の検索作業配列から借用する結果。

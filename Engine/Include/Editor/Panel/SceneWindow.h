@@ -14,6 +14,7 @@
 #define _SCENE_WINDOW_H_
 
 #include "Editor/Panel/EditorWindow.h"
+#include "Editor/Profiler/ViewStatsOverlay.h"
 #include <cstdint>
 #include <optional>
 #include "Graphics/Camera.h"
@@ -25,9 +26,9 @@ namespace Hestia
     /// @brief SceneWindow が次の描画へ渡すサイズ、表示先、カメラ定数
     struct SceneViewRequest
     {
-        Vector2 m_size;
-        unsigned int m_viewportId;
-        CameraConstants m_camera;
+        Vector2 size;
+        unsigned int viewportId;
+        CameraConstants camera;
     };
 
     /// @brief Editor 専用のカメラから現在の World を表示する
@@ -36,12 +37,15 @@ namespace Hestia
     public:
         SceneWindow() : EditorWindow(EditorWindowKind::Scene, "Scene") {}
         /// @brief Scene を表示し、入力を次の描画要求に反映する
-        void Draw(std::uint64_t textureId);
+        void Draw(std::uint64_t textureId, const RenderTarget* target);
+        bool IsStatsEnabled() const { return m_stats.IsEnabled(); }
         const std::optional<SceneViewRequest>& GetRequest() const noexcept { return m_request; }
         bool HasCameraInput() const noexcept { return m_dragButton != -1; }
 
     private:
         void UpdateCamera(bool hovered);
+
+        ViewStatsOverlay m_stats;
 
         Vector3 m_position{ 440.0f, 275.0f, -820.0f };
         Quaternion m_rotation = Quaternion::LookRotation(-m_position);

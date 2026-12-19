@@ -90,7 +90,7 @@ namespace Hestia
 
     ECSProcessInvoke ECSSystem::ResolveProcess(ProcessHandle process) const noexcept
     {
-        return process.m_index < m_world.m_processes.size() ?
-            m_world.m_processes[process.m_index]->GetInvoke() : nullptr;
+        return process.index < m_world.m_processes.size() ?
+            m_world.m_processes[process.index]->GetInvoke() : nullptr;
     }
 }

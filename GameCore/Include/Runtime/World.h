@@ -112,7 +112,7 @@ namespace HestiaGame
         static T GetProcess(Hestia::EntityHandle entity)
         {
             const auto* binding = GetProcessBinding<T>();
-            return T(entity, binding != nullptr ? &binding->m_api : nullptr);
+            return T(entity, binding != nullptr ? &binding->api : nullptr);
         }
 
         /// @brief Facade に対応する Process の要求 Component を追加する。受付時は true。
@@ -120,7 +120,7 @@ namespace HestiaGame
         static bool AddProcess(Hestia::EntityHandle entity)
         {
             const auto* binding = GetProcessBinding<T>();
-            return binding != nullptr && AddProcess(binding->m_process, entity);
+            return binding != nullptr && AddProcess(binding->process, entity);
         }
 
         /// @brief Facade に対応する Process の条件を満たす生存中の Entity を返す。
@@ -128,7 +128,7 @@ namespace HestiaGame
         static std::vector<Hestia::EntityHandle> FindEntitiesWithProcess()
         {
             const auto* binding = GetProcessBinding<T>();
-            return binding != nullptr ? FindEntitiesWithProcess(binding->m_process) :
+            return binding != nullptr ? FindEntitiesWithProcess(binding->process) :
                 std::vector<Hestia::EntityHandle>{};
         }
 
@@ -141,8 +141,8 @@ namespace HestiaGame
             if (s_runtime == nullptr)
                 return nullptr;
 
-            const auto& binding = s_runtime->GetEngineAPI().m_ecsProcess->Get<typename T::API>();
-            return binding.m_process.IsValid() ? &binding : nullptr;
+            const auto& binding = s_runtime->GetEngineAPI().ecsProcess->Get<typename T::API>();
+            return binding.process.IsValid() ? &binding : nullptr;
         }
 
         static bool AddProcess(Hestia::ProcessHandle process, Hestia::EntityHandle entity);

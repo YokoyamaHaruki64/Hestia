@@ -85,17 +85,17 @@ namespace Hestia
             // 面ごとに頂点を分け、法線と UV の継ぎ目を保つ
             for (std::size_t face = 0; face < faces.size(); ++face)
             {
-                const uint32_t firstVertex = static_cast<uint32_t>(mesh->m_positions.size());
+                const uint32_t firstVertex = static_cast<uint32_t>(mesh->positions.size());
                 for (std::size_t vertex = 0; vertex < 4; ++vertex)
                 {
-                    mesh->m_positions.push_back({ faces[face][vertex] });
-                    mesh->m_normalTangents.push_back({ normals[face], {
+                    mesh->positions.push_back({ faces[face][vertex] });
+                    mesh->normalTangents.push_back({ normals[face], {
                         tangents[face][0], tangents[face][1], tangents[face][2], 1.0f
                     } });
-                    mesh->m_primaryTexCoords.push_back({ uvs[vertex] });
+                    mesh->primaryTexCoords.push_back({ uvs[vertex] });
                 }
 
-                mesh->m_indices.insert(mesh->m_indices.end(), {
+                mesh->indices.insert(mesh->indices.end(), {
                     firstVertex, firstVertex + 1, firstVertex + 2,
                     firstVertex, firstVertex + 2, firstVertex + 3
                 });
@@ -117,13 +117,13 @@ namespace Hestia
             {
                 for (uint32_t x = 0; x < verticesPerSide; ++x)
                 {
-                    mesh->m_positions.push_back({ {
+                    mesh->positions.push_back({ {
                         -halfSize + x * spacing, 0.0f, -halfSize + z * spacing
                     } });
-                    mesh->m_normalTangents.push_back({
+                    mesh->normalTangents.push_back({
                         { 0.0f, 1.0f, 0.0f }, { 1.0f, 0.0f, 0.0f, 1.0f }
                     });
-                    mesh->m_primaryTexCoords.push_back({ {
+                    mesh->primaryTexCoords.push_back({ {
                         static_cast<float>(x), static_cast<float>(z)
                     } });
                 }
@@ -138,7 +138,7 @@ namespace Hestia
                     const uint32_t bottomLeft = topLeft + verticesPerSide;
                     const uint32_t topRight = topLeft + 1;
                     const uint32_t bottomRight = bottomLeft + 1;
-                    mesh->m_indices.insert(mesh->m_indices.end(), {
+                    mesh->indices.insert(mesh->indices.end(), {
                         topLeft, bottomLeft, topRight,
                         topRight, bottomLeft, bottomRight
                     });
@@ -151,18 +151,18 @@ namespace Hestia
         std::unique_ptr<Mesh> CreateQuadMesh()
         {
             auto mesh = std::make_unique<Mesh>();
-            mesh->m_positions = {
+            mesh->positions = {
                 { { -0.5f, 0.5f, 0.0f } }, { { 0.5f, 0.5f, 0.0f } },
                 { { -0.5f, -0.5f, 0.0f } }, { { 0.5f, -0.5f, 0.0f } }
             };
-            mesh->m_normalTangents.resize(4, {
+            mesh->normalTangents.resize(4, {
                 { 0.0f, 0.0f, -1.0f }, { 1.0f, 0.0f, 0.0f, 1.0f }
             });
-            mesh->m_primaryTexCoords = {
+            mesh->primaryTexCoords = {
                 { { 0.0f, 0.0f } }, { { 1.0f, 0.0f } },
                 { { 0.0f, 1.0f } }, { { 1.0f, 1.0f } }
             };
-            mesh->m_indices = { 0, 1, 2, 2, 1, 3 };
+            mesh->indices = { 0, 1, 2, 2, 1, 3 };
             return mesh;
         }
 
@@ -188,11 +188,11 @@ namespace Hestia
                     const std::array<float, 3> normal = {
                         ringRadius * std::cos(theta), y, ringRadius * std::sin(theta)
                     };
-                    mesh->m_positions.push_back({ normal });
-                    mesh->m_normalTangents.push_back({
+                    mesh->positions.push_back({ normal });
+                    mesh->normalTangents.push_back({
                         normal, { -std::sin(theta), 0.0f, std::cos(theta), 1.0f }
                     });
-                    mesh->m_primaryTexCoords.push_back({ { u, 1.0f - v } });
+                    mesh->primaryTexCoords.push_back({ { u, 1.0f - v } });
                 }
             }
 
@@ -206,7 +206,7 @@ namespace Hestia
                     const uint32_t upperLeft = lowerLeft + verticesPerRing;
                     const uint32_t lowerRight = lowerLeft + 1;
                     const uint32_t upperRight = upperLeft + 1;
-                    mesh->m_indices.insert(mesh->m_indices.end(), {
+                    mesh->indices.insert(mesh->indices.end(), {
                         lowerLeft, upperLeft, lowerRight,
                         lowerRight, upperLeft, upperRight
                     });
@@ -218,9 +218,9 @@ namespace Hestia
 
         struct PrimitiveMeshDefinition
         {
-            std::string_view m_name;
-            AssetGuid m_ref;
-            std::unique_ptr<Mesh> (*m_create)();
+            std::string_view name;
+            AssetGuid ref;
+            std::unique_ptr<Mesh> (*create)();
         };
 
         const auto& GetPrimitiveMeshes()
@@ -238,14 +238,14 @@ namespace Hestia
         const PrimitiveMeshDefinition* FindPrimitiveMesh(std::string_view name)
         {
             const auto& definitions = GetPrimitiveMeshes();
-            const auto found = std::ranges::find(definitions, ToLowerAscii(name), &PrimitiveMeshDefinition::m_name);
+            const auto found = std::ranges::find(definitions, ToLowerAscii(name), &PrimitiveMeshDefinition::name);
             return found != definitions.end() ? &*found : nullptr;
         }
 
         const PrimitiveMeshDefinition* FindPrimitiveMesh(const AssetGuid& ref)
         {
             const auto& definitions = GetPrimitiveMeshes();
-            const auto found = std::ranges::find(definitions, ref, &PrimitiveMeshDefinition::m_ref);
+            const auto found = std::ranges::find(definitions, ref, &PrimitiveMeshDefinition::ref);
             return found != definitions.end() ? &*found : nullptr;
         }
     }
@@ -313,7 +313,7 @@ namespace Hestia
         if constexpr (std::is_same_v<T, Mesh>)
         {
             if (const auto* primitive = FindPrimitiveMesh(path))
-                return system->LoadReference<Mesh>(primitive->m_ref, nullptr);
+                return system->LoadReference<Mesh>(primitive->ref, nullptr);
         }
 
         const auto* info = system->m_assetDB.FindByPath(path);
@@ -323,7 +323,7 @@ namespace Hestia
             return {};
         }
 
-        return system->LoadReference<T>(info->m_guid, info);
+        return system->LoadReference<T>(info->guid, info);
     }
 
     template<class T>
@@ -345,10 +345,10 @@ namespace Hestia
         {
             if (const auto* primitive = FindPrimitiveMesh(ref))
             {
-                auto mesh = primitive->m_create();
+                auto mesh = primitive->create();
                 if (!mesh->IsValid())
                 {
-                    Logger::Error("Built-in Mesh contains invalid CPU data: " + std::string(primitive->m_name));
+                    Logger::Error("Built-in Mesh contains invalid CPU data: " + std::string(primitive->name));
                     return {};
                 }
                 return RegisterFromLoader(ref, std::move(mesh));
@@ -364,9 +364,9 @@ namespace Hestia
             return {};
         }
 
-        if (info->m_type != AssetTypeOf<T>())
+        if (info->type != AssetTypeOf<T>())
         {
-            Logger::Error("Asset type does not match the request: " + info->m_path);
+            Logger::Error("Asset type does not match the request: " + info->path);
             return {};
         }
 
@@ -396,12 +396,12 @@ namespace Hestia
             }
 
             const auto* info = m_assetDB.FindByPath(relative);
-            if (info != nullptr && info->m_builtin)
+            if (info != nullptr && info->builtin)
             {
                 Logger::Error("Cannot save over SDK Asset: " + relative);
                 return std::nullopt;
             }
-            return info != nullptr ? info->m_path : relative;
+            return info != nullptr ? info->path : relative;
         }
 
         // ファイル、.meta、索引のいずれかに残る名前は新規保存に使わない
@@ -500,7 +500,7 @@ namespace Hestia
 
         // 編集済みのストレージだけを使い、書き出しのためにディスクから再ロードしない
         const auto* info = s_instance->m_assetDB.FindByGuid(guid);
-        if (!info || info->m_builtin || info->m_type != AssetType::Material)
+        if (!info || info->builtin || info->type != AssetType::Material)
         {
             Logger::Error("Asset does not support saving by GUID: " + AssetMetadata::FormatGuid(guid));
             return std::nullopt;
@@ -508,7 +508,7 @@ namespace Hestia
         const auto handle = s_instance->GetStorage<Material>().Find(guid);
         if (!handle.IsValid())
         {
-            Logger::Error("Cannot save an unloaded Material: " + info->m_path);
+            Logger::Error("Cannot save an unloaded Material: " + info->path);
             return std::nullopt;
         }
         return Save(handle);
@@ -527,9 +527,9 @@ namespace Hestia
         // 元のMaterialを保存する場合は既存のGUIDを引き継ぐ
         const auto ref = GetReference(handle);
         const auto* source = system->m_assetDB.FindByGuid(ref);
-        const bool hasSource = source && source->m_type == AssetType::Material;
+        const bool hasSource = source && source->type == AssetType::Material;
         if (path.empty() && hasSource)
-            path = source->m_path;
+            path = source->path;
 
         const auto name = path.empty() ? system->GetStorage<Material>().GetRegisteredName(handle) : std::string_view{};
         const auto target = system->ResolveSavePath(path, ".material", name, "NewMaterial");

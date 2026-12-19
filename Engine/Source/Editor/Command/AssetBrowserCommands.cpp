@@ -88,18 +88,18 @@ namespace Hestia
     {
         // 履歴が指すファイルと GUID が今も同じ組であることを確認する
         const auto* current = m_database.FindByGuid(m_guid);
-        if (!current || current->m_builtin || current->m_path != from)
+        if (!current || current->builtin || current->path != from)
             return EditorCommandResult::Expired;
         if (from == to)
             return EditorCommandResult::NoChange;
         const auto source = m_database.SourcePath(from);
         const auto target = m_database.SourcePath(to);
         const auto* other = m_database.FindByPath(to);
-        if (target.empty() || (other && other != current) || AssetMetadata::GetType(target) != current->m_type)
+        if (target.empty() || (other && other != current) || AssetMetadata::GetType(target) != current->type)
             return EditorCommandResult::Rejected;
         AssetInfo metadata;
         std::string error;
-        if (!AssetMetadata::Read(source, metadata, error) || metadata.m_guid != m_guid)
+        if (!AssetMetadata::Read(source, metadata, error) || metadata.guid != m_guid)
             return EditorCommandResult::Expired;
 
         // 本体と .meta の移動を揃えてから、参照に使うパスを切り替える
@@ -156,19 +156,19 @@ namespace Hestia
         struct PathChange
         {
             AssetGuid m_guid;
-            std::string m_oldPath;
-            std::string m_newPath;
+            std::string oldPath;
+            std::string newPath;
         };
         std::vector<PathChange> changes;
         const auto prefix = ToLowerAscii(from) + '/';
         for (const auto& [guid, info] : m_database.GetEntries())
         {
-            if (info.m_builtin || !ToLowerAscii(info.m_path).starts_with(prefix))
+            if (info.builtin || !ToLowerAscii(info.path).starts_with(prefix))
                 continue;
-            auto newPath = to + info.m_path.substr(from.size());
-            if (const auto* other = m_database.FindByPath(newPath); other && other->m_guid != guid)
+            auto newPath = to + info.path.substr(from.size());
+            if (const auto* other = m_database.FindByPath(newPath); other && other->guid != guid)
                 return EditorCommandResult::Rejected;
-            changes.push_back({ guid, info.m_path, std::move(newPath) });
+            changes.push_back({ guid, info.path, std::move(newPath) });
         }
         if (!WinFileSystem::RenameItem(source, target.filename()))
             return EditorCommandResult::Rejected;
@@ -176,13 +176,13 @@ namespace Hestia
         // フォルダの改名が通ってから、配下の各 Asset を同じ GUID で新しいパスへ切り替える
         for (auto change = changes.begin(); change != changes.end(); ++change)
         {
-            if (m_database.UpdatePath(change->m_guid, change->m_newPath))
+            if (m_database.UpdatePath(change->m_guid, change->newPath))
                 continue;
 
             if (!WinFileSystem::MoveItem(target, source))
                 Logger::Error("Could not restore folder after an index update failure: " + from);
             for (auto previous = changes.begin(); previous != change; ++previous)
-                m_database.UpdatePath(previous->m_guid, previous->m_oldPath);
+                m_database.UpdatePath(previous->m_guid, previous->oldPath);
             return EditorCommandResult::Rejected;
         }
         m_foldersDirty = true;
@@ -219,9 +219,9 @@ namespace Hestia
             AssetInfo metadata;
             std::string error;
             std::error_code status;
-            if (!info || info->m_builtin || info->m_path != m_path ||
+            if (!info || info->builtin || info->path != m_path ||
                 !std::filesystem::is_regular_file(path, status) ||
-                !AssetMetadata::Read(path, metadata, error) || metadata.m_guid != m_guid)
+                !AssetMetadata::Read(path, metadata, error) || metadata.guid != m_guid)
                 return EditorCommandResult::Expired;
 
             affected.push_back(m_guid);
@@ -234,7 +234,7 @@ namespace Hestia
                 return EditorCommandResult::Expired;
             for (const auto& [guid, info] : m_database.GetEntries())
             {
-                if (!info.m_builtin && ToLowerAscii(info.m_path).starts_with(prefix))
+                if (!info.builtin && ToLowerAscii(info.path).starts_with(prefix))
                     affected.push_back(guid);
             }
             deleted = WinFileSystem::DeleteItem(path);
@@ -245,7 +245,7 @@ namespace Hestia
         {
             bool exists = true;
             const auto& info = *m_database.FindByGuid(guid);
-            if (deleted || (WinFileSystem::ExistsItem(m_database.SourcePath(info.m_path), exists) && !exists))
+            if (deleted || (WinFileSystem::ExistsItem(m_database.SourcePath(info.path), exists) && !exists))
                 m_database.Unregister(guid);
         }
         m_foldersDirty = true;
@@ -388,7 +388,7 @@ namespace Hestia
             }
             if (!m_database.RegisterFile(path))
                 return reject("could not register " + path);
-            registered.push_back(info.m_guid);
+            registered.push_back(info.guid);
         }
 
         // 対応する Prefab と .meta を同時にコピーした素材は既に展開されている

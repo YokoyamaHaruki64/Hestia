@@ -15,6 +15,7 @@
 
 #include "Graphics/DX12Object.h"
 #include "Graphics/GPUResourceStorage.h"
+#include "Profiler/ProfilerTypes.h"
 #include <array>
 #include <cstddef>
 #include <memory>
@@ -40,6 +41,10 @@ namespace Hestia
         bool UploadTexture(DX12Device& device, DX12Descriptors& descriptors, AssetHandle<Texture> handle,
             const TextureDesc& desc, const void* pixels, size_t rowPitch, size_t slicePitch);
         const DXMesh* GetMesh(AssetHandle<Mesh> handle) const { return m_gpuMeshes.Get(handle); }
+#if HESTIA_PROFILE_COUNTERS
+        /// @brief 検証済みMeshの各描画範囲について参照頂点の実数を返す
+        static std::vector<std::uint32_t> CountSubMeshVertices(const Mesh& mesh);
+#endif
         const DXTexture* GetTexture(AssetHandle<Texture> handle) const { return m_gpuTextures.Get(handle); }
         /// @brief 解決済み Texture の SRV インデックスを取得し、未解決時は fallback を使用する
         uint32_t ResolveTextureIndex(AssetHandle<Texture> handle, const DXTexture& fallback) const;
@@ -50,11 +55,19 @@ namespace Hestia
         const DXTexture& BlackTexture() const { return m_blackTexture; }
         const DXVertexBuffer& GetVertexBuffer(const DXMesh& mesh, VertexStream stream) const;
 
+#if HESTIA_PROFILER_ENABLED
+        /// @brief 登録済みAssetと転送完了を待つUpload Bufferの統計を設定する
+        void GatherMemoryStats(MemoryStats& stats) const;
+#endif
+
     private:
         struct WaitingResource
         {
             ComPtr<ID3D12Resource> resource;
             uint64_t fenceValue;
+#if HESTIA_PROFILER_ENABLED
+            std::uint64_t uploadBytes = 0;
+#endif
         };
 
         // Mesh と Texture のアップロードで共有する記録資源。
@@ -95,6 +108,9 @@ namespace Hestia
         std::array<size_t, static_cast<size_t>(VertexStream::Count)> m_defaultStreamCapacities{};
         UploadContextPool m_UploadContextPool;
         std::queue<WaitingResource> m_WaitingResources;
+#if HESTIA_PROFILER_ENABLED
+        std::uint64_t m_waitingUploadBytes = 0;
+#endif
         std::vector<DXTexture> m_SystemTextures;
 
         bool CreateMesh(DX12Device& device, const Mesh& mesh, DXMesh& result);

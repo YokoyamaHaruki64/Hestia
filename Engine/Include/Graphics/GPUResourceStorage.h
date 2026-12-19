@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "API/AssetTypes.h"
+#include "Profiler/ProfilerConfig.h"
 
 namespace Hestia
 {
@@ -37,15 +38,18 @@ namespace Hestia
         /// @return 登録成功: true / 無効 Handle・重複 Handle: false
         bool Register(AssetHandle<TAsset> handle, TGpuResource resource)
         {
-            const size_t index = static_cast<size_t>(handle.m_index);
+            const size_t index = static_cast<size_t>(handle.index);
             if (!CanRegister(handle))
                 return false;
             if (m_slots.size() <= index)
                 m_slots.resize(index + 1);
 
             Slot& slot = m_slots[index];
-            slot.m_resource = std::make_unique<TGpuResource>(std::move(resource));
-            slot.m_generation = handle.m_generation;
+            slot.resource = std::make_unique<TGpuResource>(std::move(resource));
+            slot.generation = handle.generation;
+#if HESTIA_PROFILER_ENABLED
+            ++m_count;
+#endif
             return true;
         }
 
@@ -56,9 +60,9 @@ namespace Hestia
             if (!handle.IsValid())
                 return false;
 
-            const size_t index = static_cast<size_t>(handle.m_index);
+            const size_t index = static_cast<size_t>(handle.index);
             return index < m_slots.max_size() &&
-                (index >= m_slots.size() || !m_slots[index].m_resource);
+                (index >= m_slots.size() || !m_slots[index].resource);
         }
 
         /// @brief Index と Generation が一致する GPU Resource を取得
@@ -76,7 +80,7 @@ namespace Hestia
             if (slot.m_generation != handle.m_generation)
                 return nullptr;
 
-            return slot.m_resource.get();
+            return slot.resource.get();
         }
 
         /// @brief Index と Generation が一致する GPU Resource を取得
@@ -86,31 +90,42 @@ namespace Hestia
             if (!handle.IsValid())
                 return nullptr;
 
-            const size_t index = static_cast<size_t>(handle.m_index);
+            const size_t index = static_cast<size_t>(handle.index);
             if (index >= m_slots.size())
                 return nullptr;
 
             const Slot& slot = m_slots[index];
-            if (slot.m_generation != handle.m_generation)
+            if (slot.generation != handle.generation)
                 return nullptr;
 
-            return slot.m_resource.get();
+            return slot.resource.get();
         }
+
+#if HESTIA_PROFILER_ENABLED
+        /// @brief 有効な登録数を返す
+        std::size_t GetCount() const { return m_count; }
+#endif
 
         /// @brief 保持する GPU Resource をすべて解放
         void Clear()
         {
             m_slots.clear();
+#if HESTIA_PROFILER_ENABLED
+            m_count = 0;
+#endif
         }
 
     private:
         struct Slot
         {
-            uint32_t m_generation = 0;
-            std::unique_ptr<TGpuResource> m_resource;
+            uint32_t generation = 0;
+            std::unique_ptr<TGpuResource> resource;
         };
 
         std::vector<Slot> m_slots;
+#if HESTIA_PROFILER_ENABLED
+        std::size_t m_count = 0;
+#endif
     };
 }
 

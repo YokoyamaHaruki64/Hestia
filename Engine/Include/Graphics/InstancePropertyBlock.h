@@ -25,8 +25,8 @@ namespace Hestia
     /// @brief Shader 非依存の識別子と個体別の数値
     struct InstancePropertyOverride
     {
-        MaterialPropertyID m_id;
-        MaterialPropertyValue m_value;
+        MaterialPropertyID id;
+        MaterialPropertyValue value;
     };
 
     /// @brief 上書きがある Entity だけに数値を格納する

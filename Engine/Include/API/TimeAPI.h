@@ -41,7 +41,7 @@ namespace Hestia
         inline float DeltaTime() const
         {
             assert(m_data != nullptr);
-            return m_data->m_deltaTime;
+            return m_data->deltaTime;
         }
 
         /// @brief 通常更新の実経過時間（秒）。
@@ -50,7 +50,7 @@ namespace Hestia
         inline float UnscaledDeltaTime() const
         {
             assert(m_data != nullptr);
-            return m_data->m_unscaledDeltaTime;
+            return m_data->unscaledDeltaTime;
         }
 
         /// @brief 通常更新で累積したスケール適用済み時間（秒）。
@@ -59,7 +59,7 @@ namespace Hestia
         inline float TotalTime() const
         {
             assert(m_data != nullptr);
-            return m_data->m_totalTime;
+            return m_data->totalTime;
         }
 
         /// @brief 通常更新で累積した実時間（秒）。
@@ -68,7 +68,7 @@ namespace Hestia
         inline float UnscaledTotalTime() const
         {
             assert(m_data != nullptr);
-            return m_data->m_unscaledTotalTime;
+            return m_data->unscaledTotalTime;
         }
 
         /// @brief 固定更新のスケール適用済み刻み（秒）。
@@ -77,7 +77,7 @@ namespace Hestia
         inline float FixedDeltaTime() const
         {
             assert(m_data != nullptr);
-            return m_data->m_fixedDeltaTime;
+            return m_data->fixedDeltaTime;
         }
 
         /// @brief 固定更新の実時間刻み（秒）。
@@ -86,7 +86,7 @@ namespace Hestia
         inline float UnscaledFixedDeltaTime() const
         {
             assert(m_data != nullptr);
-            return m_data->m_unscaledFixedDeltaTime;
+            return m_data->unscaledFixedDeltaTime;
         }
 
         /// @brief 現在の時間倍率。
@@ -95,7 +95,7 @@ namespace Hestia
         inline float TimeScale() const
         {
             assert(m_data != nullptr);
-            return m_data->m_timeScale;
+            return m_data->timeScale;
         }
 
         /// @brief System に時間倍率の設定を委譲する。

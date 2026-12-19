@@ -87,6 +87,11 @@ namespace Hestia
 #if HESTIA_EDITOR
         Editor m_editor;
         EditorFrameStep m_editorStep;
+        std::uint64_t m_nextProfileFrameId = 0;
+        std::uint64_t m_nextLiveProfileFrameId = 0;
+        std::uint64_t m_profileFrameId = 0;
+        std::uint64_t m_previousProfileFrameId = 0;
+        ProfileRecordMode m_previousProfileMode = ProfileRecordMode::Off;
         HANDLE m_gameBuildProcess = nullptr;
         EditorState m_gameBuildTarget = EditorState::Edit;
         AssetGuid m_editSceneGuid;

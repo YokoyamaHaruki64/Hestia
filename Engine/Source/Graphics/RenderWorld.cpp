@@ -11,6 +11,7 @@
 =============================================================================*/
 
 #include "pch.h"
+#include "Profiler/Profiler.h"
 #include "Graphics/RenderWorld.h"
 
 #include <algorithm>
@@ -46,10 +47,10 @@ namespace Hestia
             if (length == 0.0f)
                 continue;
 
-            result.m_nx[plane] = x / length;
-            result.m_ny[plane] = y / length;
-            result.m_nz[plane] = z / length;
-            result.m_d[plane] = coefficient(3) / length;
+            result.nx[plane] = x / length;
+            result.ny[plane] = y / length;
+            result.nz[plane] = z / length;
+            result.d[plane] = coefficient(3) / length;
         }
         return result;
     }
@@ -101,19 +102,19 @@ namespace Hestia
     {
         const auto block = index / 4;
         const auto lane = index % 4;
-        m_centerX[block].m_values[lane] = center.x;
-        m_centerY[block].m_values[lane] = center.y;
-        m_centerZ[block].m_values[lane] = center.z;
-        m_extentX[block].m_values[lane] = extents.x;
-        m_extentY[block].m_values[lane] = extents.y;
-        m_extentZ[block].m_values[lane] = extents.z;
+        m_centerX[block].values[lane] = center.x;
+        m_centerY[block].values[lane] = center.y;
+        m_centerZ[block].values[lane] = center.z;
+        m_extentX[block].values[lane] = extents.x;
+        m_extentY[block].values[lane] = extents.y;
+        m_extentZ[block].values[lane] = extents.z;
     }
 
     void BoundsSoA::SwapAndPop(std::size_t index)
     {
         const auto last = --m_size;
         for (auto* column : { &m_centerX, &m_centerY, &m_centerZ, &m_extentX, &m_extentY, &m_extentZ })
-            (*column)[index / 4].m_values[index % 4] = (*column)[last / 4].m_values[last % 4];
+            (*column)[index / 4].values[index % 4] = (*column)[last / 4].values[last % 4];
     }
 
     void BoundsSoA::CullFrustum(const FrustumPlanes& frustum, std::vector<uint32_t>& outIndices) const
@@ -148,15 +149,15 @@ namespace Hestia
 
         for (size_t i = 0; i < 6; ++i)
         {
-            const float x = frustum.m_nx[i];
-            const float y = frustum.m_ny[i];
-            const float z = frustum.m_nz[i];
+            const float x = frustum.nx[i];
+            const float y = frustum.ny[i];
+            const float z = frustum.nz[i];
 
             planes[i] = {
                 _mm_set1_ps(x),
                 _mm_set1_ps(y),
                 _mm_set1_ps(z),
-                _mm_set1_ps(frustum.m_d[i]),
+                _mm_set1_ps(frustum.d[i]),
 
                 _mm_set1_ps(Math::Abs(x)),
                 _mm_set1_ps(Math::Abs(y)),
@@ -167,21 +168,21 @@ namespace Hestia
         {
             // 同じ 4 体を 6 平面で判定する。1 平面でも完全に外なら除外する
             const size_t block = first / 4;
-            const auto cx = _mm_load_ps(m_centerX[block].m_values);
-            const auto cy = _mm_load_ps(m_centerY[block].m_values);
-            const auto cz = _mm_load_ps(m_centerZ[block].m_values);
-            const auto ex = _mm_load_ps(m_extentX[block].m_values);
-            const auto ey = _mm_load_ps(m_extentY[block].m_values);
-            const auto ez = _mm_load_ps(m_extentZ[block].m_values);
+            const auto cx = _mm_load_ps(m_centerX[block].values);
+            const auto cy = _mm_load_ps(m_centerY[block].values);
+            const auto cz = _mm_load_ps(m_centerZ[block].values);
+            const auto ex = _mm_load_ps(m_extentX[block].values);
+            const auto ey = _mm_load_ps(m_extentY[block].values);
+            const auto ez = _mm_load_ps(m_extentZ[block].values);
             unsigned mask = 0b1111;
 
             for (size_t plane = 0; plane < 6 && mask; ++plane)
             {
                 const auto& p = planes[plane];
                 // 中心の符号付き距離と、法線に投影した半幅で接触を残す
-                const float x = frustum.m_nx[plane];
-                const float y = frustum.m_ny[plane];
-                const float z = frustum.m_nz[plane];
+                const float x = frustum.nx[plane];
+                const float y = frustum.ny[plane];
+                const float z = frustum.nz[plane];
 
                 auto distance = Add(Mul(cx, p.nx), Mul(cy, p.ny));
                 distance = Add(distance, Mul(cz, p.nz));
@@ -209,22 +210,22 @@ namespace Hestia
     {
         // 先頭 64 バイトの重複コピーを避けつつ、一致する名前と数値型だけを上書きする。Color と float4 の表現は共通
         std::memcpy(out, &worldMatrix, sizeof(worldMatrix));
-        if (layout.m_stride > sizeof(worldMatrix))
+        if (layout.stride > sizeof(worldMatrix))
         {
             std::memcpy(out + sizeof(worldMatrix),
-                layout.m_defaultTemplate.data() + sizeof(worldMatrix),
-                layout.m_stride - sizeof(worldMatrix));
+                layout.defaultTemplate.data() + sizeof(worldMatrix),
+                layout.stride - sizeof(worldMatrix));
         }
 
-        for (const auto& field : layout.m_fields)
+        for (const auto& field : layout.fields)
         {
-            const auto entry = std::ranges::find(overrides, field.m_id, &InstancePropertyOverride::m_id);
+            const auto entry = std::ranges::find(overrides, field.id, &InstancePropertyOverride::id);
             if (entry == overrides.end())
                 continue;
 
-            if (entry->m_value.index() == field.m_defaultValue.index() ||
-                (std::holds_alternative<Vector4>(field.m_defaultValue) && std::holds_alternative<Color>(entry->m_value)))
-                WriteInstanceField(out + field.m_offset, entry->m_value);
+            if (entry->value.index() == field.defaultValue.index() ||
+                (std::holds_alternative<Vector4>(field.defaultValue) && std::holds_alternative<Color>(entry->value)))
+                WriteInstanceField(out + field.offset, entry->value);
         }
     }
 
@@ -233,12 +234,12 @@ namespace Hestia
         const Matrix4x4_SIMD& worldMatrix, std::span<const InstancePropertyOverride> overrides)
     {
         // 同一 index の新世代も既存の密な行を再利用し、旧世代の Remove と区別する
-        if (entity.m_index >= m_staticSparse.size())
-            m_staticSparse.resize(entity.m_index + 1, UINT32_MAX);
-        auto& dense = m_staticSparse[entity.m_index];
+        if (entity.index >= m_staticSparse.size())
+            m_staticSparse.resize(entity.index + 1, UINT32_MAX);
+        auto& dense = m_staticSparse[entity.index];
 
         Vector3 center, extents;
-        BoundsSoA::TransformBounds(mesh->m_boundsCenter, mesh->m_boundsExtents, worldMatrix, center, extents);
+        BoundsSoA::TransformBounds(mesh->boundsCenter, mesh->boundsExtents, worldMatrix, center, extents);
         if (dense == UINT32_MAX)
         {
             dense = static_cast<uint32_t>(StaticCount());
@@ -275,24 +276,24 @@ namespace Hestia
         {
             const auto* material = m_staticMaterials[dense][index];
             auto& cache = caches[index];
-            cache.m_shader = material ? material->m_shader : nullptr;
-            if (!cache.m_shader || cache.m_shader->GetInstanceLayout().m_fields.empty())
+            cache.shader = material ? material->shader : nullptr;
+            if (!cache.shader || cache.shader->GetInstanceLayout().fields.empty())
             {
-                cache.m_bytes.clear();
+                cache.bytes.clear();
                 continue;
             }
 
-            const auto& layout = cache.m_shader->GetInstanceLayout();
-            cache.m_bytes.resize(layout.m_stride);
-            PackInstance(cache.m_bytes.data(), layout, worldMatrix, overrides);
+            const auto& layout = cache.shader->GetInstanceLayout();
+            cache.bytes.resize(layout.stride);
+            PackInstance(cache.bytes.data(), layout, worldMatrix, overrides);
         }
     }
 
     void RenderWorld::RemoveStatic(EntityHandle entity)
     {
-        if (entity.m_index >= m_staticSparse.size())
+        if (entity.index >= m_staticSparse.size())
             return;
-        const auto dense = m_staticSparse[entity.m_index];
+        const auto dense = m_staticSparse[entity.index];
         if (dense == UINT32_MAX || m_staticEntities[dense] != entity)
             return;
 
@@ -300,7 +301,7 @@ namespace Hestia
         if (dense + 1 != StaticCount())
         {
             m_staticEntities[dense] = m_staticEntities.back();
-            m_staticSparse[m_staticEntities[dense].m_index] = dense;
+            m_staticSparse[m_staticEntities[dense].index] = dense;
             m_staticMeshes[dense] = m_staticMeshes.back();
             m_staticMaterials[dense] = std::move(m_staticMaterials.back());
             m_staticWorldMatrices[dense] = m_staticWorldMatrices.back();
@@ -308,7 +309,7 @@ namespace Hestia
             m_staticSubMeshCaches[dense] = std::move(m_staticSubMeshCaches.back());
         }
 
-        m_staticSparse[entity.m_index] = UINT32_MAX;
+        m_staticSparse[entity.index] = UINT32_MAX;
         m_staticBounds.SwapAndPop(dense);
         m_staticEntities.pop_back();
         m_staticMeshes.pop_back();
@@ -345,7 +346,7 @@ namespace Hestia
     {
         // ビューを切り替えても AABB と Material の再解決は不要
         Vector3 center, extents;
-        BoundsSoA::TransformBounds(mesh->m_boundsCenter, mesh->m_boundsExtents, worldMatrix, center, extents);
+        BoundsSoA::TransformBounds(mesh->boundsCenter, mesh->boundsExtents, worldMatrix, center, extents);
         m_dynamicBounds.PushBack(center, extents);
         m_dynamicEntries.push_back({ mesh, m_dynamicMaterials.size(), subMeshMaterials.size(), overrides });
         m_dynamicMaterials.insert(m_dynamicMaterials.end(), subMeshMaterials.begin(), subMeshMaterials.end());
@@ -378,7 +379,7 @@ namespace Hestia
 
         struct ResolvedInstance
         {
-            const std::byte* m_packed = nullptr;
+            const std::byte* packed = nullptr;
             std::span<const InstancePropertyOverride> m_overrides{};
         };
 
@@ -390,21 +391,21 @@ namespace Hestia
             {
                 // Editor での Shader 差し替えを同じ DXMaterial から反映する
                 const auto* material = materials[index];
-                if (!material || !material->m_shader)
+                if (!material || !material->shader)
                     continue;
 
                 // 同じ SubMesh の複数 Pass で RenderItem とオブジェクト定数を共有する
                 const auto item = outItems.size();
-                for (const auto& pass : material->m_shader->GetPasses())
+                for (const auto& pass : material->shader->GetPasses())
                 {
-                    if (pass.m_info.m_renderType != targetRenderType)
+                    if (pass.info.renderType != targetRenderType)
                         continue;
 
                     if (item == outItems.size())
                     {
-                        const auto resolved = resolveInstance(index, *material->m_shader);
-                        outItems.push_back({ mesh, material, material->m_shader, index, outWorldMatrices.size(),
-                            resolved.m_packed, resolved.m_overrides });
+                        const auto resolved = resolveInstance(index, *material->shader);
+                        outItems.push_back({ mesh, material, material->shader, index, outWorldMatrices.size(),
+                            resolved.packed, resolved.m_overrides });
                     }
                     outCommands.push_back({ item, &pass });
                 }
@@ -416,6 +417,9 @@ namespace Hestia
 
         // 可視な行だけから描画情報を読み出す
         m_staticBounds.CullFrustum(frustum, m_visibleIndices);
+#if HESTIA_PROFILE_COUNTERS
+        const auto staticVisible = m_visibleIndices.size();
+#endif
         for (const auto index : m_visibleIndices)
         {
             const auto& worldMatrix = m_staticWorldMatrices[index];
@@ -426,20 +430,20 @@ namespace Hestia
                     if (caches.empty())
                         return {};
                     auto& cache = caches[subMesh];
-                    if (cache.m_shader != &shader)
+                    if (cache.shader != &shader)
                     {
                         // Material の差し替えがあった SubMesh だけ再パックする
-                        cache.m_shader = &shader;
+                        cache.shader = &shader;
                         const auto& layout = shader.GetInstanceLayout();
-                        if (layout.m_fields.empty())
-                            cache.m_bytes.clear();
+                        if (layout.fields.empty())
+                            cache.bytes.clear();
                         else
                         {
-                            cache.m_bytes.resize(layout.m_stride);
-                            PackInstance(cache.m_bytes.data(), layout, worldMatrix, m_staticOverrides[index]);
+                            cache.bytes.resize(layout.stride);
+                            PackInstance(cache.bytes.data(), layout, worldMatrix, m_staticOverrides[index]);
                         }
                     }
-                    return { cache.m_bytes.empty() ? nullptr : cache.m_bytes.data(), {} };
+                    return { cache.bytes.empty() ? nullptr : cache.bytes.data(), {} };
                 });
         }
 
@@ -447,14 +451,17 @@ namespace Hestia
         for (const auto index : m_visibleIndices)
         {
             const auto& entry = m_dynamicEntries[index];
-            append(entry.m_mesh, std::span(m_dynamicMaterials).subspan(entry.m_materialOffset, entry.m_materialCount),
+            append(entry.mesh, std::span(m_dynamicMaterials).subspan(entry.materialOffset, entry.materialCount),
                 m_dynamicWorldMatrices[index], [&](std::size_t, const MaterialShader& shader) -> ResolvedInstance
                 {
                     // Dynamic はカリング通過分のみ BindInstances で直接パックする
-                    const auto overrides = (!shader.GetInstanceLayout().m_fields.empty() && !entry.m_overrides.empty())
-                        ? entry.m_overrides : std::span<const InstancePropertyOverride>{};
+                    const auto overrides = (!shader.GetInstanceLayout().fields.empty() && !entry.overrides.empty())
+                        ? entry.overrides : std::span<const InstancePropertyOverride>{};
                     return { nullptr, overrides };
                 });
         }
+
+        HE_PROFILE_SUBMIT_CULLING((CullingCounters{ m_staticBounds.Size(), staticVisible,
+            m_dynamicBounds.Size(), m_visibleIndices.size() }));
     }
 }

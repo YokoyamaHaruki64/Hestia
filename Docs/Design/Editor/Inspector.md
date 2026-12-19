@@ -17,11 +17,11 @@ InspectorはEntityの共通項目（Active・Static〔`StaticTag`、`SetEntitySt
 ```cpp
 InspectorLayout CameraProcess::BuildInspector(InspectorBuilder builder)
 {
-    builder.Property<&CameraComponent::m_fov>("Field of View")
+    builder.Property<&CameraComponent::fov>("Field of View")
            .Header("Shadow")
-           .Property<&CameraComponent::m_cascadeCount>("Cascade Count")
+           .Property<&CameraComponent::cascadeCount>("Cascade Count")
            .Slider(1u, 4u)
-           .Property<&CameraComponent::m_shadowDistance>("Shadow Distance")
+           .Property<&CameraComponent::shadowDistance>("Shadow Distance")
            .DragSpeed(0.1f);
 
     return builder.Build();
@@ -119,7 +119,7 @@ Builder は、対応する値型と UI 種別の組の描画関数を登録す�
 
 Camera の Custom は描画直前に有効なカスケード数と影の深度範囲を取得し、`InspectorUI::Split(name, weights, min, max, unit, flags, rangeLabel)` に渡す。範囲は `Near Clip` から `min(Far Clip, Shadow Distance)` までとする。共通関数は、合計1に正規化された重みの範囲から区間数を得て、帯に割合と深度の目盛りを表示する。重なる目盛りは省略し、帯の下には `Cascade 0` のような見出しと深度範囲を全区間分表示する。境界をドラッグしたら左右の区間だけを更新し、その合計を保つ。
 
-Camera は描画と共通の正規化処理を使い、有効区間に不正な重みがあれば等分として表示する。編集時は元の有効区間の重みの合計に戻し、区間数の範囲外にある成分は保持する。不正な重みを編集した場合は、等分を起点とした有効区間の重みを保存する。Undo／Redo は `m_cascadeSplits` を値として扱う。 [Shadow Map の分割](../ShadowMap.md#ライトの提出とビューの定数)
+Camera は描画と共通の正規化処理を使い、有効区間に不正な重みがあれば等分として表示する。編集時は元の有効区間の重みの合計に戻し、区間数の範囲外にある成分は保持する。不正な重みを編集した場合は、等分を起点とした有効区間の重みを保存する。Undo／Redo は `cascadeSplits` を値として扱う。 [Shadow Map の分割](../ShadowMap.md#ライトの提出とビューの定数)
 
 ### 配列と Material スロット
 
@@ -137,16 +137,16 @@ Inspector の UI 状態は Layout 内で扱う。Entity の値の編集はコマ
 
 ## Transform の Local TRS と Scale Link
 
-標準の Transform 欄は、位置・回転・スケールの表示、編集、Undo／Redo を親基準の Local TRS に統一する。`Transform::m_localPosition`、`m_localRotation`、`m_localScale` を読み、編集と履歴の適用にはそれぞれ `SetLocalPosition`、`SetLocalRotation`、`SetLocalScale` を使う。回転の入力欄は度数の Euler 角で表示し、コマンドでは Local Quaternion を扱う。既存の Local Setter が Local 行列と自身・子孫の World 行列を無効化する。 [Transform の編集](../Transform.md#inspector-の編集)
+標準の Transform 欄は、位置・回転・スケールの表示、編集、Undo／Redo を親基準の Local TRS に統一する。`Transform::localPosition`、`localRotation`、`localScale` を読み、編集と履歴の適用にはそれぞれ `SetLocalPosition`、`SetLocalRotation`、`SetLocalScale` を使う。回転の入力欄は度数の Euler 角で表示し、コマンドでは Local Quaternion を扱う。既存の Local Setter が Local 行列と自身・子孫の World 行列を無効化する。 [Transform の編集](../Transform.md#inspector-の編集)
 
 ```cpp
 InspectorLayout TransformProcess::BuildInspector(InspectorBuilder builder)
 {
-    builder.Property<&Transform::m_localPosition>("Position")
+    builder.Property<&Transform::localPosition>("Position")
            .Setter(&TransformAPIImpl::SetLocalPosition)
-           .Property<&Transform::m_localRotation>("Rotation")
+           .Property<&Transform::localRotation>("Rotation")
            .Setter(&TransformAPIImpl::SetLocalRotation)
-           .Property<&Transform::m_localScale>("Scale")
+           .Property<&Transform::localScale>("Scale")
            .Custom(&DrawScale, ScaleLinkContext{})
            .Setter(&TransformAPIImpl::SetLocalScale);
 

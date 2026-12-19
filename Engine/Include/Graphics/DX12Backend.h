@@ -43,16 +43,19 @@ namespace Hestia
     {
         struct FrameView
         {
-            const RenderTarget* m_target = nullptr;
-            DXRenderTarget* m_colorTarget = nullptr;
-            DXRenderTarget* m_shadowMap = nullptr;
-            CameraConstants m_camera;
-            CameraClearMode m_clearMode;
-            bool m_renderUI = false;
-            D3D12_GPU_VIRTUAL_ADDRESS m_cameraAddress = 0;
-            D3D12_GPU_VIRTUAL_ADDRESS m_lightAddress = 0;
-            std::array<D3D12_GPU_VIRTUAL_ADDRESS, 4> m_shadowLightAddresses{};
-            std::array<Matrix4x4_SIMD, 4> m_shadowViewProjections{};
+            const RenderTarget* target = nullptr;
+            DXRenderTarget* colorTarget = nullptr;
+            DXRenderTarget* shadowMap = nullptr;
+            CameraConstants camera;
+            CameraClearMode clearMode;
+            bool renderUI = false;
+#if HESTIA_PROFILE_COUNTERS
+            std::string name;
+#endif
+            D3D12_GPU_VIRTUAL_ADDRESS cameraAddress = 0;
+            D3D12_GPU_VIRTUAL_ADDRESS lightAddress = 0;
+            std::array<D3D12_GPU_VIRTUAL_ADDRESS, 4> shadowLightAddresses{};
+            std::array<Matrix4x4_SIMD, 4> shadowViewProjections{};
         };
 
         bool m_IsInitialized = false;
@@ -109,6 +112,14 @@ namespace Hestia
         void ClearOverlayHooks();
 
         bool Initialize(HWND hWnd, int width, int height, Vector2 initialGameSize = {});
+#if HESTIA_TEST
+        /// @brief 初期化前にスモークテストのアダプタとTimestamp計測有無を指定する
+        void ConfigureTimestampSmokeTest(bool forceWarp, bool enableTimestamps)
+        {
+            m_forceWarp = forceWarp;
+            m_testTimestamps = enableTimestamps;
+        }
+#endif
         void Finalize();
         void Update();
         bool ResizeBackBuffer(int width, int height);
@@ -117,7 +128,7 @@ namespace Hestia
         bool WaitForGPU() { return m_device.WaitForGPU(); }
 
         /// @brief カメラ提出一覧を受け取り、1フレーム分の描画・オーバーレイ・Presentを実行する
-        void RenderFrame(RenderFramePacket& packet, std::size_t slotIndex, RenderTimings* timings);
+        void RenderFrame(RenderFramePacket& packet, std::size_t slotIndex);
 
         /// @brief 描画先の表示状態とカメラ定数を確定してフレームの記録を開始する
         /// @pre packet は EndDraw まで変更せず保持する
@@ -155,14 +166,27 @@ namespace Hestia
         }
 
     private:
+#if HESTIA_PROFILER_ENABLED
+        void CollectMemoryStats();
+
+        MemoryStats m_memorySample;
+        ProfileClock::time_point m_nextMemorySample{};
+#endif
+#if HESTIA_TEST
+        bool m_forceWarp = false;
+        bool m_testTimestamps = false;
+#endif
         bool BeginFrameInternal(std::span<const CameraSubmission> cameras, const RenderFramePacket& packet,
-            const std::optional<DirectionalLightData>& directionalLight, float totalTime, RenderTimings* timings);
-        void RecordFrameInternal(RenderTimings* timings);
-        bool EndFrameInternal(std::size_t slotIndex, RenderTimings* timings);
+            const std::optional<DirectionalLightData>& directionalLight, float totalTime);
+        void RecordFrameInternal();
+        bool EndFrameInternal(std::size_t slotIndex);
         void ResolveMaterials(const DXMesh& mesh, std::span<const Material* const> slots,
             std::vector<const DXMaterial*>& materials) const;
         void ResolveSubmissions(const RenderFramePacket& packet);
         void RecordView(const FrameView& view);
+#if HESTIA_PROFILE_COUNTERS
+        std::string m_lightName;
+#endif
     };
 }
 

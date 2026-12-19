@@ -56,16 +56,16 @@ namespace Hestia
             const auto row = InspectorUI::BeginPropertyRow(name);
             const float height = ImGui::GetFrameHeight();
             const float spacing = ImGui::GetStyle().ItemSpacing.x;
-            const float available = row.m_valueWidth - spacing * (columns - 1);
+            const float available = row.valueWidth - spacing * (columns - 1);
             const float width = std::clamp(available / columns, 1.0f, height * 2.0f);
             bool changed = false;
-            ImGui::BeginDisabled(InspectorDetail::IsReadOnly(flags) || !row.m_editable);
+            ImGui::BeginDisabled(InspectorDetail::IsReadOnly(flags) || !row.editable);
             for (std::int32_t index = 0; index < static_cast<std::int32_t>(labels.size()); ++index)
             {
                 const int rowIndex = index / columns;
                 const int column = index % columns;
-                ImGui::SetCursorScreenPos({ row.m_valuePosition.x + static_cast<float>(column) * (width + spacing),
-                    row.m_valuePosition.y + static_cast<float>(rowIndex) * (height + spacing) });
+                ImGui::SetCursorScreenPos({ row.valuePosition.x + static_cast<float>(column) * (width + spacing),
+                    row.valuePosition.y + static_cast<float>(rowIndex) * (height + spacing) });
 
                 const bool selected = index == value;
                 if (selected)
@@ -88,7 +88,7 @@ namespace Hestia
     Vector2 Canvas::GetReferenceSize(EntityHandle entity)
     {
         const auto* canvas = GetLiveComponent<const Canvas>(entity);
-        return canvas != nullptr ? canvas->m_referenceSize : Vector2{};
+        return canvas != nullptr ? canvas->referenceSize : Vector2{};
     }
 
     bool Canvas::SetReferenceSize(EntityHandle entity, const Vector2& size)
@@ -98,7 +98,7 @@ namespace Hestia
             return false;
 
         // 次のPreRenderで現在の描画先に合わせて倍率と投影を再計算する
-        canvas->m_referenceSize = size;
+        canvas->referenceSize = size;
         return true;
     }
 
@@ -115,7 +115,7 @@ namespace Hestia
     AssetGuid UIImage::GetMainImage(EntityHandle entity)
     {
         const auto* image = GetLiveComponent<const UIImage>(entity);
-        return image != nullptr ? AssetSystem::GetReference(image->m_mainImage) : AssetGuid{};
+        return image != nullptr ? AssetSystem::GetReference(image->mainImage) : AssetGuid{};
     }
 
     bool UIImage::SetMainImage(EntityHandle entity, const AssetGuid& ref)
@@ -125,8 +125,8 @@ namespace Hestia
             return false;
 
         // 保存済み参照は既存Assetの解決経路に渡す
-        image->m_mainImage = ref ? AssetSystem::Load<Texture>(ref) : AssetHandle<Texture>{};
-        if (ref && !image->m_mainImage.IsValid())
+        image->mainImage = ref ? AssetSystem::Load<Texture>(ref) : AssetHandle<Texture>{};
+        if (ref && !image->mainImage.IsValid())
             Logger::Warning("Could not load UIImage MainImage");
         return true;
     }
@@ -134,7 +134,7 @@ namespace Hestia
     AssetGuid UIImage::GetMaterial(EntityHandle entity)
     {
         const auto* image = GetLiveComponent<const UIImage>(entity);
-        return image != nullptr ? AssetSystem::GetReference(image->m_material) : AssetGuid{};
+        return image != nullptr ? AssetSystem::GetReference(image->material) : AssetGuid{};
     }
 
     bool UIImage::SetMaterial(EntityHandle entity, const AssetGuid& ref)
@@ -144,8 +144,8 @@ namespace Hestia
             return false;
 
         // 未設定のMaterialは描画パスの標準Materialを使う
-        image->m_material = ref ? AssetSystem::Load<Material>(ref) : AssetHandle<Material>{};
-        if (ref && !image->m_material.IsValid())
+        image->material = ref ? AssetSystem::Load<Material>(ref) : AssetHandle<Material>{};
+        if (ref && !image->material.IsValid())
             Logger::Warning("Could not load UIImage Material");
         return true;
     }
@@ -153,7 +153,7 @@ namespace Hestia
 #if HESTIA_EDITOR
     InspectorLayout CanvasProcess::BuildInspector(InspectorBuilder builder)
     {
-        builder.Property<&Canvas::m_referenceSize>("Reference Size").Setter(&Canvas::SetReferenceSize);
+        builder.Property<&Canvas::referenceSize>("Reference Size").Setter(&Canvas::SetReferenceSize);
         return builder.Build();
     }
 
@@ -162,21 +162,21 @@ namespace Hestia
         // 配置項目は既存の Setter を使い、編集や履歴適用のたびに子孫の配置を無効化する
         builder
             .Property<std::int32_t>("Anchor")
-                .Getter(&UITransform::GetAlignment<&UITransform::m_anchor>)
-                .Setter(&UITransform::SetAlignment<&UITransform::m_anchor>)
+                .Getter(&UITransform::GetAlignment<&UITransform::anchor>)
+                .Setter(&UITransform::SetAlignment<&UITransform::anchor>)
                 .Custom(&DrawAlignmentGrid)
             .Property<std::int32_t>("Pivot")
-                .Getter(&UITransform::GetAlignment<&UITransform::m_pivot>)
-            .Setter(&UITransform::SetAlignment<&UITransform::m_pivot>)
+                .Getter(&UITransform::GetAlignment<&UITransform::pivot>)
+            .Setter(&UITransform::SetAlignment<&UITransform::pivot>)
                 .Custom(&DrawAlignmentGrid)
-            .Property<&UITransform::m_position>("Position")
-                .Setter(&UITransform::SetValue<Vector2, &UITransform::m_position>)
-            .Property<&UITransform::m_size>("Size")
-                .Setter(&UITransform::SetValue<Vector2, &UITransform::m_size>)
-            .Property<&UITransform::m_rotation>("Rotation (rad)")
-                .Setter(&UITransform::SetValue<float, &UITransform::m_rotation>)
-            .Property<&UITransform::m_scale>("Scale")
-                .Setter(&UITransform::SetValue<Vector2, &UITransform::m_scale>);
+            .Property<&UITransform::position>("Position")
+                .Setter(&UITransform::SetValue<Vector2, &UITransform::position>)
+            .Property<&UITransform::size>("Size")
+                .Setter(&UITransform::SetValue<Vector2, &UITransform::size>)
+            .Property<&UITransform::rotation>("Rotation (rad)")
+                .Setter(&UITransform::SetValue<float, &UITransform::rotation>)
+            .Property<&UITransform::scale>("Scale")
+                .Setter(&UITransform::SetValue<Vector2, &UITransform::scale>);
         return builder.Build();
     }
 
@@ -191,8 +191,8 @@ namespace Hestia
                 .Getter(&UIImage::GetMaterial)
                 .Setter(&UIImage::SetMaterial)
                 .DropAsset(AssetType::Material)
-            .Property<&UIImage::m_color>("Color").ColorRGBA()
-            .Property<&UIImage::m_priority>("Priority");
+            .Property<&UIImage::color>("Color").ColorRGBA()
+            .Property<&UIImage::priority>("Priority");
         return builder.Build();
     }
 #endif
@@ -210,17 +210,17 @@ namespace Hestia
                 continue;
 
             auto& canvas = canvases[index];
-            const float scale = (std::min)(screen.x / canvas.m_referenceSize.x, screen.y / canvas.m_referenceSize.y);
+            const float scale = (std::min)(screen.x / canvas.referenceSize.x, screen.y / canvas.referenceSize.y);
             const Vector2 logical = screen / scale;
             if (!std::isfinite(logical.x) || !std::isfinite(logical.y) || logical.x <= 0.0f || logical.y <= 0.0f)
                 continue;
-            canvas.m_canvasScale = scale;
+            canvas.canvasScale = scale;
 
             // 解像度倍率だけが変わる場合は、論理座標上の配置を再利用する
-            if (logical.x == canvas.m_canvasSize.x && logical.y == canvas.m_canvasSize.y)
+            if (logical.x == canvas.canvasSize.x && logical.y == canvas.canvasSize.y)
                 continue;
-            canvas.m_canvasSize = logical;
-            canvas.m_projection = Matrix4x4_SIMD{
+            canvas.canvasSize = logical;
+            canvas.projection = Matrix4x4_SIMD{
                 2.0f / logical.x, 0.0f, 0.0f, 0.0f,
                 0.0f, -2.0f / logical.y, 0.0f, 0.0f,
                 0.0f, 0.0f, 1.0f, 0.0f,
@@ -252,29 +252,29 @@ namespace Hestia
     void UITransformProcess::MarkDirty(EntityHandle entity)
     {
         auto* transform = GetLiveComponent<UITransform>(entity);
-        if (transform == nullptr || transform->m_dirty)
+        if (transform == nullptr || transform->dirty)
             return;
 
         // 既にDirtyな枝は伝播済み。座標系の異なる子ではUIの伝播を止める
-        transform->m_dirty = true;
+        transform->dirty = true;
         for (const auto child : EntityHierarchy::GetChildren(entity))
             MarkDirty(child);
     }
 
     void UITransformProcess::UpdateWorld(EntityHandle entity, UITransform& transform, TransformCache& cache)
     {
-        if (!transform.m_dirty)
+        if (!transform.dirty)
             return;
 
         // Canvasは配置設定から独立した、論理座標系の原点
-        transform.m_dirty = false;
-        transform.m_canvas = {};
+        transform.dirty = false;
+        transform.canvas = {};
         const auto parent = EntityHierarchy::GetParent(entity);
         if (GetLiveComponent<const Canvas>(entity) != nullptr)
         {
-            cache.m_worldMatrix = Matrix4x4_SIMD::Identity();
+            cache.worldMatrix = Matrix4x4_SIMD::Identity();
             if (!parent.IsValid())
-                transform.m_canvas = entity;
+                transform.canvas = entity;
             return;
         }
 
@@ -285,22 +285,22 @@ namespace Hestia
             return;
 
         UpdateWorld(parent, *parentTransform, *parentCache);
-        if (!parentTransform->m_canvas.IsValid())
+        if (!parentTransform->canvas.IsValid())
             return;
 
         const auto* parentCanvas = GetLiveComponent<const Canvas>(parent);
-        const Vector2 parentSize = parentCanvas != nullptr ? parentCanvas->m_canvasSize : parentTransform->m_size;
-        const Vector2 pivot = transform.m_size * ToVector2(transform.m_pivot);
-        const Vector2 anchor = parentSize * ToVector2(transform.m_anchor) + transform.m_position;
+        const Vector2 parentSize = parentCanvas != nullptr ? parentCanvas->canvasSize : parentTransform->size;
+        const Vector2 pivot = transform.size * ToVector2(transform.pivot);
+        const Vector2 anchor = parentSize * ToVector2(transform.anchor) + transform.position;
 
         // Pivotを原点へ移してから拡縮と回転を適用し、親のCanvas内行列へ合成する
         auto worldMatrix = Matrix4x4_SIMD::Translation(-pivot.x, -pivot.y, 0.0f);
-        worldMatrix *= Matrix4x4_SIMD::Scaling(transform.m_scale.x, transform.m_scale.y, 1.0f);
-        worldMatrix *= Matrix4x4_SIMD::RotationZ(transform.m_rotation);
+        worldMatrix *= Matrix4x4_SIMD::Scaling(transform.scale.x, transform.scale.y, 1.0f);
+        worldMatrix *= Matrix4x4_SIMD::RotationZ(transform.rotation);
         worldMatrix *= Matrix4x4_SIMD::Translation(anchor.x, anchor.y, 0.0f);
-        worldMatrix *= parentCache->m_worldMatrix;
-        cache.m_worldMatrix = worldMatrix;
-        transform.m_canvas = parentTransform->m_canvas;
+        worldMatrix *= parentCache->worldMatrix;
+        cache.worldMatrix = worldMatrix;
+        transform.canvas = parentTransform->canvas;
     }
 
     void UITransformProcess::Run(std::size_t count, const Entity* entities, Write<UITransform> transforms,
@@ -308,7 +308,7 @@ namespace Hestia
     {
         for (std::size_t index = 0; index < count; ++index)
         {
-            if (!entities[index].IsDestroy() && transforms[index].m_dirty)
+            if (!entities[index].IsDestroy() && transforms[index].dirty)
                 UpdateWorld(entities[index].GetHandle(), transforms[index], caches[index]);
         }
     }
@@ -328,35 +328,35 @@ namespace Hestia
         {
             const auto& transform = transforms[index];
             const auto& image = images[index];
-            if (!entities[index].IsActive() || !transform.m_canvas.IsValid())
+            if (!entities[index].IsActive() || !transform.canvas.IsValid())
                 continue;
 
-            const auto* canvasEntity = ECSSystem::GetEntity(transform.m_canvas);
-            const auto* canvas = ECSSystem::GetComponent<const Canvas>(transform.m_canvas);
-            if (canvasEntity == nullptr || !canvasEntity->IsActive() || canvas == nullptr || canvas->m_canvasScale <= 0.0f)
+            const auto* canvasEntity = ECSSystem::GetEntity(transform.canvas);
+            const auto* canvas = ECSSystem::GetComponent<const Canvas>(transform.canvas);
+            if (canvasEntity == nullptr || !canvasEntity->IsActive() || canvas == nullptr || canvas->canvasScale <= 0.0f)
                 continue;
 
             // 共用 Quad Mesh の中心原点と Y 向きを UITransform の左上原点へ合わせる
-            const Vector2 size = entities[index].GetHandle() == transform.m_canvas ? canvas->m_canvasSize : transform.m_size;
+            const Vector2 size = entities[index].GetHandle() == transform.canvas ? canvas->canvasSize : transform.size;
             auto drawWorld = Matrix4x4_SIMD::Translation(0.5f, -0.5f, 0.0f);
             drawWorld *= Matrix4x4_SIMD::Scaling(size.x, -size.y, 1.0f);
-            drawWorld *= caches[index].m_worldMatrix;
-            if (!image.m_material.IsValid() && !defaultMaterialHandle.IsValid())
+            drawWorld *= caches[index].worldMatrix;
+            if (!image.material.IsValid() && !defaultMaterialHandle.IsValid())
                 defaultMaterialHandle = AssetSystem::Load<Material>("Materials/UI/UIStandard.material");
             const auto* material = AssetSystem::Get(
-                image.m_material.IsValid() ? image.m_material : defaultMaterialHandle);
+                image.material.IsValid() ? image.material : defaultMaterialHandle);
             if (!material || !material->GetShader())
                 continue;
 
             // Canvas の投影と描画順を UI 専用の提出列に保持する
             GraphicsSystem::SubmitUI({
-                .m_worldMatrix = drawWorld,
-                .m_projection = canvas->m_projection,
-                .m_color = image.m_color,
-                .m_mesh = quad->m_handle,
-                .m_material = material,
-                .m_mainImage = image.m_mainImage,
-                .m_priority = image.m_priority,
+                .worldMatrix = drawWorld,
+                .projection = canvas->projection,
+                .color = image.color,
+                .mesh = quad->handle,
+                .material = material,
+                .mainImage = image.mainImage,
+                .priority = image.priority,
             });
         }
     }

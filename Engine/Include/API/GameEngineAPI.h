@@ -27,13 +27,13 @@ namespace Hestia
     /// @brief GameRuntime の生存中に利用できる Engine 所有 API の借用。
     struct GameEngineAPI
     {
-        const TimeAPI* m_time = nullptr;
-        const EntityAPI* m_entity = nullptr;
-        const ECSProcessAPI* m_ecsProcess = nullptr;
-        const LogAPI* m_log = nullptr;
-        const AssetAPI* m_asset = nullptr;
-        const SceneAPI* m_scene = nullptr;
-        const InputAPI* m_input = nullptr;
+        const TimeAPI* time = nullptr;
+        const EntityAPI* entity = nullptr;
+        const ECSProcessAPI* ecsProcess = nullptr;
+        const LogAPI* log = nullptr;
+        const AssetAPI* asset = nullptr;
+        const SceneAPI* scene = nullptr;
+        const InputAPI* input = nullptr;
     };
 }
 

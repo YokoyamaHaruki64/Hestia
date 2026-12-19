@@ -32,7 +32,7 @@ namespace HestiaGame::Detail
     {
         if constexpr (GameAssetTypeOf<T>() != Hestia::AssetType::None)
         {
-            const auto* guid = std::get_if<Hestia::AssetGuid>(&value.m_value);
+            const auto* guid = std::get_if<Hestia::AssetGuid>(&value.value);
             if (!guid)
                 return std::nullopt;
             if (!*guid)
