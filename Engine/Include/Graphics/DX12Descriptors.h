@@ -21,16 +21,17 @@ namespace Hestia
     class DX12Descriptors
     {
     public:
-        bool Initialize(ID3D12Device* device);
+        void Initialize(ID3D12Device* device);
         void Finalize();
         /// @brief Backend の終了まで有効な SRV インデックスを割り当てる
         /// @pre resource が null の場合、desc に SRV の型を指定する
-        bool CreateShaderResourceView(ID3D12Device* device, ID3D12Resource* resource, uint32_t& index,
+        /// @note スロットの上限（固定の設計値）を超えた場合は Fatal で終了する
+        void CreateShaderResourceView(ID3D12Device* device, ID3D12Resource* resource, uint32_t& index,
             D3D12_SHADER_RESOURCE_VIEW_DESC* desc = nullptr);
         /// @brief RTV・DSV を作成する。index が -1 なら新しいスロットを割り当て、0 以上なら同じスロットへ作り直す
-        /// @return 成功: true / スロットの上限に達した: false
-        bool CreateRenderTargetView(ID3D12Device* device, ID3D12Resource* resource, int& index);
-        bool CreateDepthStencilView(ID3D12Device* device, ID3D12Resource* resource, int& index,
+        /// @note スロットの上限を超えた場合は Fatal で終了する
+        void CreateRenderTargetView(ID3D12Device* device, ID3D12Resource* resource, int& index);
+        void CreateDepthStencilView(ID3D12Device* device, ID3D12Resource* resource, int& index,
             D3D12_DEPTH_STENCIL_VIEW_DESC* desc = nullptr);
 
         D3D12_CPU_DESCRIPTOR_HANDLE GetRTVHandle(int index) const { return m_rtv.At(static_cast<uint32_t>(index)); }
@@ -55,10 +56,10 @@ namespace Hestia
         };
 
         // 種類と容量を指定してヒープを作成する
-        static bool CreateHeap(ID3D12Device* device, D3D12_DESCRIPTOR_HEAP_TYPE type, uint32_t capacity,
-            D3D12_DESCRIPTOR_HEAP_FLAGS flags, const wchar_t* error, Heap& heap);
-        // index が -1 のときだけ新しいスロットを割り当てる
-        static bool AcquireSlot(Heap& heap, int& index, const wchar_t* exceeded);
+        static void CreateHeap(ID3D12Device* device, D3D12_DESCRIPTOR_HEAP_TYPE type, uint32_t capacity,
+            D3D12_DESCRIPTOR_HEAP_FLAGS flags, std::string_view error, Heap& heap);
+        // index が -1 のときだけ新しいスロットを割り当てる。上限を超えたら exceeded で Fatal
+        static void AcquireSlot(Heap& heap, int& index, std::string_view exceeded);
 
         static constexpr uint32_t MAX_RTV_COUNT = 64;
         static constexpr uint32_t MAX_DSV_COUNT = 64;

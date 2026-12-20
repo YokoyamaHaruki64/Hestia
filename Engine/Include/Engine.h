@@ -42,10 +42,10 @@ namespace Hestia
 
         /// @brief Application API を保持し、Engine を利用可能にする。
         /// @param applicationAPI Application から渡された共有 API。
-        /// @return 初期化に成功した場合は true。
-        bool Initialize(const ApplicationAPI& applicationAPI);
+        /// @note 初期化の失敗からは回復せず、失敗した場所で Fatal を呼んで終了する
+        void Initialize(const ApplicationAPI& applicationAPI);
 
-        /// @brief Engine が保持する機能を終了する
+        /// @brief Engine が保持する機能を終了する。デストラクターから一度だけ呼ばれる
         void Finalize();
 
         /// @brief Window Message を有効な System へ配送する。
@@ -64,9 +64,11 @@ namespace Hestia
         void FrameExecute(float deltaTime);
 
     private:
-        bool LoadGame(const std::filesystem::path& executableDirectory);
+        // Game.dllを開いてGameRuntimeを作る。成功: 空 / 失敗: 理由（呼び出し元が起動時はFatal、再ロードはErrorにする）
+        std::string LoadGame(const std::filesystem::path& executableDirectory);
         void UnloadGame();
-        bool ReadRootPaths(const std::filesystem::path& executableDirectory);
+        // HestiaPaths.txtからゲームとSDKのルートを読む。読めない場合はFatal
+        void ReadRootPaths(const std::filesystem::path& executableDirectory);
 
 #if HESTIA_EDITOR
         bool ProcessEditorRequests();
@@ -107,14 +109,6 @@ namespace Hestia
         HMODULE m_gameModule = nullptr;
         const GameRuntimeAPI* m_gameRuntimeAPI = nullptr;
         void* m_gameRuntime = nullptr;
-
-        bool m_logInitialized = false;
-        bool m_timeInitialized = false;
-        bool m_timeAPIInitialized = false;
-        bool m_graphicsInitialized = false;
-        bool m_assetsInitialized = false;
-        bool m_assetAPIInitialized = false;
-        bool m_ecsInitialized = false;
 
         std::filesystem::path m_sdkRoot;
         std::filesystem::path m_gameProjectRoot;

@@ -24,7 +24,7 @@ Phase 1（[レンダースレッド分離](RenderThread.md)）に続く**Phase 2
 ### `Logger::Fatal`の整理
 
 - `Logger::Fatal`はエンジン内部の初期化失敗・D3D12／DXGIの呼び出しの失敗等の致命異常専用とし、Game境界の`LogAPI::Fatal`および`GameLogger::Fatal`は持たない。
-- `Logger::Fatal`は戻らない（`[[noreturn]]`）。ログをキューを通さず同期で書き出し、`MessageBoxW`によるエラー通知を表示し、デバッガーが接続されていれば停止したうえで、後始末をせずにプロセスを終了する（`TerminateProcess`を想定）。レンダースレッドの動作中やD3Dのオブジェクトが壊れた状態で、デストラクターやDLLの終了処理を走らせないためである。終了判断を呼び出し元へ返さない。
+- `Logger::Fatal`は戻らない（`[[noreturn]]`）。記録をログの書き出しスレッドが書き終えるまで上限時間付きで待ち（書き出しスレッド自身が呼んだ場合はその場で書き）、`MessageBoxW`によるエラー通知を表示し、デバッガーが接続されていれば停止したうえで、後始末をせずにプロセスを終了する（`TerminateProcess`を想定）。レンダースレッドの動作中やD3Dのオブジェクトが壊れた状態で、デストラクターやDLLの終了処理を走らせないためである。終了判断を呼び出し元へ返さない。
 - 自動テスト（`HESTIA_TEST`）ではダイアログを抑止してよいが、終了する挙動は変えない。`Fatal`の経路を試すテストはgtestのdeath test（`EXPECT_DEATH`）で書き、[LogTests](../../../Test/Hestia_Tests/Source/LogTests.cpp)をこの仕様に合わせる。
 
 ## 単一Shader-Visible Descriptor Heap

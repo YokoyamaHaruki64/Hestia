@@ -125,27 +125,22 @@ namespace HestiaGame::Detail
     bool GameRuntime::FlushScripts(bool startScripts)
     {
         m_startScripts = startScripts;
-        if (!CommitAttachments())
-            return false;
+        CommitAttachments();
         if (!startScripts)
             return true;
 
         // 全 Script の実体と索引を確定してから開始する。OnStart で増えた動的追加も反映する
         for (auto& storage : m_storages)
             storage->StartSceneScripts();
-        return CommitAttachments();
+        CommitAttachments();
+        return true;
     }
 
-    bool GameRuntime::CommitAttachments()
+    void GameRuntime::CommitAttachments()
     {
         // フレーム境界でStorageの反映と逆引き索引を同期する
-        bool success = true;
         for (std::size_t index = 0; index < m_storages.size(); ++index)
-        {
-            if (!m_storages[index]->Flush(m_entityScripts, index))
-                success = false;
-        }
-        return success;
+            m_storages[index]->Flush(m_entityScripts, index);
     }
 
     void GameRuntime::ClearSceneScripts()
@@ -250,7 +245,7 @@ namespace HestiaGame::Detail
         if (found == m_guidStorageIndices.end())
             return SceneScriptResult::UnknownType;
 
-        // 生成に失敗した場合は、部分的なSceneを実行せず呼び出し元で処理する
+        // Script のコンストラクターの例外は Script の不具合として記録し、その Script だけを付けずに続ける
         try
         {
             return m_storages[found->second]->AddDefault(entity, ++m_lastAttachment) ?
@@ -287,15 +282,7 @@ namespace HestiaGame::Detail
 
         // 通知中の再変更は、先行する変更を全 Script へ届けてから処理する
         const bool isNotifying = !m_activeChanges.empty();
-        try
-        {
-            m_activeChanges.push_back({ entity, active, m_lastAttachment });
-        }
-        catch (...)
-        {
-            Logger::Error("GameRuntime failed to queue an Entity Active change");
-            return;
-        }
+        m_activeChanges.push_back({ entity, active, m_lastAttachment });
         if (isNotifying)
             return;
 

@@ -13,11 +13,27 @@
 #include "pch.h"
 #include "Application.h"
 
-bool Application::Initialize(int nCmdShow)
+#include <cstdlib>
+#include <string>
+
+namespace
+{
+    // Engine.dll を読み込む前の初期化の失敗を、Fatal と同じくダイアログで伝えて後始末をせずに終了する
+    [[noreturn]] void FailStartup(const std::wstring& reason)
+    {
+        const DWORD error = GetLastError();
+        const std::wstring message = reason + L" (Win32 " + std::to_wstring(error) + L")";
+        MessageBoxW(nullptr, message.c_str(), L"Fatal Error", MB_OK | MB_ICONERROR);
+        TerminateProcess(GetCurrentProcess(), 1);
+        std::abort();
+    }
+}
+
+void Application::Initialize(int nCmdShow)
 {
     // Windowの初期化
     if (!m_window.Initialize(nCmdShow, WindowProc, L"Hestia Application", 1600, 900))
-        return false;
+        FailStartup(L"Could not create the main window");
 
     // Waitable Timer作成
     m_frameTimer = CreateWaitableTimerEx(
@@ -26,12 +42,10 @@ bool Application::Initialize(int nCmdShow)
         CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
         TIMER_ALL_ACCESS
     );
+    if (m_frameTimer == nullptr)
+        FailStartup(L"Could not create the frame timer");
 
-    if (m_frameTimer == nullptr || !LoadEngine())
-    {
-        Finalize();
-        return false;
-    }
+    LoadEngine();
 
     // 起動処理の時間を最初のフレームへ持ち込まないよう、計測をここから始める
     m_accumulatedTime = 0.0;
@@ -39,8 +53,6 @@ bool Application::Initialize(int nCmdShow)
     m_running = true;
 
     s_instance = this;
-
-    return true;
 }
 
 int Application::Run()
@@ -222,32 +234,24 @@ LRESULT Application::WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
     return DefWindowProc(hwnd, msg, wParam, lParam);
 }
 
-bool Application::LoadEngine()
+void Application::LoadEngine()
 {
     // Dllロード
     m_engineModule = LoadLibraryW(L"Engine.dll");
     if (!m_engineModule)
-        return false;
+        FailStartup(L"Could not load Engine.dll");
 
     // GetEngineAPI関数の取得
     auto getEngineAPIFunc = reinterpret_cast<const Hestia::EngineAPI*(*)()>(
         GetProcAddress(m_engineModule, "GetEngineAPI")
     );
     if (!getEngineAPIFunc)
-        return false;
+        FailStartup(L"Engine.dll does not export GetEngineAPI");
 
-    // EngineAPIの取得
+    // Engineを初期化して作成。初期化の失敗はEngine内のFatalで終了するため、戻ったHandleは有効
     m_engineAPI = getEngineAPIFunc();
-    if (!m_engineAPI)
-        return false;
-
-    // Engineを初期化して作成
     Hestia::ApplicationAPI appAPI = CreateApplicationAPI();
     m_engine = m_engineAPI->Create(&appAPI);
-    if (!m_engine)
-        return false;
-
-    return true;
 }
 
 void Application::UnloadEngine()

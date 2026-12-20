@@ -40,16 +40,17 @@ namespace Hestia
     public:
         static constexpr std::size_t DRAW_DATA_PAGE_SIZE = 1u << 20;
 
-        bool CreateCommandLists(ID3D12Device* device, UINT64 timestampFrequency);
-        /// @brief 描画を開始し、ビューがあれば共通ヒープとフレーム定数をバインドする
-        bool BeginDraw(DX12Device& device, const DX12Pipelines& pipelines, const DX12Descriptors& descriptors,
+        void CreateCommandLists(ID3D12Device* device, UINT64 timestampFrequency);
+        /// @brief 描画を開始し、ビューがあれば共通ヒープとフレーム定数をバインドする。D3D12 の失敗は Fatal
+        void BeginDraw(DX12Device& device, const DX12Pipelines& pipelines, const DX12Descriptors& descriptors,
             bool hasViews, const PerFrameConstants& constants, std::uint64_t profileFrameId,
             ProfileRecordMode profileMode);
         /// @brief 指定ビューの記録前に、そのフレームへ書き込んだカメラ定数をバインドする
         void BindCamera(D3D12_GPU_VIRTUAL_ADDRESS address);
         /// @brief 現在のビューの LightConstants を ShadowCaster と Forward へ接続する
         void BindLight(D3D12_GPU_VIRTUAL_ADDRESS address);
-        bool EndDraw(DX12Device& device, DX12Presentation& presentation, const DX12Descriptors& descriptors,
+        /// @brief 記録を閉じて送信し、Present とフレーム完了の Signal を積む。D3D12／DXGI の失敗は Fatal
+        void EndDraw(DX12Device& device, DX12Presentation& presentation, const DX12Descriptors& descriptors,
             bool presentMain, DXRenderTarget* presentTarget,
             std::span<DXRenderTarget* const> drawnTargets,
             std::span<const std::unique_ptr<IOverlayHook>> overlayHooks,

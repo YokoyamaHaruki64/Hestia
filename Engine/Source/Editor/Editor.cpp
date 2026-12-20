@@ -224,11 +224,10 @@ namespace Hestia
     Editor::Editor() = default;
     Editor::~Editor() = default;
 
-    bool Editor::Initialize(HWND window, ID3D12Device* device, ID3D12CommandQueue* queue,
+    void Editor::Initialize(HWND window, ID3D12Device* device, ID3D12CommandQueue* queue,
         DXGI_FORMAT format, int framesInFlight, GraphicsSystem* graphics)
     {
-        if (!device || !queue || !graphics)
-            return false;
+        assert(device && queue && graphics);
 
         // Scene 用 Descriptor から独立させ、切り離したウィンドウとも同じ UI 用ヒープを使う
         D3D12_DESCRIPTOR_HEAP_DESC heapDesc{};
@@ -236,10 +235,7 @@ namespace Hestia
         heapDesc.NumDescriptors = SRV_CAPACITY;
         heapDesc.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
         if (FAILED(device->CreateDescriptorHeap(&heapDesc, IID_PPV_ARGS(m_srvHeap.GetAddressOf()))))
-        {
-            Logger::Error("Could not create the Editor SRV heap");
-            return false;
-        }
+            Logger::Fatal("Could not create the Editor SRV heap");
         m_srvStride = device->GetDescriptorHandleIncrementSize(heapDesc.Type);
         // ヒープの先頭は Game と Scene の各 SRV に予約し、固定ハンドル確定後に Null SRV で初期化する
         m_srvUsed[0] = true;
@@ -260,11 +256,7 @@ namespace Hestia
         io.ConfigFlags |= ImGuiConfigFlags_DockingEnable | ImGuiConfigFlags_ViewportsEnable;
         io.IniFilename = nullptr;
         if (!ImGui_ImplWin32_Init(window))
-        {
-            Logger::Error("Could not initialize the ImGui Win32 backend");
-            Finalize();
-            return false;
-        }
+            Logger::Fatal("Could not initialize the ImGui Win32 backend");
 
         // 主画面と Viewport は、同じ Device と Direct Queue に描画を送る
         ImGui_ImplDX12_InitInfo info{};
@@ -278,11 +270,7 @@ namespace Hestia
         info.SrvDescriptorAllocFn = &Editor::AllocateSrv;
         info.SrvDescriptorFreeFn = &FreeSrv;
         if (!ImGui_ImplDX12_Init(&info))
-        {
-            Logger::Error("Could not initialize the ImGui Direct3D 12 backend");
-            Finalize();
-            return false;
-        }
+            Logger::Fatal("Could not initialize the ImGui Direct3D 12 backend");
 
         // マルチビューポートの破棄・サイズ変更は描画待ち後に回し、描画関数自体は保存してレンダー側で呼ぶ
         auto& platformIO = ImGui::GetPlatformIO();
@@ -301,19 +289,15 @@ namespace Hestia
         m_graphics = graphics;
         m_graphics->AddOverlayHook(std::make_unique<EditorOverlayHook>(*this));
         DragAcceptFiles(m_window, TRUE);
-        return true;
     }
 
-    bool Editor::LoadAssetBrowserIcons(const std::filesystem::path& path)
+    void Editor::LoadAssetBrowserIcons(const std::filesystem::path& path)
     {
         // SDK 側の PNG を起動時に読み込み、アトラスの差し替えを反映する
         DirectX::ScratchImage decoded;
         if (FAILED(DirectX::LoadFromWICFile(path.c_str(),
             DirectX::WIC_FLAGS_FORCE_RGB | DirectX::WIC_FLAGS_IGNORE_SRGB, nullptr, decoded)))
-        {
-            Logger::Error("Could not decode Asset Browser icons: " + PathToUtf8(path));
-            return false;
-        }
+            Logger::Fatal("Could not decode Asset Browser icons: " + PathToUtf8(path));
 
         // RGBA の画素を ImGui に登録し、最初の描画時の転送と SRV 割り当てを既存バックエンドに任せる
         constexpr int width = AssetBrowser::ICON_CELL_SIZE * AssetBrowser::ICON_COLUMNS;
@@ -321,17 +305,13 @@ namespace Hestia
         const auto* image = decoded.GetImage(0, 0, 0);
         if (!image || image->width != width || image->height != height ||
             image->format != DXGI_FORMAT_R8G8B8A8_UNORM)
-        {
-            Logger::Error("Asset Browser icon atlas must match the RGBA8 icon grid: " + PathToUtf8(path));
-            return false;
-        }
+            Logger::Fatal("Asset Browser icon atlas must match the RGBA8 icon grid: " + PathToUtf8(path));
         m_assetBrowserIcons.Create(ImTextureFormat_RGBA32, width, height);
         m_assetBrowserIcons.UseColors = true;
         const std::size_t pitch = m_assetBrowserIcons.GetPitch();
         for (int row = 0; row < height; ++row)
             std::memcpy(m_assetBrowserIcons.GetPixelsAt(0, row), image->pixels + row * image->rowPitch, pitch);
         ImGui::RegisterUserTexture(&m_assetBrowserIcons);
-        return true;
     }
 
     void Editor::SetLayoutPath(const std::filesystem::path& path)

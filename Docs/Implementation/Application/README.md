@@ -6,9 +6,9 @@
 
 ## 起動と所有
 
-`wWinMain` がローカルの `Application` を生成し、Initialize成功後にRun、Finalizeを呼ぶ。初期化失敗時は -1 を返す。ApplicationはWindowを値で持ち、Engine.dllのHMODULE、APIテーブルへの非所有ポインタ、EngineHandle、Waitable Timerを保持する。
+`wWinMain` がローカルの `Application` を生成し、Initialize、Run、Finalizeの順に呼ぶ。ApplicationはWindowを値で持ち、Engine.dllのHMODULE、APIテーブルへの非所有ポインタ、EngineHandle、Waitable Timerを保持する。
 
-Initializeは1600×900のWindow、高精度Waitable Timer、Engineの順に準備する。`LoadLibraryW("Engine.dll")` → `GetProcAddress("GetEngineAPI")` → API取得 → `Create(&appAPI)` と進む。DLLやエントリ、API、Engineの取得失敗はfalseを返す。
+Initializeは1600×900のWindow、高精度Waitable Timer、Engineの順に準備する。`LoadLibraryW("Engine.dll")` → `GetProcAddress("GetEngineAPI")` → API取得 → `Create(&appAPI)` と進む。Window・Timer・DLL・エントリの失敗は、Win32のエラーコード付きのダイアログを出し、後始末をせずに終了する（Engine.dllの読み込み前のため`Logger`は使えない）。Engineの初期化の失敗はEngine内の`Logger::Fatal`で終了するため、`Create`の戻り値は常に有効。 [エラー処理](../../DesignPrinciples.md#エラー処理)
 
 Editor 構成では Win32 メニュー付きの Window を最大化して起動する。通常サイズに戻したときは初期クライアント寸法の 1600×900 を使う。Development／Shipping はプライマリモニター全体を覆うボーダーレスウィンドウで起動する。UI スレッドの COM は Editor 構成で STA、Game 構成で MTA として初期化する。 [Window.cpp](../../../Application/Source/Window.cpp) ・ [起動モードと描画領域](../../Design/Editor.md#起動モードと描画領域)
 

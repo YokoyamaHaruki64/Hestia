@@ -1,7 +1,7 @@
 ﻿/*=============================================================================
 
  File   : LogSystem.h
- Desc   : ログ関連クラスと処理スレッドの所有・ライフサイクルを定義する。
+ Desc   : ログの受付キューと書き出しスレッドの所有・ライフサイクルを定義する。
 
 ------------------------------------------------------------------------------
 
@@ -13,53 +13,64 @@
 #ifndef _LOG_SYSTEM_H_
 #define _LOG_SYSTEM_H_
 
+#include <condition_variable>
 #include <cstddef>
+#include <cstdint>
+#include <mutex>
 #include <thread>
 #include <vector>
 
 #include "Log/LogData.h"
-#include "Log/LogStorage.h"
 #include "Log/Logger.h"
 #include "Log/LogProcess.h"
 
 namespace Hestia
 {
-    /// @brief ログの受付・保持・処理と単一の処理スレッドを所有する System。
-    /// @note Initialize／Finalize は管理スレッドで直列に呼ぶ。
-    /// 初期化成功後は破棄前に必ず Finalize を呼び、記録元を先に停止する。
+    /// @brief ログの受付キューと、ファイルへ書き出す専用スレッドを所有する System
+    /// @note Initialize／Finalize は管理スレッドで直列に呼ぶ。Finalize の前に記録元を停止する
     class LogSystem
     {
     public:
-        /// @brief 既定の出力先と設定を用いて初期化する。
-        /// @return 出力先・スレッド・Logger の準備がすべて成功した場合: true。
-        bool Initialize();
+        LogSystem() = default;
+        LogSystem(const LogSystem&) = delete;
+        LogSystem& operator=(const LogSystem&) = delete;
 
-        /// @brief StorageとProcessを準備し、処理スレッドを開始して Logger を登録する
-        /// @param settings 空パス・容量0・Drain件数0・Drain件数が容量超過は無効
-        /// @return 設定・出力先・スレッド・Logger の準備がすべて成功した場合: true
-        /// @note 二重初期化は false。失敗時は部分初期化した資源を逆順で解除する
-        bool Initialize(const LogSettings& settings);
+        /// @brief 開発用構成では../Logsに時刻付きのファイルを作って初期化する。それ以外の構成では何もしない
+        /// @note 出力先を用意できない場合はFatalで終了する
+        void Initialize();
 
-        /// @brief 受付を止め、joinする。残件を処理してLog系のSubSystemを終了する。
-        /// @pre Loggerが停止している。出力先が正常なら受付済みログをすべて出力する。
-        /// @note 未初期化・終了済みの場合は何もしない。
+        /// @brief 出力先を開き、書き出しスレッドを開始してLoggerを接続する
+        /// @param settings 空でない出力先と1以上の容量
+        /// @pre 未初期化。出力先を開けない場合はFatalで終了する
+        void Initialize(const LogSettings& settings);
+
+        /// @brief 受付を閉じ、書き出しスレッドが残りを出し切るのを待って出力先を閉じる
+        /// @pre 記録元が停止している。未初期化なら何もしない
         void Finalize();
 
+        /// @brief 記録を書き出し待ちに積む。容量を超えた場合と受付の終了後は捨てる
+        /// @param entry 積む記録
+        void Push(LogEntry entry);
+
+        /// @brief 記録を積み、書き出しスレッドがそこまで書き終えるのを上限時間付きで待つ
+        /// @param entry 積む記録。容量を超えていても捨てない
+        /// @note Fatalの同期書き出しに使う。書き出しスレッドから呼んだ場合は待たずにその場で書く
+        void PushAndWait(LogEntry entry);
+
     private:
-        // ../Logsに一意のログファイルを作り、既定の容量設定を返す
-        bool CreateDefaultSettings(LogSettings& settings) const;
-        // 処理スレッドの本体。受付終了かつ残件なしまでDrainと出力を繰り返す
+        // 書き出しスレッドの本体。受付が閉じてキューが空になるまで、取り出して書く
         void Run();
 
-        LogStorage m_storage;
-        Logger m_logger;
-        LogProcess m_process;               // 稼働中は処理スレッドだけが使う
-        std::thread m_thread;               // Runを実行する処理スレッド
-        std::size_t m_drainCount = 0;
-        // batch の容量確保も Initialize の失敗処理で扱う。
-        std::vector<LogEntry> m_entries;
-
-        static LogSystem* s_instance;       // 二重初期化を拒否するための非所有参照
+        LogProcess m_process;               // 稼働中は書き出しスレッドだけが使う
+        std::thread m_thread;
+        std::mutex m_mutex;                 // 以下のキューと件数をまとめて守る
+        std::condition_variable m_pushed;   // 積まれたか閉じたときに書き出しスレッドを起こす
+        std::condition_variable m_written;  // 書き終えた件数が進んだときにPushAndWaitを起こす
+        std::vector<LogEntry> m_queue;
+        std::size_t m_capacity = 0;         // m_queueの上限
+        std::uint64_t m_pushedCount = 0;    // 受け付けた記録の通し番号
+        std::uint64_t m_writtenCount = 0;   // ファイルへ書き終えた記録の通し番号
+        bool m_accepting = false;
     };
 }
 

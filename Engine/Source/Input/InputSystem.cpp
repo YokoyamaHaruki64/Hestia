@@ -12,6 +12,7 @@
 
 #include "pch.h"
 #include "Input/InputSystem.h"
+#include "Log/Logger.h"
 
 namespace Hestia
 {
@@ -46,23 +47,22 @@ namespace Hestia
     bool InputSystem::s_editorCapturesMouse = false;
     bool InputSystem::s_editorCapturesKeyboard = false;
 
-    bool InputSystem::Initialize(HWND window) noexcept
+    void InputSystem::Initialize(HWND window) noexcept
     {
         Reset();
 
         // Window なしで動く構成では Raw Input の登録を省く
         if (window == nullptr)
-            return true;
+            return;
 
         // 通常のマウスメッセージを残し、フォアグラウンド入力だけを登録する
         const RAWINPUTDEVICE device{ MOUSE_USAGE_PAGE, MOUSE_USAGE, 0, window };
         if (!RegisterRawInputDevices(&device, 1, sizeof(device)))
-            return false;
+            Logger::Fatal("Could not register mouse Raw Input (Win32 " + std::to_string(GetLastError()) + ")");
 
         // Window は Engine の起動前にフォーカスされていることがある
         s_window = window;
         s_hasFocus = GetFocus() == window;
-        return true;
     }
 
     void InputSystem::Finalize() noexcept

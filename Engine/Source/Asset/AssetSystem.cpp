@@ -266,25 +266,17 @@ namespace Hestia
         Finalize();
     }
 
-    bool AssetSystem::Initialize(GraphicsSystem* graphics, const std::filesystem::path& assetsRoot,
+    void AssetSystem::Initialize(GraphicsSystem* graphics, const std::filesystem::path& assetsRoot,
         const std::filesystem::path& builtinRoot)
     {
-        if (graphics == nullptr || s_instance != nullptr)
-            return false;
+        assert(graphics != nullptr && s_instance == nullptr);
 
         // 指定されたアセットディレクトリを索引化してから Loader を準備する
-        AssetDB assetDB;
-        if (!assetDB.Initialize(assetsRoot, builtinRoot))
-            return false;
+        m_assetDB.Initialize(assetsRoot, builtinRoot);
+        GetLoader<Texture>().Initialize(graphics);
 
-        // Loader を初期化
-        if (!GetLoader<Texture>().Initialize(graphics))
-            return false;
-
-        m_assetDB = std::move(assetDB);
         m_graphics = graphics;
         s_instance = this;
-        return true;
     }
 
     void AssetSystem::Finalize()

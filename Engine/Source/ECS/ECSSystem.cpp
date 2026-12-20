@@ -55,27 +55,20 @@ namespace Hestia
         Finalize();
     }
 
-    bool ECSSystem::Initialize(const ECSSettings& settings)
+    void ECSSystem::Initialize(const ECSSettings& settings)
     {
+        assert(!m_isInitialized && !m_isInitializing && s_instance == nullptr);
+
         // WorldのChunk容量の設定
-        if (m_isInitialized || m_isInitializing || s_instance != nullptr ||
-            !m_world.ConfigureChunkSize(settings.chunkByteSize))
-        {
-            Logger::Error("ECSSystem::Initialize is unavailable in the current ECS state");
-            return false;
-        }
+        [[maybe_unused]] const bool configured = m_world.ConfigureChunkSize(settings.chunkByteSize);
+        assert(configured);
 
         // RegisterECS中だけProcess登録を許可し、必須Component登録後にWorldを有効化する
         s_instance = this;
         m_isInitializing = true;
         m_world.m_acceptsProcessRegistration = true;
         m_processAPI = CreateECSProcessAPI();
-        if (!RegisterECS())
-        {
-            Logger::Error("ECSSystem::Initialize failed to register Components");
-            Finalize();
-            return false;
-        }
+        RegisterECS();
 
         // 登録済みの必須型を渡し、Worldには型IDで構成を管理させる
         const std::array requiredTypes{
@@ -84,40 +77,28 @@ namespace Hestia
         };
         m_world.m_spatialTypes = ECSWorld::SpatialComponentTypes{
             *m_registry.GetId<Transform>(), *m_registry.GetId<UITransform>(), *m_registry.GetId<TransformCache>() };
-        if (!m_world.Initialize(requiredTypes))
-        {
-            Logger::Error("ECSSystem::Initialize failed to initialize ECSWorld");
-            Finalize();
-            return false;
-        }
+        m_world.Initialize(requiredTypes);
 
         m_isInitializing = false;
         m_isInitialized = true;
-        return true;
     }
 
-    bool ECSSystem::RegisterECS()
+    void ECSSystem::RegisterECS()
     {
-        // 簡略化用マクロとusing宣言
+        // 簡略化用マクロとusing宣言。登録の失敗は名前の重複などEngineの不具合のため終了する
         using enum ECSProcessPhase;
 
 #define REGISTER_COMPONENT(Type, TypeName) \
-    if (!RegisterComponent<Type>(TypeName).has_value()) { \
-        Logger::Error("ECS: Failed to Component Register: " #Type); \
-        return false; \
-    }
+    if (!RegisterComponent<Type>(TypeName).has_value()) \
+        Logger::Fatal("ECS: Failed to register the Component " #Type);
 
 #define REGISTER_PROCESS(Type, Phase, Name) \
-    if (!RegisterProcess<Type>(Phase, Name)) { \
-        Logger::Error("ECS: Failed to Process Register: " #Type); \
-        return false; \
-    }
+    if (!RegisterProcess<Type>(Phase, Name)) \
+        Logger::Fatal("ECS: Failed to register the Process " #Type);
 
 #define REGISTER_GAME_PROCESS(API, Type, Phase, Name) \
-    if (!RegisterGameProcess<API, Type>(Phase, Name)) { \
-        Logger::Error("ECS: Failed to Game Process Register: " #Type); \
-        return false; \
-    }
+    if (!RegisterGameProcess<API, Type>(Phase, Name)) \
+        Logger::Fatal("ECS: Failed to register the Game Process " #Type);
 
         // Component登録
         REGISTER_COMPONENT(Name, "Hestia::Name");
@@ -149,8 +130,6 @@ namespace Hestia
 #undef REGISTER_COMPONENT
 #undef REGISTER_PROCESS
 #undef REGISTER_GAME_PROCESS
-
-        return true;
     }
 
     void ECSSystem::Finalize()
@@ -446,35 +425,27 @@ namespace Hestia
             return std::nullopt;
 
         // 全列のコピーが揃ってから呼び出し元が削除できるようにする
-        try
+        std::vector<ComponentSnapshot> snapshots;
+        snapshots.reserve(types.size());
+        for (const auto type : types)
         {
-            std::vector<ComponentSnapshot> snapshots;
-            snapshots.reserve(types.size());
-            for (const auto type : types)
+            if (!std::ranges::binary_search(slot->archetype->GetSignature().types, type))
+                return std::nullopt;
+
+            // Tagの履歴は型だけで復元できる
+            const auto& info = *s_instance->m_registry.GetInfo(type);
+            if (info.size == 0)
             {
-                if (!std::ranges::binary_search(slot->archetype->GetSignature().types, type))
-                    return std::nullopt;
-
-                // Tagの履歴は型だけで復元できる
-                const auto& info = *s_instance->m_registry.GetInfo(type);
-                if (info.size == 0)
-                {
-                    snapshots.push_back({ type, {} });
-                    continue;
-                }
-
-                if (!info.capture)
-                    return std::nullopt;
-                const auto column = slot->archetype->FindColumn(type);
-                snapshots.push_back({ type, info.capture(slot->chunk->GetElement(column, slot->row)) });
+                snapshots.push_back({ type, {} });
+                continue;
             }
-            return snapshots;
+
+            if (!info.capture)
+                return std::nullopt;
+            const auto column = slot->archetype->FindColumn(type);
+            snapshots.push_back({ type, info.capture(slot->chunk->GetElement(column, slot->row)) });
         }
-        catch (...)
-        {
-            Logger::Error("Could not copy Component values for Editor history");
-            return std::nullopt;
-        }
+        return snapshots;
     }
 
     bool ECSSystem::RemoveEditorComponents(EntityHandle entity, std::span<const ComponentTypeId> types)

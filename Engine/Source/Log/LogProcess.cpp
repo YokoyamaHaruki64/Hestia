@@ -143,5 +143,8 @@ namespace Hestia
             if (!m_stream.good())
                 return;
         }
+
+        // Fatalは後始末をせずに終了するため、まとまりごとにファイルへ反映する
+        m_stream.flush();
     }
 }

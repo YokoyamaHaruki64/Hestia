@@ -23,6 +23,8 @@
 class Window
 {
 public:
+    /// @brief ウィンドウを作って表示し、このスレッドの COM を初期化する
+    /// @return 成功: true / 失敗: false。失敗時は作りかけの資源を解放しないため、呼び出し元は終了する
     bool Initialize(
         int nCmdShow,
         WNDPROC windowProc,

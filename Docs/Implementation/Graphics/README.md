@@ -6,13 +6,13 @@
 
 ## 所有と初期化
 
-GraphicsSystem は unique_ptr で DX12Backend を所有し、RenderData の queue、Renderer context、View／Projection と適用済みのゲーム描画サイズを保持する。UI Renderer の context は Submit 時に型に応じてコピーし、描画記録後に解放する。単一 instance を接続し、初期化・資源登録・描画・終了は同じスレッドで行う。null HWND、正でない寸法、二重初期化を拒否する。初期 View は単位行列、Projection は初期描画サイズの左手系正射影（near 0.1、far 100）。Engine は通常更新前に GameWindow またはクライアントの寸法を `GraphicsSystem::ResizeScreen` に渡す。Editor のメイン BackBuffer は描画開始時にクライアント実寸へ合わせる。Scene の描画サイズ変更と BackBuffer の再作成はいずれも GPU の完了を待つ。 [起動モードと描画領域](../../Design/Editor.md#起動モードと描画領域)
+GraphicsSystem は unique_ptr で DX12Backend を所有し、RenderData の queue、Renderer context、View／Projection と適用済みのゲーム描画サイズを保持する。UI Renderer の context は Submit 時に型に応じてコピーし、描画記録後に解放する。単一 instance を接続し、初期化・資源登録・描画・終了は同じスレッドで行う。null HWND と二重初期化は契約違反（`assert`）、クライアント領域が空の場合とD3D12／DXGIの初期化の失敗は`Logger::Fatal`で終了する。初期 View は単位行列、Projection は初期描画サイズの左手系正射影（near 0.1、far 100）。Engine は通常更新前に GameWindow またはクライアントの寸法を `GraphicsSystem::ResizeScreen` に渡す。Editor のメイン BackBuffer は描画開始時にクライアント実寸へ合わせる。Scene の描画サイズ変更と BackBuffer の再作成はいずれも GPU の完了を待つ。 [起動モードと描画領域](../../Design/Editor.md#起動モードと描画領域)
 
 BackendはDevice、Direct Queue、SwapChain、二つのFrameContext、描画先、depth、descriptor heap、RootSignature、PSO cache、定数Buffer、GPU Asset Storage、UploadContextPool、Fenceを管理する。RTV/DSVは各64、Shader-Visible SRVヒープは65,536。TextureはBindlessで、MaterialはSRVインデックスを定数に持つ。
 
 ## CPU AssetからGPUへ
 
-MeshはStream別Vertex Bufferとindex Bufferに変換する。TextureはRGBA8画素をUpload Resourceへコピーし、同じDirect Queueへ転送命令を積む。CPU AssetとGPU StorageはAssetHandleのindex/generationを共有する。無効・不一致・重複Handle、不正なMeshやpitch、資源生成失敗はfalseとなる。
+MeshはStream別Vertex Bufferとindex Bufferに変換する。TextureはRGBA8画素をUpload Resourceへコピーし、同じDirect Queueへ転送命令を積む。CPU AssetとGPU StorageはAssetHandleのindex/generationを共有する。無効・不一致・重複Handle、不正なMeshやpitchはfalseとなる。D3D12の資源生成・転送の失敗とDescriptorの上限超過は`CheckDX12Result`／`Logger::Fatal`で終了する。 [DX12Support.h](../../../Engine/Include/Graphics/DX12Support.h)
 
 転送用ResourceはWaitingResourceとしてFence値と共に保持し、Updateで完了したものから解放する。UploadContextもFence完了後に再利用する。APIが戻る前に入力画素はコピーされるため、Loaderの一時画像をGPU完了まで保持する必要はない。
 
@@ -20,7 +20,7 @@ MeshはStream別Vertex Bufferとindex Bufferに変換する。TextureはRGBA8画
 
 SubmitはRenderDataを値で受け取りqueueに追加する。未初期化、容量超過、Meshがnullの場合はfalse。提出上限は1,000,000件。GPU Meshの有無はBuildで調べ、未登録ならその提出を飛ばす。 [提出上限の定義](../../../Engine/Include/Graphics/DX12Backend.h)
 
-RenderはUpdate → BeginDraw → Draw → EndDrawを呼ぶ。BeginDraw失敗時は以降を呼ばない。BeginDrawはフレーム資源を準備し、PerFrame定数を書き、共通の提出queueを解決する。Drawは登録したPassごとにBuild → Sort → Recordを実行する。Shader Passが要求する任意頂点Streamが欠ける場合は既定Bufferを使う。 [RenderPassの設計](../../Design/RenderPass.md)
+RenderはUpdate → BeginDraw → Draw → EndDrawを呼ぶ。描画するものがないフレームはBeginDrawの前で終える。Fenceの待機、CommandListのReset・Close、Signal、Presentの失敗は`Logger::Fatal`で終了する。BeginDrawはフレーム資源を準備し、PerFrame定数を書き、共通の提出queueを解決する。Drawは登録したPassごとにBuild → Sort → Recordを実行する。Shader Passが要求する任意頂点Streamが欠ける場合は既定Bufferを使う。 [RenderPassの設計](../../Design/RenderPass.md)
 
 描画記録で通常Drawが使うObject定数は、フレームごとのUploadページに追加する。Material定数とSRVテーブルはフレーム内の同じMaterialで共有する。提出キュー、Upload領域、Materialテーブルにはそれぞれ別の制約がある。 [定数とSRVの割り当て](MaterialShader.md)
 
@@ -30,4 +30,4 @@ EndDrawはscene colorをBackBufferへコピーし、状態遷移、コマンド�
 
 `Common.hlsl` はFrame定数のb0、Camera定数のb1、五つのsamplerを宣言する。Light定数はb2、インスタンスの `Instances` は `t0` を使う。Compilerはb3にMaterialのProperty宣言を生成する。Pass用PSOでは要求Streamに応じたInput Layoutを作る。 [Shaderの実装仕様](MaterialShader.md)
 
-FinalizeはGPU待機後にBufferのmap、GPU Storage、転送待ち、Context等を解放する。GPU待機に失敗した経路では途中でreturnするため、全解放成功を戻り値で通知する仕様にはなっていない。Forward描画の確認範囲は[検証記録](MaterialShader.md#検証記録)を参照。
+FinalizeはGPU待機後にBufferのmap、GPU Storage、転送待ち、Context等を解放する。GPU待機の失敗は`Logger::Fatal`で終了する。Forward描画の確認範囲は[検証記録](MaterialShader.md#検証記録)を参照。

@@ -23,10 +23,12 @@ namespace Hestia
     class DX12Device
     {
     public:
-        bool CreateDevice(ComPtr<IDXGIFactory7>& dxgiFactory, bool forceWarp = false);
-        bool CreateQueue();
-        bool CreateFence();
-        bool WaitForGPU();
+        /// @brief 最低要件を満たすアダプタで Device を作る。満たすものがなければ Fatal で終了する
+        void CreateDevice(ComPtr<IDXGIFactory7>& dxgiFactory, bool forceWarp = false);
+        void CreateQueue();
+        void CreateFence();
+        /// @brief Queue に積んだ作業の完了を待つ。未初期化なら何もしない。D3D12 の失敗は Fatal
+        void WaitForGPU();
         void Finalize();
 
         ID3D12Device* GetDevice() const { return m_device.Get(); }

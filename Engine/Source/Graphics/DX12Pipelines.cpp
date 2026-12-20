@@ -19,9 +19,8 @@
 
 namespace Hestia
 {
-    bool DX12Pipelines::Initialize(ID3D12Device* device)
+    void DX12Pipelines::Initialize(ID3D12Device* device)
     {
-        HRESULT hr;
         // 全 Pass で共通の Root CBV を Frame b0、Camera b1、Light b2、Material b3 に配置する
         constexpr auto rootParamCount = static_cast<UINT>(DX12RootParameterIndex::Count);
         std::array<CD3DX12_ROOT_PARAMETER, rootParamCount> rootParams{};
@@ -90,29 +89,20 @@ namespace Hestia
         rootSignatureDesc.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT |
             D3D12_ROOT_SIGNATURE_FLAG_CBV_SRV_UAV_HEAP_DIRECTLY_INDEXED;
 
+        // 直列化の失敗は、D3D12 が返す理由の文字列を Fatal の本文に含める
         ComPtr<ID3DBlob> signatureBlob;
         ComPtr<ID3DBlob> errorBlob;
-        hr = D3D12SerializeRootSignature(
-            &rootSignatureDesc,
-            D3D_ROOT_SIGNATURE_VERSION_1,
-            signatureBlob.GetAddressOf(),
-            errorBlob.GetAddressOf());
-
-        if(!CheckDX12Result(hr, L"Failed to serialize root signature."))
+        const HRESULT serialized = D3D12SerializeRootSignature(&rootSignatureDesc, D3D_ROOT_SIGNATURE_VERSION_1,
+            signatureBlob.GetAddressOf(), errorBlob.GetAddressOf());
+        if (FAILED(serialized))
         {
-            if (errorBlob)
-            {
-                OutputDebugStringA(static_cast<const char*>(errorBlob->GetBufferPointer()));
-            }
-            return false;
+            const std::string reason = errorBlob ? std::string(static_cast<const char*>(errorBlob->GetBufferPointer()),
+                errorBlob->GetBufferSize()) : std::string{};
+            CheckDX12Result(serialized, "Failed to serialize root signature. " + reason);
         }
 
-        hr = device->CreateRootSignature(
-            0,
-            signatureBlob->GetBufferPointer(),
-            signatureBlob->GetBufferSize(),
-            IID_PPV_ARGS(m_rootSignature.GetAddressOf()));
-        if (!CheckDX12Result(hr, L"Failed to create root signature.")) return false;
+        CheckDX12Result(device->CreateRootSignature(0, signatureBlob->GetBufferPointer(), signatureBlob->GetBufferSize(),
+            IID_PPV_ARGS(m_rootSignature.GetAddressOf())), "Failed to create root signature.");
 
         // InputLayoutの設定
         // InputSlot は VertexStream の値と一致させ、Pass の要求 Stream で要素を抜き出せるようにする
@@ -126,8 +116,6 @@ namespace Hestia
         };
         m_inputLayoutDesc.NumElements = _countof(inputElementDescs);
         m_inputLayoutDesc.pInputElementDescs = inputElementDescs;
-
-        return true;
     }
 
     void DX12Pipelines::Finalize()

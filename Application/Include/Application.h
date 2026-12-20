@@ -25,7 +25,7 @@ class Application
 {
     static constexpr double SPIN_WAIT_THRESHOLD = 0.002; // 2ms
 
-    inline static Application* s_instance = nullptr;   // WindowProc から参照する。Initialize の成功から Finalize まで有効
+    inline static Application* s_instance = nullptr;   // WindowProc から参照する。Initialize の完了から Finalize まで有効
 
     using Clock = std::chrono::steady_clock;
     Window m_window;
@@ -48,8 +48,8 @@ class Application
 
     HANDLE m_frameTimer = nullptr;                      // フレーム待機用の高分解能 Waitable Timer
 
-    // Engine.dll をロードし、Engine を生成する
-    bool LoadEngine();
+    // Engine.dll をロードし、Engine を生成する。失敗はダイアログを出して終了する
+    void LoadEngine();
     // Engine を破棄してから Engine.dll を解放する
     void UnloadEngine();
 
@@ -68,7 +68,8 @@ class Application
 
 public:
 
-    bool Initialize(int nCmdShow);
+    /// @brief Window・タイマー・Engine を準備する。失敗からは回復せず、ダイアログを出して終了する
+    void Initialize(int nCmdShow);
     int Run();
     void Finalize();
 

@@ -2,22 +2,28 @@
 
 [全体索引](../README.md) / [型](Types.md)
 
-根拠: [LogSystem.cpp](../../../Engine/Source/Log/LogSystem.cpp)、[Logger.cpp](../../../Engine/Source/Log/Logger.cpp)、[LogStorage.cpp](../../../Engine/Source/Log/LogStorage.cpp)、[LogProcess.cpp](../../../Engine/Source/Log/LogProcess.cpp)、[LogAPI.cpp](../../../Engine/Source/API/LogAPI.cpp)
+根拠: [LogSystem.cpp](../../../Engine/Source/Log/LogSystem.cpp)、[Logger.cpp](../../../Engine/Source/Log/Logger.cpp)、[LogProcess.cpp](../../../Engine/Source/Log/LogProcess.cpp)、[LogAPI.cpp](../../../Engine/Source/API/LogAPI.cpp)
 
 ## 所有と受付
 
-LogSystemはLogger、LogStorage、LogProcess、処理thread、Drain用vectorを所有する。設定を検査し、Storage、出力ファイル、バッチ容量、受付、thread、Logger接続を準備する。失敗時は準備した部分を解放する。同時に稼働するSystemは一つ。
+LogSystemはLogProcess、書き出しthread、書き出し待ちのvectorとmutex・condition_variableを所有する。開発用構成（Editor・Development）では`../Logs`に時刻付きのtxtを作って初期化し、Shipping構成では何もしない（Loggerは未接続のまま）。出力先を作れない・開けない場合はFatalで終了する。初期化の最後にLoggerを接続し、Finalizeの最初に切り離す。
 
-既定設定は `../Logs` 以下の時刻付きtxt、保持上限4096件、Drain単位256件。ファイル名はローカル時刻で生成する。明示設定では空path、容量0、Drain 0、Drainが容量を超える設定を拒否する。
+既定の書き出し待ちの上限は4096件。ファイル名はローカル時刻と100μs単位のサブ秒で作り、既存ファイルと衝突した場合だけ時刻を進めて作り直す。
 
-Loggerは本文、source_locationのファイル・関数・行、system_clock時刻、thread IDをLogEntryにコピーする。呼び出し元文字列の借用を継続しない。
+Loggerはstaticの窓口で、本文、source_locationのファイル・関数・行、system_clock時刻、thread IDをLogEntryにコピーしてLogSystemへ渡す。呼び出し元文字列の借用を継続しない。未接続の`Log`／`Warning`／`Error`は何もしない。
 
 ## データの流れ
 
-記録元 → Logger → 書込側pending → 読取側pending → queue → Drain用vector → LogProcess → ファイルの順。二つのpendingをmutex内で交換し、単一処理threadが移送・Drain・書き込みを進める。総保持件数が上限なら新しい記録を拒否し、drop件数を増やす。ログが常に無損失になるとは保証しない。
+記録元 → Logger → 書き出し待ちのvector（mutex内で追加し`notify_one`） → 書き出しthread（mutex内で作業用vectorと`swap`） → LogProcess → ファイルの順。書き出しthreadは「空でない、または閉じた」までcondition_variableで眠る。書き出し待ちが上限に達している場合は新しい記録を捨てる（件数は保持しない）。ログが常に無損失になるとは保証しない。
 
-出力はUTCのミリ秒付き時刻、level、thread、ファイル・行・関数を持つヘッダーと、2空白で字下げした本文。本文のCR/LFを改行として扱い、NULはエスケープする。ヘッダーの制御文字やバックスラッシュもエスケープする。
+LogProcessは取り出したまとまりを書いたあとにflushする。出力はUTCのミリ秒付き時刻、level、thread、ファイル・行・関数を持つヘッダーと、2空白で字下げした本文。本文のCR/LFを改行として扱い、NULはエスケープする。ヘッダーの制御文字やバックスラッシュもエスケープする。
+
+## Fatal
+
+`Logger::Fatal`は戻らない。接続中は`LogSystem::PushAndWait`で記録を上限を無視して積み、書き出しthreadがその記録まで書き終えるのを最大1秒待つ。書き出しthread自身が呼んだ場合は待たずにその場で書く。そのあと呼び出したthreadでダイアログを出し（Test構成ではダイアログの代わりに標準エラーへ本文を出す）、デバッガーが接続されていれば停止し、`TerminateProcess`で後始末をせずに終了する。
+
+Engineは初期化の最初に`std::set_terminate`を設定し、未処理の例外を`what()`付きの本文でFatalへ渡す。
 
 ## 終了と制約
 
-記録元を先に停止し、Logger解除、Storage受付停止、thread join、残件処理、ファイルflush/close、Storage解放を行う。出力先が正常な場合に受付済み残件を処理する。ファイルの異常時はProcessが戻るため、永続化を保証しない。threadのRunは受付中または残件がある間ループし、空時のsleepや条件変数待ちは実装されていない。
+記録元を先に停止し、Logger切り離し、受付終了と`notify`、thread join、ファイルflush/closeの順に行う。残りの書き出しは書き出しthreadが閉じたあとも空になるまで続けるため、Finalize側で出し切る処理は持たない。ファイルの異常時はProcessが戻るため、永続化を保証しない。

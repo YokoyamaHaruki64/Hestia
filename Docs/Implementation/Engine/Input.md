@@ -4,7 +4,7 @@
 
 ## 入力経路と寿命
 
-`InputSystem` はキーボード・マウスの状態とカーソル設定を静的に保持する。Application が Window を所有し、Engine は起動時に借りた HWND を `InputSystem::Initialize` に渡す。マウスの Raw Input は通常のマウスメッセージを残したままフォアグラウンド入力として登録する。HWND が空なら登録を省き、登録に失敗した場合は Engine がログを出して初期化を中断する。 [InputSystem.cpp](../../../Engine/Source/Input/InputSystem.cpp) ・ [Engine.cpp](../../../Engine/Source/Engine.cpp)
+`InputSystem` はキーボード・マウスの状態とカーソル設定を静的に保持する。Application が Window を所有し、Engine は起動時に借りた HWND を `InputSystem::Initialize` に渡す。マウスの Raw Input は通常のマウスメッセージを残したままフォアグラウンド入力として登録する。HWND が空なら登録を省き、登録に失敗した場合は `Logger::Fatal` で終了する。 [InputSystem.cpp](../../../Engine/Source/Input/InputSystem.cpp) ・ [Engine.cpp](../../../Engine/Source/Engine.cpp)
 
 `Application::WindowProc` からのメッセージを `Engine::ProcessMessage` が受け、`KeyboardHook`、`MouseHook` の順に渡す。GameRuntime は `GameEngineAPI` から `InputAPI` を借りて `HestiaGame::Input` に接続し、Script の終了処理後に切断する。Engine はその後、Window が有効な間にカーソル制限と Raw Input の登録を解除する。 [Application.cpp](../../../Application/Source/Application.cpp) ・ [GameRuntime.cpp](../../../GameCore/Source/Runtime/GameRuntime.cpp)
 

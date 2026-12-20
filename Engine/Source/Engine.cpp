@@ -14,6 +14,7 @@
 #include "Engine.h"
 #include "Profiler/Profiler.h"
 
+#include <exception>
 #include <filesystem>
 #include <fstream>
 
@@ -39,6 +40,31 @@ namespace Hestia
 {
     namespace
     {
+        // 未処理の例外による終了を、Fatalと同じ記録とダイアログで伝える
+        [[noreturn]] void ReportTerminate()
+        {
+            std::string message = "Unhandled exception";
+            if (const auto exception = std::current_exception())
+            {
+                // 種類と内容を得るため、例外を投げ直して受け取る
+                try
+                {
+                    std::rethrow_exception(exception);
+                }
+                catch (const std::exception& error)
+                {
+                    message += ": ";
+                    message += error.what();
+                }
+                catch (...)
+                {
+                    // std::exception以外は内容を取り出せないため、既定の本文のまま伝える
+                }
+            }
+            Logger::Fatal(message);
+        }
+
+        // 実行ファイルのフォルダを返す。設定と Game.dll の配置の基準にする
         std::filesystem::path GetExecutableDirectory()
         {
             // 長い実行ファイルパスでも設定と Game.dll の配置を基準にできるようにする
@@ -48,7 +74,7 @@ namespace Hestia
                 const DWORD length = GetModuleFileNameW(nullptr, executablePath.data(),
                     static_cast<DWORD>(executablePath.size()));
                 if (length == 0)
-                    return {};
+                    Logger::Fatal("Could not resolve the executable directory (Win32 " + std::to_string(GetLastError()) + ")");
                 if (length < executablePath.size())
                 {
                     executablePath.resize(length);
@@ -172,76 +198,43 @@ namespace Hestia
         Finalize();
     }
 
-    bool Engine::Initialize(const ApplicationAPI& applicationAPI)
+    void Engine::Initialize(const ApplicationAPI& applicationAPI)
     {
-        if (!m_log.Initialize())
-            return false;
-
-        m_logInitialized = true;
+        // 以降の失敗と未処理の例外を記録できるよう、ログを最初に用意する
+        // 初期化の失敗は失敗した場所でFatalを呼び、戻らない
+        std::set_terminate(&ReportTerminate);
+        m_log.Initialize();
         Profiler::Initialize();
         m_applicationAPI = applicationAPI;
 
         // AssetDB と DXC が共有するルートを、System 初期化前に確定する
         const auto executableDirectory = GetExecutableDirectory();
-        if (executableDirectory.empty())
-        {
-            Logger::Error("Could not resolve the executable directory");
-            Finalize();
-            return false;
-        }
-        if (!ReadRootPaths(executableDirectory))
-        {
-            Finalize();
-            return false;
-        }
+        ReadRootPaths(executableDirectory);
 
         // GameRuntime が入力 API を使う前に、App の Window へマウス入力を登録する
         const HWND window = m_applicationAPI.GetWindowHandle();
         WinFileSystem::Init(window, [](std::string_view message) { Logger::Error(std::string(message)); });
-        if (!InputSystem::Initialize(window))
-        {
-            Logger::Error("Could not register mouse Raw Input");
-            Finalize();
-            return false;
-        }
+        InputSystem::Initialize(window);
 
         m_time.Initialize();
-        m_timeInitialized = true;
 
         // Window の表示後に、メニューと外枠を除いた最初のクライアント寸法を使う
         RECT client{};
         if (!GetClientRect(window, &client))
-        {
-            Logger::Error("Could not query the client area");
-            Finalize();
-            return false;
-        }
+            Logger::Fatal("Could not query the client area (Win32 " + std::to_string(GetLastError()) + ")");
         Vector2 initialGameSize{};
 #if HESTIA_EDITOR
         initialGameSize = m_editor.GetGameScreenSize();
 #endif
-        if (!m_graphics.Initialize(window, client.right, client.bottom, initialGameSize))
-        {
-            Finalize();
-            return false;
-        }
-        m_graphicsInitialized = true;
+        m_graphics.Initialize(window, client.right, client.bottom, initialGameSize);
 
 #if HESTIA_EDITOR
-        if (!m_editor.Initialize(window, m_graphics.GetInitDevice(), m_graphics.GetInitCommandQueue(),
-            DXGI_FORMAT_R8G8B8A8_UNORM, DX12_FRAME_COUNT, &m_graphics))
-        {
-            Finalize();
-            return false;
-        }
+        m_editor.Initialize(window, m_graphics.GetInitDevice(), m_graphics.GetInitCommandQueue(),
+            DXGI_FORMAT_R8G8B8A8_UNORM, DX12_FRAME_COUNT, &m_graphics);
         m_graphics.SetPresentTarget(nullptr);
         m_graphics.SetAutoSubmitGameCamera(false);
 
-        if (!m_editor.LoadAssetBrowserIcons(m_sdkRoot / "EditorIcon" / "AssetBrowserIcons.png"))
-        {
-            Finalize();
-            return false;
-        }
+        m_editor.LoadAssetBrowserIcons(m_sdkRoot / "EditorIcon" / "AssetBrowserIcons.png");
         m_editor.SetLayoutPath(m_gameProjectRoot / "ProjectSettings" / "EditorLayout.ini");
         m_editorExecutableDirectory = executableDirectory;
 
@@ -251,28 +244,15 @@ namespace Hestia
         m_editor.SetCanBuildGame(m_canBuildGame);
 #endif
 
-        if (!m_assets.Initialize(&m_graphics, m_gameProjectRoot / "Assets", m_sdkRoot / "BuiltinAssets"))
-        {
-            Finalize();
-            return false;
-        }
-        m_assetsInitialized = true;
+        m_assets.Initialize(&m_graphics, m_gameProjectRoot / "Assets", m_sdkRoot / "BuiltinAssets");
 
         if (const auto* missing = AssetSystem::Get(AssetSystem::Load<Material>("Materials/MissingMaterial.material")))
             m_graphics.SetMissingMaterial(missing);
 
         m_logAPI.Initialize(&m_log);
         m_timeAPI.Initialize(&m_time);
-        m_timeAPIInitialized = true;
         m_assetAPI.Initialize(&m_assets);
-        m_assetAPIInitialized = true;
-
-        if (!m_ecs.Initialize())
-        {
-            Finalize();
-            return false;
-        }
-        m_ecsInitialized = true;
+        m_ecs.Initialize();
 
         // Scene 復元開始前に配線し、World 全消去と個別更新の順序を維持する
         StaticRenderSync::MarkWorldReset();
@@ -290,25 +270,19 @@ namespace Hestia
 #endif
 
         // Game の初期化と Facade の接続は、参照先の System が揃ってから行う
-        if (!LoadGame(executableDirectory))
-        {
-            Finalize();
-            return false;
-        }
+        if (const auto error = LoadGame(executableDirectory); !error.empty())
+            Logger::Fatal(error);
 
         // Camera を含まない Scene でも描画できるよう初回の行列を用意する
         const Vector3 defaultCameraPosition{ 440.0f, 275.0f, -820.0f };
         GraphicsSystem::SetGameCamera(CameraConstants::FromPose(
             defaultCameraPosition, Quaternion::LookRotation(-defaultCameraPosition), CameraProjection{}));
 
-        // 起動 Scene の Entity と Script を最初の更新までに復元する
+        // 起動 Scene の Entity と Script を最初の更新までに復元する。失敗の詳細はSceneSystemがログに残す
         if (!SceneSystem::LoadScene("Scenes/Startup.scene") ||
             !SceneSystem::CheckScene(m_assets.GetDatabase(), *m_gameRuntimeAPI, m_gameRuntime,
                 nullptr, !HESTIA_EDITOR))
-        {
-            Finalize();
-            return false;
-        }
+            Logger::Fatal("Could not load the startup scene 'Scenes/Startup.scene'. See the log for details.");
 
 #if HESTIA_EDITOR
         m_editor.RegisterFileMenu(m_applicationAPI, m_assets.GetDatabase(), m_editSceneGuid);
@@ -322,10 +296,9 @@ namespace Hestia
 #endif
         // 初期化と既定 Scene の登録完了後に常駐レンダースレッドを起動する
         m_graphics.StartRenderThread();
-        return true;
     }
 
-    bool Engine::ReadRootPaths(const std::filesystem::path& executableDirectory)
+    void Engine::ReadRootPaths(const std::filesystem::path& executableDirectory)
     {
         // ビルドや配布が記録したリポジトリルートを読み、相対パスは設定の位置から解決する
         const auto filePath = executableDirectory / L"HestiaPaths.txt";
@@ -335,10 +308,7 @@ namespace Hestia
         std::string extraLine;
         if (!std::getline(file, gameLine) || !std::getline(file, sdkLine) ||
             std::getline(file, extraLine) || file.bad())
-        {
-            Logger::Error("Expected two UTF-8 path lines in '" + PathToUtf8(filePath) + "'");
-            return false;
-        }
+            Logger::Fatal("Expected two UTF-8 path lines in '" + PathToUtf8(filePath) + "'");
 
         if (gameLine.starts_with("\xEF\xBB\xBF"))
             gameLine.erase(0, 3);
@@ -358,13 +328,7 @@ namespace Hestia
         m_gameProjectRoot = resolve(gameLine);
         m_sdkRoot = resolve(sdkLine);
         if (m_gameProjectRoot.empty() || m_sdkRoot.empty())
-        {
-            Logger::Error("Invalid game or SDK root in '" + PathToUtf8(filePath) + "'");
-            return false;
-        }
-
-        return true;
-
+            Logger::Fatal("Invalid game or SDK root in '" + PathToUtf8(filePath) + "'");
     }
 
 #if HESTIA_EDITOR
@@ -559,10 +523,11 @@ namespace Hestia
             }
         }
 
-        // 保存した Scene を再ロードできた時点でモードを確定する
-        if (!LoadGame(m_editorExecutableDirectory) || !RestoreEditorScene(target))
+        // 保存した Scene を再ロードできた時点でモードを確定する。失敗は Edit に留まって回復する
+        const auto error = LoadGame(m_editorExecutableDirectory);
+        if (!error.empty() || !RestoreEditorScene(target))
         {
-            Logger::Error("Could not reload Game.dll and restore the saved editor scene");
+            Logger::Error(error.empty() ? "Could not restore the saved editor scene" : error);
             UnloadGame();
             m_editor.SetActionMessage("Game reload failed. See Engine log.");
             return;
@@ -591,7 +556,7 @@ namespace Hestia
     }
 #endif
 
-    bool Engine::LoadGame([[maybe_unused]] const std::filesystem::path& executableDirectory)
+    std::string Engine::LoadGame([[maybe_unused]] const std::filesystem::path& executableDirectory)
     {
 #if defined(HESTIA_TEST) && HESTIA_TEST
         const GameRuntimeAPI* runtimeAPI = GetGameRuntimeAPI();
@@ -600,27 +565,17 @@ namespace Hestia
         const auto gamePath = executableDirectory / L"Game.dll";
         m_gameModule = LoadLibraryW(gamePath.c_str());
         if (m_gameModule == nullptr)
-        {
-            const DWORD error = GetLastError();
-            Logger::Error("Game.dll: load failed (Win32 " + std::to_string(error) + ")");
-            return false;
-        }
+            return "Game.dll: load failed (Win32 " + std::to_string(GetLastError()) + ")";
 
         // 入口とテーブルを確認してから、Runtime へ Engine 側の参照を渡す
         const auto getRuntimeAPI = reinterpret_cast<decltype(&GetGameRuntimeAPI)>(
             GetProcAddress(m_gameModule, "GetGameRuntimeAPI"));
         if (getRuntimeAPI == nullptr)
-        {
-            Logger::Error("Game.dll: GetGameRuntimeAPI export is missing");
-            return false;
-        }
+            return "Game.dll: GetGameRuntimeAPI export is missing";
         const GameRuntimeAPI* runtimeAPI = getRuntimeAPI();
 #endif
         if (runtimeAPI != nullptr && runtimeAPI->abiVersion != GameRuntimeAPI::ABI_VERSION)
-        {
-            Logger::Error("Game.dll: GameRuntimeAPI ABI mismatch. Rebuild the Game project.");
-            return false;
-        }
+            return "Game.dll: GameRuntimeAPI ABI mismatch. Rebuild the Game project.";
         if (runtimeAPI == nullptr ||
             runtimeAPI->Create == nullptr ||
             runtimeAPI->Destroy == nullptr ||
@@ -632,10 +587,7 @@ namespace Hestia
             runtimeAPI->AttachSceneScript == nullptr || runtimeAPI->FlushScripts == nullptr ||
             runtimeAPI->ClearSceneScripts == nullptr || runtimeAPI->QueryRegisteredScripts == nullptr ||
             runtimeAPI->DetachSceneScript == nullptr)
-        {
-            Logger::Error("Game.dll: invalid GameRuntimeAPI table");
-            return false;
-        }
+            return "Game.dll: invalid GameRuntimeAPI table";
 
         // GameRuntime の生成中から使えるように Engine 所有の API を接続する
         m_entityAPI = ECSSystem::CreateEntityAPI();
@@ -643,10 +595,7 @@ namespace Hestia
             &SceneAPI::Get(), &InputSystem::GetAPI() };
         m_gameRuntime = runtimeAPI->Create(&m_gameEngineAPI);
         if (m_gameRuntime == nullptr)
-        {
-            Logger::Error("Game.dll: GameRuntime creation failed");
-            return false;
-        }
+            return "Game.dll: GameRuntime creation failed";
 
         // Active 設定の通知先を含む Runtime の初期化が済んでから、更新用 API を保持する
         m_gameRuntimeAPI = runtimeAPI;
@@ -654,7 +603,7 @@ namespace Hestia
 #if HESTIA_EDITOR
         m_editor.BindScriptRuntime(runtimeAPI, m_gameRuntime);
 #endif
-        return true;
+        return {};
     }
 
     void Engine::UnloadGame()
@@ -689,83 +638,44 @@ namespace Hestia
             CloseHandle(std::exchange(m_gameBuildProcess, nullptr));
 #endif
         // Facade や Asset を解放する前に、描画中のキューとオーバーレイを静止させる
-        if (m_graphicsInitialized)
-        {
-            m_graphics.Flush(true);
-            m_graphics.ClearOverlayHooks();
-        }
+        m_graphics.Flush(true);
+        m_graphics.ClearOverlayHooks();
 
         // Facade の参照先を解放する前に Game を終了する
         UnloadGame();
         SceneSystem::Finalize();
         InputSystem::Finalize();
 
-        if (m_ecsInitialized)
-        {
 #if HESTIA_EDITOR
-            m_editor.ClearProcessInspectors();
+        m_editor.ClearProcessInspectors();
 #endif
-            ECSSystem::SetStaticEntityChangedCallback(nullptr, nullptr);
-            StaticRenderSync::MarkWorldReset();
-            m_ecs.Finalize();
-            m_ecsInitialized = false;
-        }
+        ECSSystem::SetStaticEntityChangedCallback(nullptr, nullptr);
+        StaticRenderSync::MarkWorldReset();
+        m_ecs.Finalize();
+        m_assetAPI.Finalize();
 
-        if (m_assetAPIInitialized)
-        {
-            m_assetAPI.Finalize();
-            m_assetAPIInitialized = false;
-        }
-
-        if (m_graphicsInitialized)
-        {
-            m_graphics.StopRenderThread();
-            m_graphics.ClearOverlayHooks();
-        }
+        m_graphics.StopRenderThread();
+        m_graphics.ClearOverlayHooks();
 #if HESTIA_EDITOR
         m_editor.Finalize();
 #endif
 
         // Graphicsが保持する描画提出の借用参照をAssetの解放前に解除
-        if (m_graphicsInitialized)
-        {
-            m_graphics.Finalize();
-            m_graphicsInitialized = false;
-        }
-
-        if (m_assetsInitialized)
-        {
-            m_assets.Finalize();
-            m_assetsInitialized = false;
-        }
-
-        if (m_timeAPIInitialized)
-        {
-            m_timeAPI.Finalize();
-            m_timeAPIInitialized = false;
-        }
-
-        if (m_timeInitialized)
-        {
-            m_time.Finalize();
-            m_timeInitialized = false;
-        }
-
+        m_graphics.Finalize();
+        m_assets.Finalize();
+        m_timeAPI.Finalize();
+        m_time.Finalize();
         m_applicationAPI = ApplicationAPI{};
 
-        if (m_logInitialized)
-        {
-            // 他の System の終了処理が記録できるよう、ログは最後に終了する
-            Profiler::Shutdown();
-            m_logAPI.Finalize();
-            m_log.Finalize();
-            m_logInitialized = false;
-        }
+        // 他の System の終了処理が記録できるよう、ログは最後に終了する
+        Profiler::Shutdown();
+        m_logAPI.Finalize();
+        m_log.Finalize();
     }
 
     WindowMessageResult Engine::ProcessMessage(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
     {
-        if (message == WM_SIZE && hwnd == m_applicationAPI.GetWindowHandle() && m_graphicsInitialized)
+        if (message == WM_SIZE && hwnd == m_applicationAPI.GetWindowHandle())
         {
             const int width = wParam == SIZE_MINIMIZED ? 0 : static_cast<int>(LOWORD(lParam));
             const int height = wParam == SIZE_MINIMIZED ? 0 : static_cast<int>(HIWORD(lParam));
@@ -796,33 +706,26 @@ namespace Hestia
         if (!m_editorStep.ShouldUpdate(m_editor.GetEditorState()))
             return;
 #endif
-        if (m_timeInitialized)
-        {
 #if HESTIA_EDITOR
-            // 固定更新の初回から通常フレーム末尾まで同じIDを使う
-            if (m_profileFrameId == 0)
-            {
-                m_profileFrameId = ++m_nextProfileFrameId;
-                Profiler::BeginMainFrame(m_profileFrameId);
-            }
+        // 固定更新の初回から通常フレーム末尾まで同じIDを使う
+        if (m_profileFrameId == 0)
+        {
+            m_profileFrameId = ++m_nextProfileFrameId;
+            Profiler::BeginMainFrame(m_profileFrameId);
+        }
 #endif
-            HE_PROFILE_BREAKDOWN(MainBreakdownCategory::FixedUpdate);
-            m_time.UpdateFixed(deltaTime);
-            if (m_ecsInitialized)
-                ECSSystem::Run(ECSProcessPhase::FixedUpdate);
-            if (m_gameRuntime != nullptr)
-            {
-                HE_PROFILE_SCOPE("Script Fixed Update");
-                m_gameRuntimeAPI->FixedUpdate(m_gameRuntime);
-            }
+        HE_PROFILE_BREAKDOWN(MainBreakdownCategory::FixedUpdate);
+        m_time.UpdateFixed(deltaTime);
+        ECSSystem::Run(ECSProcessPhase::FixedUpdate);
+        if (m_gameRuntime != nullptr)
+        {
+            HE_PROFILE_SCOPE("Script Fixed Update");
+            m_gameRuntimeAPI->FixedUpdate(m_gameRuntime);
         }
     }
 
     void Engine::FrameExecute(float deltaTime)
     {
-        if (!m_graphicsInitialized || !m_timeInitialized)
-            return;
-
 #if HESTIA_EDITOR
         const bool updateGame = m_editorStep.ShouldUpdate(m_editor.GetEditorState());
         // Appの開始間隔は、描画・待機を終えた前フレームに対応する
@@ -854,42 +757,41 @@ namespace Hestia
         if (updateGame)
             m_time.Update(deltaTime);
 
-        if (m_ecsInitialized)
+        // ゲーム更新はモードで制御し、その中で既存の phase 順を保つ
+        if (updateGame)
         {
-            // ゲーム更新はモードで制御し、その中で既存の phase 順を保つ
-            if (updateGame)
             {
+                HE_PROFILE_BREAKDOWN(MainBreakdownCategory::ECS);
                 {
-                    HE_PROFILE_BREAKDOWN(MainBreakdownCategory::ECS);
-                    {
-                        HE_PROFILE_SCOPE("ECS FrameBegin");
-                        ECSSystem::Run(ECSProcessPhase::FrameBegin);
-                    }
-                    {
-                        HE_PROFILE_SCOPE("ECS Update");
-                        ECSSystem::Run(ECSProcessPhase::Update);
-                    }
-                }
-                if (m_gameRuntime != nullptr)
-                {
-                    HE_PROFILE_BREAKDOWN(MainBreakdownCategory::Script);
-                    HE_PROFILE_SCOPE("Script Update");
-                    m_gameRuntimeAPI->Update(m_gameRuntime);
+                    HE_PROFILE_SCOPE("ECS FrameBegin");
+                    ECSSystem::Run(ECSProcessPhase::FrameBegin);
                 }
                 {
-                    HE_PROFILE_BREAKDOWN(MainBreakdownCategory::ECS);
-                    HE_PROFILE_SCOPE("ECS LateUpdate");
-                    ECSSystem::Run(ECSProcessPhase::LateUpdate);
-                }
-                if (m_gameRuntime != nullptr)
-                {
-                    HE_PROFILE_BREAKDOWN(MainBreakdownCategory::Script);
-                    HE_PROFILE_SCOPE("Script LateUpdate");
-                    m_gameRuntimeAPI->LateUpdate(m_gameRuntime);
+                    HE_PROFILE_SCOPE("ECS Update");
+                    ECSSystem::Run(ECSProcessPhase::Update);
                 }
             }
+            if (m_gameRuntime != nullptr)
+            {
+                HE_PROFILE_BREAKDOWN(MainBreakdownCategory::Script);
+                HE_PROFILE_SCOPE("Script Update");
+                m_gameRuntimeAPI->Update(m_gameRuntime);
+            }
+            {
+                HE_PROFILE_BREAKDOWN(MainBreakdownCategory::ECS);
+                HE_PROFILE_SCOPE("ECS LateUpdate");
+                ECSSystem::Run(ECSProcessPhase::LateUpdate);
+            }
+            if (m_gameRuntime != nullptr)
+            {
+                HE_PROFILE_BREAKDOWN(MainBreakdownCategory::Script);
+                HE_PROFILE_SCOPE("Script LateUpdate");
+                m_gameRuntimeAPI->LateUpdate(m_gameRuntime);
+            }
+        }
 
-            // Edit と Pause でも最新の World を描画する
+        // Edit と Pause でも最新の World を描画する。計測の区間はこのブロックで閉じる
+        {
             HE_PROFILE_BREAKDOWN(MainBreakdownCategory::ECS);
             HE_PROFILE_SCOPE("ECS PreRender");
             ECSSystem::Run(ECSProcessPhase::PreRender);
@@ -924,37 +826,34 @@ namespace Hestia
             // Script の終了処理が済んでから、破棄予約された Entity の実体を解放する
             if (m_gameRuntime != nullptr)
                 m_gameRuntimeAPI->EndFrame(m_gameRuntime);
-            if (m_ecsInitialized)
-            {
-                ECSSystem::EndFrame();
+            ECSSystem::EndFrame();
 
-                // 反映済みWorldを保存してから、保留されたSceneを切り替える
+            // 反映済みWorldを保存してから、保留されたSceneを切り替える
 #if HESTIA_EDITOR
-                // Pause中の書き出しはStopでWorldが入れ替わる前に済ませる
-                if (m_editor.GetEditorState() == EditorState::Pause)
-                    SceneSystem::SerializeScene();
-
-                const bool proceed = m_editor.ProcessFileActions(m_applicationAPI);
-                if (!proceed)
-                    m_editor.TakeAction();
-                if (proceed && !ProcessEditorRequests())
-                {
-                    if (m_editor.GetEditorState() == EditorState::Edit && m_gameRuntime)
-                        SceneSystem::SerializeScene();
-                    const bool startScripts = m_editor.GetEditorState() != EditorState::Edit;
-                    bool reloaded = false;
-                    if (m_gameRuntime && !SceneSystem::CheckScene(m_assets.GetDatabase(), *m_gameRuntimeAPI,
-                        m_gameRuntime, &reloaded, startScripts))
-                        m_applicationAPI.RequestQuit();
-                    else if (reloaded)
-                        m_editor.ResetWorld();
-                }
-#else
+            // Pause中の書き出しはStopでWorldが入れ替わる前に済ませる
+            if (m_editor.GetEditorState() == EditorState::Pause)
                 SceneSystem::SerializeScene();
-                if (m_gameRuntime && !SceneSystem::CheckScene(m_assets.GetDatabase(), *m_gameRuntimeAPI, m_gameRuntime))
+
+            const bool proceed = m_editor.ProcessFileActions(m_applicationAPI);
+            if (!proceed)
+                m_editor.TakeAction();
+            if (proceed && !ProcessEditorRequests())
+            {
+                if (m_editor.GetEditorState() == EditorState::Edit && m_gameRuntime)
+                    SceneSystem::SerializeScene();
+                const bool startScripts = m_editor.GetEditorState() != EditorState::Edit;
+                bool reloaded = false;
+                if (m_gameRuntime && !SceneSystem::CheckScene(m_assets.GetDatabase(), *m_gameRuntimeAPI,
+                    m_gameRuntime, &reloaded, startScripts))
                     m_applicationAPI.RequestQuit();
-#endif
+                else if (reloaded)
+                    m_editor.ResetWorld();
             }
+#else
+            SceneSystem::SerializeScene();
+            if (m_gameRuntime && !SceneSystem::CheckScene(m_assets.GetDatabase(), *m_gameRuntimeAPI, m_gameRuntime))
+                m_applicationAPI.RequestQuit();
+#endif
 
             // Scene 復元時の OnStart まで現フレームの遷移を参照できるようにする
             InputSystem::EndFrame();

@@ -16,16 +16,15 @@
 
 namespace Hestia
 {
-    bool DX12Descriptors::Initialize(ID3D12Device* device)
+    void DX12Descriptors::Initialize(ID3D12Device* device)
     {
         // Descriptor のスロット番号は作成順に割り当て、Backend の終了まで維持する
-        if (!CreateHeap(device, D3D12_DESCRIPTOR_HEAP_TYPE_RTV, MAX_RTV_COUNT, D3D12_DESCRIPTOR_HEAP_FLAG_NONE,
-                L"Failed to create RTV descriptor heap.", m_rtv) ||
-            !CreateHeap(device, D3D12_DESCRIPTOR_HEAP_TYPE_DSV, MAX_DSV_COUNT, D3D12_DESCRIPTOR_HEAP_FLAG_NONE,
-                L"Failed to create DSV descriptor heap.", m_dsv) ||
-            !CreateHeap(device, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, MAX_SRV_COUNT, D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE,
-                L"Failed to create shader-visible descriptor heap.", m_srv))
-            return false;
+        CreateHeap(device, D3D12_DESCRIPTOR_HEAP_TYPE_RTV, MAX_RTV_COUNT, D3D12_DESCRIPTOR_HEAP_FLAG_NONE,
+            "Failed to create RTV descriptor heap.", m_rtv);
+        CreateHeap(device, D3D12_DESCRIPTOR_HEAP_TYPE_DSV, MAX_DSV_COUNT, D3D12_DESCRIPTOR_HEAP_FLAG_NONE,
+            "Failed to create DSV descriptor heap.", m_dsv);
+        CreateHeap(device, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, MAX_SRV_COUNT, D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE,
+            "Failed to create shader-visible descriptor heap.", m_srv);
 
         // 影が無効な全ビューで同じ Texture2DArray<float> の null SRV を共有する
         D3D12_SHADER_RESOURCE_VIEW_DESC nullShadowMap{};
@@ -34,7 +33,7 @@ namespace Hestia
         nullShadowMap.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
         nullShadowMap.Texture2DArray.MipLevels = 1;
         nullShadowMap.Texture2DArray.ArraySize = 4;
-        return CreateShaderResourceView(device, nullptr, m_nullShadowMapIndex, &nullShadowMap);
+        CreateShaderResourceView(device, nullptr, m_nullShadowMapIndex, &nullShadowMap);
     }
 
     void DX12Descriptors::Finalize()
@@ -45,68 +44,52 @@ namespace Hestia
         m_nullShadowMapIndex = UINT32_MAX;
     }
 
-    bool DX12Descriptors::CreateShaderResourceView(ID3D12Device* device, ID3D12Resource* resource,
+    void DX12Descriptors::CreateShaderResourceView(ID3D12Device* device, ID3D12Resource* resource,
         uint32_t& index, D3D12_SHADER_RESOURCE_VIEW_DESC* desc)
     {
-        if (!device || (!resource && !desc) || !m_srv.heap)
-            return false;
+        assert(device && (resource || desc) && m_srv.heap);
 
         // 未使用のスロットへ書き込み、GPU が参照する既存の Descriptor を保持する
         int slot = -1;
-        if (!AcquireSlot(m_srv, slot, L"Exceeded maximum SRV count."))
-            return false;
-
+        AcquireSlot(m_srv, slot, "Exceeded maximum SRV count.");
         device->CreateShaderResourceView(resource, desc, m_srv.At(static_cast<uint32_t>(slot)));
         index = static_cast<uint32_t>(slot);
-        return true;
     }
 
-    bool DX12Descriptors::CreateRenderTargetView(ID3D12Device* device, ID3D12Resource* resource, int& index)
+    void DX12Descriptors::CreateRenderTargetView(ID3D12Device* device, ID3D12Resource* resource, int& index)
     {
-        if (!AcquireSlot(m_rtv, index, L"Exceeded maximum RTV count."))
-            return false;
-
+        AcquireSlot(m_rtv, index, "Exceeded maximum RTV count.");
         device->CreateRenderTargetView(resource, nullptr, GetRTVHandle(index));
-        return true;
     }
 
-    bool DX12Descriptors::CreateDepthStencilView(ID3D12Device* device, ID3D12Resource* resource, int& index,
+    void DX12Descriptors::CreateDepthStencilView(ID3D12Device* device, ID3D12Resource* resource, int& index,
         D3D12_DEPTH_STENCIL_VIEW_DESC* desc)
     {
-        if (!AcquireSlot(m_dsv, index, L"Exceeded maximum DSV count."))
-            return false;
-
+        AcquireSlot(m_dsv, index, "Exceeded maximum DSV count.");
         device->CreateDepthStencilView(resource, desc, GetDSVHandle(index));
-        return true;
     }
 
-    bool DX12Descriptors::CreateHeap(ID3D12Device* device, D3D12_DESCRIPTOR_HEAP_TYPE type, uint32_t capacity,
-        D3D12_DESCRIPTOR_HEAP_FLAGS flags, const wchar_t* error, Heap& heap)
+    void DX12Descriptors::CreateHeap(ID3D12Device* device, D3D12_DESCRIPTOR_HEAP_TYPE type, uint32_t capacity,
+        D3D12_DESCRIPTOR_HEAP_FLAGS flags, std::string_view error, Heap& heap)
     {
         const D3D12_DESCRIPTOR_HEAP_DESC desc{ type, capacity, flags, 0 };
-        if (!CheckDX12Result(device->CreateDescriptorHeap(&desc, IID_PPV_ARGS(heap.heap.GetAddressOf())), error))
-            return false;
+        CheckDX12Result(device->CreateDescriptorHeap(&desc, IID_PPV_ARGS(heap.heap.GetAddressOf())), error);
 
         heap.start = heap.heap->GetCPUDescriptorHandleForHeapStart();
         heap.increment = device->GetDescriptorHandleIncrementSize(type);
         heap.capacity = capacity;
         heap.next = 0;
-        return true;
     }
 
-    bool DX12Descriptors::AcquireSlot(Heap& heap, int& index, const wchar_t* exceeded)
+    void DX12Descriptors::AcquireSlot(Heap& heap, int& index, std::string_view exceeded)
     {
         if (index >= 0)
-            return true;
+            return;
 
-        // スロットは解放しないため、上限は Backend の終了までに作成できる総数になる
+        // スロットは解放しないため、上限は Backend の終了までに作成できる総数になる。上限は固定の設計値のため超えたら終了する
         if (heap.next >= heap.capacity)
-        {
-            MessageBox(nullptr, exceeded, L"Error", MB_OK);
-            return false;
-        }
+            Logger::Fatal(exceeded);
 
         index = static_cast<int>(heap.next++);
-        return true;
     }
 }

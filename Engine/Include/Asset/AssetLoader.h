@@ -52,7 +52,9 @@ namespace Hestia
     class AssetLoader<Texture>
     {
     public:
-        bool Initialize(GraphicsSystem* graphics);
+        /// @brief GPU Upload 先を設定する
+        /// @param graphics null でない、本 Loader より長く生存する GraphicsSystem
+        void Initialize(GraphicsSystem* graphics);
 
         /// @brief 画像をデコードし CPU Texture と GPU Texture を登録する。
         /// @param ref 登録するAssetの永続参照

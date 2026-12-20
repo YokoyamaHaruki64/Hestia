@@ -63,17 +63,12 @@ bool Window::Initialize(
     if (windowStyle == WS_OVERLAPPEDWINDOW)
         AdjustWindowRect(&windowRect, windowStyle, menu != nullptr);
 
+    // 失敗した場合、呼び出し元は後始末をせずに終了するため、作りかけの資源は解放しない
     m_handle = CreateWindowEx(0, title, title, windowStyle, x, y,
         windowRect.right - windowRect.left, windowRect.bottom - windowRect.top,
         nullptr, menu, hInstance, nullptr);
-
     if (m_handle == nullptr)
-    {
-        if (menu != nullptr)
-            DestroyMenu(menu);
-        UnregisterClass(m_title.c_str(), hInstance);
         return false;
-    }
 
     // Editor の UI スレッドは STA で COM を初期化する
 #if HESTIA_EDITOR
@@ -82,12 +77,7 @@ bool Window::Initialize(
     const auto com = CoInitializeEx(nullptr, COINITBASE_MULTITHREADED);
 #endif
     if (FAILED(com))
-    {
-        DestroyWindow(m_handle);
-        m_handle = nullptr;
-        UnregisterClass(m_title.c_str(), hInstance);
         return false;
-    }
 
     ShowWindow(m_handle, nCmdShow);
 #if HESTIA_EDITOR

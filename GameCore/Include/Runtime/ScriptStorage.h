@@ -71,7 +71,7 @@ namespace HestiaGame::Detail
 
         /// @brief Script実体の生成/削除をバッチ処理
         /// @note 初期配置の完了時とフレーム末尾に呼ぶ
-        virtual bool Flush(AttachedScriptIndices& attachments, std::size_t storageIndex) = 0;
+        virtual void Flush(AttachedScriptIndices& attachments, std::size_t storageIndex) = 0;
 
         /// @brief 既定状態のScriptを生成して追加を予約する。
         virtual bool AddDefault(Hestia::EntityHandle entity, std::size_t attachment) = 0;
@@ -319,7 +319,7 @@ namespace HestiaGame::Detail
         }
 
         /// @brief Script実体の削除と追加を反映する
-        bool Flush(AttachedScriptIndices& attachments, std::size_t storageIndex) override
+        void Flush(AttachedScriptIndices& attachments, std::size_t storageIndex) override
         {
             // 再追加に備え、古いインスタンスを先に外す
             while (!m_pendingRemovals.empty())
@@ -342,35 +342,19 @@ namespace HestiaGame::Detail
                 {
                     const auto index = m_denseCount;
                     const auto entity = pending.state.entity;
-                    std::vector<std::size_t>* attached = nullptr;
-                    try
-                    {
-                        // 実体の反映後に逆引きの確保が失敗しないよう、先に空きを確保する
-                        ReserveFor(entity);
-                        attached = &attachments[entity];
-                        attached->reserve(attached->size() + 1);
-                        GetPage(index).scripts.emplace_back(
-                            std::move_if_noexcept(pending.script));    // ムーブが例外を投げ得る場合はコピーを使う(move_if_noexceptの機能)
-                    }
-                    catch (...)
-                    {
-                        if (attached && attached->empty())
-                            attachments.erase(entity);
-                        Logger::Error("ScriptStorage failed to place a Script in dense storage");
-                        return false;
-                    }
 
-                    // Stateの設定とSparseの更新はScriptの配置に成功してから行う
+                    // Script を Dense 配列へ移し、State と Sparse と逆引き索引を揃える
+                    ReserveFor(entity);
                     auto& page = GetPage(index);
+                    page.scripts.emplace_back(std::move_if_noexcept(pending.script));    // ムーブが例外を投げ得る場合はコピーを使う(move_if_noexceptの機能)
                     auto& state = page.states.emplace_back(std::move(pending.state));
                     state.reference->script = &page.scripts.back();       // ScriptRefの参照先を更新
                     m_sparse[state.entity.index] = { state.entity.generation, index };
-                    attached->push_back(storageIndex);
+                    attachments[entity].push_back(storageIndex);
                     ++m_denseCount;
                 }
                 m_pending.pop_front();
             }
-            return true;
         }
 
     private:

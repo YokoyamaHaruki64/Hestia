@@ -28,8 +28,9 @@ namespace Hestia
     public:
         /// @brief ゲームと SDK の Asset を走査し、ゲーム側で不足した .meta を作成する
         /// @param builtinRoot 読み取り専用の SDK Asset ルート。空ならゲーム側だけを走査する
-        /// @return 成功: true / 読み込み・検証・作成失敗: false
-        bool Initialize(const std::filesystem::path& assetsRoot = "Assets",
+        /// @note .meta の不正・不足、ルート間を含む相対パスや GUID の重複は、その項目を除いて Error を記録し続ける。
+        /// ルートを走査できない場合は Fatal で終了する
+        void Initialize(const std::filesystem::path& assetsRoot = "Assets",
             const std::filesystem::path& builtinRoot = {});
 
         /// @brief 永続IDから元ファイルの情報を取得する。未登録ならnullptr

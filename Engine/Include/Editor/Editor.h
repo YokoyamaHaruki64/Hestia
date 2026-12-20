@@ -75,11 +75,13 @@ namespace Hestia
         Editor(const Editor&) = delete;
         Editor& operator=(const Editor&) = delete;
 
-        bool Initialize(HWND window, ID3D12Device* device, ID3D12CommandQueue* queue,
+        /// @brief ImGui の Win32／DX12 バックエンドを初期化し、Graphics へ描画を登録する
+        /// @note バックエンドやヒープを作れない場合は Fatal で終了する
+        void Initialize(HWND window, ID3D12Device* device, ID3D12CommandQueue* queue,
             DXGI_FORMAT format, int framesInFlight, GraphicsSystem* graphics);
         /// @brief SDK のアイコンアトラスを読み込み、ImGui に登録する。
-        /// @pre Initialize の成功後、初回 Render の前に一度呼ぶ。
-        bool LoadAssetBrowserIcons(const std::filesystem::path& path);
+        /// @pre Initialize の後、初回 Render の前に一度呼ぶ。読み込めない場合は Fatal で終了する
+        void LoadAssetBrowserIcons(const std::filesystem::path& path);
         /// @brief ImGui が読み書きするレイアウトの保存先を設定する
         /// @pre Initialize の成功後、初回 Render の前に呼ぶ
         void SetLayoutPath(const std::filesystem::path& path);

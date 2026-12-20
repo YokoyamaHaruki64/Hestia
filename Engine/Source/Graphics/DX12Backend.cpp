@@ -40,10 +40,11 @@ namespace Hestia
         m_overlayHooks.clear();
     }
 
-    bool DX12Backend::Initialize(HWND hWnd, int width, int height, Vector2 initialGameSize)
+    void DX12Backend::Initialize(HWND hWnd, int width, int height, Vector2 initialGameSize)
     {
-        if (m_device.GetDevice() || !hWnd || width <= 0 || height <= 0)
-            return false;
+        assert(!m_device.GetDevice() && hWnd);
+        if (width <= 0 || height <= 0)
+            Logger::Fatal("The window client area is empty (" + std::to_string(width) + "x" + std::to_string(height) + ")");
 
         // ゲーム描画先の初期寸法。未指定ならクライアント寸法を使う
         const SIZE screenSize = initialGameSize.x >= 1.0f && initialGameSize.y >= 1.0f
@@ -51,20 +52,18 @@ namespace Hestia
             : SIZE{ width, height };
 
         // Device と Queue を先に作り、描画先と Descriptor が同じ Device を使う
+        // D3D12／DXGI の失敗は各呼び出しの中で Fatal になり、戻らない
         ComPtr<IDXGIFactory7> factory;
         bool forceWarp = false;
 #if HESTIA_TEST
         forceWarp = m_forceWarp;
 #endif
-        if (!m_device.CreateDevice(factory, forceWarp) || !m_device.CreateQueue() ||
-            !m_presentation.CreateSwapChain(factory.Get(), m_device.GetQueue(), hWnd, width, height) ||
-            !m_descriptors.Initialize(m_device.GetDevice()) ||
-            !m_presentation.CreateBackBufferViews(m_device.GetDevice(), m_descriptors))
-            return false;
-
-        if (!m_presentation.EnsureColorTarget(m_device.GetDevice(), m_descriptors, m_gameTarget,
-            screenSize.cx, screenSize.cy))
-            return false;
+        m_device.CreateDevice(factory, forceWarp);
+        m_device.CreateQueue();
+        m_presentation.CreateSwapChain(factory.Get(), m_device.GetQueue(), hWnd, width, height);
+        m_descriptors.Initialize(m_device.GetDevice());
+        m_presentation.CreateBackBufferViews(m_device.GetDevice(), m_descriptors);
+        m_presentation.EnsureColorTarget(m_device.GetDevice(), m_descriptors, m_gameTarget, screenSize.cx, screenSize.cy);
 
         // 転送と描画でフェンスを共用し、Material と System の既定 Texture を先に用意する
         UINT64 timestampFrequency = 0;
@@ -74,28 +73,24 @@ namespace Hestia
         if (m_testTimestamps)
             timestampFrequency = m_device.GetTimestampFrequency();
 #endif
-        if (!m_frames.CreateCommandLists(m_device.GetDevice(), timestampFrequency) ||
-            !m_resources.Initialize(m_device.GetDevice()) || !m_device.CreateFence() ||
-            !m_resources.CreateDefaultTextures(m_device, m_descriptors))
-            return false;
+        m_frames.CreateCommandLists(m_device.GetDevice(), timestampFrequency);
+        m_resources.Initialize(m_device.GetDevice());
+        m_device.CreateFence();
+        m_resources.CreateDefaultTextures(m_device, m_descriptors);
 
         // フレームを受け付ける前に、固定の描画設定を確保する
-        if (!m_pipelines.Initialize(m_device.GetDevice()))
-            return false;
+        m_pipelines.Initialize(m_device.GetDevice());
 
         // 全資源がそろってからフレームの受け付けを開始する
         m_clientSize = { width, height };
         m_isInitialized = true;
-        return true;
     }
 
     void DX12Backend::Finalize()
     {
         // 新規要求を止め、アップロードや描画が参照している資源の使用が終わってから解放する。
         m_isInitialized = false;
-        // 待機に失敗した場合は GPU が使用中の可能性があるため、何も解放しない
-        if (!m_device.WaitForGPU())
-            return;
+        m_device.WaitForGPU();
 
         // 資源を借用する作業列とフックを先に捨て、所有資源は依存される側を後に解放する
         ClearOverlayHooks();
@@ -140,14 +135,9 @@ namespace Hestia
         if (m_clientSize.cx == width && m_clientSize.cy == height)
             return true;
 
-        // GPU が旧 BackBuffer を使い終えてから作り直す。失敗時は以降の描画を止める
-        if (!m_device.WaitForGPU() ||
-            !m_presentation.ResizeBackBuffers(m_device.GetDevice(), m_descriptors, width, height))
-        {
-            m_isInitialized = false;
-            return false;
-        }
-
+        // GPU が旧 BackBuffer を使い終えてから作り直す
+        m_device.WaitForGPU();
+        m_presentation.ResizeBackBuffers(m_device.GetDevice(), m_descriptors, width, height);
         m_clientSize = { width, height };
         return true;
     }
@@ -170,8 +160,8 @@ namespace Hestia
         if (m_presentation.HasTargetWithSize(target, width, height))
             return true;
         // 既存資源を置き換える場合だけ、GPU の使用完了を待つ
-        if (m_presentation.FindTarget(target) && !m_device.WaitForGPU())
-            return false;
+        if (m_presentation.FindTarget(target))
+            m_device.WaitForGPU();
         return m_presentation.EnsureColorTarget(m_device.GetDevice(), m_descriptors, target, width, height) != nullptr;
     }
 
@@ -238,9 +228,8 @@ namespace Hestia
         if (m_testTimestamps)
             gpuFrameId = packet.frameNumber;
 #endif
-        if (!m_frames.BeginDraw(m_device, m_pipelines, m_descriptors, !m_views.empty(), frameConstants,
-            gpuFrameId, packet.profileMode))
-            return false;
+        m_frames.BeginDraw(m_device, m_pipelines, m_descriptors, !m_views.empty(), frameConstants,
+            gpuFrameId, packet.profileMode);
 
         HE_PROFILE_BREAKDOWN(RenderBreakdownCategory::SyncCommands);
 
@@ -278,12 +267,7 @@ namespace Hestia
                 cascadeNear = cascadeFar;
             }
             if (validCascades && constants.cascadeCount != 0)
-            {
-                if (auto* map = m_presentation.EnsureShadowMap(device, m_descriptors, view.target))
-                    view.shadowMap = map;
-                else
-                    constants.cascadeCount = 0;
-            }
+                view.shadowMap = m_presentation.EnsureShadowMap(device, m_descriptors, view.target);
             else
                 constants.cascadeCount = 0;
 
@@ -301,14 +285,6 @@ namespace Hestia
                 constants.cascadeIndex = static_cast<std::uint32_t>(cascade);
                 view.shadowLightAddresses[cascade] = m_frames.UploadDrawData(device,
                     std::as_bytes(std::span(&constants, 1)));
-            }
-            if (view.cameraAddress == 0 || view.lightAddress == 0 ||
-                std::ranges::any_of(std::span(view.shadowLightAddresses).first(constants.cascadeCount),
-                    [](D3D12_GPU_VIRTUAL_ADDRESS address) { return address == 0; }))
-            {
-                // BeginDraw で開いた CommandList を閉じ、送信せずにこのフレームを破棄する
-                m_frames.GetCommandList()->Close();
-                return false;
             }
         }
 
@@ -463,7 +439,7 @@ namespace Hestia
         }
     }
 
-    bool DX12Backend::EndFrameInternal(std::size_t slotIndex)
+    void DX12Backend::EndFrameInternal(std::size_t slotIndex)
     {
         // 全ビューの記録が済んだので、フレーム内だけで使う作業列を空にする
         m_commands.clear();
@@ -477,17 +453,13 @@ namespace Hestia
             drawnTargets.push_back(view.colorTarget);
 
         auto* presentTarget = m_presentTarget ? m_presentation.FindTarget(m_presentTarget) : nullptr;
-        const bool submitted = m_frames.EndDraw(m_device, m_presentation, m_descriptors,
+        m_frames.EndDraw(m_device, m_presentation, m_descriptors,
             m_presentMain, presentTarget, drawnTargets, m_overlayHooks, slotIndex);
-        // 送信や Present に失敗したら m_isInitialized を落とし、以降のフレームを描画しない
         m_views.clear();
-        if (!submitted)
-            m_isInitialized = false;
 #if HESTIA_PROFILER_ENABLED
-        if (submitted && Profiler::IsRecordingRenderFrame())
+        if (Profiler::IsRecordingRenderFrame())
             CollectMemoryStats();
 #endif
-        return submitted;
     }
 
 #if HESTIA_PROFILER_ENABLED

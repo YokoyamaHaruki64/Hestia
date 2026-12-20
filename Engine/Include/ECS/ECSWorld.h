@@ -77,7 +77,8 @@ namespace Hestia
         ECSWorld& operator=(const ECSWorld&) = delete;
 
         /// @brief 必須Componentを接続し、Entity操作を利用可能にする。
-        bool Initialize(std::span<const ComponentTypeId> requiredTypes);
+        /// @param requiredTypes 登録済みでNameを含む必須Component。未初期化のときだけ呼ぶ
+        void Initialize(std::span<const ComponentTypeId> requiredTypes);
 
         /// @brief Process参照、Chunk、Registry依存を順に解放する。
         void Finalize();
@@ -91,23 +92,15 @@ namespace Hestia
             if (!CanRegisterProcess(key))
                 return false;
 
-            try
+            auto created = ECSProcess::Create<Function, Components>(*m_registry, phase, name);
+            if (!created)
             {
-                auto created = ECSProcess::Create<Function, Components>(*m_registry, phase, name);
-                if (!created)
-                {
-                    Logger::Error("ECS Process registration failed: invalid or duplicate Component requirements");
-                    return false;
-                }
-
-                auto process = std::make_unique<ECSProcess>(std::move(*created));
-                return RegisterProcessImpl(key, std::move(process));
-            }
-            catch (...)
-            {
-                Logger::Error("ECS Process registration failed");
+                Logger::Error("ECS Process registration failed: invalid or duplicate Component requirements");
                 return false;
             }
+
+            auto process = std::make_unique<ECSProcess>(std::move(*created));
+            return RegisterProcessImpl(key, std::move(process));
         }
 
         /// @brief 必須型を含む指定構成でEntityを生成する

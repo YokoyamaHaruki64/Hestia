@@ -54,7 +54,7 @@ namespace Hestia
             std::array<Matrix4x4_SIMD, 4> shadowViewProjections{};             // カリングと Shader で共用する光源側の行列
         };
 
-        bool m_isInitialized = false;                   // 初期化後、GPU 送信や Present の失敗で false に戻し以降の描画を止める
+        bool m_isInitialized = false;                   // Initialize から Finalize まで true。未初期化の Graphics での Upload・描画を断る
         SIZE m_clientSize{};                            // BackBuffer の寸法。最小化中は {0, 0}
         bool m_presentMain = false;                     // 今フレームでメイン SwapChain へ出力するか
         const RenderTarget* m_gameTarget = nullptr;     // メインスレッド所有のゲーム描画先。識別キーとして借用する
@@ -106,7 +106,8 @@ namespace Hestia
         void ClearOverlayHooks();
 
         /// @pre SetGameTarget でゲーム描画先を設定済み
-        bool Initialize(HWND hWnd, int width, int height, Vector2 initialGameSize = {});
+        /// @note D3D12／DXGI の失敗やクライアント領域が空の場合は Fatal で終了する
+        void Initialize(HWND hWnd, int width, int height, Vector2 initialGameSize = {});
 #if HESTIA_TEST
         /// @brief 初期化前にスモークテストのアダプタとTimestamp計測有無を指定する
         void ConfigureTimestampSmokeTest(bool forceWarp, bool enableTimestamps)
@@ -120,7 +121,7 @@ namespace Hestia
         bool ResizeBackBuffer(int width, int height);
         bool ResizeScreen(int width, int height);
         bool ResizeRenderTarget(const RenderTarget* target, int width, int height);
-        bool WaitForGPU() { return m_device.WaitForGPU(); }
+        void WaitForGPU() { m_device.WaitForGPU(); }
 
         /// @brief カメラ提出一覧を受け取り、1フレーム分の描画・オーバーレイ・Presentを実行する
         void RenderFrame(RenderFramePacket& packet, std::size_t slotIndex);
@@ -161,7 +162,7 @@ namespace Hestia
         // ビューと定数を確定し、提出の解決まで済ませる
         bool BeginFrameInternal(const RenderFramePacket& packet);
         // 作業列を空にし、オーバーレイ・送信・Present までを行う
-        bool EndFrameInternal(std::size_t slotIndex);
+        void EndFrameInternal(std::size_t slotIndex);
         // SubMesh 順に Material を解決し、未指定の Slot には代替 Material を割り当てる
         void ResolveMaterials(const DXMesh& mesh, std::span<const Material* const> slots,
             std::vector<const DXMaterial*>& materials) const;

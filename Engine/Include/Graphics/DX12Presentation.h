@@ -47,14 +47,15 @@ namespace Hestia
     class DX12Presentation
     {
     public:
-        bool CreateSwapChain(IDXGIFactory7* dxgiFactory, ID3D12CommandQueue* queue, HWND hWnd, int width, int height);
-        bool CreateBackBufferViews(ID3D12Device* device, DX12Descriptors& descriptors);
+        void CreateSwapChain(IDXGIFactory7* dxgiFactory, ID3D12CommandQueue* queue, HWND hWnd, int width, int height);
+        void CreateBackBufferViews(ID3D12Device* device, DX12Descriptors& descriptors);
 
         /// @brief 指定キーの描画先が目標寸法と一致して利用可能か確認する
         bool HasTargetWithSize(const RenderTarget* key, int width, int height) const;
 
         /// @brief 指定したキーの描画資源と範囲を指定寸法に揃える
         /// @pre 既存資源を置き換える場合は Direct Queue が旧資源を使い終わっていること
+        /// @return 描画先。キーが null か寸法が 0 以下なら nullptr
         DXRenderTarget* EnsureColorTarget(ID3D12Device* device, DX12Descriptors& descriptors,
             const RenderTarget* key, int width, int height);
 
@@ -67,7 +68,7 @@ namespace Hestia
 
         /// @brief BackBuffer をクライアント領域に合わせて再作成する
         /// @pre Direct Queue が既存の描画資源を使い終わっていること
-        bool ResizeBackBuffers(ID3D12Device* device, DX12Descriptors& descriptors, int width, int height);
+        void ResizeBackBuffers(ID3D12Device* device, DX12Descriptors& descriptors, int width, int height);
 
         void BeginDraw(ID3D12GraphicsCommandList* cmd, const DX12Descriptors& descriptors, DXRenderTarget& target);
         void TransitionTargetsForOverlay(ID3D12GraphicsCommandList* cmd, std::span<DXRenderTarget* const> drawnTargets);
@@ -78,8 +79,8 @@ namespace Hestia
         void EndOverlayDraw(ID3D12GraphicsCommandList* cmd);
         D3D12_CPU_DESCRIPTOR_HANDLE GetCurrentBackBufferRtv(const DX12Descriptors& descriptors) const;
 
-        /// @brief メイン SwapChain を Present し、DXGI が成功を返した場合に true を返す
-        bool Present();
+        /// @brief メイン SwapChain を Present する。失敗は Fatal
+        void Present();
         void Finalize();
 
 #if HESTIA_PROFILER_ENABLED
@@ -93,7 +94,7 @@ namespace Hestia
 
     private:
         // SwapChain から全 BackBuffer の参照を取得し直す
-        bool GetBackBuffers();
+        void GetBackBuffers();
         // 現在の BackBuffer を指定した状態間で遷移する
         void TransitionBackBuffer(ID3D12GraphicsCommandList* cmd, D3D12_RESOURCE_STATES before,
             D3D12_RESOURCE_STATES after) const;

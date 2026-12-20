@@ -27,8 +27,8 @@ namespace Hestia
     public:
         /// @brief マウスの Raw Input を登録する。
         /// @param window Application が所有する Window の HWND。Window がなければ nullptr
-        /// @return 初期化成功: true / Raw Input 登録失敗: false
-        static bool Initialize(HWND window) noexcept;
+        /// @note Raw Input を登録できない場合は Fatal で終了する
+        static void Initialize(HWND window) noexcept;
         /// @brief カーソル制限と Raw Input 登録を解除する。
         static void Finalize() noexcept;
         /// @brief キーの押下状態と遷移をすべてクリアする。

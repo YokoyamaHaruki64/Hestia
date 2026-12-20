@@ -19,60 +19,61 @@
 
 namespace Hestia
 {
-    bool AssetDB::Initialize(const std::filesystem::path& assetsRoot, const std::filesystem::path& builtinRoot)
+    void AssetDB::Initialize(const std::filesystem::path& assetsRoot, const std::filesystem::path& builtinRoot)
     {
-        // 片方の走査や重複検査が失敗した場合は途中の索引を公開しない
-        decltype(m_entries) entries;
-        decltype(m_paths) paths;
-        const auto indexRoot = [&](const std::filesystem::path& root, bool builtin)
+        // 両方のルートを走査する。項目ごとの不正は除いて記録し、ルートを走査できない場合だけ終了する
+        std::vector<AssetInfo> scanned;
+        const auto scanRoot = [&](const std::filesystem::path& root, bool builtin)
         {
-            // SDK 側は読み取り専用のため、不足した .meta を作らずエラーとする
-            std::vector<AssetInfo> scanned;
+            // SDK 側は読み取り専用のため、不足した .meta を作らずに除く
+            std::vector<AssetInfo> entries;
+            std::vector<std::string> rejected;
             std::vector<std::string> warnings;
             std::string error;
-            const bool success = AssetMetadata::Scan(root, {}, scanned, warnings, error, !builtin);
+            if (!AssetMetadata::Scan(root, {}, entries, rejected, warnings, error, !builtin))
+                Logger::Fatal("AssetDB could not scan the Asset root " + error);
+
             for (const auto& warning : warnings)
-                Logger::Warning(warning);
-            if (!success)
+                Logger::Warning("AssetDB " + warning);
+            for (const auto& reason : rejected)
+                Logger::Error("AssetDB excluded " + reason);
+            for (auto& info : entries)
             {
-                Logger::Error("AssetDB " + error);
-                return false;
-            }
-
-            // SDK とゲームの両方を同じ相対パス・GUID 空間に登録する
-            for (auto& info : scanned)
-            {
-                auto key = ToLowerAscii(info.path);
-                const auto existingPath = paths.find(key);
-                const auto existingGuid = entries.find(existingPath == paths.end() ? info.guid : existingPath->second);
-                if (existingGuid != entries.end())
-                {
-                    const auto& existing = existingGuid->second;
-                    const auto& existingRoot = existing.builtin ? builtinRoot : assetsRoot;
-                    Logger::Error(std::format("AssetDB duplicate {}: '{}' and '{}'",
-                        existingPath == paths.end() ? "GUID" : "path",
-                        PathToUtf8(existingRoot / PathFromUtf8(existing.path)),
-                        PathToUtf8(root / PathFromUtf8(info.path))));
-                    return false;
-                }
                 info.builtin = builtin;
-                paths.emplace(std::move(key), info.guid);
-                entries.emplace(info.guid, std::move(info));
+                scanned.push_back(std::move(info));
             }
-            return true;
         };
+        if (!builtinRoot.empty())
+            scanRoot(builtinRoot, true);
+        scanRoot(assetsRoot, false);
 
-        // SDK を先に登録し、ゲーム側との重複をゲーム側の走査で検出する
-        if ((!builtinRoot.empty() && !indexRoot(builtinRoot, true)) || !indexRoot(assetsRoot, false))
-            return false;
+        // SDK とゲームは同じ相対パス・GUID 空間を共有する。重なった項目はどれが正しいか決められないためすべて除く
+        std::unordered_map<std::string, std::size_t> pathCounts;
+        std::unordered_map<AssetGuid, std::size_t, AssetGuid::Hash> guidCounts;
+        for (const auto& info : scanned)
+        {
+            ++pathCounts[ToLowerAscii(info.path)];
+            ++guidCounts[info.guid];
+        }
 
-        // 両方の走査が成功した場合だけ索引を差し替える
         m_root = assetsRoot;
         m_builtinRoot = builtinRoot;
-        m_entries.swap(entries);
-        m_paths.swap(paths);
+        m_entries.clear();
+        m_paths.clear();
+        for (auto& info : scanned)
+        {
+            auto key = ToLowerAscii(info.path);
+            if (pathCounts[key] > 1 || guidCounts[info.guid] > 1)
+            {
+                const auto& root = info.builtin ? builtinRoot : assetsRoot;
+                Logger::Error(std::format("AssetDB excluded '{}': Duplicate path or GUID {} across the Asset roots",
+                    PathToUtf8(root / PathFromUtf8(info.path)), AssetMetadata::FormatGuid(info.guid)));
+                continue;
+            }
+            m_paths.emplace(std::move(key), info.guid);
+            m_entries.emplace(info.guid, std::move(info));
+        }
         ++m_revision;
-        return true;
     }
 
     const AssetInfo* AssetDB::FindByGuid(const AssetGuid& guid) const

@@ -32,11 +32,11 @@ namespace Hestia
     class DX12Resources
     {
     public:
-        bool Initialize(ID3D12Device* device);
+        void Initialize(ID3D12Device* device);
         void Update(const DX12Device& device);
         void Finalize();
-        /// @brief 未設定の Texture を補う 1x1 の白・黒 Texture を作成する
-        bool CreateDefaultTextures(DX12Device& device, DX12Descriptors& descriptors);
+        /// @brief 未設定の Texture を補う 1x1 の白・黒 Texture を作成する。失敗は Fatal
+        void CreateDefaultTextures(DX12Device& device, DX12Descriptors& descriptors);
         bool UploadMesh(DX12Device& device, AssetHandle<Mesh> handle, const Mesh& mesh);
         bool UploadTexture(DX12Device& device, DX12Descriptors& descriptors, AssetHandle<Texture> handle,
             const TextureDesc& desc, const void* pixels, size_t rowPitch, size_t slicePitch);
@@ -91,16 +91,16 @@ namespace Hestia
 
             std::vector<UploadContext> m_contexts;        // 空きがなければ末尾へ追加し、縮小はしない
             // 閉じた状態の Allocator と CommandList を 1 組作成する
-            bool CreateUploadContext(UploadContext& context);
+            void CreateUploadContext(UploadContext& context);
 
         public:
-            bool Initialize(ComPtr<ID3D12Device> device);
+            void Initialize(ComPtr<ID3D12Device> device);
             void Finalize();
             // 完了した転送の Allocator と CommandList だけを再利用する。
             void ReleaseContext(UINT64 completedFenceValue);
             // 空きコンテキストの添字を返す。空きがなければ追加する
-            bool GetFreeIndex(std::size_t& outIndex);
-            // Allocator と CommandList を Reset し、fenceValue の完了まで使用中にする
+            std::size_t GetFreeIndex();
+            // Allocator と CommandList を Reset し、fenceValue の完了まで使用中にする。D3D12 の失敗は Fatal
             ComPtr<ID3D12GraphicsCommandList> GetResetCommandList(std::size_t index, UINT64 fenceValue);
         };
 
@@ -143,7 +143,7 @@ namespace Hestia
             D3D12_RESOURCE_STATES finalState,
             ComPtr<ID3D12Resource>& resource);
         // 記録済みの転送を送信し、完了 Fence まで転送元と転送先を保持する
-        bool SubmitUpload(DX12Device& device, ID3D12GraphicsCommandList* commandList, UINT64 fenceValue,
+        void SubmitUpload(DX12Device& device, ID3D12GraphicsCommandList* commandList, UINT64 fenceValue,
             ComPtr<ID3D12Resource> upload, ComPtr<ID3D12Resource> destination);
         // 送信済みの描画が参照し得る Resource を、最後の Fence 完了まで保持する
         void RetireResource(const DX12Device& device, ComPtr<ID3D12Resource> resource);

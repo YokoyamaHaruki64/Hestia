@@ -62,15 +62,6 @@ namespace Hestia
         m_archetypes.push_back(std::move(target));
     }
 
-    void ECSProcess::UnregisterArchetype(const Archetype& archetype) noexcept
-    {
-        // 破棄されるArchetypeへの非所有参照を実行対象から外す
-        std::erase_if(m_archetypes, [&archetype](const ECSProcessArchetype& entry)
-        {
-            return entry.archetype == &archetype;
-        });
-    }
-
     void ECSProcess::Run()
     {
         // ArchetypeごとにChunkを順次処理する

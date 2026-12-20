@@ -18,17 +18,13 @@ namespace Hestia
     namespace
     {
         // Engineを生成・初期化し、所有権を不透明なHandleとしてApplicationへ渡す
+        // 初期化の失敗はEngine内でFatalになり戻らないため、戻ったHandleは常に有効
         EngineHandle CreateEngine(const ApplicationAPI* applicationAPI)
         {
-            if (applicationAPI == nullptr)
-                return nullptr;
-
-            // 初期化に失敗した Engine は unique_ptr の破棄で Finalize される
-            std::unique_ptr<Engine> engine(new (std::nothrow) Engine());
-            if (engine == nullptr || !engine->Initialize(*applicationAPI))
-                return nullptr;
-
-            return engine.release();
+            assert(applicationAPI != nullptr);
+            auto* engine = new Engine();
+            engine->Initialize(*applicationAPI);
+            return engine;
         }
 
         // CreateEngineで渡した所有権を受け取り、Engineを破棄する

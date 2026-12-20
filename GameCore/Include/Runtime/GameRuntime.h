@@ -90,6 +90,7 @@ namespace HestiaGame::Detail
             if (storage == nullptr || !m_engineAPI.entity->Exists(entity))
                 return {};
 
+            // Script のコンストラクターの例外は Script の不具合として記録して続ける
             try
             {
                 return storage->Add(entity, ++m_lastAttachment, m_startScripts, std::forward<Args>(args)...);
@@ -143,7 +144,7 @@ namespace HestiaGame::Detail
         // Create で API と型登録を検証してから生成する
         explicit GameRuntime(const Hestia::GameEngineAPI& api) : m_engineAPI(api) {}
         // 全 Storage の追加・削除を反映し、Entity からの逆引き索引を同期する
-        bool CommitAttachments();
+        void CommitAttachments();
 
         // 配信待ちの Entity Active 変更
         struct ActiveChange

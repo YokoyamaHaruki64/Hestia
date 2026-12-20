@@ -112,9 +112,6 @@ namespace Hestia
         /// @pre CanExecuteがtrueを返すArchetypeを渡す
         void RegisterArchetype(Archetype& archetype);
 
-        /// @brief 指定Archetypeへの対応を取り消す。
-        void UnregisterArchetype(const Archetype& archetype) noexcept;
-
         /// @brief 登録済みChunkを順次処理する。
         void Run();
 

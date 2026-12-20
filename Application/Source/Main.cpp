@@ -23,8 +23,7 @@ int APIENTRY wWinMain(
     SetThreadDescription(GetCurrentThread(), L"Main");
 
     Application app;
-
-    if (!app.Initialize(nCmdShow)) return -1;
+    app.Initialize(nCmdShow);
 
     const int exitCode = app.Run();
 

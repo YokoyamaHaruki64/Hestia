@@ -38,27 +38,20 @@ namespace Hestia
         constexpr UINT Align256(UINT size) { return (size + 255) & ~255u; }
     }
 
-    bool DX12Frames::CreateCommandLists(ID3D12Device* device, [[maybe_unused]] UINT64 timestampFrequency)
+    void DX12Frames::CreateCommandLists(ID3D12Device* device, [[maybe_unused]] UINT64 timestampFrequency)
     {
-        HRESULT hr;
         // CommandAllocatorとCommandListの作成
         for (int i = 0; i < DX12_FRAME_COUNT; ++i)
         {
-            hr = device->CreateCommandAllocator(
-                D3D12_COMMAND_LIST_TYPE_DIRECT,
-                IID_PPV_ARGS(m_frameContexts[i].commandAllocator.GetAddressOf()));
-
-            if (!CheckDX12Result(hr, L"Failed to create command allocator.")) return false;
+            CheckDX12Result(device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT,
+                IID_PPV_ARGS(m_frameContexts[i].commandAllocator.GetAddressOf())),
+                "Failed to create command allocator.");
 
             // CommandListの作成
-            hr = device->CreateCommandList(
-                0,
-                D3D12_COMMAND_LIST_TYPE_DIRECT,
-                m_frameContexts[i].commandAllocator.Get(),
-                nullptr,
-                IID_PPV_ARGS(m_frameContexts[i].commandList.GetAddressOf()));
-
-            if (!CheckDX12Result(hr, L"Failed to create command list.")) return false;
+            CheckDX12Result(device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT,
+                m_frameContexts[i].commandAllocator.Get(), nullptr,
+                IID_PPV_ARGS(m_frameContexts[i].commandList.GetAddressOf())),
+                "Failed to create command list.");
 
             // CommandListを閉じる
             m_frameContexts[i].commandList->Close();
@@ -79,11 +72,9 @@ namespace Hestia
             }
 #endif
         }
-
-        return true;
     }
 
-    bool DX12Frames::BeginDraw(DX12Device& device, const DX12Pipelines& pipelines,
+    void DX12Frames::BeginDraw(DX12Device& device, const DX12Pipelines& pipelines,
         const DX12Descriptors& descriptors, bool hasViews, const PerFrameConstants& constants,
         [[maybe_unused]] std::uint64_t profileFrameId, [[maybe_unused]] ProfileRecordMode profileMode)
     {
@@ -96,9 +87,10 @@ namespace Hestia
         if (frame.fenceValue != 0 && device.GetFence()->GetCompletedValue() < frame.fenceValue)
         {
             HE_PROFILE_BREAKDOWN(RenderBreakdownCategory::GPUWait);
-            if (FAILED(device.GetFence()->SetEventOnCompletion(frame.fenceValue, device.GetFenceEvent())) ||
-                WaitForSingleObject(device.GetFenceEvent(), INFINITE) != WAIT_OBJECT_0)
-                return false;
+            CheckDX12Result(device.GetFence()->SetEventOnCompletion(frame.fenceValue, device.GetFenceEvent()),
+                "Failed to set the frame fence event.");
+            if (WaitForSingleObject(device.GetFenceEvent(), INFINITE) != WAIT_OBJECT_0)
+                Logger::Fatal("Failed to wait for the frame fence (Win32 " + std::to_string(GetLastError()) + ")");
         }
 
 #if HESTIA_PROFILE_GPU || HESTIA_TEST
@@ -107,9 +99,9 @@ namespace Hestia
 #endif
 
         // PSO は描画する Pass ごとに設定するため、描画開始時は指定しない。
-        if (FAILED(frame.commandAllocator->Reset()) ||
-            FAILED(frame.commandList->Reset(frame.commandAllocator.Get(), nullptr)))
-            return false;
+        CheckDX12Result(frame.commandAllocator->Reset(), "Failed to reset the frame command allocator.");
+        CheckDX12Result(frame.commandList->Reset(frame.commandAllocator.Get(), nullptr),
+            "Failed to reset the frame command list.");
 
 #if HESTIA_PROFILE_GPU || HESTIA_TEST
         // 計測するフレームだけ、Query 0 にフレーム全体の開始 Timestamp を記録する
@@ -123,7 +115,7 @@ namespace Hestia
 
         // ビューがなければ Present とオーバーレイだけを記録する
         if (!hasViews)
-            return true;
+            return;
 
         // Bindless の Root Signature を設定する前に共通ヒープをバインドする
         ID3D12DescriptorHeap* heaps[] = { descriptors.GetShaderVisibleHeap() };
@@ -135,16 +127,9 @@ namespace Hestia
         frame.drawDataOffset = 0;
 
         // 全ビュー共通の定数も同じ領域へ書き込む。256 バイト境界は AllocateDrawData が揃える
+        // 定数は 1 ページに収まり、確保の D3D12 の失敗は Fatal のため、アドレスは常に有効
         const auto frameConstants = UploadDrawData(device.GetDevice(), std::as_bytes(std::span(&constants, 1)));
-        if (frameConstants == 0)
-        {
-            // 開いた CommandList を閉じ、送信せずにこのフレームを破棄する
-            frame.commandList->Close();
-            return false;
-        }
-
         cmd->SetGraphicsRootConstantBufferView(static_cast<UINT>(DX12RootParameterIndex::PerFrameCBV), frameConstants);
-        return true;
     }
 
     void DX12Frames::BindCamera(D3D12_GPU_VIRTUAL_ADDRESS address)
@@ -249,7 +234,7 @@ namespace Hestia
         }
     }
 
-    bool DX12Frames::EndDraw(DX12Device& device, DX12Presentation& presentation,
+    void DX12Frames::EndDraw(DX12Device& device, DX12Presentation& presentation,
         const DX12Descriptors& descriptors, bool presentMain, DXRenderTarget* presentTarget,
         std::span<DXRenderTarget* const> drawnTargets, std::span<const std::unique_ptr<IOverlayHook>> overlayHooks,
         std::size_t slotIndex)
@@ -312,9 +297,7 @@ namespace Hestia
             }
 #endif
 
-            // 失敗したコマンドリストを送らず、次フレームの記録も停止する
-            if (!CheckDX12Result(commandList->Close(), L"Failed to close frame command list."))
-                return false;
+            CheckDX12Result(commandList->Close(), "Failed to close frame command list.");
 
             HE_PROFILE_SCOPE("Execute Command Lists");
             ID3D12CommandList* commandLists[] = { commandList };
@@ -331,27 +314,22 @@ namespace Hestia
         }
 
         // メイン画面の Present まで Queue へ積んでから、フレーム完了のフェンスを打つ
-        bool presented = true;
         if (presentMain && (presentTarget || hasHooks))
         {
             HE_PROFILE_BREAKDOWN(RenderBreakdownCategory::OverlayRender);
             HE_PROFILE_SCOPE("Present");
-            presented = presentation.Present();
+            presentation.Present();
         }
 
         // シグナルの送信
         const UINT64 fenceValue = device.NextFenceValue();
-        if (!CheckDX12Result(device.GetQueue()->Signal(device.GetFence(), fenceValue), L"Failed to signal frame fence."))
-            return false;
+        CheckDX12Result(device.GetQueue()->Signal(device.GetFence(), fenceValue), "Failed to signal frame fence.");
         // この値の完了まで、次の BeginDraw はこの FrameContext を再利用しない
         m_frameContexts[m_frameIndex].fenceValue = device.LastFenceValue();
 
 #if HESTIA_PROFILE_GPU || HESTIA_TEST
         Current().gpuPending = Current().gpuFrameId != 0;
 #endif
-
-        // 送信済みの CommandList を追跡できるよう、Present の失敗は Signal と Fence 値の記録後に返す
-        return presented;
     }
 
 #if HESTIA_PROFILE_GPU || HESTIA_TEST
@@ -446,14 +424,10 @@ namespace Hestia
             const auto desc = CD3DX12_RESOURCE_DESC::Buffer(pageSize);
             const D3D12_RANGE readRange{ 0, 0 };
             void* mappedData = nullptr;
-            const HRESULT createResult = device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc,
-                D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(page.resource.GetAddressOf()));
-            if (!CheckDX12Result(createResult, L"Failed to create frame draw data buffer."))
-                return {};
-
-            const HRESULT mapResult = page.resource->Map(0, &readRange, &mappedData);
-            if (!CheckDX12Result(mapResult, L"Failed to map frame draw data buffer."))
-                return {};
+            CheckDX12Result(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc,
+                D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(page.resource.GetAddressOf())),
+                "Failed to create frame draw data buffer.");
+            CheckDX12Result(page.resource->Map(0, &readRange, &mappedData), "Failed to map frame draw data buffer.");
             page.mappedData = static_cast<std::byte*>(mappedData);
             frame.drawDataPages.push_back(std::move(page));
         }

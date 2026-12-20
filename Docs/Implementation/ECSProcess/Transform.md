@@ -28,7 +28,7 @@ namespace Hestia
 
 [宣言](../../../Engine/Include/Transform/TransformProcess.h) ・ [実装](../../../Engine/Source/Transform/TransformProcess.cpp) ・ [Transform](#transform) ・ [TransformCache](#transformcache) ・ [TransformHierarchy](#transformhierarchy)
 
-`ECSSystem::RegisterECS` はName／Tag／LayerとTransform系3型を登録し、`TransformProcess::Run` を `PreRender` に登録する。通常フレームの実行条件を満たし、ECSが初期化済みの場合、`Engine::FrameExecute` は `LateUpdate` の後、既存の描画提出より前にこのphaseを呼ぶ。 [ECSSystem.cpp](../../../Engine/Source/ECS/ECSSystem.cpp) ・ [Engine.cpp](../../../Engine/Source/Engine.cpp)
+`ECSSystem::RegisterECS` はName／Tag／LayerとTransform系3型を登録し、`TransformProcess::Run` を `PreRender` に登録する。通常フレームの実行条件を満たす場合、`Engine::FrameExecute` は `LateUpdate` の後、既存の描画提出より前にこのphaseを呼ぶ。 [ECSSystem.cpp](../../../Engine/Source/ECS/ECSSystem.cpp) ・ [Engine.cpp](../../../Engine/Source/Engine.cpp)
 
 ### dirtyの伝播と確定
 ---

@@ -44,10 +44,8 @@ namespace Hestia
         }
     }
 
-    bool DX12Device::CreateDevice(ComPtr<IDXGIFactory7>& dxgiFactory, bool forceWarp)
+    void DX12Device::CreateDevice(ComPtr<IDXGIFactory7>& dxgiFactory, bool forceWarp)
     {
-        HRESULT hr = S_OK;
-
         // デバッグレイヤーの有効化
 #if HESTIA_DEVELOPMENT
 
@@ -62,8 +60,7 @@ namespace Hestia
 #endif
 
         // Deviceの作成
-        hr = CreateDXGIFactory1(IID_PPV_ARGS(dxgiFactory.GetAddressOf()));
-        if (!CheckDX12Result(hr, L"Failed to create DXGI factory.")) return false;
+        CheckDX12Result(CreateDXGIFactory1(IID_PPV_ARGS(dxgiFactory.GetAddressOf())), "Failed to create DXGI factory.");
 
         // 高性能順にハードウェアアダプタを検査し、最低要件を満たす最初の候補を選ぶ
         for (UINT i = 0; !forceWarp; ++i)
@@ -101,12 +98,7 @@ namespace Hestia
         }
 
         if (!m_device)
-        {
             Logger::Fatal("No Direct3D 12 adapter meets the minimum requirements (Feature Level 12_0, Shader Model 6.6, Resource Binding Tier 3).");
-            return false;
-        }
-
-        return true;
     }
 
 #if HESTIA_PROFILER_ENABLED
@@ -120,78 +112,52 @@ namespace Hestia
     }
 #endif
 
-    bool DX12Device::CreateQueue()
+    void DX12Device::CreateQueue()
     {
-        HRESULT hr;
         // CommandQueueの作成
         D3D12_COMMAND_QUEUE_DESC queueDesc{};
         queueDesc.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
         queueDesc.Flags = D3D12_COMMAND_QUEUE_FLAG_NONE;
         queueDesc.NodeMask = 0;
         queueDesc.Priority = D3D12_COMMAND_QUEUE_PRIORITY_NORMAL;
-
-        hr = m_device->CreateCommandQueue(
-            &queueDesc, IID_PPV_ARGS(m_commandQueue.GetAddressOf()));
-
-        if (!CheckDX12Result(hr, L"Failed to create command queue.")) return false;
+        CheckDX12Result(m_device->CreateCommandQueue(&queueDesc, IID_PPV_ARGS(m_commandQueue.GetAddressOf())),
+            "Failed to create command queue.");
 
 #if HESTIA_PROFILE_GPU || HESTIA_TEST
         // Timestamp非対応でもQueueは描画に使用する
         if (FAILED(m_commandQueue->GetTimestampFrequency(&m_timestampFrequency)))
             m_timestampFrequency = 0;
 #endif
-
-        return true;
     }
 
-    bool DX12Device::CreateFence()
+    void DX12Device::CreateFence()
     {
-        HRESULT hr;
-        // Fenceの作成
-        hr = m_device->CreateFence(
-            0,
-            D3D12_FENCE_FLAG_NONE,
-            IID_PPV_ARGS(m_fence.GetAddressOf()));
-        if (!CheckDX12Result(hr, L"Failed to create fence.")) return false;
+        // Fenceと待機に使うイベントを作り、初期値を打っておく
+        CheckDX12Result(m_device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(m_fence.GetAddressOf())),
+            "Failed to create fence.");
 
-        // FenceEventの作成
         m_fenceEvent = CreateEvent(nullptr, FALSE, FALSE, nullptr);
-        if (!m_fenceEvent) return false;
+        if (!m_fenceEvent)
+            Logger::Fatal("Failed to create fence event (Win32 " + std::to_string(GetLastError()) + ")");
 
-        if (!CheckDX12Result(m_fence->Signal(0), L"Failed to initialize fence.")) return false;
-
-        return true;
+        CheckDX12Result(m_fence->Signal(0), "Failed to initialize fence.");
     }
 
-    bool DX12Device::WaitForGPU()
+    void DX12Device::WaitForGPU()
     {
+        // 未初期化の Backend の終了では待つものがない
         if (!m_commandQueue || !m_fence)
-            return true;
+            return;
 
         // 新しい番号を Signal し、すでに完了していれば待たずに戻る
         const UINT64 fenceValue = NextFenceValue();
-        if (FAILED(m_commandQueue->Signal(m_fence.Get(), fenceValue)))
-            return false;
-
+        CheckDX12Result(m_commandQueue->Signal(m_fence.Get(), fenceValue), "Failed to signal the GPU wait.");
         if (m_fence->GetCompletedValue() >= fenceValue)
-            return true;
+            return;
 
-        // 途中まで初期化された状態でも、フェンスを待ってから資源を解放する。
-        HANDLE eventHandle = m_fenceEvent;
-        const bool ownsEvent = eventHandle == nullptr;
-        if (ownsEvent)
-            eventHandle = CreateEvent(nullptr, FALSE, FALSE, nullptr);
-        if (!eventHandle)
-            return false;
-
-        const bool eventSet = SUCCEEDED(m_fence->SetEventOnCompletion(fenceValue, eventHandle));
-        const bool completed = eventSet &&
-            WaitForSingleObject(eventHandle, INFINITE) == WAIT_OBJECT_0 &&
-            m_fence->GetCompletedValue() >= fenceValue;
-        if (ownsEvent)
-            CloseHandle(eventHandle);
-
-        return completed;
+        CheckDX12Result(m_fence->SetEventOnCompletion(fenceValue, m_fenceEvent), "Failed to set the fence event.");
+        if (WaitForSingleObject(m_fenceEvent, INFINITE) != WAIT_OBJECT_0)
+            Logger::Fatal("Failed to wait for the GPU (Win32 " + std::to_string(GetLastError()) + ")");
     }
     void DX12Device::Finalize()
     {

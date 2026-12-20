@@ -25,13 +25,10 @@
 
 namespace Hestia
 {
-    bool AssetLoader<Texture>::Initialize(GraphicsSystem* graphics)
+    void AssetLoader<Texture>::Initialize(GraphicsSystem* graphics)
     {
-        if (graphics == nullptr)
-            return false;
-
+        assert(graphics != nullptr);
         m_graphics = graphics;
-        return true;
     }
 
     AssetHandle<Texture> AssetLoader<Texture>::Load(

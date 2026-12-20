@@ -85,8 +85,8 @@ namespace Hestia
 
         /// @brief 内部ECSを初期化し、標準Componentを登録する。
         /// @param settings Chunk容量などのECS設定
-        /// @return 初期化成功時はtrue
-        bool Initialize(const ECSSettings& settings = {});
+        /// @pre 未初期化で、別のinstanceが稼働していない。標準Componentを登録できない場合はFatalで終了する
+        void Initialize(const ECSSettings& settings = {});
 
         /// @brief WorldとRegistryを解放する。未初期化でも安全。
         void Finalize();
@@ -336,8 +336,8 @@ namespace Hestia
         bool NormalizeStaticHierarchy(EntityHandle root);
 
         EntityHandle FailPrefabNode(EntityHandle handle, std::string_view reason);
-        /// @brief Initialize中に標準Componentを登録してWorldを初期化する
-        bool RegisterECS();
+        /// @brief Initialize中に標準ComponentとProcessを登録する
+        void RegisterECS();
 
         template<class Process>
             requires requires(const ComponentRegistry& registry)

@@ -12,11 +12,11 @@ Process関数はfree関数またはstatic関数で、`void(size_t count, const E
 
 ## 検索・実行
 
-登録時に関数型から要求型IDとRead/Writeを生成し、共通入口を作る。要求する型をすべて含むArchetypeが対象となり、MatchesArchetypeで検証したものだけRegisterArchetypeへ渡す。Processごとに非所有Archetype参照と引数順の列番号をcacheする。Archetypeの型ID順と関数引数順が異なっても列番号で接続する。新しいArchetypeの接続中に例外が起きた場合は、途中まで登録した非所有参照を解除してから失敗を返す。
+登録時に関数型から要求型IDとRead/Writeを生成し、共通入口を作る。要求する型をすべて含むArchetypeが対象となり、MatchesArchetypeで検証したものだけRegisterArchetypeへ渡す。Processごとに非所有Archetype参照と引数順の列番号をcacheする。Archetypeの型ID順と関数引数順が異なっても列番号で接続する。
 
 World.Runは指定phaseのProcessを登録順に処理する。Processは対象ArchetypeのChunkを順に走査し、空Chunkを除いて共通入口を呼ぶ。同じ関数をphaseを変えて重複登録することはできない。Process完了後に保留構造変更を反映する。Read/Write情報は保持するが、依存グラフに基づく並列スケジューリングは実装されていない。
 
-Process関数が例外を送出すると、そのProcessの残りのChunk走査は中断する。Worldが例外を記録し、実行中フラグを戻して受付済みの構造変更を反映した後、現在のRunを終了する。同じRunの後続Processは呼ばない。既に書き換えたComponent値は巻き戻さない。noexcept宣言した関数からの例外はterminateになるため、このcatchでは回復しない。
+WorldはEngineのProcessの例外を捕まえない。Process関数から出た例外はEngineの不具合として`std::set_terminate`の報告（`Fatal`と同じ表示とログ）で終了する。 [エラー処理](../../DesignPrinciples.md#エラー処理)
 
 ## 型一覧
 

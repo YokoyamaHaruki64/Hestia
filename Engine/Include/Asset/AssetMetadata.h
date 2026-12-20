@@ -52,10 +52,15 @@ namespace Hestia
         bool Write(const std::filesystem::path& source, const AssetInfo& info, std::string& error);
         /// @brief 既存のメタデータを検証してから不足分を作り、索引の材料を返す。
         /// @param extensions 空なら全対応拡張子を対象とする。
-        /// @param createMissingMetadata false の場合は不足した .meta をエラーとする
+        /// @param entries 検証を通った項目
+        /// @param rejected 結果から除いた項目の理由。.meta の不正・必須の .meta の不足・GUID の重複（重複したすべて）・作成の失敗
+        /// @param warnings 元ファイルのない .meta など、結果に影響しない注意
+        /// @param error 走査そのものができない場合の理由
+        /// @param createMissingMetadata false の場合は不足した .meta を除く理由とする
+        /// @return 走査を最後まで行えた: true / ルートを読めない・未対応の拡張子の指定: false
         bool Scan(const std::filesystem::path& root, std::span<const std::string_view> extensions,
-            std::vector<AssetInfo>& entries, std::vector<std::string>& warnings, std::string& error,
-            bool createMissingMetadata = true);
+            std::vector<AssetInfo>& entries, std::vector<std::string>& rejected, std::vector<std::string>& warnings,
+            std::string& error, bool createMissingMetadata = true);
     }
 }
 

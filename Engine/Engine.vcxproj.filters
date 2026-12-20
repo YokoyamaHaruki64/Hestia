@@ -101,9 +101,6 @@
     </Filter>
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="Source\Log\LogStorage.cpp">
-      <Filter>_Source\Log</Filter>
-    </ClCompile>
     <ClCompile Include="Source\Log\Logger.cpp">
       <Filter>_Source\Log</Filter>
     </ClCompile>
@@ -344,9 +341,6 @@
       <Filter>_Include\ECS</Filter>
     </ClInclude>
     <ClInclude Include="Include\Log\LogData.h">
-      <Filter>_Include\Log</Filter>
-    </ClInclude>
-    <ClInclude Include="Include\Log\LogStorage.h">
       <Filter>_Include\Log</Filter>
     </ClInclude>
     <ClInclude Include="Include\Log\Logger.h">

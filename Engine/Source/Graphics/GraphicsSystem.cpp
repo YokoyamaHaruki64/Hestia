@@ -32,12 +32,11 @@ namespace Hestia
         Finalize();
     }
 
-    bool GraphicsSystem::Initialize(HWND hWnd, int width, int height, Vector2 initialGameSize)
+    void GraphicsSystem::Initialize(HWND hWnd, int width, int height, Vector2 initialGameSize)
     {
-        if (s_instance)
-            return false;
+        assert(s_instance == nullptr);
 
-        // ゲーム描画先の初期寸法を確定してから Backend を初期化する
+        // ゲーム描画先の初期寸法を確定してから Backend を初期化する。D3D12／DXGI の失敗は Backend の中で Fatal になる
         auto backend = std::make_unique<DX12Backend>();
         const Vector2 screenSize = initialGameSize.x >= 1.0f && initialGameSize.y >= 1.0f
             ? initialGameSize
@@ -45,8 +44,7 @@ namespace Hestia
         m_cameraClearMode = CameraClearMode::ClearColor;
         m_gameTarget.SetInitialSize(static_cast<int>(screenSize.x), static_cast<int>(screenSize.y));
         backend->SetGameTarget(&m_gameTarget);
-        if (!backend->Initialize(hWnd, width, height, initialGameSize))
-            return false;
+        backend->Initialize(hWnd, width, height, initialGameSize);
 
         // ゲームカメラが提出される前の正射影を用意する
         const CameraProjection projection{ .type = CameraProjection::Type::Orthographic,
@@ -62,13 +60,12 @@ namespace Hestia
             slot.packet.uiItems.reserve(128);
         }
 
-        // 初期化がすべて成功してから static 提出 API の接続先にする
+        // 初期化がすべて済んでから static 提出 API の接続先にする
         m_writeIndex = 0;
         m_readIndex = DX12_FRAME_COUNT;
         m_stopRequested = false;
         m_dx12Backend = std::move(backend);
         s_instance = this;
-        return true;
     }
 
     void GraphicsSystem::StartRenderThread()

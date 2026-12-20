@@ -55,10 +55,9 @@ namespace Hestia
         TransitionResource(cmd, depth.Get(), depthState, state);
     }
 
-    bool DX12Presentation::CreateSwapChain(IDXGIFactory7* dxgiFactory, ID3D12CommandQueue* queue, HWND hWnd,
+    void DX12Presentation::CreateSwapChain(IDXGIFactory7* dxgiFactory, ID3D12CommandQueue* queue, HWND hWnd,
         int width, int height)
     {
-        HRESULT hr;
         // SwapChainの作成
         BOOL allowTearing = FALSE;
 
@@ -88,42 +87,28 @@ namespace Hestia
         desc.Flags = m_allowTearing ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0;
 
         ComPtr<IDXGISwapChain1> swapChain;
-        hr = dxgiFactory->CreateSwapChainForHwnd(
-            queue,
-            hWnd,
-            &desc,
-            nullptr,
-            nullptr,
-            swapChain.GetAddressOf());
-        if (!CheckDX12Result(hr, L"Failed to create swap chain.")) return false;
-        if (!CheckDX12Result(swapChain.As(&m_swapChain), L"Failed to query swap chain.")) return false;
+        CheckDX12Result(dxgiFactory->CreateSwapChainForHwnd(queue, hWnd, &desc, nullptr, nullptr,
+            swapChain.GetAddressOf()), "Failed to create swap chain.");
+        CheckDX12Result(swapChain.As(&m_swapChain), "Failed to query swap chain.");
 
         // 起動モードは App が管理し、DXGI の Alt+Enter による切り替えを抑止する
-        if (!CheckDX12Result(dxgiFactory->MakeWindowAssociation(hWnd, DXGI_MWA_NO_ALT_ENTER),
-            L"Failed to configure swap chain window association."))
-            return false;
-        return GetBackBuffers();
+        CheckDX12Result(dxgiFactory->MakeWindowAssociation(hWnd, DXGI_MWA_NO_ALT_ENTER),
+            "Failed to configure swap chain window association.");
+        GetBackBuffers();
     }
 
-    bool DX12Presentation::GetBackBuffers()
+    void DX12Presentation::GetBackBuffers()
     {
         for (UINT index = 0; index < MAX_BACKBUFFER_COUNT; ++index)
-        {
-            const auto hr = m_swapChain->GetBuffer(index, IID_PPV_ARGS(m_backBuffers[index].GetAddressOf()));
-            if (!CheckDX12Result(hr, L"Failed to get back buffer.")) return false;
-        }
-        return true;
+            CheckDX12Result(m_swapChain->GetBuffer(index, IID_PPV_ARGS(m_backBuffers[index].GetAddressOf())),
+                "Failed to get back buffer.");
     }
 
-    bool DX12Presentation::CreateBackBufferViews(ID3D12Device* device, DX12Descriptors& descriptors)
+    void DX12Presentation::CreateBackBufferViews(ID3D12Device* device, DX12Descriptors& descriptors)
     {
         // 2回目以降は割り当て済みのスロットへ作り直す
         for (size_t index = 0; index < MAX_BACKBUFFER_COUNT; ++index)
-        {
-            if (!descriptors.CreateRenderTargetView(device, m_backBuffers[index].Get(), m_backBufferRtvIndices[index]))
-                return false;
-        }
-        return true;
+            descriptors.CreateRenderTargetView(device, m_backBuffers[index].Get(), m_backBufferRtvIndices[index]);
     }
 
     bool DX12Presentation::HasTargetWithSize(const RenderTarget* key, int width, int height) const
@@ -150,46 +135,33 @@ namespace Hestia
         const DXGI_FORMAT depthFormat = key->GetDepthFormat() != DXGI_FORMAT_UNKNOWN
             ? key->GetDepthFormat() : DXGI_FORMAT_D24_UNORM_S8_UINT;
 
-        // 確保に失敗したときに以前の描画先を使えるよう、資源を先に揃える
+        // 色と深度の資源を作る。D3D12 の失敗は Fatal のため、ここから先で失敗して戻ることはない
         const CD3DX12_HEAP_PROPERTIES heap(D3D12_HEAP_TYPE_DEFAULT);
         const auto colorDesc = CD3DX12_RESOURCE_DESC::Tex2D(colorFormat, width, height,
             1, 1, 1, 0, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET);
         const CD3DX12_CLEAR_VALUE colorClear(colorDesc.Format, CLEAR_COLOR);
         ComPtr<ID3D12Resource> color;
-        const auto colorResult = device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &colorDesc,
-            D3D12_RESOURCE_STATE_RENDER_TARGET, &colorClear, IID_PPV_ARGS(color.GetAddressOf()));
-        if (!CheckDX12Result(colorResult, L"Failed to create render target."))
-            return nullptr;
+        CheckDX12Result(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &colorDesc,
+            D3D12_RESOURCE_STATE_RENDER_TARGET, &colorClear, IID_PPV_ARGS(color.GetAddressOf())),
+            "Failed to create render target.");
 
         const auto depthDesc = CD3DX12_RESOURCE_DESC::Tex2D(depthFormat, width, height,
             1, 1, 1, 0, D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL);
         const CD3DX12_CLEAR_VALUE depthClear(depthDesc.Format, 1.0f, 0);
         ComPtr<ID3D12Resource> depth;
-        const auto depthResult = device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &depthDesc,
-            D3D12_RESOURCE_STATE_DEPTH_WRITE, &depthClear, IID_PPV_ARGS(depth.GetAddressOf()));
-        if (!CheckDX12Result(depthResult, L"Failed to create depth stencil."))
-            return nullptr;
+        CheckDX12Result(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &depthDesc,
+            D3D12_RESOURCE_STATE_DEPTH_WRITE, &depthClear, IID_PPV_ARGS(depth.GetAddressOf())),
+            "Failed to create depth stencil.");
 
-        // 資源の作成に成功してから登録し、失敗時に空の描画先が検索で見つからないようにする
+        // 既存のスロットに新しい資源を結び付ける。初回はスロットを割り当てる
         auto& entry = m_targets[key];
         if (!entry)
             entry = std::make_unique<DXRenderTarget>();
         DXRenderTarget& target = *entry;
-
-        // 既存のスロットに新しい資源を結び付ける。初回の View 作成に失敗した場合は登録を取り消す
-        if (!descriptors.CreateRenderTargetView(device, color.Get(), target.rtv))
-        {
-            m_targets.erase(key);
-            return nullptr;
-        }
+        descriptors.CreateRenderTargetView(device, color.Get(), target.rtv);
 
         int dsvIndex = target.dsvs.empty() ? -1 : target.dsvs[0];
-        if (!descriptors.CreateDepthStencilView(device, depth.Get(), dsvIndex))
-        {
-            if (!target.color)
-                m_targets.erase(key);
-            return nullptr;
-        }
+        descriptors.CreateDepthStencilView(device, depth.Get(), dsvIndex);
         if (target.dsvs.empty())
             target.dsvs.push_back(dsvIndex);
 
@@ -220,10 +192,9 @@ namespace Hestia
             DX12_SHADOW_MAP_SIZE, 4, 1, 1, 0, D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL);
         const CD3DX12_CLEAR_VALUE clear(DX12_SHADOW_DEPTH_FORMAT, 1.0f, 0);
         auto shadow = std::make_unique<DXRenderTarget>();
-        if (!CheckDX12Result(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc,
+        CheckDX12Result(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc,
             D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, &clear, IID_PPV_ARGS(shadow->depth.GetAddressOf())),
-            L"Failed to create shadow map."))
-            return nullptr;
+            "Failed to create shadow map.");
 
         // カスケードごとの DSV と全スライスを読む SRV を作る
         D3D12_DEPTH_STENCIL_VIEW_DESC dsv{};
@@ -242,17 +213,14 @@ namespace Hestia
         for (UINT slice = 0; slice < 4; ++slice)
         {
             dsv.Texture2DArray.FirstArraySlice = slice;
-            if (!descriptors.CreateDepthStencilView(device, resource, shadow->dsvs[slice], &dsv))
-                return nullptr;
+            descriptors.CreateDepthStencilView(device, resource, shadow->dsvs[slice], &dsv);
         }
-        if (!descriptors.CreateShaderResourceView(device, resource, shadow->depthSrvIndex, &srv))
-            return nullptr;
+        descriptors.CreateShaderResourceView(device, resource, shadow->depthSrvIndex, &srv);
 
         shadow->viewport = { 0.0f, 0.0f, static_cast<float>(DX12_SHADOW_MAP_SIZE), static_cast<float>(DX12_SHADOW_MAP_SIZE), 0.0f, 1.0f };
         shadow->scissor = { 0, 0, static_cast<LONG>(DX12_SHADOW_MAP_SIZE), static_cast<LONG>(DX12_SHADOW_MAP_SIZE) };
         shadow->depthState = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
 
-        // すべての View を作れた深度配列だけを登録する
         return m_shadowMaps.emplace(ownerKey, std::move(shadow)).first->second.get();
     }
 
@@ -267,18 +235,16 @@ namespace Hestia
         return found != m_targets.end() ? found->second.get() : nullptr;
     }
 
-    bool DX12Presentation::ResizeBackBuffers(ID3D12Device* device, DX12Descriptors& descriptors, int width, int height)
+    void DX12Presentation::ResizeBackBuffers(ID3D12Device* device, DX12Descriptors& descriptors, int width, int height)
     {
         // GPU 待機後に BackBuffer の参照を手放し、Flip Model のまま寸法を変更する
         for (auto& buffer : m_backBuffers)
             buffer.Reset();
         const UINT flags = m_allowTearing ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0;
-        const auto hr = m_swapChain->ResizeBuffers(0, static_cast<UINT>(width), static_cast<UINT>(height),
-            DXGI_FORMAT_UNKNOWN, flags);
-        if (!CheckDX12Result(hr, L"Failed to resize swap chain.") || !GetBackBuffers())
-            return false;
-
-        return CreateBackBufferViews(device, descriptors);
+        CheckDX12Result(m_swapChain->ResizeBuffers(0, static_cast<UINT>(width), static_cast<UINT>(height),
+            DXGI_FORMAT_UNKNOWN, flags), "Failed to resize swap chain.");
+        GetBackBuffers();
+        CreateBackBufferViews(device, descriptors);
     }
 
     void DX12Presentation::BeginDraw(ID3D12GraphicsCommandList* cmd, const DX12Descriptors& descriptors,
@@ -382,16 +348,10 @@ namespace Hestia
         return descriptors.GetRTVHandle(m_backBufferRtvIndices[index]);
     }
 
-    bool DX12Presentation::Present()
+    void DX12Presentation::Present()
     {
         const UINT presentFlags = m_allowTearing ? DXGI_PRESENT_ALLOW_TEARING : 0;
-        const HRESULT result = m_swapChain->Present(0, presentFlags);
-        if (SUCCEEDED(result))
-            return true;
-
-        // 表示に失敗した SwapChain への描画を継続しないよう結果を返す
-        Logger::Error(std::format("SwapChain Present failed ({:#010X})", static_cast<uint32_t>(result)));
-        return false;
+        CheckDX12Result(m_swapChain->Present(0, presentFlags), "SwapChain Present failed.");
     }
 
     void DX12Presentation::Finalize()

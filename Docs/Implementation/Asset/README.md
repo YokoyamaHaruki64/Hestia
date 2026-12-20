@@ -10,7 +10,7 @@
 
 AssetSystemはAssetDBと型別のLoader・Storageを所有し、GraphicsSystemを借用する。単一インスタンスでMesh、Texture、MaterialShader、Material、Prefabを保持する。Graphicsが未初期化の場合もCPU側は利用できる。
 
-AssetDB は初期化時にゲームの `Assets/` と SDK の `BuiltinAssets/` を再帰走査し、相対パスと GUID を共通の索引に登録する。各索引項目は所属ルートを保持する。ゲーム側では型に応じて不足する .meta を作り、Mesh・Material・Prefab には既存の .meta を求める。SDK 側での `.meta` の不足、型の不一致、相対パスや GUID の重複は初期化エラーとする。本体のない `.meta` は警告して索引から外す。拡張子の対応と `.meta` の読み書きは、Engine・MetaTool・GameCodeGenerator が共有する `AssetMetadata.cpp` にある。エンジンが保存した新規ファイルはその場で登録し、ディスク上の追加や改名は起動時に取り込む。 [拡張子とメタデータの契約](../../Design/Asset/MetaTool.md)
+AssetDB は初期化時にゲームの `Assets/` と SDK の `BuiltinAssets/` を再帰走査し、相対パスと GUID を共通の索引に登録する。各索引項目は所属ルートを保持する。ゲーム側では型に応じて不足する .meta を作り、Mesh・Material・Prefab には既存の .meta を求める。必須の `.meta` の不足（SDK 側はすべて必須）、型や GUID の不正、ルート間を含む相対パスや GUID の重複は、その項目（重複は重複したすべて）を索引から除いて `Error` を記録し、走査を続ける。ルートを走査できない場合だけ `Logger::Fatal` で終了する。本体のない `.meta` は警告して索引から外す。拡張子の対応と `.meta` の読み書きは、Engine・MetaTool・GameCodeGenerator が共有する `AssetMetadata.cpp` にある。エンジンが保存した新規ファイルはその場で登録し、ディスク上の追加や改名は起動時に取り込む。 [拡張子とメタデータの契約](../../Design/Asset/MetaTool.md)
 
 ファイルのパスはAssetルートからの相対パスで指定する。たとえば `Load<Texture>("Textures/Icon.png")`。パス指定はDBでGUID に解決する。 `Load<T>(AssetGuid)` も同じ型別キャッシュを使い、ロード済みなら同じHandleを返す。ロード後は型付きHandleのIndexとGenerationでCPU・GPU資源を引く。手動登録には名前の索引を使う。
 

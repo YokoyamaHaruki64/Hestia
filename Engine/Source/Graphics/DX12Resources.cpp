@@ -25,9 +25,9 @@
 
 namespace Hestia
 {
-    bool DX12Resources::Initialize(ID3D12Device* device)
+    void DX12Resources::Initialize(ID3D12Device* device)
     {
-        return m_uploadContextPool.Initialize(device);
+        m_uploadContextPool.Initialize(device);
     }
 
     uint32_t DX12Resources::ResolveTextureIndex(AssetHandle<Texture> handle, const DXTexture& fallback) const
@@ -160,48 +160,28 @@ namespace Hestia
         const auto bufferDesc = CD3DX12_RESOURCE_DESC::Buffer(static_cast<UINT64>(byteSize));
         resource.Reset();
 
-        HRESULT hr = device.GetDevice()->CreateCommittedResource(
-            &defaultHeap,
-            D3D12_HEAP_FLAG_NONE,
-            &bufferDesc,
-            D3D12_RESOURCE_STATE_COPY_DEST,
-            nullptr,
-            IID_PPV_ARGS(resource.GetAddressOf()));
-
-        if (!CheckDX12Result(hr, L"Failed to create default buffer."))
-            return false;
+        CheckDX12Result(device.GetDevice()->CreateCommittedResource(&defaultHeap, D3D12_HEAP_FLAG_NONE, &bufferDesc,
+            D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(resource.GetAddressOf())),
+            "Failed to create default buffer.");
 
         D3D12_HEAP_PROPERTIES uploadHeap{};
         uploadHeap.Type = D3D12_HEAP_TYPE_UPLOAD;
         ComPtr<ID3D12Resource> uploadResource;
-        hr = device.GetDevice()->CreateCommittedResource(
-            &uploadHeap,
-            D3D12_HEAP_FLAG_NONE,
-            &bufferDesc,
-            D3D12_RESOURCE_STATE_GENERIC_READ,
-            nullptr,
-            IID_PPV_ARGS(uploadResource.GetAddressOf()));
-        if (!CheckDX12Result(hr, L"Failed to create buffer upload resource."))
-            return false;
+        CheckDX12Result(device.GetDevice()->CreateCommittedResource(&uploadHeap, D3D12_HEAP_FLAG_NONE, &bufferDesc,
+            D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(uploadResource.GetAddressOf())),
+            "Failed to create buffer upload resource.");
 
         void* mappedData = nullptr;
-        hr = uploadResource->Map(0, nullptr, &mappedData);
-        if (!CheckDX12Result(hr, L"Failed to map buffer upload resource."))
-            return false;
+        CheckDX12Result(uploadResource->Map(0, nullptr, &mappedData), "Failed to map buffer upload resource.");
 
         // 呼び出し元のデータを Upload Resource へコピー
         memcpy(mappedData, data, byteSize);
         uploadResource->Unmap(0, nullptr);
 
         // 同じ Queue へ転送を記録する。Allocator の使用期間をフェンス番号に対応付ける。
-        std::size_t contextIndex = 0;
-        if (!m_uploadContextPool.GetFreeIndex(contextIndex))
-            return false;
-
+        const std::size_t contextIndex = m_uploadContextPool.GetFreeIndex();
         const UINT64 fenceValue = device.NextFenceValue();
         auto commandList = m_uploadContextPool.GetResetCommandList(contextIndex, fenceValue);
-        if (!commandList)
-            return false;
 
         // CopyBufferRegionで Default Heap へコピー
         commandList->CopyBufferRegion(resource.Get(), 0, uploadResource.Get(), 0, byteSize);
@@ -212,7 +192,8 @@ namespace Hestia
             commandList->ResourceBarrier(1, &barrier);
         }
 
-        return SubmitUpload(device, commandList.Get(), fenceValue, uploadResource, resource);
+        SubmitUpload(device, commandList.Get(), fenceValue, uploadResource, resource);
+        return true;
     }
 
     bool DX12Resources::CreateVertexStreamBuffer(
@@ -320,11 +301,10 @@ namespace Hestia
             ensure(VertexStream::Color, ColorVertex{ { 1.0f, 1.0f, 1.0f, 1.0f } });
     }
 
-    bool DX12Resources::SubmitUpload(DX12Device& device, ID3D12GraphicsCommandList* commandList, UINT64 fenceValue,
+    void DX12Resources::SubmitUpload(DX12Device& device, ID3D12GraphicsCommandList* commandList, UINT64 fenceValue,
         ComPtr<ID3D12Resource> upload, ComPtr<ID3D12Resource> destination)
     {
-        if (!CheckDX12Result(commandList->Close(), L"Failed to close upload command list."))
-            return false;
+        CheckDX12Result(commandList->Close(), "Failed to close upload command list.");
 
         ID3D12CommandList* commandLists[] = { commandList };
         device.GetQueue()->ExecuteCommandLists(1, commandLists);
@@ -338,7 +318,7 @@ namespace Hestia
         m_waitingResources.push({ std::move(upload), fenceValue });
 #endif
         m_waitingResources.push({ std::move(destination), fenceValue });
-        return CheckDX12Result(device.GetQueue()->Signal(device.GetFence(), fenceValue), L"Failed to signal upload.");
+        CheckDX12Result(device.GetQueue()->Signal(device.GetFence(), fenceValue), "Failed to signal upload.");
     }
 
     void DX12Resources::RetireResource(const DX12Device& device, ComPtr<ID3D12Resource> resource)
@@ -400,15 +380,9 @@ namespace Hestia
         defaultHeap.Type = D3D12_HEAP_TYPE_DEFAULT;
         texture.resource.Reset();
 
-        HRESULT hr = device.GetDevice()->CreateCommittedResource(
-            &defaultHeap,
-            D3D12_HEAP_FLAG_NONE,
-            &textureDesc,
-            D3D12_RESOURCE_STATE_COPY_DEST,
-            nullptr,
-            IID_PPV_ARGS(texture.resource.GetAddressOf()));
-        if (!CheckDX12Result(hr, L"Failed to create texture resource."))
-            return false;
+        CheckDX12Result(device.GetDevice()->CreateCommittedResource(&defaultHeap, D3D12_HEAP_FLAG_NONE, &textureDesc,
+            D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(texture.resource.GetAddressOf())),
+            "Failed to create texture resource.");
 
         // CPU 画素を Upload Resource 経由で Default Texture へ転送
         // 転送するのは subresource 0（先頭の mip）だけ
@@ -420,25 +394,14 @@ namespace Hestia
         uploadHeap.Type = D3D12_HEAP_TYPE_UPLOAD;
         const auto uploadDesc = CD3DX12_RESOURCE_DESC::Buffer(uploadBufferSize);
         ComPtr<ID3D12Resource> uploadResource;
-        hr = device.GetDevice()->CreateCommittedResource(
-            &uploadHeap,
-            D3D12_HEAP_FLAG_NONE,
-            &uploadDesc,
-            D3D12_RESOURCE_STATE_GENERIC_READ,
-            nullptr,
-            IID_PPV_ARGS(uploadResource.GetAddressOf()));
-        if (!CheckDX12Result(hr, L"Failed to create texture upload resource."))
-            return false;
+        CheckDX12Result(device.GetDevice()->CreateCommittedResource(&uploadHeap, D3D12_HEAP_FLAG_NONE, &uploadDesc,
+            D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(uploadResource.GetAddressOf())),
+            "Failed to create texture upload resource.");
 
         // 同じ Queue へ転送を記録し、Allocator の使用期間をフェンス番号に対応付ける
-        std::size_t contextIndex = 0;
-        if (!m_uploadContextPool.GetFreeIndex(contextIndex))
-            return false;
-
+        const std::size_t contextIndex = m_uploadContextPool.GetFreeIndex();
         const UINT64 fenceValue = device.NextFenceValue();
         auto commandList = m_uploadContextPool.GetResetCommandList(contextIndex, fenceValue);
-        if (!commandList)
-            return false;
 
         D3D12_SUBRESOURCE_DATA subresource{};
         subresource.pData = pixels;
@@ -464,21 +427,20 @@ namespace Hestia
             D3D12_RESOURCE_STATE_COPY_DEST,
             D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
         commandList->ResourceBarrier(1, &barrier);
+        SubmitUpload(device, commandList.Get(), fenceValue, uploadResource, texture.resource);
 
-        if (!SubmitUpload(device, commandList.Get(), fenceValue, uploadResource, texture.resource))
-            return false;
-
-        // 成功した Texture に SRV を割り当てる
+        // 送信した Texture に SRV を割り当てる
         D3D12_SHADER_RESOURCE_VIEW_DESC srvDesc{};
         srvDesc.Format = format;
         srvDesc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
         srvDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
         srvDesc.Texture2D.MostDetailedMip = 0;
         srvDesc.Texture2D.MipLevels = desc.mipLevels;
-        return descriptors.CreateShaderResourceView(device.GetDevice(), texture.resource.Get(), texture.srvIndex, &srvDesc);
+        descriptors.CreateShaderResourceView(device.GetDevice(), texture.resource.Get(), texture.srvIndex, &srvDesc);
+        return true;
     }
 
-    bool DX12Resources::CreateDefaultTextures(DX12Device& device, DX12Descriptors& descriptors)
+    void DX12Resources::CreateDefaultTextures(DX12Device& device, DX12Descriptors& descriptors)
     {
         TextureDesc desc;
         desc.width = 1;
@@ -487,8 +449,9 @@ namespace Hestia
         desc.format = TextureFormat::RGBA8Unorm;
         constexpr std::array<uint8_t, 4> white{ 255, 255, 255, 255 };
         constexpr std::array<uint8_t, 4> black{ 0, 0, 0, 255 };
-        return UploadTextureResource(device, descriptors, m_whiteTexture, desc, white.data(), white.size(), white.size()) &&
-            UploadTextureResource(device, descriptors, m_blackTexture, desc, black.data(), black.size(), black.size());
+        if (!UploadTextureResource(device, descriptors, m_whiteTexture, desc, white.data(), white.size(), white.size()) ||
+            !UploadTextureResource(device, descriptors, m_blackTexture, desc, black.data(), black.size(), black.size()))
+            Logger::Fatal("Failed to create the default textures.");
     }
 
     bool DX12Resources::UploadMesh(DX12Device& device, AssetHandle<Mesh> handle, const Mesh& mesh)
@@ -600,19 +563,12 @@ namespace Hestia
     }
 #endif
 
-    bool DX12Resources::UploadContextPool::Initialize(ComPtr<ID3D12Device> device)
+    void DX12Resources::UploadContextPool::Initialize(ComPtr<ID3D12Device> device)
     {
         m_device = device;
-        m_contexts.reserve(INITIAL_CONTEXT_COUNT);
-
-        for (int i = 0; i < INITIAL_CONTEXT_COUNT; ++i)
-        {
-            UploadContext context;
-            if (!CreateUploadContext(context))
-                return false;
-            m_contexts.push_back(std::move(context));
-        }
-        return true;
+        m_contexts.resize(INITIAL_CONTEXT_COUNT);
+        for (auto& context : m_contexts)
+            CreateUploadContext(context);
     }
 
     void DX12Resources::UploadContextPool::Finalize()
@@ -632,71 +588,39 @@ namespace Hestia
         }
     }
 
-    bool DX12Resources::UploadContextPool::GetFreeIndex(std::size_t& outIndex)
+    std::size_t DX12Resources::UploadContextPool::GetFreeIndex()
     {
         for (std::size_t i = 0; i < m_contexts.size(); ++i)
         {
             if (m_contexts[i].isFree)
-            {
-                outIndex = i;
-                return true;
-            }
+                return i;
         }
 
         // 空きがなければ新しいコンテキストを末尾へ追加する
-        UploadContext newContext;
-        if (!CreateUploadContext(newContext))
-            return false;
-
-        m_contexts.push_back(std::move(newContext));
-        outIndex = m_contexts.size() - 1;
-        return true;
+        CreateUploadContext(m_contexts.emplace_back());
+        return m_contexts.size() - 1;
     }
 
     ComPtr<ID3D12GraphicsCommandList> DX12Resources::UploadContextPool::GetResetCommandList(std::size_t index, UINT64 fenceValue)
     {
-        if (index >= m_contexts.size())
-            return nullptr;
+        assert(index < m_contexts.size());
+        CheckDX12Result(m_contexts[index].allocator->Reset(), "Failed to reset the upload command allocator.");
+        CheckDX12Result(m_contexts[index].commandList->Reset(m_contexts[index].allocator.Get(), nullptr),
+            "Failed to reset the upload command list.");
 
-        if (FAILED(m_contexts[index].allocator->Reset()) ||
-            FAILED(m_contexts[index].commandList->Reset(m_contexts[index].allocator.Get(), nullptr)))
-            return nullptr;
         // fenceValue の完了を ReleaseContext が確認するまで使用中にする
         m_contexts[index].fenceValue = fenceValue;
         m_contexts[index].isFree = false;
         return m_contexts[index].commandList;
     }
 
-    bool DX12Resources::UploadContextPool::CreateUploadContext(UploadContext& context)
+    void DX12Resources::UploadContextPool::CreateUploadContext(UploadContext& context)
     {
-        // CommandAllocatorの作成
-        HRESULT hr = m_device->CreateCommandAllocator(
-            D3D12_COMMAND_LIST_TYPE_DIRECT,
-            IID_PPV_ARGS(context.allocator.GetAddressOf()));
-
-        if(FAILED(hr))
-        {
-            MessageBox(nullptr, L"Failed to UploadContext command allocator.", L"Error", MB_OK);
-            return false;
-        }
-
-        // CommandListの作成
-        hr = m_device->CreateCommandList(
-            0,
-            D3D12_COMMAND_LIST_TYPE_DIRECT,
-            context.allocator.Get(),
-            nullptr,
-            IID_PPV_ARGS(context.commandList.GetAddressOf()));
-
-        if (FAILED(hr))
-        {
-            MessageBox(nullptr, L"Failed to UploadContext command list.", L"Error", MB_OK);
-            return false;
-        }
-
-        // CommandListを閉じる
+        // CommandAllocatorとCommandListを作り、閉じた状態で控える
+        CheckDX12Result(m_device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT,
+            IID_PPV_ARGS(context.allocator.GetAddressOf())), "Failed to create the upload command allocator.");
+        CheckDX12Result(m_device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, context.allocator.Get(), nullptr,
+            IID_PPV_ARGS(context.commandList.GetAddressOf())), "Failed to create the upload command list.");
         context.commandList->Close();
-
-        return true;
     }
 }

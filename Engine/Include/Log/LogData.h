@@ -35,8 +35,7 @@ namespace Hestia
     struct LogSettings
     {
         std::filesystem::path filePath;
-        std::size_t storageCapacity = 0;    // pendingと出力待ちqueueの合計上限
-        std::size_t drainCount = 0;         // 処理スレッドが1回に移送・出力する最大件数
+        std::size_t queueCapacity = 0;      // 書き出し待ちの上限。超えた記録は捨てる
     };
 
     /// @brief 受付時の本文・呼び出し情報を所有するログ記録

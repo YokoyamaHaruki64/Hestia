@@ -57,9 +57,9 @@ Scene も同じ `SerializedEntity` を使い、複数ルート、Active と型 G
 
 ## エラーと未実装範囲
 
-通常の不正操作はLoggerと戻り値で通知する。Componentの既定構築は例外を許容し、Move構築と破棄はnoexceptを要求する。Componentの構築・Move・破棄からECS操作を呼ばないことを前提とする。生成失敗では予約slotを解放し、構造変更失敗では元Entityを維持する。要求ごとに失敗を処理し、後続要求は継続する。
+通常の不正操作はLoggerと戻り値で通知する。Move構築と破棄はnoexceptを要求する。Componentの構築・Move・破棄からECS操作を呼ばないことを前提とする。生成失敗では予約slotを解放し、構造変更失敗では元Entityを維持する。要求ごとに失敗を処理し、後続要求は継続する。
 
-Process登録、ArchetypeのProcess接続、構造変更要求、Component構築、Process実行に例外境界がある。ECSSystem.Initialize自体はRegisterECSをtry/catchで囲まない。標準コンテナの確保例外を全APIで捕捉する設計ではなく、CreateEntityのslot予約やProcess実行外の破棄キュー確保からは例外が伝播し得る。
+ECSに例外境界はない。Componentの構築、Process実行、標準コンテナの確保から出た例外はEngineの不具合として`std::set_terminate`の報告（`Fatal`と同じ表示とログ）で終了し、途中までの変更を巻き戻さない。 [エラー処理](../../DesignPrinciples.md#エラー処理)
 
 Game は `World` から Entity を操作し、Transform と MeshRenderer の Facade を取得できる。Script の `OnStart` と寿命管理は GameRuntime が担う。 [World の設計](../../Design/GameRuntime/World.md) ・ [GameRuntime の実装仕様](../GameRuntime/README.md)
 

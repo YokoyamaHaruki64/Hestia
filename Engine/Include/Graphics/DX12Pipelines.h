@@ -25,7 +25,8 @@ namespace Hestia
     class DX12Pipelines
     {
     public:
-        bool Initialize(ID3D12Device* device);
+        /// @brief 共通の Root Signature と InputLayout を作る。D3D12 の失敗は Fatal
+        void Initialize(ID3D12Device* device);
         void Finalize();
         /// @brief Forward または ShadowCaster の PSO を Pass の定義から取得または作成する
         /// @pre pass はキャッシュの解放まで有効な登録済み Shader に属する

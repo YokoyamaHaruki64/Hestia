@@ -78,7 +78,7 @@ namespace Hestia
 
         bool ReadFile(const std::filesystem::path& path, AssetInfo& info, std::string& error)
         {
-            // 読み込みと構文エラーを初期化の失敗として、.meta のパス付きで返す
+            // 読み込みと構文エラーを、.meta のパス付きの理由として返す
             ryml::Tree tree;
             std::string reason;
             if (!ReadYamlFile(path, tree, reason))
@@ -208,8 +208,8 @@ namespace Hestia
     }
 
     bool AssetMetadata::Scan(const std::filesystem::path& root, std::span<const std::string_view> extensions,
-        std::vector<AssetInfo>& entries, std::vector<std::string>& warnings, std::string& error,
-        bool createMissingMetadata)
+        std::vector<AssetInfo>& entries, std::vector<std::string>& rejected, std::vector<std::string>& warnings,
+        std::string& error, bool createMissingMetadata)
     {
         // 空の絞り込みは全拡張子を対象にする
         std::vector<std::string> filter;
@@ -227,8 +227,8 @@ namespace Hestia
         };
 
         // 既存のメタデータを検証し、不足している元ファイルはGUIDが空のまま控える
+        // 不正な.metaと不足した必須の.metaは、その項目だけを除いて走査を続ける
         std::vector<AssetInfo> scanned;
-        std::unordered_map<AssetGuid, std::string, AssetGuid::Hash> guids;
         std::error_code status;
         for (std::filesystem::recursive_directory_iterator it(root, status), end;
             !status && it != end; it.increment(status))
@@ -270,17 +270,18 @@ namespace Hestia
                 return MetaError(error, meta, status.message());
             if (exists)
             {
-                if (!ReadFile(meta, info, error))
-                    return false;
-                const auto [existing, inserted] = guids.emplace(info.guid, info.path);
-                if (!inserted)
-                    return MetaError(error, path, std::format("Duplicate GUID also used by '{}'",
-                        PathToUtf8(root / PathFromUtf8(existing->second))));
+                std::string reason;
+                if (!ReadFile(meta, info, reason))
+                {
+                    rejected.push_back(std::move(reason));
+                    continue;
+                }
             }
             else if (!createMissingMetadata || info.type == AssetType::Mesh ||
                 info.type == AssetType::Material || info.type == AssetType::Prefab)
             {
-                return MetaError(error, meta, "Required Asset metadata is missing");
+                rejected.push_back(std::format("'{}': Required Asset metadata is missing", PathToUtf8(meta)));
+                continue;
             }
 
             scanned.push_back(std::move(info));
@@ -289,12 +290,31 @@ namespace Hestia
         if (status)
             return MetaError(error, root, status.message());
 
-        // 不正な既存ファイルがないことを確認してから不足分を公開する
-        for (auto& info : scanned)
+        // GUIDが重複した項目は、どれが正しいか決められないためすべて除く
+        std::unordered_map<AssetGuid, std::size_t, AssetGuid::Hash> guidCounts;
+        for (const auto& info : scanned)
         {
-            if (!info.guid && !CreateFileMetadata(MetadataPath(root / PathFromUtf8(info.path)), info, error))
-                return false;
+            if (info.guid)
+                ++guidCounts[info.guid];
         }
+        std::erase_if(scanned, [&](const AssetInfo& info)
+        {
+            if (!info.guid || guidCounts[info.guid] < 2)
+                return false;
+            rejected.push_back(std::format("'{}': Duplicate GUID {}",
+                PathToUtf8(root / PathFromUtf8(info.path)), FormatGuid(info.guid)));
+            return true;
+        });
+
+        // 既存の.metaを検証し終えてから不足分を作る。作れなかった項目は除く
+        std::erase_if(scanned, [&](AssetInfo& info)
+        {
+            std::string reason;
+            if (info.guid || CreateFileMetadata(MetadataPath(root / PathFromUtf8(info.path)), info, reason))
+                return false;
+            rejected.push_back(std::move(reason));
+            return true;
+        });
 
         entries = std::move(scanned);
         return true;
