@@ -26,6 +26,15 @@ namespace Hestia
 
         static bool SetLocalTRS(Transform& transform, const TransformHierarchy& hierarchy,
             const Vector3& position, const Quaternion& rotation, const Vector3& scale);
+
+        // Handle指定の操作。TransformAPI・SERIALIZE_FIELDS・Editorが同じ関数を使う
+        static Vector3 GetLocalPosition(EntityHandle entity);
+        static bool SetLocalPosition(EntityHandle entity, const Vector3& position);
+        // ……ほかのLocal・World・差分操作も同じ形で並ぶ
+
+        // 3D空間の親子とStaticの変更
+        static bool SetParent(EntityHandle entity, EntityHandle parent, ParentMode mode);
+        static std::vector<EntityHandle> SetStatic(EntityHandle entity, bool isStatic);
     };
 }
 ```
@@ -37,6 +46,8 @@ namespace Hestia
 
 Engine が所有する `ECSSystem` の単一 World で実行し、Chunk 内の Component 列をその実行中だけ借用する。 [ECS の所有と初期化](../Implementation/ECS/README.md#所有と初期化)
 
+`TransformProcess`はECSの公開操作だけを使い、`ECSSystem`・`ECSWorld`への`friend`を持たない。 [ECSの公開操作](ECS.md#公開操作)
+
 **更新順**
 
 Local変更時に自身のLocal行列と、自身・子孫のWorld行列を無効化する。親だけを変えた場合、Local TRSが同じならLocal行列を再利用する。World取得と `PreRender` は共通の更新経路を使い、親のWorldを確定してから子を計算する。Entityのactiveは行列の有効性に影響させず、破棄予約済みのEntityは更新対象から外す。
@@ -44,6 +55,8 @@ Local変更時に自身のLocal行列と、自身・子孫のWorld行列を無�
 **更新の入口**
 
 Game側はFacadeを経由し、Engine内で列を借用しているProcessは `SetLocalTRS` を使う。Local TRSの変更と子孫へのdirty通知を一つの操作にして、Cacheの更新漏れを防ぐ。
+
+Handle指定の操作の本体は、呼び出し元にかかわらず常に`TransformProcess`の公開static関数に置く。`TransformAPI`の実装（`TransformAPI.cpp`）は関数ポインタをこれらの関数へ対応付けるだけで、別の実装クラスや`friend`は持たない。`Transform`の`SERIALIZE_FIELDS`とEditorのInspector・コマンドも同じ関数を使う。 [公開 Process の設計](GameRuntime/APIArchitecture.md)
 
 ### Transform
 ---
@@ -71,6 +84,10 @@ namespace Hestia
 **座標系**
 
 行ベクトルを使い、Local行列を `S × R × T`、World行列を `Local × ParentWorld` とする。親なしの場合はLocalがWorldになる。行列は公開APIを含めて `Matrix4x4_SIMD` を使う。World操作も最終的にLocal TRSを更新する。
+
+**保存フィールドと置き場所**
+
+`Transform`のデータと`SERIALIZE_FIELDS`は`ECSComponents/Transform/`、`TransformProcess`と`EntityHierarchy`は`ECSProcess/Transform/`に置く。Componentのデータは原則としてProcessを参照しないが、`Transform`は例外として、`SERIALIZE_FIELDS`のアクセサーに`TransformProcess`の関数（`GetLocalPosition`／`SetLocalPosition`など）を指定してよい。Local TRSの設定には子孫のWorld行列の無効化が必要で、値の設定に他のEntityとの関係が欠かせないためである。 [保存フィールドの宣言](Serialize/ComponentSerialization.md#保存フィールドの宣言)
 
 ### Inspector の編集
 
@@ -139,13 +156,36 @@ ChunkはComponentを所有し、親子は互いのEntityをHandleで非所有参
 
 `Transform::GetChildren()` は、生存中の直属の子を階層順に Handle の配列で返す。破棄予約済みの子は除外する。親が無効、未接続、または子がない場合は空の配列を返す。Prefab の展開後は、この操作で子の MeshRenderer などを取得できる。
 
-Engine 内部で親子関係を読むときは `TransformProcess` を通す。`GetParent` は直属の親を返す。`GetChildren` は直下の子リンクを借用する。借用は親子関係や ECS の構造が変わるまで有効で、破棄予約からリンク解除までは予約済みの子も列に残る。`CollectRoots` は Chunk を走査して生存中のルートを集める。
+**親子関係の入口**
+
+親子の構造は3DとUIの共通の土台で、付け替え時の座標の保ち方（3Dの`KeepWorld`、UIの矩形）とStaticの不変条件は空間ごとに違う。そのため入口を次のように分ける。
+
+| 操作 | 入口 |
+| --- | --- |
+| 読み取り | `EntityHierarchy`だけを使う（`GetParent`・`GetChildren`・`GetAllHierarchy`・`CollectRoots`）。`TransformProcess`は読み取りの転送を持たない |
+| 3Dの変更 | `TransformProcess::SetParent`／`SetStatic` |
+| UIの変更 | `UITransformProcess::SetParent` [UIの階層と更新](UI/README.md#階層と更新) |
+
+`EntityHierarchy`の構造だけの付け替えは、座標の保持とStaticの不変条件を飛ばすため、上の2つのProcessからだけ使い、外から直接呼ばない。`EntityHierarchy`はECSの公開操作だけで書き、`ECSWorld`を受け取らない。モード付きの`SetParent`や`SetStatic`を`EntityHierarchy`に持たせる形は、共通の土台が3DとUIの両方に依存する逆向きの依存になるため採らない。
+
+`EntityHierarchy::GetParent` は直属の親を返す。`GetChildren` は直下の子リンクを借用する。借用は親子関係や ECS の構造が変わるまで有効で、破棄予約からリンク解除までは予約済みの子も列に残る。`CollectRoots` は Chunk を走査して生存中のルートを集める。
 
 `GetAllHierarchy(root)` は、有効なルート自身と生存中の子孫の Handle を子の登録順で幅優先に返す。非 Active の Entity も含め、生成待ちと破棄予約済みの Entity は除外する。無効なルートでは空になる。Prefab の Redo はこの順で対応する旧 Handle と新 Handle を結び付ける。
 
 **寿命**
 
-Entity には `Transform`、`TransformCache`、`TransformHierarchy`、`TransformVersion` を必須として付与する（3D Entityの必須構成）。親の破棄要求では `GetAllHierarchy` で得た対象を `ECSWorld` に渡す。EndFrame では行を解放する前に Transform が親の子一覧から参照を外す。 [ECS の破棄順序](ECS.md#破棄と-game-との受け渡し)
+Entity には `Transform`、`TransformCache`、`TransformHierarchy`、`TransformVersion` を必須として付与する（3D Entityの必須構成）。親の破棄要求では `EntityHierarchy::GetAllHierarchy` で得た対象を `ECSWorld` に渡す。EndFrame では行を解放する前に `EntityHierarchy` が親の子一覧から参照を外す。 [ECS の破棄順序](ECS.md#破棄と-game-との受け渡し)
+
+### Staticの親子不変条件
+---
+Staticは「ワールド変換が変わらない」というTransformの性質で、親のワールド行列が子へ伝わるため、**Staticな親の下にだけStaticな子を置ける**（Dynamicな親の下にStaticな子を置かない）。この不変条件を守る`SetStatic`と`SetParent`を、同じ`TransformProcess`にまとめる。ECSが持つのは`StaticTag`の型と付け外しの通知だけである。 [ECSのStaticTag](ECS.md#entity-と配置)
+
+- `TransformProcess::SetStatic(entity, true)`は対象・ルートまでの全祖先・対象の全子孫へ`StaticTag`を付与する。
+- `TransformProcess::SetStatic(entity, false)`は対象とその全子孫から`StaticTag`を剥奪する。Staticな親は維持するため、Staticな親の下にDynamicな子を置ける。
+- どちらも実際に変更したEntityの一覧を返す。Editorの一括Undo / Redoはこの一覧を使う。
+- `TransformProcess::SetParent`でDynamicな親の下へ移す場合は、移す部分木から`StaticTag`を剥奪して不変条件を保つ。
+
+`AddComponent<StaticTag>`を直接使ってよいのは、不変条件を満たすと保証できる経路（保存データの展開とUndoの復元）だけとする。ECSの`AddComponent`に波及を挟む形は、ECSが親子関係に依存すること、型ID経由の経路が漏れること、展開中は親子が未接続であることから採らない。
 
 ### HestiaGame::Transform
 ---
@@ -209,7 +249,7 @@ namespace HestiaGame
 
 **DLL境界**
 
-Facade の inline 操作は `TransformAPI` の関数ポインタを呼ぶ。Getter は値を返し、親 Facade にも同じテーブルを渡す。Archetype 移行後も同じ Handle を解決し、破棄予約後の操作は無効になる。 [Engine と Game の API 構成](GameRuntime/APIArchitecture.md)
+Facade の inline 操作は `TransformAPI` の関数ポインタを呼ぶ。テーブルの各関数は`TransformProcess`の公開関数へ対応付け、`GetParent`／`GetChildren`だけは`EntityHierarchy`の読み取りへ対応付ける。Getter は値を返し、親 Facade にも同じテーブルを渡す。Archetype 移行後も同じ Handle を解決し、破棄予約後の操作は無効になる。 [Engine と Game の API 構成](GameRuntime/APIArchitecture.md)
 
 **World の方向**
 

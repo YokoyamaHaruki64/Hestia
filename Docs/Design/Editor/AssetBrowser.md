@@ -53,7 +53,7 @@ Explorer を開く操作は WinFileSystem へ渡す。メニューの描画と�
 
 ## 対象の選択とショートカット
 
-`AssetBrowser` は選択した Asset を `AssetGuid`、フォルダを相対パスで保持する。`Select` では選択を強調し、`SemiSelect` では弱く強調する。`None` に遷移したら対象の選択と入力中の名前を解除する。 [EditorWindow とフォーカス遷移](../Editor.md#editorwindow-とフォーカス遷移)
+`AssetBrowser`は選択したAssetを`AssetGuid`、フォルダを相対パスで保持する。`Select`では選択を強調し、`SemiSelect`では弱く強調する。`None`に遷移したら対象の選択と入力中の名前を解除する。Asset Browserへフォーカスが移ると、Editorは遷移表に従ってHierarchyの選択を解除する。 [EditorWindowとフォーカス遷移](../Editor.md#editorwindow-とフォーカス遷移)
 
 `Editor::CheckShortcutKey()` は Asset Browser が `Select` のとき、`F2` を Rename、`Delete` を Delete の操作へ配送する。各操作はコンテキストメニューと同じ入口で選択対象を照合する。名前の入力中は入力欄がキーを使う。編集可能な対象は Edit 中の `Assets` 配下の項目とする。ルートと `Builtin` は閲覧に使う。 [Editor のショートカット](../Editor.md#ショートカット)
 

@@ -18,6 +18,7 @@
 - `#ifndef`／`#define`／`#endif` 形式を使う。
 - ガード名はファイル名を大文字にし、単語の区切りに `_` を使い、先頭と末尾にも `_` を付ける。例: `Engine.h` は `_ENGINE_H_`、`GraphicsSystem.h` は `_GRAPHICS_SYSTEM_H_`。
 - PCH はプロジェクト名を先頭にした `_<PROJECT>_PCH_` を使う。
+- GameCoreの全ヘッダーは、プロジェクト名を接頭辞にした`_GAME_CORE_<ファイル名>_H_`を使う（例：`MeshRenderer.h`は`_GAME_CORE_MESH_RENDERER_H_`）。PCHは`_GAME_CORE_PCH_`とする。GameCoreはScript SDKとして公開され、Engineの共有ヘッダーと同じ翻訳単位に入るため、同名ファイルのガード名が衝突しないようにする。Engineなど他のプロジェクトは接頭辞を付けない。
 
 ## コメント
 
@@ -62,3 +63,11 @@
 
 - 同一プロジェクト内の Header は、そのプロジェクトの include path を基準にファイル名で指定する。
 - 別プロジェクトの Header はリポジトリルートからのパスで指定し、依存先プロジェクトが分かるようにする。例: `#include "Engine/Include/API/EngineAPI.h"`。
+- 他のプロジェクト（GameCore・App・Tools・SDK利用側）から読まれる共有ヘッダー（`Include/API/`など）は、同一プロジェクト内からincludeする場合もリポジトリルートからのパスで指定する。各プロジェクトに同名の`Include/API/`があり、include path基準の指定では解決先が衝突するため。
+- フォルダごとのincludeしてよい範囲は[全体設計](Architecture.md#フォルダ構成)に従う。
+
+## 生成ファイル
+
+- git管理外の生成ファイル（`*.generated.*`など）は、ファイルヘッダー・インクルードガードの形式・includeパスの規則の対象外とする。
+- ただし先頭に、生成元のツールと「編集しない」旨を示すコメントを1行必ず置く。
+- Scriptの生成ヘッダーは`#pragma once`を使う。別フォルダにある同名のScriptでガード名が衝突し得るため。

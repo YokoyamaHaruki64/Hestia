@@ -70,7 +70,7 @@ Importer は一式を書けた後、各 Asset 本体の `Assets/` 相対パス�
 
 `Assets::Load<Mesh>("Models/Character/Body.mesh")` や `Assets::Load<Prefab>("Models/Character/Character.prefab")` は、既存の AssetDB でパスを `AssetGuid` に解決し、型別 Loader に渡す。`Assets::Load<T>(guid)` も同じ Storage を使い、同一 Asset に同じ型付き `AssetHandle<T>` を返す。組み込みプリミティブ Mesh は既存の固定 GUID と初回生成経路を使い、SDK の MaterialShader などの GUID も引き継ぐ。
 
-Mesh Loader は識別子、バージョン、件数と残りバイト数をメモリ確保前に検証する。復元後は既存の `Mesh::IsValid()` で Stream 長、Index、SubMesh、GPU Buffer 上限を確認し、成功時に `RegisterFromLoader` へ渡す。既存の登録後処理が GPU Upload を担当する。Material と Prefab は自身の YAML を読み、依存先を GUID で解決する。Asset本体の欠落や読み込み失敗では無効なHandleを返す。Prefab・Sceneの展開中に依存先が欠落した場合は、下記の復元ルールを適用する。 [型別 Loader](../../../Engine/Include/Asset/AssetLoader.h) ・ [AssetSystem と GPU Upload](../../../Engine/Source/Asset/AssetSystem.cpp)
+Mesh Loader は識別子、バージョン、件数と残りバイト数をメモリ確保前に検証する。復元後は既存の `Mesh::IsValid()` で Stream 長、Index、SubMesh、GPU Buffer 上限を確認し、成功時は`AssetTraits<Mesh>::Load`がCPU Meshを返す。AssetSystemが登録した後、`AssetTraits<Mesh>::OnRegistered`がGPU Uploadを依頼する。Material と Prefab は自身の YAML を読み、依存先を GUID で解決する。Asset本体の欠落や読み込み失敗では無効なHandleを返す。Prefab・Sceneの展開中に依存先が欠落した場合は、下記の復元ルールを適用する。 [読み込みと登録](../AssetSystem.md#読み込みと登録) ・ [AssetSystem と GPU Upload](../../../Engine/Source/Asset/AssetSystem.cpp)
 
 ### Asset Browser と移動
 

@@ -7,10 +7,10 @@ Phase 1（[レンダースレッド分離](RenderThread.md)）に続く**Phase 2
 ### 後続フェーズへの引き継ぎ（Phase 2スコープ外）
 
 - **Agility SDKの同梱**：開発環境ではOS同梱のD3D12および既存DXC 1.9で動作させ、他環境への配布対応時に同梱を検討する。
-- **SRVスロットの再利用と拡張**：FreeListによるスロット再利用は個別アンロード実装時に導入し、ヒープ容量の動的拡張はさらに後続で検討する。
+- **SRVスロットの再利用と拡張**：FreeListによるスロット再利用は、RenderTexture（動的な描画先）またはAssetのアンロードを導入するときに、それぞれの削除経路と同時に入れる（[Descriptorと描画先の回収](RenderThread.md#descriptorと描画先の回収段階導入)）。ヒープ容量の動的拡張はさらに後続で検討する。
 - **Material定数のGPU常駐化**：`PerMaterial`定数バッファのGPU常駐化または`ByteAddressBuffer`化は、GPU Driven描画への移行と合わせて検討する。
 - **UI・インスタンシングの整理**：UI描画の見直し、および通常描画（`PerObjectBuffer` `b4`）とインスタンシング（`Instances` `t0`）のグローバルBuffer＋Bindless SRV＋`DrawConstants`（`b5`）への統合整理は、Phase 3の`RenderWorld`導入時に行う。
-- **稼働中ランタイムエラーの終了方針**：初期化失敗以外の稼働中致命異常に対する強制終了ポリシーは別途整理する。
+- **稼働中ランタイムエラーの終了方針**：稼働中のD3D12・DXGIの呼び出しの失敗とDescriptorヒープの上限超過は、初期化失敗と同じく`Logger::Fatal`で終了する（[失敗時の扱い](RenderThread.md#スレッド境界ライフサイクル公開制限)）。デバイスを作り直す仕組み（デバイスロストからの復帰）は持たない。
 
 ## デバイス要件検査と`Logger::Fatal`の整理
 
@@ -19,13 +19,13 @@ Phase 1（[レンダースレッド分離](RenderThread.md)）に続く**Phase 2
 - ハードウェアアダプタを高性能順に列挙し、Feature Level `D3D_FEATURE_LEVEL_12_0`でデバイス生成を試行する。
 - 生成したデバイスに対して`CheckFeatureSupport`を実行し、Shader Model `D3D_SHADER_MODEL_6_6`以上および`D3D12_RESOURCE_BINDING_TIER_3`以上を満たすか検査する。
 - 非対応のアダプタは除外して次の候補へ進み、有効なハードウェアが見つからない場合のWARPフォールバックにも同じ要件検査を適用する。
-- 全候補が不適合の場合は`Logger::Fatal`で理由を記録して`false`を返し、安全に終了する。
+- 全候補が不適合の場合は、理由を付けて`Logger::Fatal`を呼び、プロセスを終了する。
 
 ### `Logger::Fatal`の整理
 
-- `Logger::Fatal`はエンジン内部の初期化失敗等の致命異常専用とし、Game境界の`LogAPI::Fatal`および`GameLogger::Fatal`を撤去する。
-- `Logger::Fatal`内で`Fatal`ログを記録し、非テスト構成（`!HESTIA_TEST`）では`MessageBoxW`によるエラー通知を表示する。終了判断は呼び出し元が担う。
-- 自動テスト（`HESTIA_TEST`）ではポップアップを抑止して記録のみを行い、[LogTests](../../../Test/Hestia_Tests/Source/LogTests.cpp)を新仕様に合わせて更新する。
+- `Logger::Fatal`はエンジン内部の初期化失敗・D3D12／DXGIの呼び出しの失敗等の致命異常専用とし、Game境界の`LogAPI::Fatal`および`GameLogger::Fatal`は持たない。
+- `Logger::Fatal`は戻らない（`[[noreturn]]`）。ログをキューを通さず同期で書き出し、`MessageBoxW`によるエラー通知を表示し、デバッガーが接続されていれば停止したうえで、後始末をせずにプロセスを終了する（`TerminateProcess`を想定）。レンダースレッドの動作中やD3Dのオブジェクトが壊れた状態で、デストラクターやDLLの終了処理を走らせないためである。終了判断を呼び出し元へ返さない。
+- 自動テスト（`HESTIA_TEST`）ではダイアログを抑止してよいが、終了する挙動は変えない。`Fatal`の経路を試すテストはgtestのdeath test（`EXPECT_DEATH`）で書き、[LogTests](../../../Test/Hestia_Tests/Source/LogTests.cpp)をこの仕様に合わせる。
 
 ## 単一Shader-Visible Descriptor Heap
 
@@ -42,7 +42,7 @@ Phase 1（[レンダースレッド分離](RenderThread.md)）に続く**Phase 2
 
 | RootParam | 種別 | レジスタ | 名前 | 更新頻度・用途 |
 | --- | --- | --- | --- | --- |
-| `0` | Root CBV | `b0` | `PerFrameBuffer` | フレームごと（`time`、`skyTextureIndex`） |
+| `0` | Root CBV | `b0` | `PerFrameBuffer` | フレームごと（`time`） |
 | `1` | Root CBV | `b1` | `CameraBuffer` | ビューごと（`view`、`proj`、`cameraPos`） |
 | `2` | Root CBV | `b2` | `LightBuffer` | ビュー／カスケードごと（平行光＋Shadow投影＋`shadowMapIndex`） |
 | `3` | Root CBV | `b3` | `PerMaterial` | Materialごと（Property定数＋Texture SRVインデックス群） |
@@ -55,14 +55,15 @@ Phase 1（[レンダースレッド分離](RenderThread.md)）に続く**Phase 2
 
 ## SRV参照とMaterial同期
 
-### 4種SRVの受け渡し経路
+### SRVの受け渡し経路
 
 | 対象SRV | 受け渡し先 | 解決・設定方法 |
 | --- | --- | --- |
 | Material Texture | `PerMaterial`（`b3`） | `SyncMaterial`でCBuffer内の各変数オフセットへ`uint`のSRVインデックスを書き込む（未設定・未解決時は`WhiteTexture`） |
-| SkyTexture | `PerFrameBuffer`（`b0`） | フレーム開始時に解決した`skyTextureIndex`を設定する（未解決時は`BlackTexture`） |
 | ShadowMap | `LightBuffer`（`b2`） | 既存`shadowPadding`枠を`shadowMapIndex`へ転用し、構造体サイズ（352バイト）を維持する（影無効時は共用null SRV） |
 | UI `MainImage` | `DrawConstants`（`b5`） | `UIRenderPass`で0番スロットへ`SetGraphicsRoot32BitConstant`により直接積む |
+
+- 空のTextureは全シェーダーへ配る専用枠を持たず、背景Material（`Sky.matsh`）のTextureプロパティ`_SkyTexture`としてMaterial Textureの経路で渡す（[SkyDome](../SkyDome.md)）。同じTextureを他のMaterialで読む場合は、各Materialに同じTextureを設定する。全体で共有するTextureが必要になったら、名前付きのグローバルなTextureを後で追加する。
 
 - `DX12Frames::BindMainImage`および`m_uiTextureBindings`を撤去する。
 - `PerMaterial`定数バッファの転送は現行の1MB Upload Heapページ（`UploadDrawData`）とフレーム内`m_materialBindings`キャッシュを維持し、`BindMaterial`はRoot CBV `b3`設定の1回のみで完結させる。
@@ -98,7 +99,7 @@ cbuffer PerMaterial : register(b3)
 ### 共通HLSLと組み込みシェーダー
 
 - `Common.hlsl`に汎用関数（`template<typename T> T GetResource(uint index)`、`GetTexture2D(uint index)`、`GetTexture2DArrayFloat(uint index)`）とサンプリング補助（`Sample2D(uint index, SamplerState s, float2 uv)`等）を定義する。
-- `SkyTexture`・`ShadowMap`・`MainImage`も同様にCBuffer / Root Constants内の`uint`インデックス＋関数マクロで定義を統一する。
+- `ShadowMap`・`MainImage`も同様にCBuffer / Root Constants内の`uint`インデックス＋関数マクロで定義を統一する。空のTextureは`Sky.matsh`のプロパティ`_SkyTexture`とし、正距円筒のサンプリング関数`SampleSky`も`Common.hlsl`ではなく`Sky.matsh`に置く。
 - 組み込み`.matsh`（`DefaultPBR`・`Unlit`・`Unlit_Inst`・`Missing`・`Sky`・`Sprite`・`UI`）を新レジスタ配置およびSM 6.6前提へ更新する。
 
 ## 検証と成立条件
@@ -106,7 +107,7 @@ cbuffer PerMaterial : register(b3)
 - `BuildSolution.cmd`による全3構成（Editor / Development / Shipping x64）のビルドが通ること。
 - 自動テスト（更新後の`LogTests`、`DX12BackendIntegration`、`AssetGraphicsFixture`、`MaterialShaderLoaderTest`等）が全件通過すること。
 - Editor・Game両構成で3D（PBR / Unlit / Instancing / Shadow / Sky）・UI（`MainImage`）・ImGuiマルチビューポートが正常に描画され、D3D12 Debug Layerのエラーおよび警告が発生しないこと。
-- 要件検査・非対応アダプタ除外・`Logger::Fatal`経路（自動テスト時はポップアップなし）が期待通り動作すること。
+- 要件検査・非対応アダプタ除外・`Logger::Fatal`経路（自動テスト時はダイアログなしでプロセスが終了することをdeath testで確認）が期待通り動作すること。
 
 ## 関連リンク
 

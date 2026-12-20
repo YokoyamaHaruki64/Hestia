@@ -2,6 +2,8 @@
 
 Hierarchy は現在の World の Entity を選択し、Edit 中に右クリックメニューから編集する。構造変更と改名は共通の Editor コマンドキューへ積み、描画後に反映する。適用・Undo・Redo に成功した変更は Scene を未保存にする。 [Editor の編集コマンド](../Editor.md#編集コマンド) ・ [未保存の変更と保存](../Editor.md#未保存の変更と保存)
 
+親子関係の読み取り（ツリーの表示、子孫の列挙）は`EntityHierarchy`だけを使う。親の変更は空間ごとのProcessを通し、3DのEntityは`TransformProcess::SetParent`、UIのEntityは`UITransformProcess::SetParent`を使う。`EntityHierarchy`の構造だけの付け替えは、座標の保持とStaticの不変条件を飛ばすためEditorから直接呼ばない。 [Transformの親子関係](../Transform.md#transformhierarchy)
+
 ## 右クリックメニュー
 
 Scene Root とツリーの余白は `Create Empty` と `Paste` の共通メニューを開く。Entity の行は右クリックした行を対象にし、Inspector にもその Entity を渡す。Entity メニューは作成、改名・複製・コピー・貼り付け・親の変更、削除の順に並べ、操作のまとまりの間に区切り線を入れる。
@@ -14,7 +16,7 @@ Scene Root とツリーの余白は `Create Empty` と `Paste` の共通メニ�
 | `Duplicate` | Entity | 対象と全子孫を複製し、複製したルートを元の Entity と同じ親の下に追加する。元がルートなら Scene のルートに追加する |
 | `Copy` | Entity | 対象と全子孫の保存データを Editor の Clipboard に入れる |
 | `Paste` | Scene Root、余白、Entity | Scene Root と余白ではルートに追加する。Entity 行では対象の子に追加する。Clipboard が空ならグレーアウトする |
-| `Move to Root` | 親を持つ Entity | `ReparentEntityCmd` でルートへ移す。操作時点の World TRS を維持する |
+| `Move to Root` | 親を持つEntity | `ReparentEntityCmd`でルートへ移す。3DのEntityは`TransformProcess::SetParent`の`KeepWorld`で操作時点のWorld TRSを維持する |
 | `Delete` | Entity | 対象と全子孫を削除する。Undo で階層を復元できる |
 
 作成・複製・貼り付けに成功したら、新しいルートを選択し、その親があれば展開する。子は既存の `children` の末尾に追加し、Scene のルートは既存の Handle 順で表示する。初版の UI は単一選択を使い、複数のルートを生成した場合は先頭を選択する。階層操作の入口はルート Handle の配列を扱う。 [Hierarchy の表示順](../Editor.md#hierarchy-と-inspector)
@@ -23,7 +25,7 @@ Scene Root とツリーの余白は `Create Empty` と `Paste` の共通メニ�
 
 ## 階層の取得と構築
 
-階層の取得と構築は `SceneSystem` の Engine 内部関数に分ける。コマンドはこの二つを組み合わせ、操作に必要なデータと Handle を保持する。 [Scene の切り替え](../SceneSystem.md#切り替え) ・ [保存データの型](../../../Engine/Include/Serialize/SerializedEntity.h)
+階層の取得と構築は、Sceneの保存・復元と共用する二つの関数を使う。どちらもEditorの名前を持たない汎用APIとして全構成に公開し、`HESTIA_EDITOR`や`HESTIA_TEST`で囲まない。コマンドはこの二つを組み合わせ、操作に必要なデータとHandleを保持する。 [Sceneの切り替え](../SceneSystem.md#切り替え) ・ [保存データの型](../../../Engine/Include/Serialize/SerializedEntity.h)
 
 | 関数 | 入力と結果 |
 | --- | --- |
@@ -38,7 +40,7 @@ Scene Root とツリーの余白は `Create Empty` と `Paste` の共通メニ�
 
 | コマンド | Execute | Undo | Redo |
 | --- | --- | --- | --- |
-| `CreateEntityCmd` | 親 Handle を受け取り、`ECSSystem::CreateEntity()` で作成する。子を作る場合は指定した親に接続する | 作成した Entity を削除する | 同じ親に作成する |
+| `CreateEntityCmd` | 親Handleを受け取り、`ECSSystem::CreateEntity()`で作成する。子を作る場合は`TransformProcess::SetParent`で指定した親に接続する | 作成したEntityを削除する | 同じ親に作成する |
 | Component のフィールド設定 | Inspector と共通の `Name` プロパティに確定した名前を設定する | 変更前の名前に戻す | 変更後の名前を再適用する |
 | `DuplicateEntitiesCmd` | 元の階層を取得し、同じ操作の中で構築する。退避データ、元の親、複製側の Handle を保持する | 複製側の階層を削除する | 保持した退避データを同じ親の下に構築する |
 | `PasteEntitiesCmd` | 発行時に保持した Clipboard の内容を、指定した親の下に構築する | 貼り付けた階層を削除する | 保持したデータを同じ親の下に構築する |

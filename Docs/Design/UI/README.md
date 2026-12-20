@@ -24,6 +24,8 @@ Canvas の設定値と計算結果は区別する。計算結果を保持する�
 | `CreateUI(parent)` | `UITransform`、`TransformCache` |
 | 画像付き UI の生成 | `UITransform`、`TransformCache`、`UIImage` |
 
+UIの生成入口（`CreateCanvas`・`CreateUI`・画像付きUIの生成）はECSではなくUIモジュールに置く。ECSの汎用操作（`CreateEntity<Components...>()`）と`UITransformProcess::SetParent`だけで書き、ECSの内部には触れない。 [ECSの公開操作](../ECS.md#公開操作)
+
 Engine 内部の可変長テンプレート `CreateEntity<Components...>()` は、共通構成と指定した型を Registry で型 ID に解決し、既存の型 ID 列を受け取る生成経路へ渡す。Entity は対象 Archetype に直接構築する。Game DLL の既存の `World::CreateEntity()` は従来どおり 3D 構成を生成する。Prefab と Scene は保存された構成から復元する。モデル由来の Prefab は各ノードに 3D の構成と Local TRS を保存する。 [World](../GameRuntime/World.md) ・ [Component のシリアライズ](../Serialize/ComponentSerialization.md)
 
 3D と UI のどちらに属するかは生成時の Component 構成で決まる。Entity は生成時に選んだ `Transform` または `UITransform` と、共用型の `TransformCache` を破棄まで保持する。
@@ -84,6 +86,8 @@ world = local * parentWorld;
 
 `TransformHierarchy` のリンク検査、更新、走査、破棄時の解除は共通処理で行う。座標計算と Dirty 伝播は 3D と UI がそれぞれ担当する。Editor の階層表示、Scene の保存・復元、親の破棄に伴う子孫の破棄は共通の親子関係を使う。
 
+親子関係の読み取りは3DとUIで共通の`EntityHierarchy`だけを使う。UIの親の変更は`UITransformProcess::SetParent`を入口とし、`EntityHierarchy`の構造だけの付け替えを外から直接呼ばない。`UITransformProcess`はECSの公開操作だけを使い、`ECSSystem`への`friend`を持たない。 [Transformの親子関係の入口](../Transform.md#transformhierarchy)
+
 Anchor、Pivot、Position、Size、Rotation、Scale または親子関係を変えたときは対象と子孫を Dirty にする。Canvas の論理解像度が変わったときは配下の UI を Dirty にする。行列の更新は親から子へ進め、描画側は計算済みの行列を読む。
 
 配置を保証するのは Canvas 配下の UI 階層とする。3D と UI が混在した階層の表示位置は仕様外とし、計算に必要な親の情報が欠ける枝は更新・描画をスキップする。階層操作、保存・復元、破棄は座標計算の成否に依存させない。
@@ -100,7 +104,7 @@ Editor で UI の親を変更する際は、初版では Position と Rotation �
 2. `UITransformProcess` が Dirty な UI を親から子の順に更新し、`TransformCache` に書く。
 3. `UIImageProcess` が有効な Entity を共用 `RenderData` として `GraphicsSystem::Submit` に渡す。提出は `RendererKind::UI` と型消去 context を持つ。context には Canvas 投影、`MainImage`、Priority を入れ、Submit がその値をフレーム領域にコピーする。World 行列と色、Mesh、Material は通常の描画提出と共通の項目を使う。
 
-座標系を共用 Cache の利用側で区別する。`CameraProcess` は `CameraComponent`、`MeshRendererProcess` は `MeshRenderer`、`UIImageProcess` は `UIImage` を要求する。UI の描画は基準矩形の Size を参照するため `UITransform` も要求する。
+座標系を共用 Cache の利用側で区別する。`CameraProcess` は `Camera`、`MeshRendererProcess` は `MeshRenderer`、`UIImageProcess` は `UIImage` を要求する。UI の描画は基準矩形の Size を参照するため `UITransform` も要求する。
 
 ### 共通の矩形と座標変換
 

@@ -25,6 +25,7 @@ Build/
 # Codex working notes
 /.codex/working/
 /.agents/handoff/
+/.agents/working/
 
 # GameAssets
 /Assets/**

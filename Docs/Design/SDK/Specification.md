@@ -58,11 +58,11 @@ Hestia の内部プロジェクトは `Hestia_Internal.props`、ゲームは `He
 | `Shipping` | 無効 | 無効 | 最適化、`/MD`、PDB |
 | `Test`（Hestia のみ） | 無効 | 有効 | `/MDd`、テスト用静的リンク |
 
-構成に応じて `HESTIA_EDITOR`、`HESTIA_DEVELOPMENT`、`HESTIA_TEST` を `0` または `1` に定義する。Shipping でも実行時の検証、終了処理、エラー時の戻り値を維持する。Hestia の内部ビルドと SDK からのビルドは、パスと構成の共通 props を取り込む。Utility は実行用に Release、Test 用に Debug を使う。
+構成に応じて `HESTIA_EDITOR`、`HESTIA_DEVELOPMENT`、`HESTIA_TEST` を `0` または `1` に定義する。Shippingでも、ファイル内容や入力の検証と、回復しない失敗での`Fatal`による終了は維持する。契約違反は`assert`だけで扱い、Shippingでは確認しない。Hestia の内部ビルドと SDK からのビルドは、パスと構成の共通 props を取り込む。Utility は実行用に Release、Test 用に Debug を使う。
 
 | 区分 | 各実行構成の参照先または内容 |
 | --- | --- |
-| ヘッダー | `H_Script.h`、Facade、コード生成が使う `GameSetup.h` と `World.h`、共有型と推移的な依存。`ECSProcessAPI.generated.h` を含む。既存の include パスを解決できるようにする |
+| ヘッダー | `H_Script.h`、`GameCore/Include/Facade/`と`GameCore/Include/ECSFacade/`のFacade、コード生成が使う`GameSetup.h`と`World.h`、`Engine/Include/API/`と`GameCore/Include/API/`の境界の型と推移的な依存。手書きの`ECSProcessAPI.h`と、生成コードが使う`SerializeFields.h`・`SerializedValue.h`は`Engine/Include/API/`に含む。共有ヘッダーはリポジトリルート基準でincludeするため、Hestiaのルートをinclude pathに含める |
 | ゲームの静的リンク | Hestia の `Build/lib/x64/<構成>/GameCore.lib`、`Build/lib/x64/Release/Utility.lib`、`ThirdParty` の Release 版 DirectXTex |
 | 実行時の同期 | Hestia の `Build/bin/x64/<構成>/` から `App.exe`、`Engine.dll`、`dxcompiler.dll`、`dxil.dll`。Editor構成では `assimp-vc145-mt.dll` も同期する。デバッグに使う App・Engine の PDB も同期する |
 | コード生成ツール | Hestia の `Tools/MetaTool/MetaTool.exe` と `Tools/GameCodeGenerator/GameCodeGenerator.exe`。現行の `Release`・x64 ビルドを使用する |
@@ -83,7 +83,7 @@ Hestia の内部プロジェクトは `Hestia_Internal.props`、ゲームは `He
 
 1. 開発ビルドは `App.exe` の出力先に `HestiaPaths.txt` を生成する。UTF-8 の2行で、1行目はゲームのリポジトリルート、2行目は SDK ルートとする。各行は空でないパスを1つ含む。Sandbox ではゲームのリポジトリルートに `<HestiaRoot>/Sandbox` を使う。
 2. Engine は `App.exe` と同じディレクトリにある設定を開く。絶対パスはそのまま使い、相対パスは設定ファイルのあるディレクトリから解決する。配布先で実行ファイルと `Assets/`、`BuiltinAssets/` を並べる場合は両行を `.` とする。
-3. Engine はゲームの `Assets/` と SDK の `BuiltinAssets/` を索引化し、同じ実行用出力先の `Game.dll` をロードして Script を登録した後、ゲーム側の `Scenes/Startup.scene` を復元する。設定、アセットルート、索引、起動 Scene のいずれかに不備があれば起動を失敗させる。
+3. Engine はゲームの `Assets/` と SDK の `BuiltinAssets/` を索引化し、同じ実行用出力先の `Game.dll` をロードして Script を登録した後、ゲーム側の `Scenes/Startup.scene` を復元する。設定、アセットルート、索引、`Game.dll`、起動Sceneのいずれかに不備があれば、理由を付けて`Fatal`で終了する。 [Game.dll の起動・更新・終了](../GameRuntime/GameDLL.md#起動更新終了)
 
 ゲーム独自のシェーダーは、`#include "Shaders/Common.hlsl"` のように `BuiltinAssets/` 基準で共有 HLSL を参照できる。
 

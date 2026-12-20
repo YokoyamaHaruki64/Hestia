@@ -36,7 +36,7 @@ Sandbox は Hestia の起動・描画・Script 検証用 Game を所有する。
 
 - `Hestia_Paths.props` は `GameRepositoryRoot` と `HestiaRoot` を、該当プロジェクトで利用できる C++ のワイド文字列マクロ `HESTIA_GAME_REPOSITORY_ROOT` と `HESTIA_SDK_ROOT` に展開する。
 - Engine は実行ファイルに隣接する `HestiaPaths.txt` からゲームと SDK のルートを読み、`Assets` と `BuiltinAssets` をそれぞれ結合する。開発ビルドは各ルートの絶対パスを生成する。配布時は同じ設定に配布先で解決できる相対パスを記録する。 [起動とアセット](Specification.md#起動とアセット)
-- AssetDB は両ルートを一つの相対パス・GUID 索引として公開する。重複を検出すると両方のファイルを報告して起動を失敗させる。Scene の読み込みと保存、および実行時の `.meta` の作成・更新先はゲーム側に限定する。 [AssetDB](../Asset/AssetDB.md)
+- AssetDB は両ルートを一つの相対パス・GUID 索引として公開する。重複を検出すると、重複したすべての項目を索引から除外し、両方のファイルを`Error`で報告して起動を続ける。Scene の読み込みと保存、および実行時の `.meta` の作成・更新先はゲーム側に限定する。 [AssetDB](../Asset/AssetDB.md)
 - SDK が管理する標準シェーダーとその `.meta` は `BuiltinAssets/Shaders/` に置く。DXC はソースのディレクトリの後に、AssetDB と同じ `BuiltinAssets` をインクルードパスとして検索する。
 
 ゲーム配布用のパッケージングは後続作業とする。

@@ -8,6 +8,15 @@
 
 数値はユーザーの報告値であり、今回こちらで再計測していない。原因候補と改善案は確定事項ではない。この資料の作成に伴う実装変更は行わない。
 
+**現在の扱い（履歴資料）**：この資料が前提とする仕組みは撤去済みで、本文は計測当時の記録として残す。現行の設計との対応は次のとおり。現行の性能判断には使わず、計測の進め方と注意点の参考にとどめる。
+
+| 計測当時の仕組み | 現行の設計 |
+| --- | --- |
+| `CommitMaterialTexture`によるMaster HeapからFrame Visible HeapへのDescriptorコピー | 撤去。単一Shader-Visible Descriptor HeapのSRVインデックスを`PerMaterial`へ書き込む（[Bindless移行の設計](Design/Graphics/Bindless.md)） |
+| VS／PSパスを連結した文字列キーのPipeline cache、Materialの名前キャッシュ | 撤去。PSOキャッシュは`const MaterialShaderPass*`をキーにし、Materialはレンダー側の`DXMaterial`へ同期する（[レンダースレッド分離の設計](Design/Graphics/RenderThread.md#リソース同期)） |
+| `GraphicsSystem::Submit(RenderData)` | 撤去。Dynamicは`SubmitDynamic`でフレームの提出列へコピーし、Staticは`RenderWorld`へ差分同期する（[RenderWorldとカリングの設計](Design/Graphics/RenderWorld.md)） |
+| 暫定TextureManager | 撤去。TextureはAssetSystemが登録し、Graphicsはコマンド経路で転送する |
+
 関連設計：[GraphicsSystem](../Reference/HestiaDesign/DevelopNotes/Class/GraphicsSystem.md)、[GraphicsFrameFlow](../Reference/HestiaDesign/DevelopNotes/GraphicsFrameFlow.md)
 
 ## 観測結果
@@ -109,4 +118,4 @@
 3. Commit、キー生成／検索、RenderData 構築／Submit を切り分け、原因候補に対応する時間を確認する。
 4. 一つの変更候補だけを比較し、同じ件数・入力・条件で Frame 全体への効果と描画結果を確認する。
 
-現在の目標は最小限の描画・テクスチャ表示。参考 Shader、既存の Vertex／Index Buffer 作成経路、暫定 TextureManager、Material の名前キャッシュは維持する。性能上の候補があることと、今その方式を差し替えることは別の判断とする。
+計測当時の目標は最小限の描画・テクスチャ表示で、参考 Shader、既存の Vertex／Index Buffer 作成経路、暫定 TextureManager、Material の名前キャッシュを維持する判断をしていた（いずれも上の対応表のとおり現在は置き換え済み）。性能上の候補があることと、その方式を差し替えることは別の判断とする。

@@ -27,11 +27,12 @@ Static同期コマンドとResourceアップロード・Material同期コマン�
 | 優先度 | `RenderCommandOrder`値 | 主なコマンド |
 | --- | --- | --- |
 | `0` | `ResourceUpload` | `UploadMeshCommand`・`UploadTextureCommand` |
-| `1` | `MaterialSync` | `SyncMaterialCommand`・`SetSkyTextureCommand` |
-| `2` | `WorldMutation` | `ClearStaticRenderablesCommand`・`UpsertStaticRenderableCommand`・`RemoveStaticRenderableCommand` |
+| `1` | `MaterialSync` | `SyncMaterialCommand` |
+| `2` | `WorldMutation` | `SyncStaticRenderablesCommand` |
 | `3` | `Presentation` | `ResizeBackBufferCommand`・`ResizeRenderTargetCommand`・`SetPresentTargetCommand` |
 
-- `GraphicsSystem::RenderThreadMain`はフレーム先頭のコマンド消化前に`std::ranges::stable_sort`を実行し、カテゴリ間を優先度順に並べ替えたうえで同一カテゴリ内の発行順（例：同一Entityへの更新→削除、Clear→一括登録）を保持する。
+- `GraphicsSystem::RenderThreadMain`はフレーム先頭のコマンド消化前に`std::ranges::stable_sort`を実行し、カテゴリ間を優先度順に並べ替えたうえで同一カテゴリ内の発行順を保持する。
+- コマンドは種類ごとのクラスとして保ち、種類と実行順の対応をコードから読めるようにする。コマンドは変化時だけ積まれるため、個別のヒープ確保は問題にしない。
 
 ## `RenderWorld`（レンダースレッド専有・Hot / Cold分離）
 
@@ -72,14 +73,15 @@ TransformProcess     ──(worldDirty更新時)──────┘           
 MeshRenderer         ──(Setterから直接)─────────────────────────────────┘
                                                                         ▼
                                                           PreRender末尾でECSから読み取り
-                                                          GraphicsSystem::Enqueue*Static()
+                                                          SyncStaticRenderablesCommandを1つ投入
 ```
 
 - **`ECSWorld` / `ECSSystem`**：`MeshRenderer`・`GraphicsSystem`へ依存せず、汎用コールバック`SetStaticEntityChangedCallback(void* context, void (*callback)(void*, EntityHandle))`を持つ。`SetStatic`・`SetActive`・`DestroyEntity`・Component着脱で対象がStatic（またはStatic解除直後）の時に発火する。
 - **`TransformProcess::UpdateWorld`**：実際に`worldDirty`を再計算したEntityが`StaticTag`を持つ時のみ同コールバックを発火する（通常フレームは`worldDirty == false`で追加コストなし）。
 - **`MeshRenderer`**：`SetMeshReference`・`SetMaterialReferences`・色・Active等の変更入口から`StaticRenderSync::MarkDirty(entity)`を呼ぶ。
 - **`Engine`**：初期化時にECSコールバックを`StaticRenderSync::MarkDirty`へ配線し、Scene切替・クリア時に`StaticRenderSync::MarkWorldReset()`を呼ぶ。
-- **`StaticRenderSync`**：Dirtyな`EntityHandle`を重複除去して保持し、`PreRender`（`TransformProcess`直後・`GraphicsSystem::Render()`前）に`ECSWorld`から最新状態を読み取って`GraphicsSystem::EnqueueUpsertStatic` / `EnqueueRemoveStatic` / `EnqueueClearStatic`を投入する（`GraphicsSystem`もECS非依存）。
+- **`StaticRenderSync`**：Dirtyな`EntityHandle`を重複除去して保持し、`PreRender`（`TransformProcess`直後・`GraphicsSystem::Render()`前）に1回だけDirtyな集合をループして`ECSWorld`から最新状態を読み取る。そこで追加・更新（`std::vector<StaticRenderableData>`）、削除（`std::vector<EntityHandle>`）、Clearの有無を集め、`GraphicsSystem`経由で1フレーム1つの`SyncStaticRenderablesCommand`として送る（`GraphicsSystem`もECS非依存）。変化がないフレームはコマンドを積まない。
+- **`SyncStaticRenderablesCommand`の適用順**：レンダー側はClearを先に適用し、その後に削除と追加・更新を適用する。Dirtyな集合の中でEntityは重複しないため、削除と追加・更新の順序は結果に影響しない。Scene構築時に数千件の変化があってもコマンドの確保は1回になる。
 
 ## ECS側`WorldBounds`と`WorldBoundsProcess`
 
@@ -120,19 +122,22 @@ struct Mesh
 };
 ```
 
-### [DX12Object.h](../../../Engine/Include/Graphics/DX12Object.h)
+### `DX12Types.h`（GPUの型）と`RenderSubmission.h`（スレッドをまたぐ型）
+
+GPUの型は`DX12Types.h`、メインスレッドからレンダースレッドへ渡す型はd3d12を含まない`RenderSubmission.h`に置く（[型の置き場所](RenderThread.md#スレッド境界ライフサイクル公開制限)）。
 
 ```cpp
+// DX12Types.h
 struct DXMesh
 {
     // ローカルAABBはCPU側Meshのみに保持し、DXMeshへは複製しない
     std::array<DXVertexBuffer, static_cast<size_t>(VertexStream::Count)> streams;
     ComPtr<ID3D12Resource> indexBuffer;
     D3D12_INDEX_BUFFER_VIEW indexView{};
-    uint32_t vertexCount = 0;
     std::vector<SubMesh> subMeshes;
 };
 
+// RenderSubmission.h
 struct DynamicRenderSubmission
 {
     Matrix4x4_SIMD worldMatrix = Matrix4x4_SIMD::Identity();
@@ -168,9 +173,8 @@ struct RenderFramePacket
 {
     std::uint64_t frameNumber = 0;
     float totalTime = 0.0f;
-    std::vector<CameraSubmission> cameras;
+    std::vector<CameraSubmission> cameras;  // 各カメラが背景Materialを持つ
     std::optional<DirectionalLightData> light;
-    const Material* skyMaterial = nullptr;
     std::vector<DynamicRenderSubmission> dynamicSubmissions;
     std::vector<const Material*> dynamicMaterials;
     std::vector<UIDrawItem> uiItems;
@@ -253,23 +257,19 @@ public:
     virtual RenderCommandOrder GetOrder() const = 0;
     virtual void Execute(DX12Backend& backend) = 0;
 };
-// WorldMutationコマンド: UpsertStaticRenderableCommand, RemoveStaticRenderableCommand, ClearStaticRenderablesCommand
+// WorldMutationコマンド: SyncStaticRenderablesCommand（1フレーム1つ。Clearの有無・削除列・追加更新列を運ぶ）
 ```
 
 ### 3パス（`ShadowPass`・`ForwardRenderPass`・`UIRenderPass`）と[GraphicsSystem.h](../../../Engine/Include/Graphics/GraphicsSystem.h)
 
 - `RenderPassRecordContext::renderObjects`は`std::span<const InstanceConstants>`へ変更する。
 - `ShadowPass`は`BeginView`・`Sort`・`RecordCascade`・`EndView`、`ForwardRenderPass`は`Build`・`Sort`・`Record`、`UIRenderPass`は`Prepare`・`Record`を具象メソッドとして持つ。
-- `GraphicsSystem`は`Submit(RenderData)`を廃止し、以下を公開する。
+- `GraphicsSystem`は`Submit(RenderData)`を廃止し、以下を公開する。Staticの同期は、追加・更新列、削除列、Clearの有無を1フレーム分まとめて受け取る入口1つとし、Entityごとの登録・削除・Clearの個別の入口は持たない。
 
 ```cpp
 static bool SubmitDynamic(const Matrix4x4_SIMD& worldMatrix, const Vector3& boundsCenter,
     const Vector3& boundsExtents, AssetHandle<Mesh> mesh, std::span<const Material* const> materials);
 static bool SubmitUI(const UIDrawItem& item);
-
-static void EnqueueUpsertStatic(StaticRenderableData data);
-static void EnqueueRemoveStatic(EntityHandle entity);
-static void EnqueueClearStatic();
 ```
 
 ## 検証と成立条件

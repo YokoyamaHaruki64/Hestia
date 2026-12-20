@@ -25,6 +25,8 @@ Processの要求を設計の出発点とする。1つのProcessが複数Componen
 
 Componentのデータを独自にバイトコピーして移行しない。構築・Move・破棄とSoAへの配置はRegistry／World／Chunkへ任せる。
 
+**置き場所**：Componentは機能ごとに`ECSComponents/<機能>/`へ置き、データと`SERIALIZE_FIELDS`だけを書く。includeしてよいのはECSの中核・Math・Assetの型・Graphicsの境界の型（`RenderSubmission.h`）までとし、ProcessやSystemを引き込まない。Serialize・Inspector・Sceneの読み書きはComponentのデータだけを読めばよい。データとProcessを同じヘッダーに置かない。例外として、`Transform`の`SERIALIZE_FIELDS`のアクセサーは`TransformProcess`の関数を参照してよい（値の設定に他のEntityとの関係が必須なため）。 [Transformの保存フィールド](../../Design/Transform.md#transform)
+
 ## 3. Process関数を実装する
 
 - free関数またはstatic関数を使い、引数を `void(size_t count, const Entity* entities, Components*...)` の形式にする。
@@ -38,14 +40,14 @@ Componentのデータを独自にバイトコピーして移行しない。構�
 
 ## 4. 登録と実行順を接続する
 
-新しいHeader／Sourceは既存のEngine配置とinclude規則に従い、Engineプロジェクトとフィルターへ登録する。Componentの型定義とProcess関数の宣言をECSSystem.cppから参照できるようにする。
+新しいHeader／Sourceは、Componentを`ECSComponents/<機能>/`、Processとその操作関数を`ECSProcess/<機能>/`に置き、Engineプロジェクトとフィルターへ登録する。機能を足すときは両方のフォルダに同じ名前のサブフォルダを作る。`ECSProcess/<機能>/`のコードはSystemに依存してよい。ECSの中核は`ECS/`に残し、機能のコードを置かない。Componentの型定義とProcess関数の宣言をECSSystem.cppから参照できるようにする。
 
-1. `ECSSystem::RegisterECS` で、Component を名前空間付きの UTF-8 名とともに `REGISTER_COMPONENT(Type, TypeName)` で登録する。
+1. `ECSSystem::RegisterECS`で、Componentを`REGISTER_COMPONENT(Type)`で登録する。保存名はマクロが型名の文字列化で作る名前空間なしの型名（例：`Transform`）で、手書きの名前は持たない。 [Componentの保存名](../../Design/Serialize/ComponentSerialization.md#componentの保存名)
 2. Component 登録後に、Engine 内で使う Process を `REGISTER_PROCESS(Func, Phase)` で登録する。Game に公開する Process は、以下の手順で `REGISTER_GAME_PROCESS(API, Func, Phase)` を使う。
 
 各マクロは登録に失敗した場合にログを記録し、`RegisterECS` から `false` を返す。 [ECS の登録箇所](../../../Engine/Source/ECS/ECSSystem.cpp)
 
-同じ関数を別phaseへ重複登録することはできない。同じphase内の依存順は登録順で表す。登録名はComponent IDの生成元になるため、登録名を変更した場合の保存互換性は保証されない。
+同じ関数を別phaseへ重複登録することはできない。同じphase内の依存順は登録順で表す。保存名はComponent IDの生成元になるため、Componentの型名を変更すると保存名とIDが変わり、保存互換性は保証されない。
 
 | phase | Engineからの呼び出し位置 |
 | --- | --- |
@@ -59,9 +61,14 @@ Engine 内からの通常操作は `ECSSystem` の static API を使う。
 
 ### 公開ProcessのAPIとFacade
 
-1. `Engine/Include/API/ECSProcess/` に `XxxAPI.h` を置き、Game に公開する個別操作を `Hestia::XxxAPI` の関数ポインタとして宣言する。`Engine/Source/API/ECSProcess/XxxAPI.cpp` の `XxxAPIImpl::CreateAPI()` で Engine 内の関数を割り当てる。個別操作は `EntityHandle` から Component を解決する。
-2. `GameCore/Include/ECSFacade/` に Facade を置く。クラス内の `using API = Hestia::XxxAPI;` で対応する型を指定し、`World` から受け取った `EntityHandle` と API ポインタを保持する。Facade のメソッドは保持した Handle を渡して関数ポインタを呼ぶ。
-3. `ECSSystem::RegisterECS()` に `REGISTER_GAME_PROCESS(XxxAPI, &XxxProcess::Run, Phase)` を追加する。`ECSSystem` は ECS の登録が成功した時点で `ECSProcessBinding<XxxAPI>` に `ProcessHandle` を設定する。同じ公開 API への再登録は拒否する。
+1. `Engine/Include/API/ECSProcess/`に`XxxAPI.h`を置き、Gameに公開する個別操作を`Hestia::XxxAPI`の関数ポインタとして宣言する。
+2. 操作の本体は`XxxProcess`の公開static関数として書く。個別操作は`EntityHandle`からComponentを解決する。Gameからしか呼ばれない操作もProcessに置き、呼び出し元によって置き場所を変えない。
+3. `Engine/Source/API/ECSProcess/XxxAPI.cpp`の`CreateXxxAPI()`で、テーブルの関数ポインタを手順2の関数へ対応付ける。このファイルには対応付けだけを書き、別の実装クラスや`friend`を持たない。
+4. `Engine/Include/API/ECSProcessAPI.h`の`ECSProcessAPI`へ3行を手で追加する。`ECSProcessBinding<XxxAPI>`のメンバー、型ごとの`Member`オーバーロード、`Engine/Source/API/ECSProcessAPI.cpp`の`CreateECSProcessAPI()`での初期化（`CreateXxxAPI()`の呼び出し）である。追加を忘れるとFacadeの`Get<API>()`がコンパイルエラーになる。
+5. `GameCore/Include/ECSFacade/` に Facade を置く。クラス内の `using API = Hestia::XxxAPI;` で対応する型を指定し、`World` から受け取った `EntityHandle` と API ポインタを保持する。Facade のメソッドは保持した Handle を渡して関数ポインタを呼ぶ。
+6. `ECSSystem::RegisterECS()` に `REGISTER_GAME_PROCESS(XxxAPI, &XxxProcess::Run, Phase)` を追加する。`ECSSystem` は ECS の登録が成功した時点で `ECSProcessBinding<XxxAPI>` に `ProcessHandle` を設定する。同じ公開 API への再登録は拒否する。
+
+操作を1つ足すときに書く場所は、API構造体、Processの宣言と本体、`XxxAPI.cpp`の対応付け、Facadeの4か所である。
 
 現行の `PreRender` では、以下の順序で Transform の更新と描画提出を登録している。 [ECS の登録箇所](../../../Engine/Source/ECS/ECSSystem.cpp)
 
@@ -70,7 +77,7 @@ REGISTER_GAME_PROCESS(TransformAPI, &TransformProcess::Run, PreRender);
 REGISTER_GAME_PROCESS(MeshRendererAPI, &MeshRendererProcess::Run, PreRender);
 ```
 
-`Utility.vcxproj` のビルド中、PowerShell の生成器が `Engine/Include/API/ECSProcess/` 直下の `*API.h` をファイル名順に処理する。`ECSProcessBinding<XxxAPI>` の集約メンバ、型ごとの `Member` オーバーロード、`XxxAPIImpl::CreateAPI()` を呼ぶ初期化コードを `API/Generated/` に生成する。内容が同じ場合は既存ファイルを再利用する。 [生成スクリプト](../../../Tools/APIGenerator/GenerateECSProcessAPI.ps1) ・ [ビルドの生成ターゲット](../../../Utility/Utility.vcxproj) ・ [集約の入口](../../../Engine/Include/API/ECSProcessAPI.h)
+`ECSProcessAPI`はコード生成を使わず手書きで保守する。公開Processの数は多くならない見込みで、1件あたりの追加は手順4の3行で済むためである。 [集約の入口](../../../Engine/Include/API/ECSProcessAPI.h)
 
 `ProcessHandle` は Engine の登録済み Process 配列の添字。EntityAPI は追加・検索時に範囲を確認し、解決した Process の呼び出し口を ECS に渡す。 [型付き登録](../../../Engine/Include/ECS/ECSSystem.h) ・ [EntityAPI の実装](../../../Engine/Source/API/EntityAPI.cpp)
 
@@ -83,7 +90,7 @@ REGISTER_GAME_PROCESS(MeshRendererAPI, &MeshRendererProcess::Run, PreRender);
 - 生存中EntityへのDestroyEntityは破棄予約を設定し、IsActiveはその時点でfalseになる。activeの設定値は変えず、実体はEndFrameで破棄する。生成待ちなら構築せず取消となる。
 - EntityHandle::IsValidは形式の判定であり、Entityの生存を保証しない。取得結果を確認し、長期保持したHandleは使う時点で解決する。
 
-EngineからPrefabを展開する場合は、Assetとして取得してからProcess実行外で `ECSSystem::Instantiate` を呼ぶ。Script の `OnStart` は GameRuntime が Script の追加時に呼ぶ。 [Prefabの保存と展開](README.md#prefabの保存と展開) ・ [Script の実行](../GameRuntime/README.md)
+EngineからPrefabを展開する場合は、Assetとして取得してからProcess実行外でSerializeの`Instantiate`を呼ぶ（ECSはPrefabを知らない）。Script の `OnStart` は GameRuntime が Script の追加時に呼ぶ。 [Prefabの保存と展開](README.md#prefabの保存と展開) ・ [Script の実行](../GameRuntime/README.md)
 
 ### Gameから公開Processを操作する
 

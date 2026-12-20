@@ -88,8 +88,12 @@ Unity風の4点マクロやVSへの`SV_InstanceID`手書きを不要とするた
 1. **PS先行コンパイル**：`#pragma pixel`対象関数の定義に`, nointerpolation uint __hestia_in_id : HESTIA_INSTANCE_ID`と`{ __hestia_instanceID = __hestia_in_id;`を挿入してコンパイルする。
 2. **PS使用判定**：PSのDXC Reflectionに`HESTIA_INSTANCE_ID`入力が残ったか（PS内で`GetWorldMatrix()`や`FETCH_INSTANCE_DATA()`等を参照したか）を確認する。
 3. **VSコンパイル**：`#pragma vertex`対象関数の定義に`SV_InstanceID`（自前宣言がなければ`, uint __hestia_sv_id : SV_InstanceID`）と`__hestia_instanceID = __hestia_sv_id;`を挿入する。手順2でPSが使用していた場合のみ、VSへ`, out nointerpolation uint __hestia_out_id : HESTIA_INSTANCE_ID`と`__hestia_out_id = __hestia_sv_id;`を追加し、PSで使わないPassや`ShadowCaster`では余分な出力を出さない。
-4. **制約**：`#pragma vertex` / `#pragma pixel`対象のエントリ関数定義は`.matsh`の`HLSL_BEGIN`または`SHARED_HLSL`内に直接記述すること（`#include`先やマクロ展開による関数定義は対象外）。
+4. **制約**：`#pragma vertex` / `#pragma pixel`対象のエントリ関数定義は、Passのソース（`.matsh`の`HLSL_BEGIN`または`SHARED_HLSL`内）に直接記述すること。`#include`先、マクロ展開、`#if`による分岐で定義を作ってはならない。差し込みは字句だけで定義を1つに決めるため、決められない書き方は黙って誤らずにエラーで止める（同名の定義が複数ある場合はエラー）。
 5. **非インスタンス自動判別**：`Sky`等のようにVS / PSともに`Instances`を参照しないシェーダーは、DXC Reflectionに`Instances`バインディングが出ないことをもって`UsesInstances() == false`と自動判別する。
+
+エントリ関数を包むラッパー関数を生成する方式は、PSへIDを渡すためにVSの出力構造体を書き換える必要があり、字句の解析が減らないため採らない。
+
+**検討メモ（決定ではない）**：Unityのような完全マクロ方式への移行も検討の余地がある。懸念は、PSでインスタンスデータを使うときに手書きのマクロが「インスタンシングを設定したシェーダー」のように見え、全3Dが自動でインスタンシングされる設計と食い違って見えることである。移行する場合も「全3Dが自動でインスタンシングされる」性質は保つ。
 
 ## `MaterialShader`の`InstanceLayout`とパッキング検証
 
@@ -118,8 +122,9 @@ struct InstanceLayout
 
 ## `InstancePropertyBlock`と`MeshRenderer`
 
-- `Material`と同じ操作規約（`SetBool`・`SetInt`・`SetFloat`・`SetVector2` / `SetVector3` / `SetVector4`・`SetColor`・`SetMatrix3x3`・`SetMatrix4x4`の`MaterialPropertyID`版と`std::string_view`転送版、`Remove`・`Clear`・`IsEmpty`）を持つ`InstancePropertyBlock`を導入する。
+- Engine内部の`InstancePropertyBlock`は、値の型を問わない`SetProperty(MaterialPropertyID, const MaterialPropertyValue&)`、`Remove(MaterialPropertyID)`、`Clear`、`IsEmpty`、`GetOverrides`だけを持つ。Engine内では値をそのまま渡せば`MaterialPropertyValue`へ暗黙に変換されるため、型別のSetterと名前（`std::string_view`）による`Remove`は持たない。
 - 内部は`std::vector<InstancePropertyOverride>`（`MaterialPropertyID id`と`MaterialPropertyValue value`の組）で保持し、未設定のEntityは空のままヒープ確保ゼロとする。Shader非依存のID管理とすることで、Material / Shader差し替えやSubMeshごとに異なるShaderが割り当てられた場合でも整合性を保てる。
+- Scriptに見える`HestiaGame::MeshRenderer`のFacadeは型別にし、`HestiaGame::Material`と同じ命名の`SetInstanceFloat`・`SetInstanceFloat3`・`SetInstanceColor`などと、`RemoveInstanceProperty`・`ClearInstanceProperties`を公開する。`MaterialPropertyValue`（variant）はScriptに見せず、DLL境界のテーブルの中だけでvariantを使う。
 - `MeshRenderer`の`instanceColor`を廃止し、`InstancePropertyBlock instanceProperties;`へ一本化する（Static Entityへの設定・更新時は`StaticRenderSync::MarkDirty`を発火する）。
 
 ## `RenderWorld`接続と事前パック・バッチ記録

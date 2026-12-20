@@ -8,7 +8,7 @@
 
 - 計測基盤コア（`Engine.dll`単一所有、static API、RAIIマクロ、`ThreadContext`、2000フレームRing Buffer）
 - Overview（`Frame Time` / `Main Work` / `Render Work`折れ線、FPS、推定最大FPS、ガイドライン）
-- Breakdown（Main Thread / Render Thread / Rendering / Cullingの4モジュール）
+- Breakdown（Main Thread / Render Thread / Rendering / Cullingの4グラフ）
 - Details（Main Thread / Render ThreadのHierarchy・Timeline、Rendering・Cullingの`RenderStats`階層テーブル）
 - 履歴操作（クリック選択・GameのPause連動・ズーム・スクロール・左右キー移動・X軸同期）
 
@@ -42,7 +42,7 @@
 ### ライフサイクル
 
 1. `Engine::Initialize`で`Log`初期化直後に`Profiler::Initialize()`を呼ぶ。
-2. `Engine::Finalize`で`GraphicsSystem::StopRenderThread()`と`Editor::Finalize()`が完了した後、`Log`終了前に`Profiler::Shutdown()`を呼ぶ。全ワーカースレッド停止後に解放することで`ThreadContext`破棄の安全性を保つ。
+2. `Engine::Finalize`で`GraphicsSystem::StopRenderThread()`とEditorの破棄が完了した後、`Log`終了前に`Profiler::Shutdown()`を呼ぶ。全ワーカースレッド停止後に解放することで`ThreadContext`破棄の安全性を保つ。
 
 ### ビルド構成とコンパイル時制御
 
@@ -136,7 +136,7 @@ $$
 | --- | --- |
 | `Shadow` | 各Viewの`ShadowPass`（全カスケード合算） |
 | `Forward Opaque` | `ForwardRenderPass`の不透明バッチ記録区間 |
-| `Sky` | `SkyRenderPass`記録区間 |
+| `Background` | 背景の記録区間（`ForwardRenderPass`内で、カメラの背景Materialを全画面に描く処理） |
 | `Forward Transparent` | `ForwardRenderPass`の透明バッチ記録区間 |
 | `UI` | `UIRenderPass`記録区間 |
 | `Overlay` | メインCommandList内の`OverlayHook::RecordMain`（BackBufferコピー／遷移・メインImGui描画） |
@@ -183,7 +183,7 @@ Editor構成での記録モードを`ProfileRecordMode`（`Off` / `LiveStatsOnly
 
 ### `RenderStats`（Camera・Light共通の配列記録）
 
-- `CameraComponent`（[Camera.h](../../Engine/Include/Graphics/Camera.h)）へ専用タグは追加せず、`Entity`の`Name` Component（`Name::value`）を`CameraSubmission`（および`DirectionalLightData`）へ`std::string name`で値コピーして渡す。`SceneWindow`は`"Scene"`、既定カメラは`"DefaultCamera"`を設定する。
+- `Camera` Component（[Camera.h](../../Engine/Include/Graphics/Camera.h)）へ専用タグは追加せず、`Entity`の`Name` Component（`Name::value`）を`CameraSubmission`（および`DirectionalLightData`）へ`std::string name`で値コピーして渡す。`SceneWindow`は`"Scene"`、既定カメラは`"DefaultCamera"`を設定する。
 - 文字列インターンは行わず、`RenderStats`が`std::string name`をそのまま所有する。
 - 各View・Lightの開始時に`renderStats`配列へ新規エントリを追加し、その配列添字（`statsIndex`）を現在の記録先に設定する。これにより、同名カメラが存在しても配列添字で区別して重複を許容でき、二重計上を防げる。
 - Phase 2（Step 2-D）では`RenderStats`に不透明なターゲット識別キー`std::uintptr_t targetKey`（`CameraSubmission::target`のポインタ値、該当なしは`0`）を持たせ、GameWindow（`graphics.GetGameRenderTarget()`）およびSceneWindow（`&m_sceneTarget`）が自身のView統計と配下Shadow統計を正確に照合できるようにする。
@@ -261,12 +261,12 @@ struct RenderStats
 
 ## Profiler UI・履歴操作・グラフ描画
 
-### 3領域構成とモジュール構成
+### 3領域構成とグラフ・詳細タブの構成
 
 ```text
 Profiler [FPS] [Estimated FPS]
 ├─ Overview     Frame Time / Main Work / Render Work / GPU Work の折れ線（共通Y軸・8.33ms / 16.67msライン）
-├─ Breakdown    モジュールを縦に配置（展開・折りたたみ・非表示・高さ変更）
+├─ Breakdown    グラフを縦に配置（展開・折りたたみ・非表示・高さ変更）
 │  ├─ Main Thread    積み上げ棒（待機は低彩度）
 │  ├─ Render Thread  積み上げ棒（待機は低彩度）
 │  ├─ GPU            積み上げ棒（Phase 2）
@@ -274,21 +274,24 @@ Profiler [FPS] [Estimated FPS]
 │  ├─ Culling        折れ線（全View合計の Candidates / Visible / Culled / Culling Rate）
 │  ├─ Memory         折れ線（RAM Working Set / RAM Private / VRAM Usage / GPU Resources）（Phase 2）
 │  └─ ECS            折れ線（Entities / Archetypes / Chunks / Chunk Memory / Created / Destroyed / Moves）（Phase 2）
-└─ Details      選択モジュール・選択フレームの詳細（Splitterで高さ変更）
+└─ Details      選択フレームの詳細をタブで表示（Splitterで高さ変更）
 ```
 
 - **Overview**：`Frame Time`・`Main Work`・`Render Work`・`GPU Work`（Phase 2）を共通Y軸の折れ線で比較し、8.33ms（120FPS）と16.67ms（60FPS）のガイドラインを描画する。上部に現在FPSと推定最大FPS（`Gpu`有効時は`1000 / max(MainWorkMs, RenderWorkMs, GpuWorkMs)`、未取得時は`MainWorkMs`と`RenderWorkMs`から算出）を表示する。
 - **Breakdown**：
-  - モジュール単位で展開、折りたたみ、非表示、高さ変更が可能。`IProfilerModule`基底で統一管理する。
-  - `Rendering`と`Culling`の折れ線グラフはViewごとに分けず、**全Viewの合計値**を表示する。
+  - グラフ単位で展開、折りたたみ、非表示、高さ変更が可能。グラフは振る舞いが同じでデータ（名前・描き方・系列）だけが違うため、継承やインターフェースを使わず、`PROFILER_GRAPHS`という定義の表で表す。`ProfilerWindow`は表と同じ数の表示状態（表示・非表示、高さ、系列の表示マスクなど）の配列だけを持ち、表をループで描く。グラフを足すときは系列の配列と表の1行を足すだけで、ウィンドウのメンバーは増えない。
+  - グラフと詳細タブのつながりは、定義の`opensTab`（Breakdownでグラフを選んだときに開く詳細タブ）だけとする。`opensTab`を持たないグラフを選んだときは、表示中のタブを保つ。
+  - `Rendering`と`Culling`の折れ線グラフはViewごとに分けず、**全Viewの合計値**を表示する。スケールが違うため、グラフの行は別々にする。
   - 折れ線は系列ごとに独立したスケール（Y軸の数値表記なし、表示範囲内でスケール固定）とし、右側に色付き凡例・実数値・系列ON/OFFチェックボックスを配置する。Live時の凡例数値テキスト更新は200〜250ms間隔でスロットリングする。
-- **Details（選択モジュールに応じて切替）**：
-  - `Main Thread` / `Render Thread`：ドロップダウンで`Hierarchy`（`Name` | `Total ms` | `Self ms` | `Total %` | `Self %` | `Calls`、列ソート対応）と`Timeline`（時間軸バー表示、ズーム・パン、Main＋Render同時表示）を切り替える。
+- **Details（タブで切替）**：
+  - 詳細タブは表にせず、ウィンドウの`DrawDetails`で順に描く。状態を持つCPU（Main Thread / Render Thread）・GPU・ECSの表示はウィンドウのメンバー、状態を持たないRendering（Cullingを含む）・Memoryの表示は自由関数にする。タブごとの組み合わせや状態の型が異なり、呼び出し側で名指しすることになるため、共通の`DrawDetails()`のインターフェースは作らない。
+  - `Timeline` / `Hierarchy`（CPU）：`Main Thread` / `Render Thread`の`Timeline`（時間軸バー表示、ズーム・パン、Main＋Render同時表示）または`Hierarchy`（`Name` | `Total ms` | `Self ms` | `Total %` | `Self %` | `Calls`、列ソート対応）を描き、続けてRenderingとCullingのテーブルを並べる。
+  - Rendering：選択フレームの`m_renderStats`階層テーブル（Camera / Pass別の描画統計）。
+  - Culling：選択フレームの`m_renderStats`階層テーブル（Camera / Light / Cascade別のStatic・Dynamic候補数・可視数・カリング数・カリング率）。CullingのVisibleの数がRenderingのInstances・Draw Calls・Trianglesの量を決めるため、ボトルネックを判断しやすいよう**RenderingとCullingは同じタブに並べる**。
   - `GPU`（Phase 2）：ドロップダウンで`Pass Hierarchy`（`Total ms` | `Self ms` | `Total %` | `Self %` | `Calls`）と`GPU Timeline`を切り替える。
-  - `Rendering`：選択フレームの`m_renderStats`階層テーブル（Camera / Pass別の描画統計）。
-  - `Culling`：選択フレームの`m_renderStats`階層テーブル（Camera / Light / Cascade別のStatic・Dynamic候補数・可視数・カリング数・カリング率）。
   - `Memory`（Phase 2）：RAM / VRAM（Usage / Budget）サマリー＋GPUリソース種別ごとの件数・概算サイズ一覧テーブル。
   - `ECS`（Phase 2）：総数・全体充填率・構造変更イベントサマリー＋Archetype一覧テーブル（`Components` | `Entities` | `Chunks` | `Capacity` | `Fill Rate %` | `Memory`、列ソート対応）。
+  - 選択フレームのHierarchyとTimelineの配置は`ProfilerDetailsBuilder`が構築する。計算結果は`Result`構造体にまとめ、`const Result& GetResult() const`で読み取りだけを公開する。外から結果へ書き込む経路は持たない。
 
 ### 履歴操作とGameのPause連動
 
@@ -301,7 +304,7 @@ Profiler [FPS] [Estimated FPS]
 
 ### `ImDrawList`共通グラフヘルパと描画キャッシュ
 
-`ImDrawList`ベースの共通描画ヘルパ（積み上げ棒・折れ線・ガイドライン・選択線・ホバー判定・ズーム／スクロール操作）を構築し、全モジュールで共有する。
+`ImDrawList`ベースの共通描画ヘルパ（積み上げ棒・折れ線・ガイドライン・選択線・ホバー判定・ズーム／スクロール操作）を構築し、全グラフで共有する。
 
 - **ピクセル集約（ダウンサンプリング）**：表示フレーム数が描画幅ピクセル数を超える場合、
   - **積み上げ棒**：区間内の合計時間が最大となる実フレーム1本を代表として描画し、クリック時もその代表フレームを選択する（異なるフレームの内訳を混合しない）。
@@ -309,7 +312,7 @@ Profiler [FPS] [Estimated FPS]
 - **2層キャッシュとスキップ**：
   1. **フレーム確定時キャッシュ**：合計値・実処理時間などフレーム単位の固定集計を確定時に計算。
   2. **UIバケットキャッシュ**：表示フレーム範囲・描画幅px・Y軸上限・表示系列マスク・データ世代（GPU後追い反映時の再計算含む）が一致する間はダウンサンプリング済み描画列を再利用する。
-  - スクロール領域外のモジュールは`ImGui::IsRectVisible`で描画をスキップする。
+  - スクロール領域外のグラフは`ImGui::IsRectVisible`で描画をスキップする。
 
 ## Scene / Game Statsオーバーレイとツールバー（Phase 2 / Step 2-D）
 
@@ -329,7 +332,7 @@ Profiler [FPS] [Estimated FPS]
 ## 段階的実装順序
 
 1. **Phase 1（実装済み：Step 1-A〜1-C）**
-   - 計測基盤コア、Main/Render Breakdown＆Scope、`RenderStats`集計、`ImDrawList`グラフヘルパ、Overview・4モジュール（Main / Render / Rendering / Culling）・Details・Play/Pause/Step連動
+   - 計測基盤コア、Main/Render Breakdown＆Scope、`RenderStats`集計、`ImDrawList`グラフヘルパ、Overview・4グラフ（Main / Render / Rendering / Culling）・Details・Play/Pause/Step連動
 2. **Phase 2：拡張計測とStats表示（Step 2-A〜2-D）**
    - **Step 2-A**：DX12 GPU Timestamp Query基盤、`FrameValidFlags::Gpu`・後追い反映、Overview `GPU Work`対応、GPU Breakdown / GPU Details（Pass Hierarchy / GPU Timeline）
    - **Step 2-B**：OS RAM・DXGI VRAM（`IDXGIAdapter4`保持）・GPUリソース統計収集、Memoryモジュール（Breakdown / Details）

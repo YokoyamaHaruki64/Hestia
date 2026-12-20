@@ -22,6 +22,7 @@
 | Active 状態 | `IsActive(entity)` / `SetActive(entity, active)` | 現在の実行可否を読み、Active 設定を変更する |
 | 名前・タグ | `SetName(entity, name)` / `SetTag(entity, tag)` | Engine が持つ Name と Tag を設定する |
 | 名前・タグで検索 | `FindFirstEntityByName(name)` / `FindEntitiesByTag(tag)` | 名前が一致する一件、またはタグが一致する全件を返す |
+| Prefab の配置 | `Instantiate(prefab)` | `Prefab`のFacadeを受け取り、配置したEntityのHandleを返す。展開は`EntityAPI`の`Instantiate`を通してEngineのSerializeが行う |
 | Script の登録 | `RegisterScript<T>()` | GameRuntime 初期化時の型登録中に、具象型 `T` の Storage を用意する |
 | Script の操作 | `GetScript<T>(entity)` / `AddScript<T>(entity, ...)` / `RemoveScript<T>(entity)` | GameRuntime が型ごとの Storage を操作する。取得と追加は `ScriptRef<T>` を返す |
 | Script の有効設定 | `SetScriptEnabled<T>(entity, enabled)` | Script の `enabled` を変更する。Entity が Active な場合は変更に応じて `OnEnable` または `OnDisable` を呼ぶ |
@@ -60,7 +61,7 @@ void PlayerMove::Update(Hestia::EntityHandle)
 }
 ```
 
-`World` の Script 操作は GameRuntime に委譲する。Entity 操作と Process の構成変更、Facade による Component 操作は、`GameEngineAPI` から受け取った関数ポインタ経由で Engine が行う。`World` は Facade の `API` 型から、操作テーブルと Process Handle の組を取得する。 [Engine と Game の API 構成](./APIArchitecture.md)
+`World` の Script 操作は GameRuntime に委譲する。Entity 操作と Process の構成変更、Facade による Component 操作は、`GameEngineAPI` から受け取った関数ポインタ経由で Engine が行う。`World`はGameCoreの`Detail::Engine()`から各API表を取り、`GetProcess<T>`で返すFacadeには対応するAPIポインタを持たせる。`World` は Facade の `API` 型から、操作テーブルと Process Handle の組を取得する。 [Engine と Game の API 構成](./APIArchitecture.md)
 
 ## 最初のプレイアブルでの確認
 ---
