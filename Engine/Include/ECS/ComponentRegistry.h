@@ -13,6 +13,7 @@
 #ifndef _COMPONENT_REGISTRY_H_
 #define _COMPONENT_REGISTRY_H_
 
+#include <cassert>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -27,7 +28,7 @@
 #include <vector>
 
 #include "Log/Logger.h"
-#include "Serialize/SerializeFields.h"
+#include "Engine/Include/API/SerializeFields.h"
 
 namespace Hestia
 {
@@ -35,15 +36,15 @@ namespace Hestia
 
     struct ComponentInfo
     {
-        ComponentTypeId id = 0;
+        ComponentTypeId id = 0;                 // 登録名のハッシュ
         std::string name;
-        size_t size = 0;
+        size_t size = 0;                        // 0はTag。Chunkの列を持たない
         size_t alignment = 0;
-        void (*construct)(void*) = nullptr;
+        void (*construct)(void*) = nullptr;     // Tagでは以下の値操作をすべてnullptrのままにする
         void (*destroy)(void*) noexcept = nullptr;
         void (*moveConstruct)(void*, void*) noexcept = nullptr;
-        std::shared_ptr<const void> (*capture)(const void*) = nullptr;
-        void (*copyConstruct)(void*, const void*) = nullptr;
+        std::shared_ptr<const void> (*capture)(const void*) = nullptr;  // コピー可能な型だけ設定する
+        void (*copyConstruct)(void*, const void*) = nullptr;            // captureと同じ条件で設定する
         std::vector<SerializeFieldDescriptor> serializeFields;
     };
 
@@ -127,8 +128,7 @@ namespace Hestia
                         ::new (destination) Component(std::move(*static_cast<Component*>(source)));
                     };
 
-#if HESTIA_EDITOR || HESTIA_TEST
-                    // Inspector 専用の値も含め、コピー可能な型を削除履歴に保持する
+                    // コピー可能な型は、削除の履歴と複製のために退避と複製の操作を登録する
                     if constexpr (std::is_copy_constructible_v<Component>)
                     {
                         info.capture = [](const void* source) -> std::shared_ptr<const void>
@@ -140,22 +140,9 @@ namespace Hestia
                             ::new (destination) Component(*static_cast<const Component*>(source));
                         };
                     }
-#endif
 
-                    // コンパイル時に組み立てた最終リストから、登録時に各フィールドの記述子を構築する
                     if constexpr (requires { Component::SerializeFields(); })
-                    {
-                        constexpr auto fields = Component::SerializeFields();
-                        // std::applyはtuple内の構築ラムダをmakeField...に展開し、この処理を1回呼ぶ
-                        std::apply([&info](const auto&... makeField)
-                        {
-                            // sizeof...は構築ラムダの個数。先にvectorの容量を確保する
-                            info.serializeFields.reserve(sizeof...(makeField));
-
-                            // カンマの畳み込みで、各makeField()の結果を宣言順に追加する
-                            (info.serializeFields.push_back(makeField()), ...);
-                        }, fields.fields);
-                    }
+                        info.serializeFields = Component::SerializeFields().fields;
                 }
 
                 return Store<Component>(std::move(info));
@@ -174,6 +161,16 @@ namespace Hestia
             return it->second;
         }
 
+        /// @brief 登録済みの型の保存名を取得する
+        /// @pre Tは登録済み
+        template<class T>
+        const std::string& NameOf() const
+        {
+            const auto id = GetId<T>();
+            assert(id.has_value());
+            return GetInfo(*id)->name;
+        }
+
         /// @brief 型IDに対応する登録情報を取得する。
         /// @param id 検索するComponent型ID。
         /// @return 登録情報への非所有ポインタ。未知のIDではnullptr。
@@ -187,8 +184,10 @@ namespace Hestia
         void Finalize();
 
     private:
+        // 登録名から決定的な型IDを作る
         static ComponentTypeId HashName(std::string_view name) noexcept;
 
+        // 型と名前・IDの衝突を確認し、両方の索引へ登録する
         template<class T>
         std::optional<ComponentTypeId> Store(ComponentInfo info)
         {
@@ -215,8 +214,8 @@ namespace Hestia
             return id;
         }
 
-        std::unordered_map<ComponentTypeId, ComponentInfo> m_components;
-        std::unordered_map<std::type_index, ComponentTypeId> m_typeIds;
+        std::unordered_map<ComponentTypeId, ComponentInfo> m_components;    // 型IDから登録情報を引く本体
+        std::unordered_map<std::type_index, ComponentTypeId> m_typeIds;     // C++型からm_componentsのキーを引く索引
     };
 }
 

@@ -15,68 +15,79 @@
 
 #include <new>
 
-#include "API/GameAssets.h"
-#include "API/GameInput.h"
-#include "API/GameScene.h"
-#include "API/GameTime.h"
+#include "GameCore/Include/Facade/GameAssets.h"
+#include "GameCore/Include/Facade/GameInput.h"
+#include "GameCore/Include/Facade/GameScene.h"
+#include "GameCore/Include/Facade/GameTime.h"
 #include "Runtime/World.h"
 
 namespace HestiaGame::Detail
 {
-    GameRuntime* GameRuntime::Create(const Hestia::GameEngineAPI* api,
-        bool (*registerScripts)(), bool (*createInitialScripts)())
+    namespace
     {
-        if (World::s_runtime != nullptr || api == nullptr || api->time == nullptr ||
-            api->entity == nullptr || api->ecsProcess == nullptr)
-            return nullptr;
+        // Facade と Runtime が使う Engine のテーブルと関数がすべて揃っているか確かめる
+        bool IsComplete(const Hestia::GameEngineAPI& api) noexcept
+        {
+            const auto set = [](auto... pointers) { return ((pointers != nullptr) && ...); };
+            if (!set(api.time, api.entity, api.ecsProcess, api.log, api.asset, api.scene, api.input))
+                return false;
 
-        // 公開境界で必須操作を確認し、以降はテーブルの有効性を前提とする
+            const auto& entity = *api.entity;
+            const auto& input = *api.input;
+            const auto& asset = *api.asset;
+            const auto operations = [&]<class... Types>(Hestia::TypeList<Types...>)
+            {
+                return (set(asset.GetOperations<Types>().Load, asset.GetOperations<Types>().Get,
+                    asset.GetOperations<Types>().LoadByReference, asset.GetOperations<Types>().GetGuid) && ...);
+            };
+            return set(api.time->data, api.time->SetTimeScale) &&
+                set(entity.CreateEntity, entity.DestroyEntity, entity.Exists, entity.IsActive, entity.SetActive,
+                    entity.SetName, entity.SetTag, entity.FindFirstEntityByName, entity.FindEntitiesByTag,
+                    entity.AddProcess, entity.FindEntitiesWithProcess, entity.ClearEntitySearchResults,
+                    entity.TryGetPendingDestroy, entity.SetActiveChangedCallback, entity.Instantiate) &&
+                set(api.log->Log, api.log->Warning, api.log->Error) &&
+                set(api.scene->GetCurrentSceneName, api.scene->GetCurrentScenePath, api.scene->LoadScene) &&
+                set(input.KeyHold, input.KeyDown, input.KeyRelease, input.MouseHold, input.MouseDown, input.MouseRelease,
+                    input.MousePosition, input.DeltaPosition, input.DeltaScroll, input.SetCursorLockMode,
+                    input.GetCursorLockMode, input.SetCursorVisible, input.GetCursorVisible) &&
+                operations(Hestia::AssetTypeList{}) &&
+                set(asset.materialOperations.GetProperty, asset.materialOperations.SetProperty,
+                    asset.materialOperations.GetShader, asset.materialOperations.SetShader);
+        }
+    }
+
+    GameRuntime* GameRuntime::Create(const Hestia::GameEngineAPI* api, bool (*registerScripts)())
+    {
+        // 公開境界で必須のテーブルと関数を一度だけ確かめ、以降はテーブルの有効性を前提とする
+        if (World::s_runtime != nullptr || api == nullptr || !IsComplete(*api))
+            return nullptr;
         const auto& entity = *api->entity;
-        if (!entity.CreateEntity ||
-            !entity.DestroyEntity ||
-            !entity.Exists ||
-            !entity.IsActive || !entity.SetActive ||
-            !entity.SetName || !entity.SetTag ||
-            !entity.FindFirstEntityByName ||
-            !entity.FindEntitiesByTag ||
-            !entity.AddProcess ||
-            !entity.FindEntitiesWithProcess ||
-            !entity.ClearEntitySearchResults ||
-            !entity.TryGetPendingDestroy || !entity.SetActiveChangedCallback)
-            return nullptr;
-
-        GameRuntime* runtime = new (std::nothrow) GameRuntime(*api);
+        // 生成に失敗した Runtime は unique_ptr の破棄で Finalize される
+        std::unique_ptr<GameRuntime> runtime(new (std::nothrow) GameRuntime(*api));
         if (!runtime)
             return nullptr;
 
-        World::s_runtime = runtime;
-        Time::Bind(api->time);
-        Logger::Bind(api->log);
-        Assets::Bind(api->asset);
-        Scene::Bind(api->scene);
-        Input::Bind(api->input);
+        // Facade の接続先を Runtime が借用する Engine のテーブルにする
+        World::s_runtime = runtime.get();
+        EngineConnection::s_api = api;
 
         // 初期配置のコールバックから Active を変更する場合も ECS から通知を受ける
-        entity.SetActiveChangedCallback(runtime, [](void* context, Hestia::EntityHandle handle, bool active)
+        entity.SetActiveChangedCallback(runtime.get(), [](void* context, Hestia::EntityHandle handle, bool active)
         {
             static_cast<GameRuntime*>(context)->OnEntityActiveChanged(handle, active);
         });
 
-        // 型一覧を確定させてから、初期 Script の配置とコールバックを許可する
+        // 型一覧を確定させてから、Script の配置とコールバックを許可する
         runtime->m_initializing = true;
         const bool registered = registerScripts == nullptr || registerScripts();
         runtime->m_initializing = false;
         runtime->m_initialized = registered;
-        if (!registered || (createInitialScripts != nullptr && !createInitialScripts()))
-        {
-            runtime->Finalize();
-            delete runtime;
+        if (!registered)
             return nullptr;
-        }
 
-        // 初期配置分は最初の FixedUpdate から実行できるように反映する
+        // 型登録中に保留された変更を、最初の FixedUpdate より前に反映する
         runtime->EndFrame();
-        return runtime;
+        return runtime.release();
     }
 
     void GameRuntime::Finalize()
@@ -87,16 +98,13 @@ namespace HestiaGame::Detail
         for (auto& storage : m_storages)
             storage->DestroyAll();
 
+        // 索引と Storage を破棄してから Facade の接続を解除する
         m_storageIndices.clear();
         m_guidStorageIndices.clear();
         m_storageGuids.clear();
         m_entityScripts.clear();
         m_storages.clear();
-        Input::Unbind();
-        Scene::Unbind();
-        Assets::Unbind();
-        Logger::Unbind();
-        Time::Unbind();
+        EngineConnection::s_api = nullptr;
         World::s_runtime = nullptr;
     }
 
@@ -128,27 +136,22 @@ namespace HestiaGame::Detail
     bool GameRuntime::FlushScripts(bool startScripts)
     {
         m_startScripts = startScripts;
-        if (!CommitAttachments())
-            return false;
+        CommitAttachments();
         if (!startScripts)
             return true;
 
         // 全 Script の実体と索引を確定してから開始する。OnStart で増えた動的追加も反映する
         for (auto& storage : m_storages)
             storage->StartSceneScripts();
-        return CommitAttachments();
+        CommitAttachments();
+        return true;
     }
 
-    bool GameRuntime::CommitAttachments()
+    void GameRuntime::CommitAttachments()
     {
         // フレーム境界でStorageの反映と逆引き索引を同期する
-        bool success = true;
         for (std::size_t index = 0; index < m_storages.size(); ++index)
-        {
-            if (!m_storages[index]->Flush(m_entityScripts, index))
-                success = false;
-        }
-        return success;
+            m_storages[index]->Flush(m_entityScripts, index);
     }
 
     void GameRuntime::ClearSceneScripts()
@@ -179,6 +182,7 @@ namespace HestiaGame::Detail
 
             for (const auto storageIndex : found->second)
             {
+                // AttachmentsOnly 以外では保存フィールドの現在値を読む
                 auto& storage = *m_storages[storageIndex];
                 std::vector<Hestia::ScriptFieldValue> fields;
                 if (mode != Hestia::ScriptQueryMode::AttachmentsOnly && storage.HasFields())
@@ -187,6 +191,8 @@ namespace HestiaGame::Detail
                         fields = storage.ReadFields(instance);
                 }
 
+                // Overrides では型の既定値と異なるフィールドだけを前詰めで残す
+                // ReadFields と ReadDefaultFields は同じ型の生成関数から得るため、添字でフィールドが対応する
                 if (mode == Hestia::ScriptQueryMode::Overrides && !fields.empty())
                 {
                     auto [entry, inserted] = defaultsByStorage.try_emplace(storageIndex);
@@ -250,7 +256,7 @@ namespace HestiaGame::Detail
         if (found == m_guidStorageIndices.end())
             return SceneScriptResult::UnknownType;
 
-        // 生成に失敗した場合は、部分的なSceneを実行せず呼び出し元で処理する
+        // Script のコンストラクターの例外は Script の不具合として記録し、その Script だけを付けずに続ける
         try
         {
             return m_storages[found->second]->AddDefault(entity, ++m_lastAttachment) ?
@@ -287,18 +293,11 @@ namespace HestiaGame::Detail
 
         // 通知中の再変更は、先行する変更を全 Script へ届けてから処理する
         const bool isNotifying = !m_activeChanges.empty();
-        try
-        {
-            m_activeChanges.push_back({ entity, active, m_lastAttachment });
-        }
-        catch (...)
-        {
-            Logger::Error("GameRuntime failed to queue an Entity Active change");
-            return;
-        }
+        m_activeChanges.push_back({ entity, active, m_lastAttachment });
         if (isNotifying)
             return;
 
+        // 配信中に追加された変更も順に届けるため、伸びる配列を添字で走査する
         for (std::size_t index = 0; index < m_activeChanges.size(); ++index)
         {
             const auto change = m_activeChanges[index];

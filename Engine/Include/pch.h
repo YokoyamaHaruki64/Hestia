@@ -31,11 +31,8 @@
 
 // 文字列・コンテナ・View
 #include <array>
-#include <deque>
-#include <list>
 #include <queue>
 #include <span>
-#include <stack>
 #include <string>
 #include <string_view>
 #include <unordered_map>

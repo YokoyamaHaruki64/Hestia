@@ -1,4 +1,17 @@
-﻿#pragma once
+﻿/*=============================================================================
+
+ File   : Quaternion_SIMD.h
+ Desc   : SSEで演算するクォータニオン型を定義する。
+
+------------------------------------------------------------------------------
+
+ Date   : 2026/10/09
+ Author : Yokoyama Haruki
+
+=============================================================================*/
+
+#ifndef _QUATERNION_SIMD_H_
+#define _QUATERNION_SIMD_H_
 
 #include <algorithm>
 #include <cassert>
@@ -7,7 +20,7 @@
 
 #include <immintrin.h>
 
-#include "math/Matrix4x4_SIMD.h"
+#include "Math/Matrix4x4_SIMD.h"
 #include "Math/MathCommon.h"
 
 struct Quaternion;
@@ -19,7 +32,7 @@ private:
     {
         __m128 value;
         float lanes[4];
-    } m_storage;
+    } m_storage;    // lanes は x, y, z, w の順
 
 public:
 
@@ -73,6 +86,7 @@ public:
     }
 
 private:
+    // 演算結果のレジスタから直接構築する
     explicit Quaternion_SIMD(const __m128 value) { m_storage.value = value; }
 
 public:
@@ -333,3 +347,5 @@ public:
             a.w() * b.w() - a.x() * b.x() - a.y() * b.y() - a.z() * b.z());
     }
 };
+
+#endif // _QUATERNION_SIMD_H_

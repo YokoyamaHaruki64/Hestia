@@ -18,16 +18,22 @@
 #include <utility>
 
 #include "ECS/ECSSystem.h"
+#include "ECSProcess/Transform/TransformProcess.h"
 #include "Editor/Command/EditorCommandHistory.h"
-#include "Engine/Include/API/GameRuntimeAPI.h"
-#include "Engine/Include/API/ScriptFieldValue.h"
+#include "GameCore/Include/API/GameRuntimeAPI.h"
+#include "API/ScriptFieldValue.h"
 #include "Utility/Include/Math/Quaternion.h"
 
 namespace Hestia
 {
+    bool EntityEditCommand::ResolveEntities(const EditorCommandHistory& history)
+    {
+        return history.ResolveEntity(m_entity);
+    }
+
     SetScriptFieldCmd::SetScriptFieldCmd(const GameRuntimeAPI& api, void* runtime, EntityHandle entity,
         AssetGuid script, std::string name, SerializedValue value)
-        : m_api(api), m_runtime(runtime), m_entity(entity), m_script(script), m_name(std::move(name)),
+        : EntityEditCommand(entity), m_api(api), m_runtime(runtime), m_script(script), m_name(std::move(name)),
           m_after(std::move(value))
     {
     }
@@ -47,9 +53,15 @@ namespace Hestia
         return m_before ? Apply(m_after, &*m_before) : EditorCommandResult::Rejected;
     }
 
-    bool SetScriptFieldCmd::ResolveEntities(const EditorCommandHistory& history)
+    EditorCommandResult SetScriptFieldCmd::Continue(const SetScriptFieldCmd& next)
     {
-        return history.ResolveEntity(m_entity);
+        // 同じ Entity・Script・欄の続きだけをまとめ、ゲーム側の変更があれば失効させる
+        if (m_entity != next.m_entity || m_script != next.m_script || m_name != next.m_name)
+            return EditorCommandResult::Expired;
+        const auto result = Apply(next.m_after, &m_after);
+        if (result == EditorCommandResult::Applied)
+            m_after = next.m_after;
+        return result;
     }
 
     EditorCommandResult SetScriptFieldCmd::Apply(const SerializedValue& value, const SerializedValue* expected)
@@ -88,7 +100,7 @@ namespace Hestia
         return EditorCommandResult::Applied;
     }
 
-    SetEntityActiveCmd::SetEntityActiveCmd(EntityHandle entity, bool active) : m_entity(entity), m_after(active)
+    SetEntityActiveCmd::SetEntityActiveCmd(EntityHandle entity, bool active) : EntityEditCommand(entity), m_after(active)
     {
     }
 
@@ -125,17 +137,11 @@ namespace Hestia
         return WriteActive(*m_before, m_after);
     }
 
-    bool SetEntityActiveCmd::ResolveEntities(const EditorCommandHistory& history)
-    {
-        return history.ResolveEntity(m_entity);
-    }
-
     std::optional<bool> SetEntityActiveCmd::ReadActive() const
     {
-        const Entity* entity = ECSSystem::GetEntity(m_entity);
-        if (entity == nullptr || entity->IsDestroy())
+        if (!ECSSystem::IsLive(m_entity))
             return std::nullopt;
-        return entity->IsActive();
+        return ECSSystem::IsActive(m_entity);
     }
 
     EditorCommandResult SetEntityActiveCmd::WriteActive(bool current, bool value)
@@ -153,7 +159,7 @@ namespace Hestia
     }
 
     SetEntityStaticCmd::SetEntityStaticCmd(EntityHandle entity, bool isStatic)
-        : m_entity(entity), m_after(isStatic)
+        : EntityEditCommand(entity), m_after(isStatic)
     {
     }
 
@@ -163,8 +169,10 @@ namespace Hestia
             return EditorCommandResult::Expired;
 
         // 元から同じ値だったEntityは履歴に含めず、Undoで維持する
-        if (!ECSSystem::SetStatic(ECSSystem::s_instance->m_world, m_entity, m_after, &m_changed))
+        auto changed = TransformProcess::SetStatic(m_entity, m_after);
+        if (!changed)
             return EditorCommandResult::Rejected;
+        m_changed = std::move(*changed);
         return m_changed.empty() ? EditorCommandResult::NoChange : EditorCommandResult::Applied;
     }
 
@@ -180,7 +188,7 @@ namespace Hestia
 
     bool SetEntityStaticCmd::ResolveEntities(const EditorCommandHistory& history)
     {
-        return history.ResolveEntity(m_entity) && std::ranges::all_of(m_changed, [&](EntityHandle& entity)
+        return EntityEditCommand::ResolveEntities(history) && std::ranges::all_of(m_changed, [&](EntityHandle& entity)
         {
             return history.ResolveEntity(entity);
         });
@@ -194,18 +202,18 @@ namespace Hestia
             return EditorCommandResult::Expired;
 
         // 記録した差分だけを再適用し、別の変更で不変条件が崩れる場合は失効する
-        return ECSSystem::ApplyStaticChanges(ECSSystem::s_instance->m_world, m_changed, isStatic) ?
+        return TransformProcess::ApplyStaticChanges(m_changed, isStatic) ?
             EditorCommandResult::Applied : EditorCommandResult::Expired;
     }
 
     AddProcessCmd::AddProcessCmd(EntityHandle entity, ProcessHandle process)
-        : m_entity(entity), m_process(process)
+        : EntityEditCommand(entity), m_process(process)
     {
     }
 
     EditorCommandResult AddProcessCmd::Execute()
     {
-        auto added = ECSSystem::AddEditorProcess(m_entity, m_process);
+        auto added = ECSSystem::AddProcess(m_entity, m_process);
         if (!added)
             return EditorCommandResult::Rejected;
         if (added->empty())
@@ -219,7 +227,7 @@ namespace Hestia
     {
         if (m_added.empty())
             return EditorCommandResult::Rejected;
-        return ECSSystem::RemoveEditorComponents(m_entity, m_added) ?
+        return ECSSystem::RemoveComponents(m_entity, m_added) ?
             EditorCommandResult::Applied : EditorCommandResult::Expired;
     }
 
@@ -229,13 +237,8 @@ namespace Hestia
         return result == EditorCommandResult::NoChange ? EditorCommandResult::Expired : result;
     }
 
-    bool AddProcessCmd::ResolveEntities(const EditorCommandHistory& history)
-    {
-        return history.ResolveEntity(m_entity);
-    }
-
     RemoveProcessCmd::RemoveProcessCmd(EntityHandle entity, ProcessHandle process)
-        : m_entity(entity), m_process(process)
+        : EntityEditCommand(entity), m_process(process)
     {
     }
 
@@ -246,7 +249,7 @@ namespace Hestia
 
     EditorCommandResult RemoveProcessCmd::Undo()
     {
-        return ECSSystem::RestoreEditorComponents(m_entity, m_removed) ?
+        return ECSSystem::RestoreComponents(m_entity, m_removed) ?
             EditorCommandResult::Applied : EditorCommandResult::Expired;
     }
 
@@ -255,32 +258,27 @@ namespace Hestia
         return Remove(true);
     }
 
-    bool RemoveProcessCmd::ResolveEntities(const EditorCommandHistory& history)
-    {
-        return history.ResolveEntity(m_entity);
-    }
-
     EditorCommandResult RemoveProcessCmd::Remove(bool redo)
     {
         // 描画後に共有関係が変わっていても、他の Process が使う Component は取り除かない
-        const auto plan = ECSSystem::GetEditorProcessRemoval(m_entity, m_process);
-        if (plan.status == EditorProcessRemoval::Status::Unavailable)
+        const auto plan = ECSSystem::GetProcessRemoval(m_entity, m_process);
+        if (plan.status == ProcessRemoval::Status::Unavailable)
             return EditorCommandResult::Expired;
-        if (plan.status != EditorProcessRemoval::Status::Available)
+        if (plan.status != ProcessRemoval::Status::Available)
             return redo ? EditorCommandResult::Expired : EditorCommandResult::Rejected;
         if (redo && !std::ranges::equal(plan.types, m_removed, {}, std::identity{}, &ComponentSnapshot::type))
             return EditorCommandResult::Expired;
 
         // Component のコピーを揃えてから削除し、成功時だけ次の Undo 用に保存する
-        auto snapshots = ECSSystem::CaptureEditorComponents(m_entity, plan.types);
-        if (!snapshots || !ECSSystem::RemoveEditorComponents(m_entity, plan.types))
+        auto snapshots = ECSSystem::CaptureComponents(m_entity, plan.types);
+        if (!snapshots || !ECSSystem::RemoveComponents(m_entity, plan.types))
             return EditorCommandResult::Rejected;
         m_removed = std::move(*snapshots);
         return EditorCommandResult::Applied;
     }
 
     AddScriptCmd::AddScriptCmd(const GameRuntimeAPI& api, void* runtime, EntityHandle entity, AssetGuid script)
-        : m_api(api), m_runtime(runtime), m_entity(entity), m_script(script)
+        : EntityEditCommand(entity), m_api(api), m_runtime(runtime), m_script(script)
     {
     }
 
@@ -305,13 +303,8 @@ namespace Hestia
         return Execute();
     }
 
-    bool AddScriptCmd::ResolveEntities(const EditorCommandHistory& history)
-    {
-        return history.ResolveEntity(m_entity);
-    }
-
     RemoveScriptCmd::RemoveScriptCmd(const GameRuntimeAPI& api, void* runtime, EntityHandle entity, AssetGuid script)
-        : m_api(api), m_runtime(runtime), m_entity(entity), m_script(script)
+        : EntityEditCommand(entity), m_api(api), m_runtime(runtime), m_script(script)
     {
     }
 
@@ -383,10 +376,5 @@ namespace Hestia
         }
         return m_api.DetachSceneScript(m_runtime, m_entity, m_script) ?
             EditorCommandResult::Applied : EditorCommandResult::Expired;
-    }
-
-    bool RemoveScriptCmd::ResolveEntities(const EditorCommandHistory& history)
-    {
-        return history.ResolveEntity(m_entity);
     }
 }

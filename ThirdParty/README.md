@@ -37,12 +37,11 @@
 - 正確な取得元の版、上流 commit、取得日は未確認。上記公式プロジェクトは参照先であり、同梱ファイルをその最新版と同一とは扱わない。
 - ライセンス：MIT。[同梱する著作権表示・許諾全文](LICENSES/Microsoft-MIT.txt)、[公式 LICENSE](https://github.com/microsoft/DirectX-Headers/blob/main/LICENSE)
 
-## Dear ImGui と ImPlot
+## Dear ImGui
 
 | ライブラリ | 上流の固定タグ | ヘッダー | ソース | ライセンス |
 | --- | --- | --- | --- | --- |
 | Dear ImGui | [v1.93.1-docking](https://github.com/ocornut/imgui/tree/v1.93.1-docking) | `Include/ImGui/` | `Source/ImGui/` | [MIT](LICENSES/ImGui-MIT.txt) |
-| ImPlot | [v1.1](https://github.com/epezent/implot/tree/v1.1) | `Include/ImPlot/` | `Source/ImPlot/` | [MIT](LICENSES/ImPlot-MIT.txt) |
 
 公式タグから本体と必要なヘッダーを同梱する。ImGui の Win32／DX12 バックエンドも同じタグを使う。`Editor|x64` の Engine.dll に、プロジェクトと同じ `/MD` でソースからビルドする。 [Editor の設計](../Docs/Design/Editor.md)
 

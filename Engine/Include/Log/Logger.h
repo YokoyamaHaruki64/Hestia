@@ -1,7 +1,7 @@
 ﻿/*=============================================================================
 
  File   : Logger.h
- Desc   : 呼び出し情報をコピーしてログ保持先へ渡す記録窓口を定義する。
+ Desc   : 呼び出し情報をコピーしてLogSystemへ渡す記録窓口を定義する。
 
 ------------------------------------------------------------------------------
 
@@ -20,18 +20,14 @@
 
 namespace Hestia
 {
-    class LogStorage;
+    class LogSystem;
 
-    /// @brief LogSystem が所有するログ受付窓口。static の記録実体は Engine.dll に置く
-    /// @note 記録元が停止している間だけ接続を変更する。未接続の記録は何もしない。
+    /// @brief ログの static 記録窓口。static の接続先は Engine.dll に置き、LogSystem が接続する
+    /// @note 接続は記録元が停止している間だけ変更する。未接続の Log／Warning／Error は何もしない
     class Logger
     {
     public:
-        Logger() = default;
-        Logger(const Logger&) = delete;
-        Logger& operator=(const Logger&) = delete;
-        Logger(Logger&&) = delete;
-        Logger& operator=(Logger&&) = delete;
+        Logger() = delete;
 
         /// @brief Log の重要度で記録する
         /// @param message UTF-8 の本文(コピー)
@@ -51,30 +47,25 @@ namespace Hestia
         static void Error(std::string_view message,
             const std::source_location& source = std::source_location::current());
 
-        /// @brief Fatal の重要度で記録し、非テスト構成ではエラーダイアログを表示する。
+        /// @brief Fatal の重要度で記録をファイルへ書き終えてから、エラーダイアログを出してプロセスを終了する
         /// @param message UTF-8 の本文(コピー)
-        /// @param source 呼び出し元で取得した位置。
-        /// @note 終了判断は呼び出し元が行う。
-        static void Fatal(std::string_view message,
+        /// @param source 呼び出し元で取得した位置
+        /// @note 戻らない。デストラクターやDLLの終了処理は走らせない。デバッガーが接続されていれば終了前に停止する。
+        /// Test 構成ではダイアログの代わりに本文を標準エラーへ出す
+        [[noreturn]] static void Fatal(std::string_view message,
             const std::source_location& source = std::source_location::current());
 
-        /// @brief LogStorage への接続とinstanceを登録
-        /// @param storage 接続先のLogStorage。nullptrは無効
-        /// @return nullptr・接続済み・別 Logger の登録済みなら false
-        bool Initialize(LogStorage* storage);
-
-        /// @brief LogStorage への接続を解除し、instanceを解除
-        /// @pre 記録元が停止している
-        void Finalize();
+        /// @brief 記録の転送先を設定する
+        /// @param system 記録を受け取る LogSystem。nullptr で切り離す
+        /// @pre 接続中に別の LogSystem を接続しない
+        static void Connect(LogSystem* system);
 
     private:
-
-        // 指定のLevelでLogEntryを作成し、LogStorageへ渡す
-        void Write(LogLevel level, std::string_view message,
+        // 指定のLevelで、本文と呼び出し情報をコピーしたLogEntryを作る
+        static LogEntry MakeEntry(LogLevel level, std::string_view message,
             const std::source_location& source);
 
-        LogStorage* m_storage = nullptr;
-        static Logger* s_instance;
+        static LogSystem* s_system;     // 非所有。未接続ならnullptr
     };
 }
 

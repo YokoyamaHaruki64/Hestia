@@ -22,21 +22,22 @@
 
 namespace Hestia
 {
-    /// @brief .metaから作るGUIDとAssetルート相対パスの索引
+    /// @brief .metaから作るGUIDとAssetルート相対パスの索引。組み込み Mesh は名前をパスとする仮想項目として持つ
     class AssetDB
     {
     public:
         /// @brief ゲームと SDK の Asset を走査し、ゲーム側で不足した .meta を作成する
         /// @param builtinRoot 読み取り専用の SDK Asset ルート。空ならゲーム側だけを走査する
-        /// @return 成功: true / 読み込み・検証・作成失敗: false
-        bool Initialize(const std::filesystem::path& assetsRoot = "Assets",
+        /// @note .meta の不正・不足、ルート間を含む相対パスや GUID の重複は、その項目を除いて Error を記録し続ける。
+        /// ルートを走査できない場合は Fatal で終了する
+        void Initialize(const std::filesystem::path& assetsRoot = "Assets",
             const std::filesystem::path& builtinRoot = {});
 
         /// @brief 永続IDから元ファイルの情報を取得する。未登録ならnullptr
         const AssetInfo* FindByGuid(const AssetGuid& guid) const;
         /// @brief Assetルート相対パスから元ファイルの情報を取得する。未登録ならnullptr
         const AssetInfo* FindByPath(std::string_view path) const;
-        /// @brief Loaderへ渡す元ファイルのUTF-8パスを組み立てる
+        /// @brief 読み込みに渡す元ファイルのUTF-8パスを組み立てる。仮想項目（組み込み Mesh）では空
         std::string SourcePath(const AssetInfo& info) const;
         /// @brief ゲーム Asset ルート相対の保存先を物理パスへ解決する
         std::filesystem::path SourcePath(std::string_view relativePath) const;
@@ -55,11 +56,11 @@ namespace Hestia
         void Unregister(const AssetGuid& guid);
 
     private:
-        size_t m_revision = 0;
-        std::filesystem::path m_root;
-        std::filesystem::path m_builtinRoot;
+        size_t m_revision = 0;                  // 索引を変更するたびに加算する
+        std::filesystem::path m_root;           // ゲーム Asset ルート。保存先と相対パスの基準
+        std::filesystem::path m_builtinRoot;    // SDK Asset ルート。空なら SDK 側を走査していない
         std::unordered_map<AssetGuid, AssetInfo, AssetGuid::Hash> m_entries;
-        std::unordered_map<std::string, AssetGuid> m_paths;
+        std::unordered_map<std::string, AssetGuid> m_paths;     // キーは ASCII 小文字化した相対パス。m_entries と同期する
 
     };
 }

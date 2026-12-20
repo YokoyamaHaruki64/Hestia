@@ -17,7 +17,6 @@
 #include <assert.h>
 #include <math.h>
 
-
 struct ColorHSV
 {
     float h{ 0.0f }; // 色相 (0-360)
@@ -320,7 +319,6 @@ struct Color
         );
     }
 
-
     /// @brief 0-255の範囲のカラーを0-1の範囲のカラーに変換する関数
     /// @param c 0-255の範囲のカラー
     /// @return 0-1の範囲のカラー
@@ -517,8 +515,5 @@ struct Color
         return *this; // アルファは除算しない
     }
 };
-
-
-
 
 #endif // _COLOR_H_

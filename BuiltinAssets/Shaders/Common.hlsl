@@ -19,7 +19,6 @@ struct PSInput_Sprite
 cbuffer PerFrameBuffer : register(b0)
 {
     float time;
-    uint skyTextureIndex;
 };
 
 cbuffer CameraBuffer : register(b1)
@@ -78,15 +77,4 @@ Texture2DArray<float> GetTexture2DArrayFloat(uint index)
 float4 Sample2D(uint index, SamplerState samplerState, float2 uv)
 {
     return GetTexture2D(index).Sample(samplerState, uv);
-}
-
-#define SkyTexture GetTexture2D(skyTextureIndex)
-
-float4 SampleSky(float3 worldDirection)
-{
-    const float3 direction = normalize(worldDirection);
-    const float2 uv = float2(
-        0.5f + atan2(direction.x, direction.z) / 6.28318530718f,
-        acos(clamp(direction.y, -1.0f, 1.0f)) / 3.14159265359f);
-    return SkyTexture.Sample(WrapUClampVLinearSampler, uv);
 }

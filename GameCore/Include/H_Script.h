@@ -10,8 +10,8 @@
 
 =============================================================================*/
 
-#ifndef _H_SCRIPT_H_
-#define _H_SCRIPT_H_
+#ifndef _GAME_CORE_H_SCRIPT_H_
+#define _GAME_CORE_H_SCRIPT_H_
 
 #include "Engine/Include/API/AssetTypes.h"
 #include "Engine/Include/API/EntityHandle.h"
@@ -20,11 +20,11 @@
 #include "GameCore/Include/ECSFacade/Transform.h"
 #include "Utility/Include/H_Math.h"
 
-#include "API/GameAssets.h"
-#include "API/GameInput.h"
-#include "API/GameLogger.h"
-#include "API/GameScene.h"
-#include "API/GameTime.h"
+#include "GameCore/Include/Facade/GameAssets.h"
+#include "GameCore/Include/Facade/GameInput.h"
+#include "GameCore/Include/Facade/GameLogger.h"
+#include "GameCore/Include/Facade/GameScene.h"
+#include "GameCore/Include/Facade/GameTime.h"
 #include "Runtime/ScriptRef.h"
 #include "Runtime/World.h"
 
@@ -50,4 +50,4 @@ namespace HestiaGame
 // Script の名前空間に関係なく、一括 include で Game 向けの名前を使えるようにする
 using namespace HestiaGame;
 
-#endif // _H_SCRIPT_H_
+#endif // _GAME_CORE_H_SCRIPT_H_

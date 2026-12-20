@@ -17,17 +17,14 @@
 | `SubMesh` | 共通index列内の開始位置・個数とMaterialSlot | 同上 |
 | `TextureFormat` | RGBA8Unorm / RGBA8Srgb | 同上 |
 | `TextureDesc` | width、height、mipLevels、format。既定寸法0のため既定値は無効 | 同上 |
-| `Texture` | HandleとTextureDesc。画素とDX12 Resourceは保持しない | 同上 |
-| `AssetInfo` | GUID・種別・相対パスと所属ルート | [AssetMetadata.h](../../../Engine/Include/Asset/AssetMetadata.h) |
+| `Texture` | HandleとTextureDesc。デコードした画素は登録後のGPU転送の依頼まで`pendingPixels`に持ち、依頼で手放す。DX12 Resourceは保持しない | 同上 |
+| `AssetInfo` | GUID・種別・相対パスと所属ルート。`isVirtual`は物理ファイルを持たない仮想項目（組み込みMesh。パスは名前） | [AssetMetadata.h](../../../Engine/Include/Asset/AssetMetadata.h) |
 | `AssetDB` | 共通メタデータ処理で得た GUID と相対パスの索引を持ち、新規保存した Asset を登録する | [AssetDB.h](../../../Engine/Include/Asset/AssetDB.h) |
-| `AssetStorage<T>` | `AssetGuid` と名前の索引を持ち、CPU実体を所有する。GetでIndexとGenerationを照合 | [AssetStorage.h](../../../Engine/Include/Asset/AssetStorage.h) |
+| `AssetStorage<T>` | `AssetGuid` の索引を持ち、CPU実体を所有する。GetでIndexとGenerationを照合。`AssetStorageSet<AssetTypeList>`が型ごとに1つ持つ | [AssetStorage.h](../../../Engine/Include/Asset/AssetStorage.h) |
 | `AssetStorage<T>::Slot` | `unique_ptr`、Generation、保存用の `AssetGuid` を保持する内部要素 | 同上 |
-| `AssetLoader<Prefab>` | モデルからPrefab・個別Mesh・Materialを生成する。 `.prefab` の場合はYAMLからPrefabを構築する | [MeshLoader.cpp](../../../Engine/Source/Asset/MeshLoader.cpp) ・ [PrefabLoader.cpp](../../../Engine/Source/Serialize/PrefabLoader.cpp) |
-| `AssetLoader<Texture>` | Graphicsを借用し、WICデコード・変換・CPU登録・GPU転送を担当 | [AssetLoader.cpp](../../../Engine/Source/Asset/AssetLoader.cpp) |
-| `AssetLoader<MaterialShader>` | .matshを読み込み、Parser・Compilerを経てTextureを解決し登録 | [MaterialShaderLoader.cpp](../../../Engine/Source/Asset/MaterialShaderLoader.cpp) |
-| `AssetLoader<Material>` | .material の Shader 参照と Property 値を復元し、単独 Material として登録する | [MaterialSerialization.cpp](../../../Engine/Source/Asset/MaterialSerialization.cpp) |
+| `AssetTraits<T>` / `AssetSource` | 型ごとの`Load`（CPU Assetを作って返す。登録はしない）と任意の`OnRegistered`。`AssetSource`はAssetDBの項目・物理パス・SDKルート | [AssetTraits.h](../../../Engine/Include/Asset/AssetTraits.h) ・ [MeshLoader.cpp](../../../Engine/Source/Asset/MeshLoader.cpp) ・ [TextureLoader.cpp](../../../Engine/Source/Asset/TextureLoader.cpp) ・ [MaterialShaderLoader.cpp](../../../Engine/Source/Asset/MaterialShaderLoader.cpp) ・ [MaterialSerialization.cpp](../../../Engine/Source/Asset/MaterialSerialization.cpp) ・ [PrefabLoader.cpp](../../../Engine/Source/Serialize/PrefabLoader.cpp) |
 | `Serializer<T>` / `YamlWriter` | 型別の変換で所有付き YAML ツリーを作り、共通処理でファイルを反映する | [Serializer.h](../../../Engine/Include/Serialize/Serializer.h) ・ [YamlFile.h](../../../Engine/Include/Serialize/YamlFile.h) |
 | `MaterialShader` / `Material` | Shaderが共通のProperty定義とPassを持ち、Materialが型付きの値を持つ | [MaterialShaderの実装仕様](../Graphics/MaterialShader.md) |
-| `AssetSystem` | DB、Loader、Storageを所有する統括。static入口を現在instanceへ接続する | [AssetSystem.h](../../../Engine/Include/Asset/AssetSystem.h) |
-| `AssetAPI` | AssetSystem の操作を Asset 型ごとの関数ポインタとして公開する DLL API。未接続時のポインタは `nullptr` | [AssetAPI.h](../../../Engine/Include/API/AssetAPI.h) |
-| `HestiaGame::Assets` | 未接続なら `Load`／`Register` は無効 Handle、`Get` は `nullptr`。`Register` は失敗時も所有権を受け取る | [GameAssets.h](../../../GameCore/Include/API/GameAssets.h) |
+| `AssetSystem` | DBとStorageを所有する統括。型で分岐せず、`AssetTraits<T>`で読み込んで登録する。static入口を現在instanceへ接続する | [AssetSystem.h](../../../Engine/Include/Asset/AssetSystem.h) |
+| `AssetAPI` | AssetSystem の操作を Asset 型ごとの関数ポインタとして公開する DLL API。型ごとの表（`AssetOperations<T>`）は`AssetTypeList`から作り、`GetOperations<T>()`で選ぶ | [AssetAPI.h](../../../Engine/Include/API/AssetAPI.h) |
+| `HestiaGame::Assets` | `Detail::Engine()`の`AssetAPI`から型別のテーブルを選ぶ。解決できなければ空の Facade を返す。GameRuntime の生存中だけ使い、寿命の外からの呼び出しは契約違反（`assert`） | [GameAssets.h](../../../GameCore/Include/Facade/GameAssets.h) |

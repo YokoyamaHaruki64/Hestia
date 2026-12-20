@@ -22,11 +22,11 @@ Game ビューに追加するスクリーンスペース UI の描画順と座�
 
 ## Camera
 
-ゲーム描画は有効な Camera Entity 1 台を使う。`CameraComponent` は透視投影の縦 FOV、Near、Far、影の描画距離とクリアモードを保持する。`CameraProcess` は Transform の World 位置と回転から、カメラの拡縮を除いた View を計算する。`CameraConstants` は View、Projection、World 位置に加え、CPU の影計算に使う World 回転、投影パラメータと影の描画距離を持つ。Game ビューでは Graphics が現在の描画サイズから Aspect を設定し、同じ投影パラメータから Projection を作り直す。
+ゲーム描画は有効なCamera Entity 1台を使う。複数ある場合は最後に処理されたCameraを採用する。2台以上のカメラが必要になったら、先にRenderTextureとカメラの出力先指定を設計する。Componentの`Camera`は透視投影の縦FOV、Near、Far、影の描画距離、クリアモードと背景Materialを保持する。Graphicsはゲームカメラを`CameraSubmission`の形で組み立てて返し、ゲーム描画先への自動提出とEditorが同じ組み立てを使う。 [レンダースレッドのカメラ入力](Graphics/RenderThread.md#入出力モデルeditor依存の撤去)`CameraProcess` は Transform の World 位置と回転から、カメラの拡縮を除いた View を計算する。`CameraConstants` は View、Projection、World 位置に加え、CPU の影計算に使う World 回転、投影パラメータと影の描画距離を持つ。Game ビューでは Graphics が現在の描画サイズから Aspect を設定し、同じ投影パラメータから Projection を作り直す。
 
-Scene は CameraComponent の設定と Transform を保存する。起動 Scene の Camera は従来の固定視点と同じ位置・向きで置く。Camera のない Scene のゲーム描画には Graphics が保持している最後のカメラ定数を使う。Editor の Scene ビューは `SceneWindow` の位置・回転と描画サイズから作ったカメラ定数を使う。 [SceneWindow](Editor/SceneWindow.md#カメラと入力)
+Scene は Camera Component の設定と Transform を保存する。起動 Scene の Camera は従来の固定視点と同じ位置・向きで置く。Camera のない Scene のゲーム描画には Graphics が保持している最後のカメラ定数を使う。Editor の Scene ビューは `SceneWindow` の位置・回転と描画サイズから作ったカメラ定数を使う。 [SceneWindow](Editor/SceneWindow.md#カメラと入力)
 
-Camera による空の設定、System Texture の割り当て、不透明と透明の間に空を記録する順序は [SkyDome](SkyDome.md) に定める。
+Cameraの背景Material（既定は空を描く`Default_Sky.material`）と、不透明と透明の間に背景を記録する順序は[SkyDome](SkyDome.md)に定める。
 
 ## カメラ定数と Shader の接続
 
@@ -34,13 +34,14 @@ Camera による空の設定、System Texture の割り当て、不透明と透�
 
 | レジスタ | バッファ | 内容と単位 |
 | --- | --- | --- |
-| `b0` | `PerFrameBuffer` | フレームで共有する `time` |
-| `b1` | `PerObjectBuffer` | Object ごとの `world` |
-| `b2` | Material の定数バッファ | Material ごとの Property |
-| `b3` | `CameraBuffer` | ビューごとの `view`、`proj`、`cameraPos` |
-| `b4` | `LightBuffer` | ビューごとの平行光と [Shadow Map の投影](ShadowMap.md#ライトの提出とビューの定数) |
+| `b0` | `PerFrameBuffer` | フレームで共有する`time` |
+| `b1` | `CameraBuffer` | ビューごとの `view`、`proj`、`cameraPos` |
+| `b2` | `LightBuffer` | ビューごとの平行光と [Shadow Map の投影](ShadowMap.md#ライトの提出とビューの定数) |
+| `b3` | `PerMaterial` | Material ごとの Property と Texture の SRV インデックス |
+| `b5` | `DrawConstants` | Draw ごとの 32 ビット定数 4 個。UI の `mainImageIndex` |
+| `t0` | `Instances` | Draw の各インスタンスの World 行列と個体別の値（`StructuredBuffer`） |
 
-Backend はフレームの `time` を一度書く。描画ビューの一覧に沿って、View、Projection、World 位置を `CameraShaderConstants` としてフレームの Upload 領域へ書き込む。各定数は 256 バイト境界に置き、`Record` の直前に対応する GPU アドレスを `b3` へ設定する。各 Pass は同じビューの CPU 側の `CameraConstants` も参照できる。記録済みの描画が参照する定数は、メインと切り離し先の描画を含むフレーム Fence の完了まで保持する。 [フレーム資源の管理](../../Engine/Source/Graphics/DX12Frames.cpp)
+Backend はフレームの `time` を一度書く。描画ビューの一覧に沿って、View、Projection、World 位置を `CameraShaderConstants` としてフレームの Upload 領域へ書き込む。各定数は 256 バイト境界に置き、`Record` の直前に対応する GPU アドレスを `b1` へ設定する。各 Pass は同じビューの CPU 側の `CameraConstants` も参照できる。記録済みの描画が参照する定数は、メインと切り離し先の描画を含むフレーム Fence の完了まで保持する。 [フレーム資源の管理](../../Engine/Source/Graphics/DX12Frames.cpp)
 
 ## 描画提出とビューごとの記録
 
@@ -101,7 +102,7 @@ public:
 ---
 **役割**
 
-Forward は Backend から Command を1列受け取る。各ビューの `Record` は `RenderQueue` が `2500` 以下のバッチ、Sky、`2501` 以上のバッチの順に記録する。 [SkyDome](SkyDome.md#描画順と深度)
+ForwardはBackendからCommandを1列受け取る。各ビューの`Record`は`RenderQueue`が`2500`以下のバッチ、背景（クリアモードが`Material`のときの背景Material）、`2501`以上のバッチの順に記録する。背景の記録は`ForwardRenderPass`内の関数で行い、独立したPassのクラスは持たない。 [SkyDome](SkyDome.md#描画順と深度)
 
 - `Build` は 64 ビットの Sort Key の上位13ビットへ `RenderQueue` を格納する。`2500` 以下では残りの上位32ビットへ Material の Handle の index、下位19ビットへ Mesh・SubMesh・Shader Pass の比較用の値を格納する。キーが等しい場合は提出順で比較する。
 - 同じShader Pass、Material、DXMesh、SubMeshを使う連続コマンドを、Shaderがインスタンシングに対応するときだけまとめる。連続Upload領域に収まる単位として、1 Drawは最大1024インスタンスとする。

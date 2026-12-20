@@ -11,4 +11,4 @@
 | カーソルの移動範囲 | `SetCursorLockMode(mode)`、`GetCursorLockMode()` | `None` で解除、`Confined` でクライアント内、`Locked` でクライアント中央に固定 |
 | カーソルの表示 | `SetCursorVisible(visible)`、`GetCursorVisible()` | `Locked` 中は非表示。表示の設定値は保持され、ロック解除後に反映される |
 
-カーソルを固定する Script は、無効化や破棄の際に自分が設定した固定を解除する。各操作は GameRuntime と同じスレッドで行う。 [Input の公開ヘッダー](../../GameCore/Include/API/GameInput.h) ・ [入力とカーソルの詳細](../Design/InputSystem.md)
+カーソルを固定する Script は、無効化や破棄の際に自分が設定した固定を解除する。各操作は GameRuntime と同じスレッドで行う。 [Input の公開ヘッダー](../../GameCore/Include/Facade/GameInput.h) ・ [入力とカーソルの詳細](../Design/InputSystem.md)

@@ -29,9 +29,10 @@ namespace Hestia
         struct PackedConstant
         {
             std::array<std::byte, 64> bytes{};
-            std::size_t size = 0;
+            std::size_t size = 0;           // bytes の有効長。Texture は定数を持たないため 0
         };
 
+        // Property 値を Reflection の行列 major 順に合わせて定数バッファのバイト列へ詰める
         PackedConstant PackConstant(const MaterialPropertyValue& value, bool rowMajor)
         {
             PackedConstant result;
@@ -92,7 +93,6 @@ namespace Hestia
                     }
                 }
 
-
                 // Texture は SRV で扱うため、定数バッファには書き込まない
                 void operator()(const AssetHandle<Texture>&) {}
             };
@@ -113,6 +113,7 @@ namespace Hestia
 
     Material::~Material()
     {
+        // dirty 一覧と Shader の逆索引に破棄済みの参照を残さない
         if (m_dirty)
             std::erase(s_dirtyMaterials, this);
 
@@ -133,16 +134,15 @@ namespace Hestia
     {
         std::vector<Material*> dirty = std::move(s_dirtyMaterials);
         s_dirtyMaterials.clear();
+        // デストラクタが一覧から外すため、null は含まれない
         for (Material* material : dirty)
-        {
-            if (material != nullptr)
-                material->m_dirty = false;
-        }
+            material->m_dirty = false;
         return dirty;
     }
 
     void Material::OnShaderDestroyed()
     {
+        // Shader 定義に依存する値を捨て、描画側へ再同期させる
         m_shader = nullptr;
         m_values.clear();
         m_constantBuffer.clear();
@@ -170,6 +170,7 @@ namespace Hestia
             for (const MaterialPropertyDesc& property : shader->m_properties)
             {
                 const MaterialPropertyValue* value = &property.defaultValue;
+                // 旧 Shader に同名・同型の Property があれば現在値を引き継ぐ。ID の衝突は名前で除外する
                 if (m_shader != nullptr)
                 {
                     const auto previous = m_shader->m_propertyIndices.find(MakePropertyID(property.name));
@@ -195,6 +196,7 @@ namespace Hestia
         if (m_shader != nullptr)
             std::erase(m_shader->m_materials, this);
 
+        // 構築済みの値とキャッシュへ差し替え、描画側へ再転送を要求する
         m_shader = shader;
         m_values = std::move(values);
         m_constantBuffer = std::move(constants);
@@ -211,26 +213,16 @@ namespace Hestia
             return false;
         }
 
+        // 値が変わらない場合は世代と dirty を進めない
         MaterialPropertyValue& current = m_values[property - m_shader->m_properties.data()];
+        if (PropertyValuesEqual(current, value))
+            return true;
 
         // Texture は値だけを更新し、数値系は変更箇所だけキャッシュへ反映
-        if (const auto* texture = std::get_if<AssetHandle<Texture>>(&value))
-        {
-            const auto previous = std::get<AssetHandle<Texture>>(current);
-            if (previous.index == texture->index && previous.generation == texture->generation)
-                return true;
-        }
-        else
+        if (!std::holds_alternative<AssetHandle<Texture>>(value) && property->offset != UINT32_MAX)
         {
             const PackedConstant packed = PackConstant(value, property->rowMajor);
-            if (packed.bytes == PackConstant(current, property->rowMajor).bytes)
-                return true;
-
-            if (property->offset != UINT32_MAX)
-            {
-                std::memcpy(m_constantBuffer.data() + property->offset,
-                    packed.bytes.data(), packed.size);
-            }
+            std::memcpy(m_constantBuffer.data() + property->offset, packed.bytes.data(), packed.size);
         }
 
         current = value;
@@ -243,6 +235,8 @@ namespace Hestia
     {
         if (left.index() != right.index())
             return false;
+
+        // Texture は Handle で、数値系は詰めたバイト列で比較する
         if (const auto* texture = std::get_if<AssetHandle<Texture>>(&left))
         {
             const auto other = std::get<AssetHandle<Texture>>(right);

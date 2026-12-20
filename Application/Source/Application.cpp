@@ -13,11 +13,27 @@
 #include "pch.h"
 #include "Application.h"
 
-bool Application::Initialize(int nCmdShow)
+#include <cstdlib>
+#include <string>
+
+namespace
+{
+    // Engine.dll を読み込む前の初期化の失敗を、Fatal と同じくダイアログで伝えて後始末をせずに終了する
+    [[noreturn]] void FailStartup(const std::wstring& reason)
+    {
+        const DWORD error = GetLastError();
+        const std::wstring message = reason + L" (Win32 " + std::to_wstring(error) + L")";
+        MessageBoxW(nullptr, message.c_str(), L"Fatal Error", MB_OK | MB_ICONERROR);
+        TerminateProcess(GetCurrentProcess(), 1);
+        std::abort();
+    }
+}
+
+void Application::Initialize(int nCmdShow)
 {
     // Windowの初期化
-    if (!m_window.Initialize(nCmdShow, WindowProc, this, L"Hestia Application", 1600, 900))
-        return false;
+    if (!m_window.Initialize(nCmdShow, WindowProc, L"Hestia Application", 1600, 900))
+        FailStartup(L"Could not create the main window");
 
     // Waitable Timer作成
     m_frameTimer = CreateWaitableTimerEx(
@@ -26,20 +42,17 @@ bool Application::Initialize(int nCmdShow)
         CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
         TIMER_ALL_ACCESS
     );
+    if (m_frameTimer == nullptr)
+        FailStartup(L"Could not create the frame timer");
 
-    if (m_frameTimer == nullptr || !LoadEngine())
-    {
-        Finalize();
-        return false;
-    }
+    LoadEngine();
 
+    // 起動処理の時間を最初のフレームへ持ち込まないよう、計測をここから始める
     m_accumulatedTime = 0.0;
     m_lastFrameTime = Clock::now();
     m_running = true;
 
     s_instance = this;
-
-    return true;
 }
 
 int Application::Run()
@@ -59,12 +72,11 @@ int Application::Run()
         m_accumulatedTime += deltaTime;
         m_lastFrameTime = currentTime;
 
+        // 蓄積した時間を固定刻みで消化する
         while (m_accumulatedTime >= m_fixedDeltaTime)
         {
             // Engineの固定更新処理
             m_engineAPI->FixedUpdate(m_engine, static_cast<float>(m_fixedDeltaTime));
-
-            // Editorの固定更新処理
 
             m_accumulatedTime -= m_fixedDeltaTime;
         }
@@ -104,6 +116,7 @@ void Application::ProcessMessages()
 {
     MSG msg;
 
+    // WM_QUIT を受けても、同じ呼び出しで取り出せる残りのメッセージは処理する
     while (PeekMessage(&msg, nullptr, 0, 0, PM_REMOVE))
     {
         if (msg.message == WM_QUIT)
@@ -127,51 +140,48 @@ void Application::WaitUntil(Clock::time_point target)
     if (now >= target)
         return;
 
-    if (now < spinTarget)
+    while (true)
     {
-        while (true)
-        {
-
-            // すでにspinTargetを過ぎている場合はSpinWaitに移行する
-            if (now >= spinTarget)
-                break;
-
-            LARGE_INTEGER dueTime;
-            // dueTimeは100ナノ秒単位で指定する必要があるため、std::chrono::nanosecondsに変換してから100ナノ秒単位に変換する
-            dueTime.QuadPart =
-                -std::chrono::duration_cast<std::chrono::microseconds>(spinTarget - now).count() * 10; // 100ナノ秒単位に変換するために10を掛ける
-
-            // WaitableTimerをセットする
-            SetWaitableTimer(
-                m_frameTimer,
-                &dueTime,
-                0,
-                nullptr,
-                nullptr,
-                FALSE
-            );
-
-            // targetまではWaitableTimer
-            // Timer または Window Message のどちらかで起床
-            DWORD result = MsgWaitForMultipleObjectsEx(
-                1,
-                &m_frameTimer,
-                INFINITE,
-                QS_ALLINPUT,
-                MWMO_INPUTAVAILABLE
-            );
-
-            // Timerが起床した場合はメッセージ処理してループ継続
-            if (result == WAIT_OBJECT_0 + 1)
-            {
-                ProcessMessages();
-                now = Clock::now();
-
-                continue;
-            }
-
+        // すでにspinTargetを過ぎている場合はSpinWaitに移行する
+        if (now >= spinTarget)
             break;
+
+        LARGE_INTEGER dueTime;
+        // dueTimeは100ナノ秒単位で指定する必要があるため、std::chrono::microsecondsに変換してから100ナノ秒単位に変換する
+        // 負値は相対時間を表す
+        dueTime.QuadPart =
+            -std::chrono::duration_cast<std::chrono::microseconds>(spinTarget - now).count() * 10; // 100ナノ秒単位に変換するために10を掛ける
+
+        // WaitableTimerをセットする
+        SetWaitableTimer(
+            m_frameTimer,
+            &dueTime,
+            0,
+            nullptr,
+            nullptr,
+            FALSE
+        );
+
+        // spinTargetまではWaitableTimer
+        // Timer または Window Message のどちらかで起床
+        DWORD result = MsgWaitForMultipleObjectsEx(
+            1,
+            &m_frameTimer,
+            INFINITE,
+            QS_ALLINPUT,
+            MWMO_INPUTAVAILABLE
+        );
+
+        // Window Messageで起床した場合はメッセージ処理してループ継続
+        if (result == WAIT_OBJECT_0 + 1)
+        {
+            ProcessMessages();
+            now = Clock::now();
+
+            continue;
         }
+
+        break;
     }
 
     // targetまでSpinWait
@@ -224,33 +234,24 @@ LRESULT Application::WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
     return DefWindowProc(hwnd, msg, wParam, lParam);
 }
 
-
-bool Application::LoadEngine()
+void Application::LoadEngine()
 {
     // Dllロード
     m_engineModule = LoadLibraryW(L"Engine.dll");
     if (!m_engineModule)
-        return false;
+        FailStartup(L"Could not load Engine.dll");
 
     // GetEngineAPI関数の取得
     auto getEngineAPIFunc = reinterpret_cast<const Hestia::EngineAPI*(*)()>(
         GetProcAddress(m_engineModule, "GetEngineAPI")
     );
     if (!getEngineAPIFunc)
-        return false;
+        FailStartup(L"Engine.dll does not export GetEngineAPI");
 
-    // EngineAPIの取得
+    // Engineを初期化して作成。初期化の失敗はEngine内のFatalで終了するため、戻ったHandleは有効
     m_engineAPI = getEngineAPIFunc();
-    if (!m_engineAPI)
-        return false;
-
-    // Engineを初期化して作成
     Hestia::ApplicationAPI appAPI = CreateApplicationAPI();
     m_engine = m_engineAPI->Create(&appAPI);
-    if (!m_engine)
-        return false;
-
-    return true;
 }
 
 void Application::UnloadEngine()
@@ -264,6 +265,7 @@ void Application::UnloadEngine()
         m_engine = nullptr;
     }
 
+    // Engine.dll 内のテーブルを参照しなくなってから解放する
     m_engineAPI = nullptr;
 
     if (m_engineModule)
@@ -272,4 +274,3 @@ void Application::UnloadEngine()
         m_engineModule = nullptr;
     }
 }
-

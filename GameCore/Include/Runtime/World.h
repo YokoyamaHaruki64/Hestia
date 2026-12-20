@@ -10,8 +10,8 @@
 
 =============================================================================*/
 
-#ifndef _HESTIA_GAME_WORLD_H_
-#define _HESTIA_GAME_WORLD_H_
+#ifndef _GAME_CORE_WORLD_H_
+#define _GAME_CORE_WORLD_H_
 
 #include <cstdint>
 #include <string_view>
@@ -19,7 +19,7 @@
 #include <vector>
 
 #include "GameRuntime.h"
-#include "GameCore/Include/API/GameAssets.h"
+#include "GameCore/Include/Facade/GameAssets.h"
 
 namespace HestiaGame
 {
@@ -135,6 +135,7 @@ namespace HestiaGame
     private:
         friend class Detail::GameRuntime;
 
+        // Facade 型 T に対応する Process の登録を引く。未接続・未登録なら null
         template<class T>
         static const Hestia::ECSProcessBinding<typename T::API>* GetProcessBinding()
         {
@@ -145,12 +146,15 @@ namespace HestiaGame
             return binding.process.IsValid() ? &binding : nullptr;
         }
 
+        // 解決済みの ProcessHandle で Engine へ要求 Component の追加を委譲する
         static bool AddProcess(Hestia::ProcessHandle process, Hestia::EntityHandle entity);
+        // 解決済みの ProcessHandle で Engine の検索結果を写し取る
         static std::vector<Hestia::EntityHandle> FindEntitiesWithProcess(Hestia::ProcessHandle process);
+        // 接続中の Engine の Entity 操作を返す。未接続なら null
         static const Hestia::EntityAPI* GetEntityAPI() noexcept;
 
-        inline static Detail::GameRuntime* s_runtime = nullptr;
+        inline static Detail::GameRuntime* s_runtime = nullptr;    // GameRuntime が生成時に設定し、Finalize で null に戻す。非所有
     };
 }
 
-#endif // _HESTIA_GAME_WORLD_H_
+#endif // _GAME_CORE_WORLD_H_

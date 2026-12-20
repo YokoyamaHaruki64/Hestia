@@ -34,11 +34,6 @@ namespace Hestia::InspectorUI
         const std::array SPLIT_COLORS{ ImVec4{ 0.24f, 0.45f, 0.60f, 1.0f }, ImVec4{ 0.24f, 0.49f, 0.38f, 1.0f },
             ImVec4{ 0.56f, 0.42f, 0.22f, 1.0f }, ImVec4{ 0.45f, 0.34f, 0.61f, 1.0f } };
 
-        bool IsReadOnly(InspectorItemFlags flags)
-        {
-            return static_cast<int>(flags) & static_cast<int>(InspectorItemFlags::ReadOnly);
-        }
-
         template<class Draw>
         InspectorEditState DrawWidget(const char* name, InspectorItemFlags flags, Draw draw,
             bool trackActivity = true, bool fullWidth = false)
@@ -110,17 +105,11 @@ namespace Hestia::InspectorUI
             return edit;
         }
 
-        float GetDragSpeed(const void* ctx, float defaultSpeed)
-        {
-            return ctx ? static_cast<const DragContext*>(ctx)->speed : defaultSpeed;
-        }
-
         template<class T, std::size_t Count>
         InspectorEditState DragComponents(const char* name, T& value, std::array<float, Count> components,
-            const void* ctx, InspectorItemFlags flags)
+            float speed, InspectorItemFlags flags)
         {
             // ベクトルの各軸に同じドラッグ速度を使う
-            const float speed = GetDragSpeed(ctx, 0.1f);
             return DrawAxisComponents(name, value, components, flags, [&](float* axis)
             {
                 return ImGui::DragFloat(VALUE_LABEL, axis, speed);
@@ -128,27 +117,48 @@ namespace Hestia::InspectorUI
         }
 
         template<class T>
-        InspectorEditState SliderScalar(const char* name, T& value, ImGuiDataType type, const void* ctx,
+        InspectorEditState SliderScalar(const char* name, T& value, ImGuiDataType type, T minimum, T maximum,
             InspectorItemFlags flags)
         {
             // 入力値と同じ型の上下限を渡す
-            const auto& context = *static_cast<const SliderContext<T>*>(ctx);
             return DrawWidget(name, flags, [&]
             {
-                return ImGui::SliderScalar(VALUE_LABEL, type, &value, &context.minimum, &context.maximum);
+                return ImGui::SliderScalar(VALUE_LABEL, type, &value, &minimum, &maximum);
             });
         }
 
         template<class T, std::size_t Count>
         InspectorEditState SliderComponents(const char* name, T& value, std::array<float, Count> components,
-            const void* ctx, InspectorItemFlags flags)
+            float minimum, float maximum, InspectorItemFlags flags)
         {
             // ベクトルは全軸で一組の範囲を共用する
-            const auto& context = *static_cast<const SliderContext<float>*>(ctx);
             return DrawAxisComponents(name, value, components, flags, [&](float* axis)
             {
-                return ImGui::SliderFloat(VALUE_LABEL, axis, context.minimum, context.maximum);
+                return ImGui::SliderFloat(VALUE_LABEL, axis, minimum, maximum);
             });
+        }
+
+        template<std::size_t Size>
+        InspectorEditState DragMatrixRows(const char* name, float (&rows)[Size][Size], float speed, InspectorItemFlags flags)
+        {
+            // 行ごとに同じ数値枠の並びで描き、1 行目にだけ名前を出す
+            InspectorEditState edit;
+            for (std::size_t row = 0; row < Size; ++row)
+            {
+                ImGui::PushID(static_cast<int>(row));
+                std::array<float, Size> components{};
+                std::copy(std::begin(rows[row]), std::end(rows[row]), components.begin());
+                const auto rowEdit = DrawAxisWidgets(row == 0 ? name : "", components, flags, [&](float* axis)
+                {
+                    return ImGui::DragFloat(VALUE_LABEL, axis, speed);
+                });
+                if (rowEdit.changed)
+                    std::copy(components.begin(), components.end(), rows[row]);
+                edit.changed |= rowEdit.changed;
+                edit.active |= rowEdit.active;
+                ImGui::PopID();
+            }
+            return edit;
         }
 
         InspectorEditState EditSplitBoundaries(std::span<float> weights, ImVec2 origin, ImVec2 size)
@@ -234,11 +244,6 @@ namespace Hestia::InspectorUI
         }
     }
 
-    PropertyRowLayout BeginPropertyRow(const char* name)
-    {
-        return BeginPropertyRow(std::string_view{ name });
-    }
-
     PropertyRowLayout BeginPropertyRow(std::string_view name)
     {
         // Inspector の横幅を基準に値欄を確保し、通常幅では名前欄を 100 px に固定する
@@ -282,15 +287,14 @@ namespace Hestia::InspectorUI
         return {};
     }
 
-    InspectorEditState Checkbox(const char* name, bool& value, void*, InspectorItemFlags flags)
+    InspectorEditState Checkbox(const char* name, bool& value, InspectorItemFlags flags)
     {
         return DrawWidget(name, flags, [&] { return ImGui::Checkbox(VALUE_LABEL, &value); }, false);
     }
 
-    InspectorEditState InputText(const char* name, std::string& value, void* ctx, InspectorItemFlags flags)
+    InspectorEditState InputText(const char* name, std::string& value, InputTextState& context, InspectorItemFlags flags)
     {
         // 同じ入力欄の操作が続く間だけ、確定前の文字列を借りる
-        auto& context = *static_cast<InputTextContext*>(ctx);
         const ImGuiID itemId = ImGui::GetID(VALUE_LABEL);
         const bool continuing = context.itemId == itemId && ImGui::GetActiveID() == itemId;
         std::string initialValue = continuing ? std::string{} : value;
@@ -313,54 +317,86 @@ namespace Hestia::InspectorUI
         return edit;
     }
 
-    InspectorEditState InputInt32(const char* name, std::int32_t& value, void*, InspectorItemFlags flags)
+    InspectorEditState InputInt32(const char* name, std::int32_t& value, InspectorItemFlags flags)
     {
         return DrawWidget(name, flags, [&] { return ImGui::InputScalar(VALUE_LABEL, ImGuiDataType_S32, &value); },
             false);
     }
 
-    InspectorEditState InputUInt32(const char* name, std::uint32_t& value, void*, InspectorItemFlags flags)
+    InspectorEditState InputUInt32(const char* name, std::uint32_t& value, InspectorItemFlags flags)
     {
         return DrawWidget(name, flags, [&] { return ImGui::InputScalar(VALUE_LABEL, ImGuiDataType_U32, &value); },
             false);
     }
 
-    InspectorEditState ComboInt32(const char* name, std::int32_t& value, void* ctx, InspectorItemFlags flags)
+    InspectorEditState ComboInt32(const char* name, std::int32_t& value, std::span<const char* const> choices,
+        InspectorItemFlags flags)
     {
         // 選択肢の添字を値として返し、一回の選択を一件の編集にする
-        const auto choices = static_cast<const ComboContext*>(ctx)->choices;
         return DrawWidget(name, flags, [&]
         {
             return ImGui::Combo(VALUE_LABEL, &value, choices.data(), static_cast<int>(choices.size()));
         }, false, true);
     }
 
-    InspectorEditState DragFloat(const char* name, float& value, void* ctx, InspectorItemFlags flags)
+    InspectorEditState DragInt32(const char* name, std::int32_t& value, InspectorItemFlags flags)
     {
-        const float speed = GetDragSpeed(ctx, 0.01f);
+        return DrawWidget(name, flags, [&] { return ImGui::DragInt(VALUE_LABEL, &value); });
+    }
+
+    InspectorEditState DragInt64(const char* name, std::int64_t& value, InspectorItemFlags flags)
+    {
+        return DrawWidget(name, flags, [&] { return ImGui::DragScalar(VALUE_LABEL, ImGuiDataType_S64, &value); });
+    }
+
+    InspectorEditState DragUInt64(const char* name, std::uint64_t& value, InspectorItemFlags flags)
+    {
+        return DrawWidget(name, flags, [&] { return ImGui::DragScalar(VALUE_LABEL, ImGuiDataType_U64, &value); });
+    }
+
+    InspectorEditState DragDouble(const char* name, double& value, double speed, InspectorItemFlags flags)
+    {
+        return DrawWidget(name, flags, [&]
+        {
+            return ImGui::DragScalar(VALUE_LABEL, ImGuiDataType_Double, &value, static_cast<float>(speed), nullptr, nullptr, "%.6g");
+        });
+    }
+
+    InspectorEditState DragMatrix(const char* name, Matrix3x3& value, float speed, InspectorItemFlags flags)
+    {
+        return DragMatrixRows(name, value.m, speed, flags);
+    }
+
+    InspectorEditState DragMatrix(const char* name, Matrix4x4& value, float speed, InspectorItemFlags flags)
+    {
+        return DragMatrixRows(name, value.m, speed, flags);
+    }
+
+    InspectorEditState DragFloat(const char* name, float& value, float speed, InspectorItemFlags flags)
+    {
         return DrawWidget(name, flags, [&] { return ImGui::DragFloat(VALUE_LABEL, &value, speed); });
     }
 
-    InspectorEditState DragVector2(const char* name, Vector2& value, void* ctx, InspectorItemFlags flags)
+    InspectorEditState DragVector2(const char* name, Vector2& value, float speed, InspectorItemFlags flags)
     {
-        return DragComponents(name, value, std::array{ value.x, value.y }, ctx, flags);
+        return DragComponents(name, value, std::array{ value.x, value.y }, speed, flags);
     }
 
-    InspectorEditState DragVector3(const char* name, Vector3& value, void* ctx, InspectorItemFlags flags)
+    InspectorEditState DragVector3(const char* name, Vector3& value, float speed, InspectorItemFlags flags)
     {
-        return DragComponents(name, value, std::array{ value.x, value.y, value.z }, ctx, flags);
+        return DragComponents(name, value, std::array{ value.x, value.y, value.z }, speed, flags);
     }
 
-    InspectorEditState DragVector4(const char* name, Vector4& value, void* ctx, InspectorItemFlags flags)
+    InspectorEditState DragVector4(const char* name, Vector4& value, float speed, InspectorItemFlags flags)
     {
-        return DragComponents(name, value, std::array{ value.x, value.y, value.z, value.w }, ctx, flags);
+        return DragComponents(name, value, std::array{ value.x, value.y, value.z, value.w }, speed, flags);
     }
 
-    InspectorEditState DragRotation(const char* name, Quaternion& value, void* ctx, InspectorItemFlags flags)
+    InspectorEditState DragRotation(const char* name, Quaternion& value, DragRotationState& context, float speed,
+        InspectorItemFlags flags)
     {
         // 操作中は入力した Euler 角を保持し、Quaternion からの逆変換で表示が飛ぶのを防ぐ
         constexpr float degreesPerRadian = 180.0f / std::numbers::pi_v<float>;
-        auto& context = *static_cast<DragRotationContext*>(ctx);
         const ImGuiID itemId = ImGui::GetID(name);
         const ImGuiID activeId = ImGui::GetActiveID();
         const bool continuing = context.itemId == itemId && context.activeId == activeId && activeId != 0;
@@ -368,7 +404,7 @@ namespace Hestia::InspectorUI
         auto axes = std::array{ angles.x, angles.y, angles.z };
         const auto edit = DrawAxisWidgets(name, axes, flags, [&](float* axis)
         {
-            return ImGui::DragFloat(VALUE_LABEL, axis, context.speed, 0.0f, 0.0f, "%.2f");
+            return ImGui::DragFloat(VALUE_LABEL, axis, speed, 0.0f, 0.0f, "%.2f");
         });
 
         // 同じ Property のいずれかの軸を操作している間は入力角を保持する
@@ -386,70 +422,71 @@ namespace Hestia::InspectorUI
         return edit;
     }
 
-    InspectorEditState SliderFloat(const char* name, float& value, void* ctx, InspectorItemFlags flags)
+    InspectorEditState SliderFloat(const char* name, float& value, float minimum, float maximum, InspectorItemFlags flags)
     {
-        return SliderScalar(name, value, ImGuiDataType_Float, ctx, flags);
+        return SliderScalar(name, value, ImGuiDataType_Float, minimum, maximum, flags);
     }
 
-    InspectorEditState SliderInt32(const char* name, std::int32_t& value, void* ctx, InspectorItemFlags flags)
+    InspectorEditState SliderInt32(const char* name, std::int32_t& value, std::int32_t minimum, std::int32_t maximum,
+        InspectorItemFlags flags)
     {
-        return SliderScalar(name, value, ImGuiDataType_S32, ctx, flags);
+        return SliderScalar(name, value, ImGuiDataType_S32, minimum, maximum, flags);
     }
 
-    InspectorEditState SliderUInt32(const char* name, std::uint32_t& value, void* ctx, InspectorItemFlags flags)
+    InspectorEditState SliderUInt32(const char* name, std::uint32_t& value, std::uint32_t minimum, std::uint32_t maximum,
+        InspectorItemFlags flags)
     {
-        return SliderScalar(name, value, ImGuiDataType_U32, ctx, flags);
+        return SliderScalar(name, value, ImGuiDataType_U32, minimum, maximum, flags);
     }
 
-    InspectorEditState SliderVector2(const char* name, Vector2& value, void* ctx, InspectorItemFlags flags)
+    InspectorEditState SliderVector2(const char* name, Vector2& value, float minimum, float maximum, InspectorItemFlags flags)
     {
-        return SliderComponents(name, value, std::array{ value.x, value.y }, ctx, flags);
+        return SliderComponents(name, value, std::array{ value.x, value.y }, minimum, maximum, flags);
     }
 
-    InspectorEditState SliderVector3(const char* name, Vector3& value, void* ctx, InspectorItemFlags flags)
+    InspectorEditState SliderVector3(const char* name, Vector3& value, float minimum, float maximum, InspectorItemFlags flags)
     {
-        return SliderComponents(name, value, std::array{ value.x, value.y, value.z }, ctx, flags);
+        return SliderComponents(name, value, std::array{ value.x, value.y, value.z }, minimum, maximum, flags);
     }
 
-    InspectorEditState SliderVector4(const char* name, Vector4& value, void* ctx, InspectorItemFlags flags)
+    InspectorEditState SliderVector4(const char* name, Vector4& value, float minimum, float maximum, InspectorItemFlags flags)
     {
-        return SliderComponents(name, value, std::array{ value.x, value.y, value.z, value.w }, ctx, flags);
+        return SliderComponents(name, value, std::array{ value.x, value.y, value.z, value.w }, minimum, maximum, flags);
     }
 
-    InspectorEditState ColorRGB(const char* name, Color& value, void*, InspectorItemFlags flags)
+    InspectorEditState ColorRGB(const char* name, Color& value, InspectorItemFlags flags)
     {
         // RGB だけを渡し、元のアルファ値を配列に残す
         return DrawComponents(name, value, std::array{ value.r, value.g, value.b, value.a }, flags,
             [](float* channels) { return ImGui::ColorEdit3(VALUE_LABEL, channels); }, false);
     }
 
-    InspectorEditState ColorRGB(const char* name, Vector3& value, void*, InspectorItemFlags flags)
+    InspectorEditState ColorRGB(const char* name, Vector3& value, InspectorItemFlags flags)
     {
         return DrawComponents(name, value, std::array{ value.x, value.y, value.z }, flags,
             [](float* channels) { return ImGui::ColorEdit3(VALUE_LABEL, channels); }, false);
     }
 
-    InspectorEditState ColorRGBA(const char* name, Color& value, void*, InspectorItemFlags flags)
+    InspectorEditState ColorRGBA(const char* name, Color& value, InspectorItemFlags flags)
     {
         return DrawComponents(name, value, std::array{ value.r, value.g, value.b, value.a }, flags,
             [](float* channels) { return ImGui::ColorEdit4(VALUE_LABEL, channels); }, false);
     }
 
-    InspectorEditState ColorRGBA(const char* name, Vector4& value, void*, InspectorItemFlags flags)
+    InspectorEditState ColorRGBA(const char* name, Vector4& value, InspectorItemFlags flags)
     {
         return DrawComponents(name, value, std::array{ value.x, value.y, value.z, value.w }, flags,
             [](float* channels) { return ImGui::ColorEdit4(VALUE_LABEL, channels); }, false);
     }
 
-    InspectorEditState DropAsset(const char* name, AssetGuid& value, void* ctx, InspectorItemFlags flags)
+    InspectorEditState DropAsset(const char* name, AssetGuid& value, AssetType expectedType, Editor* editor,
+        InspectorItemFlags flags)
     {
         // 参照の差し替え可否だけを渡し、読み取り専用でも Material を開けるようにする
-        const auto& context = *static_cast<const DropAssetContext*>(ctx);
         const auto row = BeginPropertyRow(name);
         const bool editable = !IsReadOnly(flags) && row.editable;
         ImGui::SetCursorScreenPos(row.valuePosition);
-        const bool changed = DrawAssetReference(value, context.expectedType, editable, context.clearable,
-            context.editor);
+        const bool changed = DrawAssetReference(value, expectedType, editable, true, editor);
         EndPropertyRow();
         return { editable && changed, false };
     }

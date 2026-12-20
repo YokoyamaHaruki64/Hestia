@@ -10,8 +10,8 @@
 
 =============================================================================*/
 
-#ifndef _IEDITOR_COMMAND_H_
-#define _IEDITOR_COMMAND_H_
+#ifndef _I_EDITOR_COMMAND_H_
+#define _I_EDITOR_COMMAND_H_
 
 namespace Hestia
 {
@@ -49,4 +49,4 @@ namespace Hestia
     };
 }
 
-#endif // _IEDITOR_COMMAND_H_
+#endif // _I_EDITOR_COMMAND_H_

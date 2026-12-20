@@ -114,7 +114,7 @@ namespace Hestia
             return EditorCommandResult::NoChange;
         if (!m_before)
             return EditorCommandResult::Rejected;
-        m_previousValues = material->m_values;
+        m_previousValues.assign(material->GetPropertyValues().begin(), material->GetPropertyValues().end());
         return Apply(m_after, m_before, false);
     }
 

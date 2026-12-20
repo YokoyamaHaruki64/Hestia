@@ -12,18 +12,8 @@
 
 #include "pch.h"
 
-BOOL APIENTRY DllMain(HMODULE hModule,
-    DWORD  ul_reason_for_call,
-    LPVOID lpReserved
-)
+// 通知ごとの処理は持たないため、すべての通知で成功を返す
+BOOL APIENTRY DllMain(HMODULE, DWORD, LPVOID)
 {
-    switch (ul_reason_for_call)
-    {
-    case DLL_PROCESS_ATTACH:
-    case DLL_THREAD_ATTACH:
-    case DLL_THREAD_DETACH:
-    case DLL_PROCESS_DETACH:
-        break;
-    }
     return TRUE;
 }

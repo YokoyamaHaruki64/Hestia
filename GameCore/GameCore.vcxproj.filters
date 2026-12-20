@@ -1,11 +1,14 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup>
     <Filter Include="Bootstrap">
       <UniqueIdentifier>{5166d405-78a9-4217-b545-5174bab7e8ce}</UniqueIdentifier>
     </Filter>
-    <Filter Include="API">
+    <Filter Include="Facade">
       <UniqueIdentifier>{b10a4a70-1637-4f99-924d-11c1b0a88610}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="API">
+      <UniqueIdentifier>{7d1f3a52-2b6e-4c1a-9d0e-5a4b3c2d1e0f}</UniqueIdentifier>
     </Filter>
     <Filter Include="ECSFacade">
       <UniqueIdentifier>{2e9e65e2-47bc-4f63-b6d5-8d7f286b346c}</UniqueIdentifier>
@@ -18,9 +21,6 @@
     </Filter>
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="Source\Bootstrap\DllMain.cpp">
-      <Filter>Bootstrap</Filter>
-    </ClCompile>
     <ClCompile Include="Source\Bootstrap\GameEntry.cpp">
       <Filter>Bootstrap</Filter>
     </ClCompile>
@@ -41,20 +41,26 @@
     <ClInclude Include="Include\H_Script.h">
       <Filter>Script API</Filter>
     </ClInclude>
-    <ClInclude Include="Include\API\GameAssets.h">
+    <ClInclude Include="Include\API\GameRuntimeAPI.h">
       <Filter>API</Filter>
     </ClInclude>
-    <ClInclude Include="Include\API\GameInput.h">
-      <Filter>API</Filter>
+    <ClInclude Include="Include\Facade\EngineConnection.h">
+      <Filter>Facade</Filter>
     </ClInclude>
-    <ClInclude Include="Include\API\GameLogger.h">
-      <Filter>API</Filter>
+    <ClInclude Include="Include\Facade\GameAssets.h">
+      <Filter>Facade</Filter>
     </ClInclude>
-    <ClInclude Include="Include\API\GameScene.h">
-      <Filter>API</Filter>
+    <ClInclude Include="Include\Facade\GameInput.h">
+      <Filter>Facade</Filter>
     </ClInclude>
-    <ClInclude Include="Include\API\GameTime.h">
-      <Filter>API</Filter>
+    <ClInclude Include="Include\Facade\GameLogger.h">
+      <Filter>Facade</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\Facade\GameScene.h">
+      <Filter>Facade</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\Facade\GameTime.h">
+      <Filter>Facade</Filter>
     </ClInclude>
     <ClInclude Include="Include\ECSFacade\MeshRenderer.h">
       <Filter>ECSFacade</Filter>

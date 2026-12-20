@@ -26,12 +26,12 @@
 #include "Editor/InspectorBuilder.h"
 #include "Editor/InspectorUI.h"
 #include "Editor/Panel/AssetReferenceField.h"
-#include "Engine/Include/API/GameRuntimeAPI.h"
-#include "Engine/Include/API/ScriptFieldValue.h"
+#include "GameCore/Include/API/GameRuntimeAPI.h"
+#include "API/ScriptFieldValue.h"
 #include "ECS/Component.h"
 #include "ECS/ECSSystem.h"
 #include "Scene/SceneSystem.h"
-#include "Serialize/SerializeFields.h"
+#include "Engine/Include/API/SerializeFields.h"
 #include "Asset/AssetMetadata.h"
 #include "Utility/Include/StringUtils.h"
 #include "Utility/Include/Math/Quaternion.h"
@@ -125,122 +125,73 @@ namespace Hestia
             return changed;
         }
 
-        bool DrawScriptVector(const InspectorUI::PropertyRowLayout& row, float* values, std::size_t count,
-            const char* format, ImGuiInputTextFlags flags)
+        // Script の欄の値を型に合う InspectorUI の欄で編集する。配列は要素ごとに同じ欄を使う
+        InspectorEditState DrawScriptValue(const char* name, SerializedValue& value, InspectorUI::InputTextState& text,
+            InspectorItemFlags flags)
         {
-            static constexpr std::array labels{ "X", "Y", "Z", "W" };
-            const float labelSpacing = ImGui::GetStyle().ItemInnerSpacing.x;
-            bool changed = false;
-            for (std::size_t index = 0; index < count; ++index)
+            return std::visit([&](auto& item) -> InspectorEditState
             {
-                const float cellX = row.valuePosition.x + static_cast<float>(index) *
-                    (row.cellWidth + row.cellSpacing);
-                ImGui::SetCursorScreenPos({ cellX, row.valuePosition.y });
-                ImGui::PushID(static_cast<int>(index));
-                ImGui::AlignTextToFramePadding();
-                ImGui::TextUnformatted(labels[index]);
-                ImGui::SameLine(0.0f, labelSpacing);
-                const float inputWidth = std::max(1.0f, row.cellWidth - ImGui::CalcTextSize(labels[index]).x -
-                    labelSpacing);
-                ImGui::SetNextItemWidth(inputWidth);
-                changed |= ImGui::InputFloat("##Value", &values[index], 0.0f, 0.0f, format, flags);
-                ImGui::PopID();
-            }
-            return changed;
+                using Value = std::decay_t<decltype(item)>;
+                using namespace InspectorUI;
+                if constexpr (std::same_as<Value, bool>)
+                    return Checkbox(name, item, flags);
+                else if constexpr (std::same_as<Value, std::int64_t>)
+                    return DragInt64(name, item, flags);
+                else if constexpr (std::same_as<Value, std::uint64_t>)
+                    return DragUInt64(name, item, flags);
+                else if constexpr (std::same_as<Value, double>)
+                    return DragDouble(name, item, 0.01, flags);
+                else if constexpr (std::same_as<Value, std::string>)
+                    return InputText(name, item, text, flags);
+                else if constexpr (std::same_as<Value, SerializedValue::Array>)
+                    return Vector(name, item, [&](const char* label, SerializedValue& element)
+                    {
+                        return DrawScriptValue(label, element, text, flags);
+                    });
+                else
+                {
+                    // Asset の型を持たない参照は表示だけにする
+                    BeginPropertyRow(name);
+                    DrawReadOnlyValueVisitor{}(item);
+                    EndPropertyRow();
+                    return {};
+                }
+            }, value.value);
         }
 
-        struct DrawScriptValueVisitor
+        // 保存値を型へ直して編集し、変更された時だけ保存値へ戻す
+        template<class T, class Draw>
+        InspectorEditState EditScriptAs(SerializedValue& value, Draw draw)
         {
-            static constexpr auto INPUT_FLAGS = ImGuiInputTextFlags_EnterReturnsTrue;
-            const InspectorUI::PropertyRowLayout& row;
+            auto typed = SerializeDetail::FromSerializedValue<T>(value);
+            if (!typed)
+                return {};
+            const auto edit = draw(*typed);
+            if (edit.changed)
+                value = SerializeDetail::ToSerializedValue(*typed);
+            return edit;
+        }
 
-            bool operator()(bool& item) const { return ImGui::Checkbox("##Value", &item); }
-            bool operator()(int64_t& item) const
-            {
-                ImGui::SetNextItemWidth(row.cellWidth);
-                return ImGui::InputScalar("##Value", ImGuiDataType_S64, &item, nullptr, nullptr, nullptr, INPUT_FLAGS);
-            }
-            bool operator()(uint64_t& item) const
-            {
-                ImGui::SetNextItemWidth(row.cellWidth);
-                return ImGui::InputScalar("##Value", ImGuiDataType_U64, &item, nullptr, nullptr, nullptr, INPUT_FLAGS);
-            }
-            bool operator()(double& item) const
-            {
-                ImGui::SetNextItemWidth(row.cellWidth);
-                return ImGui::InputScalar("##Value", ImGuiDataType_Double, &item, nullptr, nullptr, "%.6g", INPUT_FLAGS);
-            }
-            bool operator()(std::string& item) const
-            {
-                ImGui::SetNextItemWidth(row.valueWidth);
-                return ImGuiUtil::InputText("##Value", item, INPUT_FLAGS);
-            }
-            bool operator()(const AssetGuid& item) const
-            {
-                DrawReadOnlyValueVisitor{}(item);
-                return false;
-            }
-            bool operator()(SerializedValue::Array& items) const
-            {
-                bool changed = false;
-                if (ImGui::TreeNode("Items", "%zu items", items.size()))
-                {
-                    for (std::size_t index = 0; index < items.size(); ++index)
-                    {
-                        ImGui::PushID(static_cast<int>(index));
-                        ImGui::Text("%zu", index);
-                        ImGui::SameLine();
-                        changed |= std::visit(*this, items[index].value);
-                        ImGui::PopID();
-                    }
-                    ImGui::TreePop();
-                }
-                return changed;
-            }
-        };
-
-        bool DrawEditableScriptField(InspectorFieldKind kind, SerializedValue& value,
-            const InspectorUI::PropertyRowLayout& row)
+        // 型の付いた Script の欄（Vector・Quaternion・Color）は Component の欄と同じウィジェットで編集する
+        InspectorEditState DrawScriptField(const char* name, InspectorFieldKind kind, SerializedValue& value,
+            InspectorUI::InputTextState& text, InspectorUI::DragRotationState& rotation, InspectorItemFlags flags)
         {
-            if (kind == InspectorFieldKind::Default)
-                return std::visit(DrawScriptValueVisitor{ row }, value.value);
-
-            constexpr auto flags = DrawScriptValueVisitor::INPUT_FLAGS;
-            if (kind == InspectorFieldKind::Quaternion)
-            {
-                constexpr float degreesPerRadian = 180.0f / std::numbers::pi_v<float>;
-                const auto euler = SerializeDetail::FromSerializedValue<Quaternion>(value)->QuatToEuler() * degreesPerRadian;
-                float axes[]{ euler.x, euler.y, euler.z };
-                if (!DrawScriptVector(row, axes, 3, "%.3f deg", flags))
-                    return false;
-                value = SerializeDetail::ToSerializedValue(
-                    Quaternion::EulerToQuat(Vector3{ axes[0], axes[1], axes[2] } / degreesPerRadian));
-                return true;
-            }
-
-            auto& items = std::get<SerializedValue::Array>(value.value);
-            float axes[4]{};
-            for (std::size_t index = 0; index < items.size(); ++index)
-                axes[index] = static_cast<float>(std::get<double>(items[index].value));
-
-            bool changed = false;
+            using namespace InspectorUI;
             switch (kind)
             {
-            case InspectorFieldKind::Vector2: changed = DrawScriptVector(row, axes, 2, "%.3f", flags); break;
-            case InspectorFieldKind::Vector3: changed = DrawScriptVector(row, axes, 3, "%.3f", flags); break;
-            case InspectorFieldKind::Vector4: changed = DrawScriptVector(row, axes, 4, "%.3f", flags); break;
+            case InspectorFieldKind::Quaternion:
+                return EditScriptAs<Quaternion>(value, [&](Quaternion& item) { return DragRotation(name, item, rotation, 0.1f, flags); });
+            case InspectorFieldKind::Vector2:
+                return EditScriptAs<Vector2>(value, [&](Vector2& item) { return DragVector2(name, item, 0.1f, flags); });
+            case InspectorFieldKind::Vector3:
+                return EditScriptAs<Vector3>(value, [&](Vector3& item) { return DragVector3(name, item, 0.1f, flags); });
+            case InspectorFieldKind::Vector4:
+                return EditScriptAs<Vector4>(value, [&](Vector4& item) { return DragVector4(name, item, 0.1f, flags); });
             case InspectorFieldKind::Color:
-                ImGui::SetNextItemWidth(row.valueWidth);
-                changed = ImGui::ColorEdit4("##Value", axes);
-                break;
-            default: return false;
+                return EditScriptAs<Color>(value, [&](Color& item) { return ColorRGBA(name, item, flags); });
+            default:
+                return DrawScriptValue(name, value, text, flags);
             }
-            if (changed)
-            {
-                for (std::size_t index = 0; index < items.size(); ++index)
-                    items[index].value = static_cast<double>(axes[index]);
-            }
-            return changed;
         }
     }
 
@@ -312,13 +263,13 @@ namespace Hestia
         // Checkbox の内部ラベルは共通なので、項目ごとに ID を分ける
         ImGui::PushID("Active");
         bool active = slot->chunk->GetEntity(slot->row)->IsActive();
-        if (InspectorUI::Checkbox("Active", active, nullptr, InspectorItemFlags::None).changed)
+        if (InspectorUI::Checkbox("Active", active, InspectorItemFlags::None).changed)
             commands.EnqueueSceneEdit(std::make_unique<SetEntityActiveCmd>(entity, active));
         ImGui::PopID();
 
         ImGui::PushID("Static");
-        bool isStatic = ECSSystem::IsStatic(entity);
-        if (InspectorUI::Checkbox("Static", isStatic, nullptr, InspectorItemFlags::None).changed)
+        bool isStatic = ECSSystem::HasComponent<StaticTag>(entity);
+        if (InspectorUI::Checkbox("Static", isStatic, InspectorItemFlags::None).changed)
             commands.EnqueueSceneEdit(std::make_unique<SetEntityStaticCmd>(entity, isStatic));
         ImGui::PopID();
 
@@ -337,9 +288,9 @@ namespace Hestia
             if (sceneEditing && ImGui::BeginPopupContextItem("##ProcessActions"))
             {
                 // 見出しの開閉にかかわらず、現在の共有関係から削除可否を表示する
-                using Status = EditorProcessRemoval::Status;
+                using Status = ProcessRemoval::Status;
                 const char* reason = nullptr;
-                switch (ECSSystem::GetEditorProcessRemoval(entity, process).status)
+                switch (ECSSystem::GetProcessRemoval(entity, process).status)
                 {
                 case Status::Available:
                     break;
@@ -380,12 +331,13 @@ namespace Hestia
         // 選択中の Entity だけを照会し、DLL が借用する値は変更コマンドにコピーする
         struct DrawContext
         {
-            Editor& m_editor;
-            EditorCommandHistory& m_commands;
-            const GameRuntimeAPI& m_api;
-            void* m_runtime;
+            Editor& editor;
+            EditorCommandHistory& commands;
+            const GameRuntimeAPI& api;
+            void* runtime;
             bool sceneEditing;
-        } context{ editor, commands, api, runtime, sceneEditing };
+            InspectorWindow& window;
+        } context{ editor, commands, api, runtime, sceneEditing, *this };
         api.QueryAttachedScripts(runtime, &entity, 1, ScriptQueryMode::All, &context,
             [](void* context, EntityHandle entity, AssetGuid guid, std::string_view className,
                 const ScriptFieldValue* fields, std::size_t count)
@@ -399,8 +351,8 @@ namespace Hestia
                 {
                     if (ImGui::MenuItem("Remove"))
                     {
-                        draw.m_commands.EnqueueSceneEdit(std::make_unique<RemoveScriptCmd>(
-                            draw.m_api, draw.m_runtime, entity, guid), "Remove Script");
+                        draw.commands.EnqueueSceneEdit(std::make_unique<RemoveScriptCmd>(
+                            draw.api, draw.runtime, entity, guid), "Remove Script");
                     }
                     ImGui::EndPopup();
                 }
@@ -413,26 +365,41 @@ namespace Hestia
                             continue;
 
                         const auto name = field.name;
+                        const std::string fieldName(name);
                         ImGui::PushID(name.data(), name.data() + name.size());
-                        const auto row = InspectorUI::BeginPropertyRow(name);
-                        ImGui::SetCursorScreenPos(row.valuePosition);
-                        if (field.assetType != AssetType::None || field.options.mode == InspectorMode::Editable)
+                        auto value = field.value;
+                        InspectorEditState edit;
+                        if (field.assetType != AssetType::None)
                         {
-                            auto value = field.value;
-                            const bool editable = field.options.mode == InspectorMode::Editable &&
-                                row.editable;
-                            const bool changed = field.assetType == AssetType::None
-                                ? DrawEditableScriptField(field.kind, value, row)
-                                : DrawAssetValue(draw.m_editor, field.assetType, value, editable);
-                            if (changed)
-                            {
-                                draw.m_commands.EnqueueSceneEdit(std::make_unique<SetScriptFieldCmd>(
-                                    draw.m_api, draw.m_runtime, entity, guid, std::string(name), std::move(value)));
-                            }
+                            // Asset の参照は種類を指定した参照欄で編集する
+                            const auto row = InspectorUI::BeginPropertyRow(name);
+                            ImGui::SetCursorScreenPos(row.valuePosition);
+                            edit.changed = DrawAssetValue(draw.editor, field.assetType, value,
+                                field.options.mode == InspectorMode::Editable && row.editable);
+                            InspectorUI::EndPropertyRow();
                         }
                         else
-                            std::visit(DrawReadOnlyValueVisitor{}, field.value.value);
-                        InspectorUI::EndPropertyRow();
+                        {
+                            // 値は Component の欄と同じ InspectorUI の欄で描き、編集できない欄は読み取り専用にする
+                            const auto flags = field.options.mode == InspectorMode::Editable
+                                ? InspectorItemFlags::None : InspectorItemFlags::ReadOnly;
+                            edit = DrawScriptField(fieldName.c_str(), field.kind, value, draw.window.m_scriptText,
+                                draw.window.m_scriptRotation, flags);
+                        }
+
+                        // 同じ欄の操作が続く間は同じ番号を使い、ドラッグ中の変更を 1 件の履歴にまとめる
+                        const std::string dragKey = id + '/' + fieldName;
+                        auto& window = draw.window;
+                        if (edit.active && window.m_scriptDragField != dragKey)
+                        {
+                            window.m_scriptDragField = dragKey;
+                            window.m_scriptDragId = IInspectorItem::NextDragId();
+                        }
+                        else if (!edit.active && window.m_scriptDragField == dragKey)
+                            window.m_scriptDragField.clear();
+                        if (edit.changed)
+                            draw.commands.EnqueueSceneEdit(std::make_unique<SetScriptFieldCmd>(draw.api, draw.runtime,
+                                entity, guid, fieldName, std::move(value)), edit.active ? window.m_scriptDragId : 0, fieldName);
                         ImGui::PopID();
                     }
                 }
@@ -454,7 +421,7 @@ namespace Hestia
         }
         DrawAddPopup("Add Process", m_addSearch, [&](const std::string& search)
         {
-            for (const auto& process : ECSSystem::GetEditorProcesses())
+            for (const auto& process : ECSSystem::GetProcesses())
             {
                 if (!ToLowerAscii(process.name).contains(search))
                     continue;
@@ -488,15 +455,15 @@ namespace Hestia
         }
         DrawAddPopup("Add Script", m_addSearch, [&](const std::string& search)
         {
-            struct Selection { const std::string& m_search; AssetGuid& m_guid; } selection{ search, selectedScript };
+            struct Selection { const std::string& search; AssetGuid& guid; } selection{ search, selectedScript };
             api.QueryRegisteredScripts(runtime, &selection, [](void* context, AssetGuid guid, std::string_view name)
             {
                 auto& result = *static_cast<Selection*>(context);
-                if (name.empty() || !ToLowerAscii(name).contains(result.m_search))
+                if (name.empty() || !ToLowerAscii(name).contains(result.search))
                     return;
                 ImGui::PushID(AssetMetadata::FormatGuid(guid).c_str());
                 if (ImGui::Selectable(std::string(name).c_str()))
-                    result.m_guid = guid;
+                    result.guid = guid;
                 ImGui::PopID();
             });
             return static_cast<bool>(selectedScript);

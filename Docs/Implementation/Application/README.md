@@ -6,9 +6,9 @@
 
 ## 起動と所有
 
-`wWinMain` がローカルの `Application` を生成し、Initialize成功後にRun、Finalizeを呼ぶ。初期化失敗時は -1 を返す。ApplicationはWindowを値で持ち、Engine.dllのHMODULE、APIテーブルへの非所有ポインタ、EngineHandle、Waitable Timerを保持する。
+`wWinMain` がローカルの `Application` を生成し、Initialize、Run、Finalizeの順に呼ぶ。ApplicationはWindowを値で持ち、Engine.dllのHMODULE、APIテーブルへの非所有ポインタ、EngineHandle、Waitable Timerを保持する。
 
-Initializeは1600×900のWindow、高精度Waitable Timer、Engineの順に準備する。`LoadLibraryW("Engine.dll")` → `GetProcAddress("GetEngineAPI")` → API取得 → `Create(&appAPI)` と進む。DLLやエントリ、API、Engineの取得失敗はfalseを返す。
+Initializeは1600×900のWindow、高精度Waitable Timer、Engineの順に準備する。`LoadLibraryW("Engine.dll")` → `GetProcAddress("GetEngineAPI")` → API取得 → `Create(&appAPI)` と進む。Window・Timer・DLL・エントリの失敗は、Win32のエラーコード付きのダイアログを出し、後始末をせずに終了する（Engine.dllの読み込み前のため`Logger`は使えない）。Engineの初期化の失敗はEngine内の`Logger::Fatal`で終了するため、`Create`の戻り値は常に有効。 [エラー処理](../../DesignPrinciples.md#エラー処理)
 
 Editor 構成では Win32 メニュー付きの Window を最大化して起動する。通常サイズに戻したときは初期クライアント寸法の 1600×900 を使う。Development／Shipping はプライマリモニター全体を覆うボーダーレスウィンドウで起動する。UI スレッドの COM は Editor 構成で STA、Game 構成で MTA として初期化する。 [Window.cpp](../../../Application/Source/Window.cpp) ・ [起動モードと描画領域](../../Design/Editor.md#起動モードと描画領域)
 
@@ -25,7 +25,7 @@ Editor 構成では Win32 メニュー付きの Window を最大化して起動�
 
 ## Editor のメニュー
 
-`ApplicationAPI::RegisterMenuItem(path, execute, context)` は UTF-8 のパスを `/` で分け、途中のサブメニューを共通の接頭辞で再利用する。末尾の項目にコマンド ID とコールバックを割り当てる。重複パスやサブメニューと項目の衝突は登録に失敗する。 [ApplicationAPI.h](../../../Application/Include/ApplicationAPI.h) ・ [Window.cpp](../../../Application/Source/Window.cpp)
+`ApplicationAPI::RegisterMenuItem(path, execute, context)` は UTF-8 のパスを `/` で分け、途中のサブメニューを共通の接頭辞で再利用する。末尾の項目にコマンド ID とコールバックを割り当てる。重複パスやサブメニューと項目の衝突は登録に失敗する。 [ApplicationAPI.h](../../../Application/Include/API/ApplicationAPI.h) ・ [Window.cpp](../../../Application/Source/Window.cpp)
 
 `WindowProc` は登録済みのメニューから来た `WM_COMMAND` をコールバックへ配送して `0` を返す。モーダル表示を含むコマンドの実行時間は次のフレームの経過時間から除く。Scene のコマンド登録、ファイルダイアログ、パス解決は Engine が行う。 [Application.cpp](../../../Application/Source/Application.cpp) ・ [Scene の File メニュー](../Engine/README.md#editor-の-file-メニュー)
 

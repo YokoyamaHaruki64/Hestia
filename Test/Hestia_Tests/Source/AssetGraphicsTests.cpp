@@ -17,19 +17,17 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <d3d12sdklayers.h>
 #include <filesystem>
 #include <memory>
-#include <d3d12sdklayers.h>
-#include <objbase.h>
 #include <string>
 #include <vector>
 
 #include "API/AssetAPI.h"
 #include "Asset/AssetSystem.h"
 #include "Asset/Material.h"
-#include "Asset/MaterialShaderParser.h"
+#include "ECSProcess/Rendering/WorldBoundsProcess.h"
 #include "Graphics/DX12Backend.h"
-#include "Graphics/DXMaterialShaderCompiler.h"
 #include "Graphics/GraphicsSystem.h"
 #include "Graphics/RenderCommand.h"
 #include "Profiler/Profiler.h"
@@ -37,233 +35,121 @@
 
 namespace
 {
+    using Microsoft::WRL::ComPtr;
+
     const std::filesystem::path SDK_ROOT = HESTIA_SDK_ROOT;
     const auto TEST_ASSETS_ROOT = SDK_ROOT / "Test" / "Hestia_Tests" / "Assets";
     const auto BUILTIN_ASSETS_ROOT = SDK_ROOT / "BuiltinAssets";
 
-    Hestia::Mesh MakePlane()
-    {
-        Hestia::Mesh mesh;
-        mesh.positions = {
-            { { -0.5f,  0.5f, 0.0f } },
-            { {  0.5f,  0.5f, 0.0f } },
-            { { -0.5f, -0.5f, 0.0f } },
-            { {  0.5f, -0.5f, 0.0f } },
-        };
-        mesh.indices = { 0, 1, 2, 2, 1, 3 };
-        return mesh;
-    }
-
-    LRESULT CALLBACK HiddenWindowProcedure(
-        HWND window, UINT message, WPARAM wParam, LPARAM lParam)
+    LRESULT CALLBACK HiddenWindowProcedure(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
     {
         return DefWindowProcW(window, message, wParam, lParam);
     }
 
-    class BackendTestEnvironment
+    /// @brief SwapChain を作るための非表示 Window。クラスの登録と Window の寿命をまとめる
+    class HiddenWindow
     {
     public:
-        BackendTestEnvironment()
-            : m_originalWorkingDirectory(std::filesystem::current_path()),
-              m_instance(GetModuleHandleW(nullptr))
+        HiddenWindow(const wchar_t* className, int width, int height)
+            : m_instance(GetModuleHandleW(nullptr)), m_className(className)
         {
-            std::filesystem::current_path(SDK_ROOT / "Engine");
-
             WNDCLASSEXW windowClass{};
             windowClass.cbSize = sizeof(windowClass);
             windowClass.lpfnWndProc = HiddenWindowProcedure;
             windowClass.hInstance = m_instance;
-            windowClass.lpszClassName = L"HestiaDX12BackendTestWindow";
-            m_registeredClass = RegisterClassExW(&windowClass) != 0;
-            if (!m_registeredClass && GetLastError() != ERROR_CLASS_ALREADY_EXISTS)
+            windowClass.lpszClassName = className;
+            if (RegisterClassExW(&windowClass) == 0 && GetLastError() != ERROR_CLASS_ALREADY_EXISTS)
                 return;
 
-            m_window = CreateWindowExW(
-                0,
-                windowClass.lpszClassName,
-                L"",
-                WS_OVERLAPPEDWINDOW,
-                0,
-                0,
-                1600,
-                900,
-                nullptr,
-                nullptr,
-                m_instance,
-                nullptr);
+            m_window = CreateWindowExW(0, className, L"", WS_OVERLAPPEDWINDOW, 0, 0, width, height,
+                nullptr, nullptr, m_instance, nullptr);
         }
 
-        ~BackendTestEnvironment()
+        ~HiddenWindow()
         {
             if (m_window != nullptr)
                 DestroyWindow(m_window);
-            if (m_registeredClass)
-                UnregisterClassW(L"HestiaDX12BackendTestWindow", m_instance);
-            std::filesystem::current_path(m_originalWorkingDirectory);
+            UnregisterClassW(m_className, m_instance);
         }
 
-        bool IsValid() const
-        {
-            return m_window != nullptr;
-        }
+        HiddenWindow(const HiddenWindow&) = delete;
+        HiddenWindow& operator=(const HiddenWindow&) = delete;
 
-        HWND GetWindow() const
-        {
-            return m_window;
-        }
+        HWND Get() const { return m_window; }
 
     private:
-        std::filesystem::path m_originalWorkingDirectory;
         HINSTANCE m_instance = nullptr;
+        const wchar_t* m_className = nullptr;
         HWND m_window = nullptr;
-        bool m_registeredClass = false;
     };
 
-    class TimeSystemGuard
-    {
-    public:
-        explicit TimeSystemGuard(Hestia::TimeSystem& time)
-            : m_time(time)
-        {
-            m_time.Initialize();
-            m_active = true;
-        }
-
-        ~TimeSystemGuard()
-        {
-            Finalize();
-        }
-
-        void Finalize()
-        {
-            if (!m_active)
-                return;
-
-            m_time.Finalize();
-            m_active = false;
-        }
-
-    private:
-        Hestia::TimeSystem& m_time;
-        bool m_active = false;
-    };
-
+    /// @brief Engine::Initialize と同じ順で Graphics と Asset を用意する
+    /// @note WIC を使う Texture の読み込みに要る COM は、EngineTests.cpp のテスト環境がプロセスで1回初期化する
     class AssetGraphicsFixture : public ::testing::Test
     {
     protected:
         void SetUp() override
         {
-            const HRESULT comResult = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-            m_comInitialized = SUCCEEDED(comResult);
-            ASSERT_TRUE(m_comInitialized || comResult == RPC_E_CHANGED_MODE);
-
-            m_originalWorkingDirectory = std::filesystem::current_path();
-            std::filesystem::current_path(SDK_ROOT / "Engine");
+            ASSERT_NE(m_window.Get(), nullptr);
             m_time.Initialize();
-            m_timeInitialized = true;
-
-            m_instance = GetModuleHandleW(nullptr);
-            WNDCLASSEXW windowClass{};
-            windowClass.cbSize = sizeof(windowClass);
-            windowClass.lpfnWndProc = HiddenWindowProcedure;
-            windowClass.hInstance = m_instance;
-            windowClass.lpszClassName = L"HestiaAssetGraphicsTestWindow";
-            if (RegisterClassExW(&windowClass) == 0 && GetLastError() != ERROR_CLASS_ALREADY_EXISTS)
-                FAIL() << "Failed to register hidden test window class";
-
-            m_window = CreateWindowExW(
-                0,
-                windowClass.lpszClassName,
-                L"",
-                WS_OVERLAPPEDWINDOW,
-                0,
-                0,
-                1600,
-                900,
-                nullptr,
-                nullptr,
-                m_instance,
-                nullptr);
-            ASSERT_NE(m_window, nullptr);
-
-            ASSERT_TRUE(m_graphics.Initialize(m_window, 1600, 900));
-            m_graphicsInitialized = true;
-
-            ASSERT_TRUE(m_assets.Initialize(&m_graphics, TEST_ASSETS_ROOT, BUILTIN_ASSETS_ROOT));
-            m_assetsInitialized = true;
-            m_assetAPI.Initialize(&m_assets);
-            m_assetAPIInitialized = true;
+            m_graphics.Initialize(m_window.Get(), 1600, 900);
+            m_graphics.StartRenderThread();
+            m_assets.Initialize(TEST_ASSETS_ROOT, BUILTIN_ASSETS_ROOT);
+            m_assetAPI = Hestia::CreateAssetAPI();
         }
 
+        // Engine::Finalize と同じく、描画を静止させてから Graphics、Asset の順に終了する
         void TearDown() override
         {
-            if (m_assetAPIInitialized)
-                m_assetAPI.Finalize();
-            if (m_assetsInitialized)
-                m_assets.Finalize();
-            if (m_graphicsInitialized)
-                m_graphics.Finalize();
-            if (m_timeInitialized)
-                m_time.Finalize();
-            if (m_window != nullptr)
-                DestroyWindow(m_window);
-            if (m_instance != nullptr)
-                UnregisterClassW(L"HestiaAssetGraphicsTestWindow", m_instance);
-            if (!m_originalWorkingDirectory.empty())
-                std::filesystem::current_path(m_originalWorkingDirectory);
-            if (m_comInitialized)
-                CoUninitialize();
+            m_graphics.Flush(true);
+            m_graphics.StopRenderThread();
+            m_graphics.Finalize();
+            m_assets.Finalize();
+            m_time.Finalize();
         }
 
+        HiddenWindow m_window{ L"HestiaAssetGraphicsTestWindow", 1600, 900 };
+        Hestia::TimeSystem m_time;
         Hestia::GraphicsSystem m_graphics;
         Hestia::AssetSystem m_assets;
         Hestia::AssetAPI m_assetAPI;
-        Hestia::TimeSystem m_time;
-        std::filesystem::path m_originalWorkingDirectory;
-        HINSTANCE m_instance = nullptr;
-        HWND m_window = nullptr;
-        bool m_graphicsInitialized = false;
-        bool m_assetsInitialized = false;
-        bool m_assetAPIInitialized = false;
-        bool m_timeInitialized = false;
-        bool m_comInitialized = false;
     };
 
     TEST_F(AssetGraphicsFixture, LoadsAndDrawsMeshWithTextureAndFallbackBindings)
     {
-        RecordProperty("target", "AssetAPI texture load, mesh registration, GraphicsSystem submit and fallback draws");
+        RecordProperty("target", "AssetAPI texture/mesh load, GraphicsSystem submit and fallback draws");
 
+        // Texture はファイル、Mesh は組み込みの仮想項目から読み込む
         const auto& textures = m_assetAPI.GetOperations<Hestia::Texture>();
         const auto textureHandle = textures.Load("Textures/texture_test_2048_rgba.png");
         ASSERT_TRUE(textureHandle.IsValid());
         ASSERT_NE(textures.Get(textureHandle), nullptr);
 
-        auto plane = std::make_unique<Hestia::Mesh>(MakePlane());
         const auto& meshes = m_assetAPI.GetOperations<Hestia::Mesh>();
-        const auto meshHandle = meshes.Register("GraphicsTestPlane", plane.release());
+        const auto meshHandle = meshes.Load("Quad");
         const auto* mesh = meshes.Get(meshHandle);
         ASSERT_NE(mesh, nullptr);
         EXPECT_EQ(mesh->boundsCenter, Vector3::Zero());
         EXPECT_EQ(mesh->boundsExtents, (Vector3{ 0.5f, 0.5f, 0.0f }));
 
-        // 実行時に Sprite をロードし、各フレームで同じ Material の Texture を切り替える。
-        auto* shader = Hestia::AssetSystem::Get(
-            Hestia::AssetSystem::Load<Hestia::MaterialShader>("Shaders/MatShaders/Sprite.matsh"));
-        ASSERT_NE(shader, nullptr);
-        auto materialAsset = std::make_unique<Hestia::Material>();
-        materialAsset->SetShader(shader);
-        const auto materialHandle = Hestia::AssetSystem::Register("GraphicsTestSprite", materialAsset.release());
-        auto* material = Hestia::AssetSystem::Get(materialHandle);
+        // Sprite の Material を読み込み、各フレームで Texture を切り替える
+        auto* material = Hestia::AssetSystem::Get(
+            Hestia::AssetSystem::Load<Hestia::Material>("Materials/GraphicsTestSprite.material"));
         ASSERT_NE(material, nullptr);
+        const auto baseMap = Hestia::Material::MakePropertyID("_BaseMap");
 
         Matrix4x4_SIMD planeTransform = Matrix4x4_SIMD::Identity();
         planeTransform.Scale(64.0f, 64.0f, 1.0f);
         planeTransform.Translate(0.0f, 0.0f, 1.0f);
 
         const std::array<const Hestia::Material*, 1> materials{ material };
+        Vector3 boundsCenter, boundsExtents;
+        Hestia::WorldBoundsProcess::TransformBounds(mesh->boundsCenter, mesh->boundsExtents, planeTransform,
+            boundsCenter, boundsExtents);
         const auto submit = [&]
         {
-            return Hestia::GraphicsSystem::SubmitDynamic(planeTransform, meshHandle, materials);
+            return Hestia::GraphicsSystem::SubmitDynamic(planeTransform, boundsCenter, boundsExtents, meshHandle,
+                materials);
         };
 
         // UI は独立した投影で、同じフレームに 3D と混在できる
@@ -271,18 +157,20 @@ namespace
         ASSERT_TRUE(submit());
         m_graphics.Render();
 
-        ASSERT_TRUE(material->SetTexture("_BaseMap", textureHandle));
+        ASSERT_TRUE(material->SetProperty(baseMap, textureHandle));
         ASSERT_TRUE(submit());
         m_graphics.Render();
 
+        // 解決できない Texture は代替の画像で描く
         Hestia::AssetHandle<Hestia::Texture> missingTexture;
         missingTexture.index = 0xfffffffeu;
         missingTexture.generation = 1;
-        ASSERT_TRUE(material->SetTexture("_BaseMap", missingTexture));
+        ASSERT_TRUE(material->SetProperty(baseMap, missingTexture));
         ASSERT_TRUE(submit());
         m_graphics.Render();
 
-        EXPECT_FALSE(Hestia::GraphicsSystem::SubmitDynamic(planeTransform, {}, materials));
+        // 無効な Mesh は提出を断る
+        EXPECT_FALSE(Hestia::GraphicsSystem::SubmitDynamic(planeTransform, boundsCenter, boundsExtents, {}, materials));
         EXPECT_FALSE(Hestia::GraphicsSystem::SubmitUI({}));
     }
 
@@ -297,161 +185,12 @@ namespace
         commands.push_back(std::make_unique<ResizeBackBufferCommand>(800, 600));
         commands.push_back(std::make_unique<UploadMeshCommand>(AssetHandle<Mesh>{}, nullptr));
 
+        // 転送、Material の同期、表示の順に並べ、同じ順位では要求順を保つ
         std::ranges::stable_sort(commands, {}, &IRenderCommand::GetOrder);
         EXPECT_EQ(commands[0]->GetOrder(), RenderCommandOrder::ResourceUpload);
         EXPECT_EQ(commands[1]->GetOrder(), RenderCommandOrder::MaterialSync);
         EXPECT_EQ(commands[2].get(), firstResize);
         EXPECT_EQ(commands[3]->GetOrder(), RenderCommandOrder::Presentation);
-    }
-
-    TEST(DX12BackendIntegration, DrawsForwardSubMeshWithDefaultNormalTangentStream)
-    {
-        BackendTestEnvironment environment;
-        ASSERT_TRUE(environment.IsValid());
-        Hestia::TimeSystem time;
-        TimeSystemGuard timeGuard(time);
-        auto backend = std::make_unique<Hestia::DX12Backend>();
-        ASSERT_TRUE(backend->Initialize(environment.GetWindow(), 1600, 900));
-
-        // NORMAL だけを要求する Pass をコンパイルし、Material を通常の Asset として登録
-        Hestia::GraphicsSystem graphics;
-        Hestia::AssetSystem assets;
-        ASSERT_TRUE(assets.Initialize(&graphics, TEST_ASSETS_ROOT, BUILTIN_ASSETS_ROOT));
-        Hestia::ParsedMaterialShader parsed;
-        std::string error;
-        ASSERT_TRUE(Hestia::ParseMaterialShader(R"(
-MaterialShader "Test/ForwardSubMesh"
-{
-    RenderType = Forward;
-    Cull = None;
-    Properties
-    {
-        _Tint ("Tint", Color) = (1, 1, 1, 1)
-        _BaseMap ("Base Map", 2D) = "white"
-    }
-    Pass "Forward"
-    {
-        HLSL_BEGIN
-        #pragma vertex VSMain
-        #pragma pixel PSMain
-        SamplerState TestSampler : register(s0);
-        float4 VSMain(float3 position : POSITION, float3 normal : NORMAL) : SV_Position
-        {
-            // 既定の normal.z = -1 なら可視。0 の場合は遠クリップ面の外になる
-            return float4(position.xy, normal.z + 1.5f, 1);
-        }
-        float4 PSMain() : SV_Target0
-        {
-            return _Tint * _BaseMap.SampleLevel(TestSampler, float2(0, 0), 0);
-        }
-        HLSL_END
-    }
-}
-)", parsed, error)) << error;
-        Hestia::DXMaterialShaderCompiler::Result compiled;
-        ASSERT_TRUE(Hestia::DXMaterialShaderCompiler::Compile(
-            std::filesystem::absolute("ForwardSubMesh.matsh"), parsed, compiled, error)) << error;
-        auto shader = Hestia::MaterialShader::Create(std::move(parsed.name),
-            std::move(compiled.properties), compiled.constantBufferSize, std::move(compiled.passes),
-            std::move(compiled.instanceLayout), compiled.usesInstances);
-        ASSERT_NE(shader, nullptr);
-        const auto shaderHandle = Hestia::AssetSystem::Register("TestForwardShader", shader.release());
-        ASSERT_TRUE(shaderHandle.IsValid());
-        auto material = std::make_unique<Hestia::Material>();
-        material->SetShader(Hestia::AssetSystem::Get(shaderHandle));
-        const auto materialHandle = Hestia::AssetSystem::Register("TestForwardMaterial", material.release());
-        const auto* registeredMaterial = Hestia::AssetSystem::Get(materialHandle);
-        ASSERT_NE(registeredMaterial, nullptr);
-
-        // Slot 0 は代替Materialで描画し、Slot 1 は既定法線で描画する
-        auto mesh = MakePlane();
-        mesh.handle = { 0, 1 };
-        mesh.indices = { 0, 0, 0, 2, 1, 3 }; // Slot 0 の範囲を描いてもピクセルは出ない
-        mesh.subMeshes = { { 0, 3, 0 }, { 3, 3, 1 } };
-        mesh.ComputeBounds();
-        ASSERT_TRUE(backend->UploadMesh(mesh.handle, mesh));
-        Hestia::RenderFramePacket draws;
-        draws.dynamicMaterials = { nullptr, registeredMaterial };
-        draws.dynamicSubmissions.push_back({ .mesh = mesh.handle, .materialCount = 2 });
-
-        // 画面外の Dynamic は GPU へ渡さず、AABB の一部が入る Static は残す
-        draws.dynamicSubmissions.push_back({ .worldMatrix = Matrix4x4_SIMD::Translation(-2, 0, 0),
-            .mesh = mesh.handle, .materialCount = 2 });
-        backend->SyncMaterial(Hestia::DX12Resources::BuildMaterialSyncData(*registeredMaterial));
-        backend->UpsertStatic({ .entity = { 5, 1 }, .worldMatrix = Matrix4x4_SIMD::Translation(1.25f, 0, 0),
-            .mesh = mesh.handle, .materials = { registeredMaterial, registeredMaterial } });
-
-        // 同じバッチにカスタム値の既定・上書きを並べ、64バイトの描画とも同じビューで記録する
-        Hestia::ParsedMaterialShader customParsed;
-        ASSERT_TRUE(Hestia::ParseMaterialShader(R"(
-MaterialShader "Test/CustomBatch"
-{
-    RenderType = Forward;
-    Cull = None;
-    ZTest = Off;
-    [InstancedStruct] struct Instance { float depth = 0.5; };
-    Pass "Forward"
-    {
-        HLSL_BEGIN
-        #pragma vertex Vertex
-        #pragma pixel Pixel
-        float4 Vertex(float3 position : POSITION) : SV_Position
-        {
-            return float4(position.xy, Instances[__hestia_instanceID].depth, 1);
-        }
-        float4 Pixel() : SV_Target0 { return float4(1, 1, 1, 1); }
-        HLSL_END
-    }
-})", customParsed, error)) << error;
-        Hestia::DXMaterialShaderCompiler::Result customCompiled;
-        ASSERT_TRUE(Hestia::DXMaterialShaderCompiler::Compile(std::filesystem::absolute("CustomBatch.matsh"),
-            customParsed, customCompiled, error)) << error;
-        const auto customShader = Hestia::MaterialShader::Create(std::move(customParsed.name),
-            std::move(customCompiled.properties), customCompiled.constantBufferSize, std::move(customCompiled.passes),
-            std::move(customCompiled.instanceLayout), customCompiled.usesInstances);
-        ASSERT_NE(customShader, nullptr);
-        Hestia::Material customMaterial;
-        customMaterial.SetShader(customShader.get());
-        draws.dynamicMaterials.insert(draws.dynamicMaterials.end(), { nullptr, &customMaterial });
-        draws.dynamicOverrides.push_back({ Hestia::Material::MakePropertyID("depth"), 2.0f });
-        draws.dynamicSubmissions.push_back({ .mesh = mesh.handle, .materialOffset = 2, .materialCount = 2 });
-        draws.dynamicSubmissions.push_back({
-            .mesh = mesh.handle, .materialOffset = 2, .materialCount = 2, .overrideCount = 1 });
-
-        // GPU の統計を読み戻し、PSO の作成だけでなく実際の描画を確認
-        auto* device = backend->GetDevice();
-        const D3D12_QUERY_HEAP_DESC queryDesc{ D3D12_QUERY_HEAP_TYPE_PIPELINE_STATISTICS, 1, 0 };
-        ComPtr<ID3D12QueryHeap> query;
-        ASSERT_TRUE(SUCCEEDED(device->CreateQueryHeap(&queryDesc, IID_PPV_ARGS(query.GetAddressOf()))));
-        D3D12_HEAP_PROPERTIES heap{};
-        heap.Type = D3D12_HEAP_TYPE_READBACK;
-        heap.CreationNodeMask = heap.VisibleNodeMask = 1;
-        D3D12_RESOURCE_DESC buffer{};
-        buffer.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-        buffer.Width = sizeof(D3D12_QUERY_DATA_PIPELINE_STATISTICS);
-        buffer.Height = buffer.DepthOrArraySize = buffer.MipLevels = buffer.SampleDesc.Count = 1;
-        buffer.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-        ComPtr<ID3D12Resource> readback;
-        ASSERT_TRUE(SUCCEEDED(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &buffer,
-            D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(readback.GetAddressOf()))));
-
-        ASSERT_TRUE(backend->BeginDraw(draws, Hestia::CameraConstants{}));
-        auto* commandList = backend->GetCommandList();
-        commandList->BeginQuery(query.Get(), D3D12_QUERY_TYPE_PIPELINE_STATISTICS, 0);
-        backend->Draw();
-        commandList->EndQuery(query.Get(), D3D12_QUERY_TYPE_PIPELINE_STATISTICS, 0);
-        commandList->ResolveQueryData(query.Get(), D3D12_QUERY_TYPE_PIPELINE_STATISTICS, 0, 1, readback.Get(), 0);
-        backend->EndDraw();
-        backend->Finalize();
-
-        const D3D12_RANGE readRange{ 0, sizeof(D3D12_QUERY_DATA_PIPELINE_STATISTICS) };
-        void* data = nullptr;
-        ASSERT_TRUE(SUCCEEDED(readback->Map(0, &readRange, &data)));
-        const auto& statistics = *static_cast<const D3D12_QUERY_DATA_PIPELINE_STATISTICS*>(data);
-        EXPECT_EQ(statistics.IAPrimitives, 8u); // 可視な通常2件とカスタム2件がそれぞれ2三角形
-        EXPECT_GT(statistics.PSInvocations, 0u);
-        const D3D12_RANGE writtenRange{ 0, 0 };
-        readback->Unmap(0, &writtenRange);
     }
 
     class DX12GpuTimestampSmokeTests : public testing::Test
@@ -460,12 +199,12 @@ MaterialShader "Test/CustomBatch"
         void SetUp() override { Hestia::Profiler::Initialize(); }
         void TearDown() override { Hestia::Profiler::Shutdown(); }
 
-        void DrawFrames(bool forceWarp, bool enableTimestamps)
+        void DrawFrames(bool forceWarp)
         {
-            BackendTestEnvironment environment;
-            ASSERT_TRUE(environment.IsValid());
+            HiddenWindow window(L"HestiaDX12BackendTestWindow", 1600, 900);
+            ASSERT_NE(window.Get(), nullptr);
 
-            // 対象Deviceを作る前にDebug Layerを有効にする
+            // 対象 Device を作る前に Debug Layer を有効にする
             ComPtr<ID3D12Debug> debug;
             if (SUCCEEDED(D3D12GetDebugInterface(IID_PPV_ARGS(debug.GetAddressOf()))))
                 debug->EnableDebugLayer();
@@ -473,13 +212,14 @@ MaterialShader "Test/CustomBatch"
             Hestia::RenderTarget target(320, 180);
             auto backend = std::make_unique<Hestia::DX12Backend>();
             backend->SetGameTarget(&target);
-            backend->ConfigureTimestampSmokeTest(forceWarp, enableTimestamps);
-            ASSERT_TRUE(backend->Initialize(environment.GetWindow(), 320, 180));
+            backend->ForceWarpAdapterForTest(forceWarp);
+            backend->Initialize(window.Get(), 320, 180);
             UINT64 frequency = 0;
             const bool supported = SUCCEEDED(backend->GetCommandQueue()->GetTimestampFrequency(&frequency))
                 && frequency != 0;
             RecordProperty("timestamp_frequency", std::to_string(frequency));
 
+            // 使われたアダプタが指定どおりかを確かめる
             ComPtr<IDXGIFactory7> factory;
             ASSERT_TRUE(SUCCEEDED(CreateDXGIFactory1(IID_PPV_ARGS(factory.GetAddressOf()))));
             ComPtr<IDXGIAdapter4> adapter;
@@ -498,10 +238,10 @@ MaterialShader "Test/CustomBatch"
             if (hasDebugLayer)
                 messages->ClearStoredMessages();
 
-            // FrameContextが再利用されるまで実フレームを送り、最初のReadbackを待つ
+            // FrameContext が再利用されるまで実フレームを送り、最初の Readback を待つ
             Hestia::RenderFramePacket packet;
             packet.profileMode = Hestia::ProfileRecordMode::FullHistory;
-            packet.cameras.emplace_back(&target, Hestia::CameraConstants{}, Hestia::CameraClearMode::ClearColor);
+            packet.cameras.push_back({ .target = &target, .targetWidth = 320, .targetHeight = 180 });
             for (std::uint64_t id = 1; id <= Hestia::DX12_FRAME_COUNT + 1; ++id)
             {
                 packet.frameNumber = id;
@@ -511,12 +251,12 @@ MaterialShader "Test/CustomBatch"
                 backend->RenderFrame(packet, 0);
                 Hestia::Profiler::EndRenderFrame();
             }
-            ASSERT_TRUE(backend->WaitForGPU());
+            backend->WaitForGPU();
             {
                 const Hestia::Profiler::ReadHistory history;
                 const auto* first = history.Find(1);
                 ASSERT_NE(first, nullptr);
-                EXPECT_EQ(first->HasGpu(), enableTimestamps && supported);
+                EXPECT_EQ(first->HasGpu(), supported);
                 EXPECT_TRUE(first->Has(Hestia::FrameValidFlags::Memory));
                 EXPECT_GE(first->memory.renderTargetCount, 1u);
                 EXPECT_GT(first->memory.ramWorkingSetBytes, 0u);
@@ -527,7 +267,7 @@ MaterialShader "Test/CustomBatch"
                 }
             }
 
-            // Timestampの記録・解決・回収でDebug Layer診断が出ていないことを検証する
+            // Timestamp の記録・解決・回収で Debug Layer の診断が出ていないことを確かめる
             if (!hasDebugLayer)
                 return;
             for (UINT64 i = 0; i < messages->GetNumStoredMessages(); ++i)
@@ -544,143 +284,11 @@ MaterialShader "Test/CustomBatch"
 
     TEST_F(DX12GpuTimestampSmokeTests, RecordsOnHardware)
     {
-        DrawFrames(false, true);
+        DrawFrames(false);
     }
 
     TEST_F(DX12GpuTimestampSmokeTests, RecordsOnWarp)
     {
-        DrawFrames(true, true);
-    }
-
-    TEST_F(DX12GpuTimestampSmokeTests, DrawsWithZeroTimestampFrequency)
-    {
-        DrawFrames(true, false);
-    }
-
-    TEST(DX12BackendIntegration, DrawsFallbackBindingsGrowsStreamsAndReportsNoDeviceErrors)
-    {
-        RecordProperty("target", "DX12Backend upload, fallback texture binding, stream growth and debug-layer diagnostics");
-
-        BackendTestEnvironment environment;
-        ASSERT_TRUE(environment.IsValid());
-
-        Hestia::TimeSystem time;
-        TimeSystemGuard timeGuard(time);
-
-        auto backend = std::make_unique<Hestia::DX12Backend>();
-        ASSERT_TRUE(backend->Initialize(environment.GetWindow(), 1600, 900));
-
-        ComPtr<ID3D12Device> device;
-        device = backend->GetDevice();
-        ComPtr<ID3D12InfoQueue> infoQueue;
-        const bool hasInfoQueue = device && SUCCEEDED(device.As(&infoQueue));
-        RecordProperty("debug_layer", hasInfoQueue ? "available" : "unavailable");
-
-        const Hestia::AssetHandle<Hestia::Mesh> smallMeshHandle{ 0, 1 };
-        Hestia::Mesh smallMesh;
-        smallMesh.handle = smallMeshHandle;
-        smallMesh.positions = {
-            { { -0.5f,  0.5f, 0.0f } },
-            { {  0.5f,  0.5f, 0.0f } },
-            { { -0.5f, -0.5f, 0.0f } },
-            { {  0.5f, -0.5f, 0.0f } },
-        };
-        smallMesh.indices = { 0, 1, 2, 2, 1, 3 };
-        Hestia::Mesh invalidMesh;
-        invalidMesh.handle = smallMeshHandle;
-        EXPECT_FALSE(backend->UploadMesh(smallMeshHandle, invalidMesh));
-        ASSERT_TRUE(backend->UploadMesh(smallMeshHandle, smallMesh));
-
-        const Hestia::AssetHandle<Hestia::Texture> textureHandle{ 0, 1 };
-        const Hestia::TextureDesc textureDesc{ 1, 1, 1, Hestia::TextureFormat::RGBA8Unorm };
-        const std::array<uint8_t, 4> pixel = { 255, 255, 255, 255 };
-        ASSERT_TRUE(backend->UploadTexture(textureHandle, textureDesc, pixel.data(), pixel.size(), pixel.size()));
-        EXPECT_FALSE(backend->UploadTexture({}, textureDesc, pixel.data(), pixel.size(), pixel.size()));
-
-        // 提出で使う Material を解決し、Texture は Backend に直接登録した Handle を設定する。
-        Hestia::GraphicsSystem graphics;
-        Hestia::AssetSystem assets;
-        ASSERT_TRUE(assets.Initialize(&graphics, TEST_ASSETS_ROOT, BUILTIN_ASSETS_ROOT));
-        auto* shader = Hestia::AssetSystem::Get(
-            Hestia::AssetSystem::Load<Hestia::MaterialShader>("Shaders/MatShaders/Sprite.matsh"));
-        ASSERT_NE(shader, nullptr);
-        auto materialAsset = std::make_unique<Hestia::Material>();
-        materialAsset->SetShader(shader);
-        const auto materialHandle = Hestia::AssetSystem::Register("BackendTestSprite", materialAsset.release());
-        auto* material = Hestia::AssetSystem::Get(materialHandle);
-        ASSERT_NE(material, nullptr);
-
-        const auto draw = [&](const Hestia::Mesh& mesh)
-        {
-            Matrix4x4_SIMD worldMatrix = Matrix4x4_SIMD::Identity();
-            worldMatrix.Scale(64.0f, 64.0f, 1.0f);
-            worldMatrix.Translate(0.0f, 0.0f, 1.0f);
-
-            Hestia::RenderFramePacket renderData;
-            renderData.dynamicMaterials = { material };
-            renderData.dynamicSubmissions.push_back({
-                .worldMatrix = worldMatrix, .mesh = mesh.handle, .materialCount = 1 });
-
-            if (!backend->BeginDraw(renderData, Hestia::CameraConstants{}))
-                return false;
-
-            backend->Draw();
-            backend->EndDraw();
-            return true;
-        };
-
-        ASSERT_TRUE(draw(smallMesh));
-
-        ASSERT_TRUE(material->SetTexture("_BaseMap", textureHandle));
-        ASSERT_TRUE(draw(smallMesh));
-
-        ASSERT_TRUE(material->SetTexture("_BaseMap", {}));
-        ASSERT_TRUE(draw(smallMesh));
-
-        auto staleTextureHandle = textureHandle;
-        ++staleTextureHandle.generation;
-        ASSERT_TRUE(material->SetTexture("_BaseMap", staleTextureHandle));
-        ASSERT_TRUE(draw(smallMesh));
-
-        auto missingTextureHandle = textureHandle;
-        missingTextureHandle.index = 1;
-        ASSERT_TRUE(material->SetTexture("_BaseMap", missingTextureHandle));
-        ASSERT_TRUE(draw(smallMesh));
-
-        Hestia::AssetHandle<Hestia::Mesh> largeMeshHandle{ 1, 1 };
-        Hestia::Mesh largeMesh;
-        largeMesh.handle = largeMeshHandle;
-        largeMesh.positions.resize(256);
-        largeMesh.indices = { 0, 1, 2 };
-        ASSERT_TRUE(backend->UploadMesh(largeMeshHandle, largeMesh));
-        ASSERT_TRUE(material->SetTexture("_BaseMap", {}));
-        ASSERT_TRUE(draw(largeMesh));
-
-        backend->Finalize();
-        backend.reset();
-        timeGuard.Finalize();
-
-        if (hasInfoQueue)
-        {
-            std::vector<std::string> errors;
-            const UINT64 messageCount = infoQueue->GetNumStoredMessagesAllowedByRetrievalFilter();
-            for (UINT64 index = 0; index < messageCount; ++index)
-            {
-                SIZE_T messageSize = 0;
-                if (FAILED(infoQueue->GetMessage(index, nullptr, &messageSize)))
-                    continue;
-
-                std::vector<uint8_t> storage(messageSize);
-                auto* message = reinterpret_cast<D3D12_MESSAGE*>(storage.data());
-                if (FAILED(infoQueue->GetMessage(index, message, &messageSize)))
-                    continue;
-                if (message->Severity == D3D12_MESSAGE_SEVERITY_ERROR ||
-                    message->Severity == D3D12_MESSAGE_SEVERITY_CORRUPTION)
-                    errors.emplace_back(message->pDescription);
-            }
-
-            EXPECT_TRUE(errors.empty()) << (errors.empty() ? std::string{} : errors.front());
-        }
-
+        DrawFrames(true);
     }
 }

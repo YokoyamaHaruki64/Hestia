@@ -6,7 +6,7 @@
 
 ## 既存の Material との関係
 
-モデルから生成した Material も自身の .material と .meta を持ち、パスまたは個別のGUIDから読み込める。名前で登録した Material は、新規ファイルに保存した時点で永続参照を発行する。 [モデルの Material](ModelImportProposal.md#モデルのインポート)
+モデルから生成した Material も自身の .material と .meta を持ち、パスまたは個別のGUIDから読み込める。名前を付けて実行時にMaterialを登録する口は持たない。実行時に生成したMaterialが必要になった場合は、名前なしで追加し、ファイルに保存した時点で永続参照を発行する形で入れる。 [実行時に生成したAsset](../AssetSystem.md#実行時に生成したasset) ・ [モデルの Material](ModelImportProposal.md#モデルのインポート)
 
 ## ファイル形式
 
@@ -40,11 +40,11 @@ properties:
 ## 読み込み
 
 1. `AssetDB` と MetaTool の共通拡張子表に `.material` を追加する。相対パスと `AssetGuid` の両方を既存の `AssetSystem::Load<Material>()` で受け、同じ `AssetStorage<Material>` を引く。
-2. 単独 Material の参照は `AssetLoader<Material>` に渡す。YAML の版と構造を確認し、`AssetSystem::Load<MaterialShader>(ref)` で Shader を解決する。
-3. Shader の Property 定義を使って YAML を型付き値に変換し、Texture 参照も解決する。新しい Material に `SetShader()` で既定値を設定し、指定された値を既存の Setter と同じ経路で適用する。
-4. 全項目が検証・適用できたら `RegisterFromLoader()` で登録する。Scene や Prefab から同じ参照を解決すると、同じ Handle と Material 実体を共有する。
+2. 単独Materialの読み込み元を`AssetTraits<Material>::Load`に渡す。YAMLの版と構造を確認し、`AssetSystem::Load<MaterialShader>(ref)`でShaderを解決する。
+3. Shader の Property 定義を使って YAML を型付き値に変換し、Texture 参照も解決する。新しいMaterialに`SetShader()`で既定値を設定し、指定された値を`SetProperty`で適用する。
+4. 全項目が検証・適用できたら、`AssetTraits<Material>::Load`は完成したMaterialを`std::unique_ptr<Material>`で返す。AssetSystemがそれを登録し、`AssetTraits<Material>::OnRegistered`がMaterialをdirtyにする。Scene や Prefab から同じ参照を解決すると、同じ Handle と Material 実体を共有する。 [読み込みと登録](../AssetSystem.md#読み込みと登録)
 
-未知の版・Property 名、キーの重複、型や要素数の不一致、解決できない Shader・Texture は読み込みエラーとする。ログには `.material` のパスと該当するキーまたは参照を出す。エラー時は無効 Handle を返し、途中の Material は登録しない。Scene・Prefab の復元では該当 Slot を未設定とし、描画時に組み込みの MissingMaterial を使う。
+未知の版・Property 名、キーの重複、型や要素数の不一致、解決できない Shader・Texture は読み込みエラーとする。ログには `.material` のパスと該当するキーまたは参照を出す。エラー時は`AssetTraits<Material>::Load`が`nullptr`を返し、AssetSystemは途中のMaterialを登録せずに無効なHandleを返す。ファイル内容の検証の失敗として回復し、Engineは続行する。Scene・Prefab の復元では該当 Slot を未設定とし、描画時に組み込みの MissingMaterial を使う。
 
 ## 書き出し
 
@@ -52,7 +52,7 @@ properties:
 
 初版の推奨は **Shader 既定値との差分だけを書き出す**方式。Shader の宣言順に Property を調べ、既定値と異なる論理値を出力する。これなら現在の Material に上書き済みフラグを増やさず、書き出したファイルでも既定値の更新を継承できる。既定値と同じ値を明示して保存した場合も、再書き出し後は既定値の変更を継承する。Texture の未設定も、既定値に Texture がある場合は `null` として差分に残す。
 
-指定先は、対象 Material 自身の既存ファイルか、新規パスとする。パスを省略した場合は単独の `.material` を AssetDB から解決して上書きする。名前登録した Material  を保存先の指定なしでファイル化するときは、`Assets/` 直下に自動命名する。作成したファイルを以降の編集・上書きに使う場合は、確定したパスからロードし、その Handle を使用する。
+指定先は、対象 Material 自身の既存ファイルか、新規パスとする。パスを省略した場合は単独の `.material` を AssetDB から解決して上書きする。元ファイルを持たないMaterialを保存先の指定なしでファイル化するときは、`Assets/`直下に自動命名する（実行時に生成したMaterialを入れた場合に使う）。作成したファイルを以降の編集・上書きに使う場合は、確定したパスからロードし、その Handle を使用する。
 
 ## 起動デモへの適用
 
@@ -64,6 +64,6 @@ properties:
 
 - パスと GUID の両方で同じ Material が得られ、複数の Renderer が同じ実体を共有する。既存のモデル由来 Material もロードできる。
 - 既定値、数値・色・行列、Texture 参照、明示的な未設定が保存と復元で一致する。保存し直しても既存の `.meta` の GUID が維持される。
-- 名前登録した Material をパスの指定なしで保存すると、重複しない相対パスが返る。
+- 元ファイルを持たないMaterialをパスの指定なしで保存すると、重複しない相対パスが返る（実行時に生成したMaterialを入れた時点で確認する）。
 - 不正な版、未定義の Property、型不一致、Shader・Texture の参照切れで、不完全な Material が登録されない。
 - 永続参照を持つ Mesh と単独 Material を使った Entity を保存・復元できる。起動デモでは既存のインスタンス描画用 Material が全 Cube で共有される。

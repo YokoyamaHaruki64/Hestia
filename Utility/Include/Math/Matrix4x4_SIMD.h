@@ -1,4 +1,17 @@
-﻿#pragma once
+﻿/*=============================================================================
+
+ File   : Matrix4x4_SIMD.h
+ Desc   : SSEで演算する4x4行列型を定義する。
+
+------------------------------------------------------------------------------
+
+ Date   : 2026/10/09
+ Author : Yokoyama Haruki
+
+=============================================================================*/
+
+#ifndef _MATRIX4X4_SIMD_H_
+#define _MATRIX4X4_SIMD_H_
 
 #include <cassert>
 #include <cmath>
@@ -7,7 +20,7 @@
 
 #include <immintrin.h>
 
-#include "math/Vector3_SIMD.h"
+#include "Math/Vector3_SIMD.h"
 
 #include "Math/MathCommon.h"
 
@@ -23,7 +36,7 @@ private:
     {
         __m128 value;
         float lanes[4];
-    } m_rows[4];
+    } m_rows[4];    // 1 行を 1 レジスタに保持し、lanes が列に対応する
 
 public:
     /// @brief 行内の列へ書き込み可能なアクセスを提供する。
@@ -107,6 +120,7 @@ public:
     }
 
 private:
+    // 演算結果の 4 行のレジスタから直接構築する
     Matrix4x4_SIMD(const __m128 row0, const __m128 row1, const __m128 row2, const __m128 row3)
     {
         m_rows[0].value = row0;
@@ -550,3 +564,4 @@ public:
     }
 };
 
+#endif // _MATRIX4X4_SIMD_H_

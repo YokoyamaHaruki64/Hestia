@@ -40,7 +40,7 @@ Generator は `SERIALIZE(...)` を取り除き、保存対象フィールドを�
 - `Read(name)` と `Write(name, value)` は `find(name)` で番号を引く。`Read` は `std::optional<ScriptFieldValue>` を返し、名前が見つからなければ `nullopt` とする。`Write` は名前が見つからない場合や値の変換に失敗した場合に `false` を返す。
 - `ReadAll()` はマップを一周し、各 `ScriptFieldValue` を結果配列のフィールド番号に対応する位置へ入れる。読み出しには `Read` と同じ番号指定の関数を使う。マップの走査順にかかわらず、結果は宣言順になる。
 
-フィールド番号は生成コード内で使い、Scene と Inspector の操作はフィールド名で指定する。値の変換は既存の `ToSerializedValue` と `FromSerializedValue` を共用する。 [既存のフィールド変換](../../../Engine/Include/Serialize/SerializeFields.h)
+フィールド番号は生成コード内で使い、Scene と Inspector の操作はフィールド名で指定する。値の変換は既存の `ToSerializedValue` と `FromSerializedValue` を共用する。変換を含む`SerializeFields.h`と値の型`SerializedValue.h`は、EngineのComponentとGameCoreのScript（生成コードを含む）が共有する仕組みとして`Engine/Include/API/`に置く。 [保存フィールドの宣言](ComponentSerialization.md#保存フィールドの宣言)
 
 ### Inspector の表示種別
 
@@ -92,7 +92,7 @@ private:
 
 ```cpp
 #include "RotateTransformScript.generated.h"
-#include "Engine/Include/Serialize/SerializeFields.h"
+#include "Engine/Include/API/SerializeFields.h"
 #include <unordered_map>
 #include <utility>
 
@@ -240,7 +240,7 @@ struct GameRuntimeAPI
 
 `AttachmentsOnly` はアタッチ情報だけを取得する既存用途に使い、GameRuntime は GUID とクラス名を返す。Inspector は毎フレーム、選択中の Entity 一件を `All` で照会し、Controller の `ReadAll` が返すフィールドのうち表示に必要な項目を使う。Scene 保存は対象 Entity の一覧を `Overrides` で一度に照会し、GUID と差分の名前・値を使う。GameRuntime はその照会中に型ごとの既定値を共有する。
 
-`Game.dll` は Engine と同じ SDK 版・ビルド構成で再ビルドし、共通の MSVC／STL 設定を使う。GameRuntime は入力の名前と `const SerializedValue&` を API の呼び出し中だけ借用する。Engine は返されたクラス名、`ScriptFieldValue` とその配列を visitor の実行中だけ借用し、保持する値をその場でコピーする。Script の変更は照会が終わってから行う。 [GameRuntimeAPI](../../../Engine/Include/API/GameRuntimeAPI.h)
+`Game.dll` は Engine と同じ SDK 版・ビルド構成で再ビルドし、共通の MSVC／STL 設定を使う。GameRuntime は入力の名前と `const SerializedValue&` を API の呼び出し中だけ借用する。Engine は返されたクラス名、`ScriptFieldValue` とその配列を visitor の実行中だけ借用し、保持する値をその場でコピーする。Script の変更は照会が終わってから行う。 [GameRuntimeAPI](../../../GameCore/Include/API/GameRuntimeAPI.h)
 
 ## Scene の保存と復元
 
@@ -258,3 +258,7 @@ scripts:
 復元時は既存の `AttachSceneScript` を使い、`.scene` の GUID から引いた型で実体を既定構築する。追加を確定する前の実体に、`fields` の各項目を `WriteScriptField` で反映する。`FlushScripts` で追加を確定し、開始コールバックが必要な場合は Scene 内の全 Script の生成と値の適用を済ませてから呼ぶ。宣言順を変えても同じ名前に復元され、追加されたフィールドには型の既定値が入る。 [Edit／Play の開始と停止](../EditorPlayMode.md#script-の開始と停止)
 
 GUID が未登録なら、対象 Entity と GUID をエラーログに出し、Inspector に `Missing Script` と表示する。フィールド名が存在しない場合や値を型に変換できない場合は、警告を出して残りのフィールドを復元する。Engine は適用できなかった Script やフィールドの保存値を対象 Entity にひも付けて保持し、次の Scene 保存にも書き出す。
+
+登録済みの型でもScriptの付与が失敗した場合（`AttachSceneScript`が`Failed`を返した場合）は、未登録のGUIDと同じく「付けられなかったScript」として保存データを残し、`Error`を記録して他の復元を続ける。Scriptの不具合でSceneの読み込みやEditorを終了させない。 [Sceneの切り替えの失敗](../SceneSystem.md#切り替え)
+
+未登録のScript GUIDは`SceneSystem::GetMissingScriptGuids(entity)`で照会できる。全構成で公開する汎用APIで、Inspectorはこれを使って`Missing Script`を知らせる。

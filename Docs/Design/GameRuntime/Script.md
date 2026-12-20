@@ -59,6 +59,8 @@ if (m_health)
 
 Script の `enabled` と Entity の Active 設定は独立している。enabled のまま Entity を非 Active にすると `OnDisable`、Active に戻すと `OnEnable` を呼ぶ。非 Active の Entity 上で `enabled` を切り替えた場合と、disabled の Script を持つ Entity の Active を切り替えた場合は通知しない。追加時の `OnEnable` で Script が削除された場合は `OnStart` を省く。
 
+Scriptのコールバックとコンストラクターが送出した例外は、GameRuntimeがScriptの境界で捕まえ、Scriptの不具合として`Error`を記録して処理を続ける。Scriptの不具合でEditorごと終了させないための回復で、GameRuntimeの他の処理では例外を捕まえない。Scriptでのアクセス違反（SEH）は拾わず、仕様外の挙動とする。未処理の例外は`std::set_terminate`により`Fatal`と同じ表示とログで終了する。
+
 ## 走査中の追加・削除
 ---
 
@@ -74,7 +76,7 @@ Script の `enabled` と Entity の Active 設定は独立している。enabled
 
 1. **呼び出し直前**。GameRuntime は `EntityHandle` を使って Engine 側に `IsActive` を問い合わせる。Engine は Handle を解決し、`Entity::IsActive()` に従って判定する。破棄予約された Entity はこの時点から更新対象外になる。
 2. **描画後、ECS の実体破棄前**。GameRuntime は ECS の破棄予約を `EntityHandle` 単位で受け取り、各型の Sparse Index から所属 Script を引く。`OnDestroy` を呼び、Swap Remove で取り除く。`OnDestroy` の実行中に追加された Entity 破棄予約も、ECS が実体を破棄する前に同じ手順で処理する。
-3. **GameRuntime の終了時**。残っている Script の `OnDestroy` と Storage の解放を済ませ、その後に Facade を Unbind する。
+3. **GameRuntime の終了時**。残っているScriptの`OnDestroy`とStorageの解放を済ませ、その後に`Finalize`でEngineへの接続を解除する。
 
 GameRuntime は初期配置前に ECS の Active 設定変更の通知先を登録し、終了時に解除する。受け取った変更は順に各 Script へ届け、有効状態が変わった場合に `OnEnable` または `OnDisable` を呼ぶ。非 Active の Entity も Script を保持し、再び Active になれば有効な Script の更新を再開する。破棄予約後は更新を止め、フレーム末尾に `OnDestroy` を呼ぶ。 [Entity のフラグ](../../../Engine/Include/ECS/Entity.h) ・ [ECS の破棄予約と EndFrame](../../Implementation/ECS/README.md)
 

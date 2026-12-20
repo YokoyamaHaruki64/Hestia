@@ -18,6 +18,7 @@
 
 int wmain(int argc, wchar_t* argv[])
 {
+    // ダイアログを使わないため親ウィンドウなしで、ファイル操作の失敗を標準エラーへ出す
     Hestia::WinFileSystem::Init(nullptr, [](std::string_view message)
     {
         std::cerr << "MetaTool: " << message << '\n';
@@ -35,11 +36,13 @@ int wmain(int argc, wchar_t* argv[])
         extensions.push_back(Hestia::PathToUtf8(argv[++index]));
     }
 
+    // カレントディレクトリの Assets を走査し、不足した .meta を作成する。拡張子の指定がなければ全対応拡張子
     std::vector<std::string_view> filter(extensions.begin(), extensions.end());
     std::vector<Hestia::AssetInfo> entries;
+    std::vector<std::string> rejected;
     std::vector<std::string> warnings;
     std::string error;
-    const bool succeeded = Hestia::AssetMetadata::Scan("Assets", filter, entries, warnings, error);
+    const bool succeeded = Hestia::AssetMetadata::Scan("Assets", filter, entries, rejected, warnings, error);
     for (const auto& warning : warnings)
         std::cerr << "MetaTool: " << warning << '\n';
     if (!succeeded)
@@ -47,5 +50,9 @@ int wmain(int argc, wchar_t* argv[])
         std::cerr << "MetaTool: " << error << '\n';
         return 1;
     }
-    return 0;
+
+    // 除いた項目があれば、残りの .meta は作成したうえで失敗として報告する
+    for (const auto& reason : rejected)
+        std::cerr << "MetaTool: " << reason << '\n';
+    return rejected.empty() ? 0 : 1;
 }

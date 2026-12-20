@@ -14,6 +14,7 @@
 #define _INSPECTOR_BUILDER_H_
 
 #include <concepts>
+#include <span>
 #include <string_view>
 #include <type_traits>
 #include <vector>
@@ -80,7 +81,35 @@ namespace Hestia
         bool m_valid = true;
     };
 
+    namespace InspectorDetail
+    {
+        // ドラッグの描画を作る。回転は操作中の Euler 角を lambda の状態に持つ
+        template<class T>
+        DrawUIFn<T> MakeDrag(float speed)
+        {
+            using namespace InspectorUI;
+            if constexpr (std::same_as<T, Quaternion>)
+                return [speed, state = DragRotationState{}](EntityHandle, const char* name, T& value, InspectorItemFlags flags) mutable
+                {
+                    return DragRotation(name, value, state, speed, flags);
+                };
+            else
+                return [speed](EntityHandle, const char* name, T& value, InspectorItemFlags flags)
+                {
+                    if constexpr (std::same_as<T, float>)
+                        return DragFloat(name, value, speed, flags);
+                    else if constexpr (std::same_as<T, Vector2>)
+                        return DragVector2(name, value, speed, flags);
+                    else if constexpr (std::same_as<T, Vector3>)
+                        return DragVector3(name, value, speed, flags);
+                    else
+                        return DragVector4(name, value, speed, flags);
+                };
+        }
+    }
+
     /// @brief 直前に宣言した一つの Property に、型付きの設定を追加する
+    /// @note ウィジェットを選ぶ呼び出し（Drag・Slider・Combo・Color・DropAsset・Custom）は 1 回だけ。2 回選ぶと定義エラーにする
     template<class T>
     class InspectorPropertyBuilder
     {
@@ -115,28 +144,15 @@ namespace Hestia
             return *this;
         }
 
-        /// @brief 値型に対応する Drag を選ぶ
-        InspectorPropertyBuilder& Drag() requires IsDraggable
+        /// @brief ドラッグで編集する。速さを省略した場合は 0.1
+        InspectorPropertyBuilder& Drag(float speed = 0.1f) requires IsDraggable
         {
-            SelectWidget(true);
+            if (SelectWidget())
+                m_property.m_draw = InspectorDetail::MakeDrag<T>(speed);
             return *this;
         }
 
-        /// @brief Drag の速度を指定する。ほかの UI 種別では入力オプションとして無視する
-        InspectorPropertyBuilder& DragSpeed(float speed)
-        {
-            m_widgetLocked = true;
-            if (m_acceptsDragOptions)
-            {
-                if constexpr (std::same_as<T, Quaternion>)
-                    static_cast<InspectorUI::DragRotationContext*>(m_property.m_ctx.get())->speed = speed;
-                else
-                    SetContext(InspectorUI::DragContext{ speed });
-            }
-            return *this;
-        }
-
-        /// @brief 値型に対応する Slider を選び、上下限を指定する
+        /// @brief 値型に対応する Slider を選び、上下限を指定する。ベクトルでは全軸に同じ範囲を使う
         InspectorPropertyBuilder& Slider(SliderValue minimum, SliderValue maximum)
             requires (IsFloatVector || std::same_as<T, float> ||
                 std::same_as<T, std::int32_t> || std::same_as<T, std::uint32_t>)
@@ -149,20 +165,33 @@ namespace Hestia
                 return *this;
             }
 
-            // スカラーはその型の範囲を使い、ベクトルでは全軸に float の範囲を使う
-            SetContext(InspectorUI::SliderContext<SliderValue>{ minimum, maximum });
-            if constexpr (std::same_as<T, float>)
-                m_property.m_draw = InspectorUI::SliderFloat;
-            else if constexpr (std::same_as<T, std::int32_t>)
-                m_property.m_draw = InspectorUI::SliderInt32;
-            else if constexpr (std::same_as<T, std::uint32_t>)
-                m_property.m_draw = InspectorUI::SliderUInt32;
-            else if constexpr (std::same_as<T, Vector2>)
-                m_property.m_draw = InspectorUI::SliderVector2;
-            else if constexpr (std::same_as<T, Vector3>)
-                m_property.m_draw = InspectorUI::SliderVector3;
-            else
-                m_property.m_draw = InspectorUI::SliderVector4;
+            m_property.m_draw = [minimum, maximum](EntityHandle, const char* name, T& value, InspectorItemFlags flags)
+            {
+                using namespace InspectorUI;
+                if constexpr (std::same_as<T, float>)
+                    return SliderFloat(name, value, minimum, maximum, flags);
+                else if constexpr (std::same_as<T, std::int32_t>)
+                    return SliderInt32(name, value, minimum, maximum, flags);
+                else if constexpr (std::same_as<T, std::uint32_t>)
+                    return SliderUInt32(name, value, minimum, maximum, flags);
+                else if constexpr (std::same_as<T, Vector2>)
+                    return SliderVector2(name, value, minimum, maximum, flags);
+                else if constexpr (std::same_as<T, Vector3>)
+                    return SliderVector3(name, value, minimum, maximum, flags);
+                else
+                    return SliderVector4(name, value, minimum, maximum, flags);
+            };
+            return *this;
+        }
+
+        /// @brief 整数値を選択肢から選ぶ。添字がそのまま値になる。選択肢は Layout の寿命中に借用する
+        InspectorPropertyBuilder& Combo(std::span<const char* const> choices) requires std::same_as<T, std::int32_t>
+        {
+            if (SelectWidget())
+                m_property.m_draw = [choices](EntityHandle, const char* name, T& value, InspectorItemFlags flags)
+                {
+                    return InspectorUI::ComboInt32(name, value, choices, flags);
+                };
             return *this;
         }
 
@@ -170,7 +199,10 @@ namespace Hestia
         InspectorPropertyBuilder& ColorRGB() requires (std::same_as<T, Color> || std::same_as<T, Vector3>)
         {
             if (SelectWidget())
-                m_property.m_draw = InspectorUI::ColorRGB;
+                m_property.m_draw = [](EntityHandle, const char* name, T& value, InspectorItemFlags flags)
+                {
+                    return InspectorUI::ColorRGB(name, value, flags);
+                };
             return *this;
         }
 
@@ -178,44 +210,53 @@ namespace Hestia
         InspectorPropertyBuilder& ColorRGBA() requires (std::same_as<T, Color> || std::same_as<T, Vector4>)
         {
             if (SelectWidget())
-                m_property.m_draw = InspectorUI::ColorRGBA;
+                m_property.m_draw = [](EntityHandle, const char* name, T& value, InspectorItemFlags flags)
+                {
+                    return InspectorUI::ColorRGBA(name, value, flags);
+                };
             return *this;
         }
 
         /// @brief 単一の GUID または GUID 配列の要素に、指定した型の Asset ドロップを使う
-        InspectorPropertyBuilder& DropAsset(AssetType expectedType, Editor* editor = nullptr, bool clearable = true)
+        InspectorPropertyBuilder& DropAsset(AssetType expectedType)
             requires (std::same_as<T, AssetGuid> || std::same_as<T, std::vector<AssetGuid>>)
         {
             if (!SelectWidget())
                 return *this;
 
-            // 配列でも同じ単体ウィジェットと Asset 種別を使う
-            SetContext(InspectorUI::DropAssetContext{ expectedType, clearable, editor ? editor : m_builder.m_editor });
+            // 配列でも同じ単体ウィジェットと Asset 種別を使う。Material を開く Editor は Builder から借りる
+            const auto drawElement = [expectedType, editor = m_builder.m_editor](const char* name, AssetGuid& value,
+                InspectorItemFlags flags)
+            {
+                return InspectorUI::DropAsset(name, value, expectedType, editor, flags);
+            };
             if constexpr (std::same_as<T, AssetGuid>)
-                m_property.m_draw = InspectorUI::DropAsset;
+                m_property.m_draw = [drawElement](EntityHandle, const char* name, T& value, InspectorItemFlags flags)
+                {
+                    return drawElement(name, value, flags);
+                };
             else
-                m_property.m_draw = InspectorUI::Vector<AssetGuid, &InspectorUI::DropAsset>;
+                m_property.m_draw = [drawElement](EntityHandle, const char* name, T& value, InspectorItemFlags flags)
+                {
+                    return InspectorUI::Vector(name, value, [&](const char* label, AssetGuid& element)
+                    {
+                        return drawElement(label, element, flags);
+                    });
+                };
             return *this;
         }
 
-        /// @brief コンテキストなしの専用描画を登録する
+        /// @brief 専用の描画を登録する。必要な状態は lambda に持たせ、Entity は引数で受け取る
         InspectorPropertyBuilder& Custom(DrawUIFn<T> draw)
         {
-            SelectCustom(draw);
-            return *this;
-        }
-
-        /// @brief 専用描画と、Layout が所有するコンテキストの初期値を登録する
-        /// @param updateContext 描画の直前に対象 Entity から補助値を読み取る任意の関数
-        template<class Context>
-        InspectorPropertyBuilder& Custom(DrawUIFn<T> draw, Context context,
-            void (*updateContext)(EntityHandle, void*) = nullptr)
-        {
-            if (SelectCustom(draw))
+            if (!SelectWidget())
+                return *this;
+            if (!draw)
             {
-                SetContext(std::move(context));
-                m_property.m_updateContext = updateContext;
+                m_builder.Reject(m_property.m_name, "Custom Inspector widget requires a draw function");
+                return *this;
             }
+            m_property.m_draw = std::move(draw);
             return *this;
         }
 
@@ -237,96 +278,65 @@ namespace Hestia
             : m_builder(builder), m_property(property)
         {
             m_property.m_draw = DefaultDraw<T>();
-            SetDefaultContext<T>();
         }
 
-        bool SelectWidget(bool acceptsDragOptions = false)
+        // ウィジェットを選ぶのは 1 回だけにする
+        bool SelectWidget()
         {
-            if (m_widgetLocked)
+            if (m_widgetSelected)
             {
-                m_builder.Reject(m_property.m_name, "Select the Inspector widget before widget options");
+                m_builder.Reject(m_property.m_name, "Select the Inspector widget only once");
                 return false;
             }
-            m_widgetLocked = true;
-            m_acceptsDragOptions = acceptsDragOptions;
-            if (!acceptsDragOptions)
-                m_property.m_ctx.reset();
+            m_widgetSelected = true;
             return true;
         }
 
-        bool SelectCustom(DrawUIFn<T> draw)
-        {
-            if (!SelectWidget())
-                return false;
-            if (!draw)
-            {
-                m_builder.Reject(m_property.m_name, "Custom Inspector widget requires a draw function");
-                return false;
-            }
-            m_property.m_draw = draw;
-            return true;
-        }
-
-        template<class Context>
-        void SetContext(Context context)
-        {
-            // 実体の型が分かる登録時に破棄方法を決め、Property の所有権と組にする
-            m_property.m_ctx = decltype(m_property.m_ctx){
-                new Context(std::move(context)),
-                [](void* ptr) { delete static_cast<Context*>(ptr); }
-            };
-        }
-
+        // 値型ごとの既定のウィジェット。配列は要素の既定のウィジェットを添字順に使う
         template<class Value>
-        void SetDefaultContext()
-        {
-            // 配列でも要素の入力状態を一つ持ち、描画関数が ImGui ID で操作中の要素を区別する
-            if constexpr (std::same_as<Value, std::string>)
-                SetContext(InspectorUI::InputTextContext{});
-            else if constexpr (std::same_as<Value, Quaternion>)
-                SetContext(InspectorUI::DragRotationContext{});
-            else if constexpr (InspectorDetail::IsVector<Value>)
-                SetDefaultContext<typename Value::value_type>();
-        }
-
-        template<class Value>
-        static constexpr DrawUIFn<Value> DefaultDraw()
+        static DrawUIFn<Value> DefaultDraw()
         {
             using namespace InspectorUI;
             if constexpr (std::same_as<Value, bool>)
-                return Checkbox;
+                return [](EntityHandle, const char* name, Value& value, InspectorItemFlags flags) { return Checkbox(name, value, flags); };
             else if constexpr (std::same_as<Value, std::string>)
-                return InputText;
+                return [state = InputTextState{}](EntityHandle, const char* name, Value& value, InspectorItemFlags flags) mutable
+                {
+                    return InputText(name, value, state, flags);
+                };
             else if constexpr (std::same_as<Value, std::int32_t>)
-                return InputInt32;
+                return [](EntityHandle, const char* name, Value& value, InspectorItemFlags flags) { return InputInt32(name, value, flags); };
             else if constexpr (std::same_as<Value, std::uint32_t>)
-                return InputUInt32;
+                return [](EntityHandle, const char* name, Value& value, InspectorItemFlags flags) { return InputUInt32(name, value, flags); };
             else if constexpr (std::same_as<Value, float>)
-                return DragFloat;
-            else if constexpr (std::same_as<Value, Vector2>)
-                return DragVector2;
-            else if constexpr (std::same_as<Value, Vector3>)
-                return DragVector3;
-            else if constexpr (std::same_as<Value, Vector4>)
-                return DragVector4;
-            else if constexpr (std::same_as<Value, Quaternion>)
-                return DragRotation;
+                return InspectorDetail::MakeDrag<float>(0.01f);
+            else if constexpr (std::same_as<Value, Vector2> || std::same_as<Value, Vector3> ||
+                std::same_as<Value, Vector4> || std::same_as<Value, Quaternion>)
+                return InspectorDetail::MakeDrag<Value>(0.1f);
             else if constexpr (std::same_as<Value, Color>)
-                return InspectorUI::ColorRGBA;
+                return [](EntityHandle, const char* name, Value& value, InspectorItemFlags flags) { return ColorRGBA(name, value, flags); };
             else if constexpr (InspectorDetail::IsVector<Value>)
             {
+                // 全要素で 1 つの描画（入力の途中の状態を含む）を共用し、ImGui ID で操作中の要素を区別する
                 using Element = typename Value::value_type;
-                constexpr auto drawElement = DefaultDraw<Element>();
-                if constexpr (drawElement != nullptr)
-                    return Vector<Element, drawElement>;
+                auto drawElement = DefaultDraw<Element>();
+                if (!drawElement)
+                    return {};
+                return [drawElement](EntityHandle entity, const char* name, Value& value, InspectorItemFlags flags) mutable
+                {
+                    return Vector(name, value, [&](const char* label, Element& element)
+                    {
+                        return drawElement(entity, label, element, flags);
+                    });
+                };
             }
-            return nullptr;
+            else
+                return {};
         }
 
         InspectorBuilder& m_builder;
         Hestia::Property<T>& m_property;
-        bool m_widgetLocked = false;
-        bool m_acceptsDragOptions = IsDraggable;
+        bool m_widgetSelected = false;
     };
 }
 

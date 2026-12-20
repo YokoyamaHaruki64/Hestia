@@ -1,7 +1,7 @@
 ﻿/*=============================================================================
 
  File   : ProfilerModules.cpp
- Desc   : CPU・描画・カリングの内訳と詳細を表示する
+ Desc   : Breakdown のグラフの定義の表と、詳細タブを描画する
 
 ------------------------------------------------------------------------------
 
@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <limits>
 #include <numeric>
 
 #include "Editor/Profiler/ProfilerDetailsBuilder.h"
@@ -76,7 +77,7 @@ namespace Hestia
         constexpr ProfilerSeries GPU_SERIES[] = {
             { "Shadow", IM_COL32(190, 141, 229, 255), ReadGpu<GpuBreakdownCategory::Shadow> },
             { "Forward Opaque", IM_COL32(86, 180, 233, 255), ReadGpu<GpuBreakdownCategory::ForwardOpaque> },
-            { "Sky", IM_COL32(137, 198, 229, 255), ReadGpu<GpuBreakdownCategory::Sky> },
+            { "Background", IM_COL32(137, 198, 229, 255), ReadGpu<GpuBreakdownCategory::Background> },
             { "Forward Transparent", IM_COL32(82, 200, 142, 255), ReadGpu<GpuBreakdownCategory::ForwardTransparent> },
             { "UI", IM_COL32(232, 222, 104, 255), ReadGpu<GpuBreakdownCategory::UI> },
             { "Overlay", IM_COL32(245, 158, 66, 255), ReadGpu<GpuBreakdownCategory::Overlay> },
@@ -212,27 +213,32 @@ namespace Hestia
         }
     }
 
-    IProfilerModule::IProfilerModule(const char* name, ProfilerGraphStyle style, std::span<const ProfilerSeries> series)
-        : m_name(name), m_style(style), m_series(series), m_visibleMask((1u << series.size()) - 1)
-    {
-    }
+    const std::array<ProfilerGraph, 7> PROFILER_GRAPHS{ {
+        { "Main Thread", ProfilerGraphStyle::StackedBars, MAIN_SERIES, ProfilerDetailsTab::None },
+        { "Render Thread", ProfilerGraphStyle::StackedBars, RENDER_SERIES, ProfilerDetailsTab::None },
+        { "GPU", ProfilerGraphStyle::StackedBars, GPU_SERIES, ProfilerDetailsTab::Gpu },
+        { "Rendering", ProfilerGraphStyle::IndependentLines, RENDERING_SERIES, ProfilerDetailsTab::None },
+        { "Culling", ProfilerGraphStyle::CullingLines, CULLING_SERIES, ProfilerDetailsTab::None },
+        { "Memory", ProfilerGraphStyle::IndependentLines, MEMORY_SERIES, ProfilerDetailsTab::Memory },
+        { "ECS", ProfilerGraphStyle::IndependentLines, ECS_SERIES, ProfilerDetailsTab::Ecs },
+    } };
 
-    bool IProfilerModule::Draw(const Profiler::ReadHistory& history, ProfilerViewState& view, int index,
-        const FrameRecord* legendFrame)
+    bool DrawProfilerGraph(const ProfilerGraph& definition, ProfilerGraphState& state,
+        const Profiler::ReadHistory& history, ProfilerViewState& view, int index, const FrameRecord* legendFrame)
     {
-        if (!m_visible)
+        if (!state.visible)
             return false;
 
         ImGui::PushID(index);
-        const bool expanded = ImGui::CollapsingHeader(m_name, ImGuiTreeNodeFlags_DefaultOpen);
+        const bool expanded = ImGui::CollapsingHeader(definition.name, ImGuiTreeNodeFlags_DefaultOpen);
         if (ImGui::BeginPopupContextItem())
         {
             if (ImGui::MenuItem("Hide"))
-                m_visible = false;
+                state.visible = false;
             ImGui::EndPopup();
         }
 
-        if (!expanded || !m_visible)
+        if (!expanded || !state.visible)
         {
             ImGui::PopID();
             return false;
@@ -241,18 +247,18 @@ namespace Hestia
         // 凡例はフレームの実値を表示し、数値が変わってもチェックボックスのIDを維持する
         const float right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
         const auto& style = ImGui::GetStyle();
-        for (std::size_t i = 0; i < m_series.size(); ++i)
+        for (std::size_t i = 0; i < definition.series.size(); ++i)
         {
-            const auto& series = m_series[i];
+            const auto& series = definition.series[i];
+            // 値のない系列（GPU の計測が届いていないフレームなど）は NaN を表示せず — にする
             char label[128];
-            if (!legendFrame)
+            const double value = legendFrame ? series.read(*legendFrame) : std::numeric_limits<double>::quiet_NaN();
+            if (!std::isfinite(value))
                 std::snprintf(label, sizeof(label), "%s  —###%s", series.label, series.label);
-            else if (m_style == ProfilerGraphStyle::StackedBars)
-                std::snprintf(label, sizeof(label), "%s  %.3f ms###%s",
-                    series.label, series.read(*legendFrame), series.label);
+            else if (definition.style == ProfilerGraphStyle::StackedBars)
+                std::snprintf(label, sizeof(label), "%s  %.3f ms###%s", series.label, value, series.label);
             else
-                std::snprintf(label, sizeof(label), "%s  %.0f###%s",
-                    series.label, series.read(*legendFrame), series.label);
+                std::snprintf(label, sizeof(label), "%s  %.0f###%s", series.label, value, series.label);
 
             const float width = ImGui::GetFrameHeight() + style.ItemInnerSpacing.x +
                 ImGui::CalcTextSize(label, nullptr, true).x + style.ItemSpacing.x;
@@ -260,14 +266,14 @@ namespace Hestia
                 ImGui::SameLine();
 
             const auto bit = 1u << i;
-            bool enabled = (m_visibleMask & bit) != 0;
+            bool enabled = (state.visibleMask & bit) != 0;
             ImGui::PushStyleColor(ImGuiCol_Text, series.color);
             if (ImGui::Checkbox(label, &enabled))
-                m_visibleMask ^= bit;
+                state.visibleMask ^= bit;
             ImGui::PopStyleColor();
         }
 
-        const bool selectFrame = m_graph.Draw("##Graph", m_height, m_style, m_series, m_visibleMask, history, view);
+        const bool selectFrame = state.graph.Draw("##Graph", state.height, definition.style, definition.series, state.visibleMask, history, view);
 
         ImGui::InvisibleButton("##Resize", { std::max(1.0f, ImGui::GetContentRegionAvail().x), 5.0f });
         if (ImGui::IsItemHovered() || ImGui::IsItemActive())
@@ -277,20 +283,12 @@ namespace Hestia
                 ImGui::GetColorU32(ImGuiCol_SeparatorHovered));
         }
         if (ImGui::IsItemActive())
-            m_height = std::clamp(m_height + ImGui::GetIO().MouseDelta.y, 40.0f, 380.0f);
+            state.height = std::clamp(state.height + ImGui::GetIO().MouseDelta.y, 40.0f, 380.0f);
         ImGui::PopID();
         return selectFrame;
     }
 
-    MainThreadModule::MainThreadModule() : IProfilerModule("Main Thread", ProfilerGraphStyle::StackedBars, MAIN_SERIES) {}
-    RenderThreadModule::RenderThreadModule() : IProfilerModule("Render Thread", ProfilerGraphStyle::StackedBars, RENDER_SERIES) {}
-    GpuModule::GpuModule() : IProfilerModule("GPU", ProfilerGraphStyle::StackedBars, GPU_SERIES) {}
-    MemoryModule::MemoryModule() : IProfilerModule("Memory", ProfilerGraphStyle::IndependentLines, MEMORY_SERIES) {}
-    EcsModule::EcsModule() : IProfilerModule("ECS", ProfilerGraphStyle::IndependentLines, ECS_SERIES) {}
-    RenderingModule::RenderingModule() : IProfilerModule("Rendering", ProfilerGraphStyle::IndependentLines, RENDERING_SERIES) {}
-    CullingModule::CullingModule() : IProfilerModule("Culling", ProfilerGraphStyle::CullingLines, CULLING_SERIES) {}
-
-    void EcsModule::DrawDetails(const FrameRecord& frame)
+    void ProfilerEcsDetails::Draw(const FrameRecord& frame)
     {
         if (!frame.Has(FrameValidFlags::Ecs))
         {
@@ -377,7 +375,7 @@ namespace Hestia
         ImGui::EndTable();
     }
 
-    void MemoryModule::DrawDetails(const FrameRecord& frame) const
+    void DrawMemoryDetails(const FrameRecord& frame)
     {
         if (!frame.Has(FrameValidFlags::Memory))
         {
@@ -424,7 +422,7 @@ namespace Hestia
         ImGui::EndTable();
     }
 
-    void GpuModule::DrawDetails(const FrameRecord& frame)
+    void ProfilerGpuDetails::Draw(const FrameRecord& frame)
     {
         if (!frame.HasGpu())
         {
@@ -438,7 +436,7 @@ namespace Hestia
             m_details.BuildGpuDetails(frame);
             m_frameId = frame.frameId;
             m_startMs = 0.0;
-            m_spanMs = m_details.durationMs;
+            m_spanMs = m_details.GetResult().durationMs;
         }
 
         ImGui::Combo("##GpuDetails", &m_detailMode, "Pass Hierarchy\0GPU Timeline\0");
@@ -448,7 +446,7 @@ namespace Hestia
             DrawTimeline();
     }
 
-    void GpuModule::DrawTimeline()
+    void ProfilerGpuDetails::DrawTimeline()
     {
         if (m_spanMs <= 0.0)
             return;
@@ -457,7 +455,7 @@ namespace Hestia
         const auto origin = ImGui::GetCursorScreenPos();
         const float width = std::max(1.0f, ImGui::GetContentRegionAvail().x);
         const float rowHeight = ImGui::GetTextLineHeightWithSpacing();
-        const auto lanes = m_details.timelineLaneCounts[static_cast<std::size_t>(ProfileThreadKind::Gpu)];
+        const auto lanes = m_details.GetResult().timelineLaneCounts[static_cast<std::size_t>(ProfileThreadKind::Gpu)];
         const float height = rowHeight * static_cast<float>(std::max(1u, lanes));
         ImGui::InvisibleButton("##GpuTimeline", { width, height });
         const auto& io = ImGui::GetIO();
@@ -466,13 +464,13 @@ namespace Hestia
         {
             const auto anchor = std::clamp((io.MousePos.x - origin.x) / width, 0.0f, 1.0f);
             const double span = std::clamp(m_spanMs * std::pow(1.25, -io.MouseWheel),
-                std::min(0.02, m_details.durationMs), m_details.durationMs);
+                std::min(0.02, m_details.GetResult().durationMs), m_details.GetResult().durationMs);
             m_startMs += anchor * (m_spanMs - span);
             m_spanMs = span;
         }
         if (ImGui::IsItemActive() && ImGui::IsMouseDragging(ImGuiMouseButton_Left))
             m_startMs -= io.MouseDelta.x * m_spanMs / width;
-        m_startMs = std::clamp(m_startMs, 0.0, m_details.durationMs - m_spanMs);
+        m_startMs = std::clamp(m_startMs, 0.0, m_details.GetResult().durationMs - m_spanMs);
 
         // 深さごとの行に区間を配置し、表示範囲外を切り取る
         auto& draw = *ImGui::GetWindowDrawList();
@@ -483,7 +481,7 @@ namespace Hestia
         {
             return origin.x + width * static_cast<float>(std::clamp((ms - m_startMs) / m_spanMs, 0.0, 1.0));
         };
-        for (const auto& item : m_details.timeline)
+        for (const auto& item : m_details.GetResult().timeline)
         {
             const float x1 = toX(item.startMs);
             const float x2 = toX(item.endMs);
@@ -528,13 +526,13 @@ namespace Hestia
         }
 
         // 同名のScopeが別スレッドにあっても、展開状態を個別に保持する
-        for (const auto& root : details.hierarchyRoots)
+        for (const auto& root : details.GetResult().hierarchyRoots)
         {
             const auto index = static_cast<std::size_t>(root.thread);
             constexpr const char* threadNames[]{ "Main", "Render", "GPU" };
             const char* name = threadNames[index];
             ImGui::PushID(static_cast<int>(index));
-            DrawHierarchyNode(details.threads[index], name, root.nodeIndex);
+            DrawHierarchyNode(details.GetResult().threads[index], name, root.nodeIndex);
             ImGui::PopID();
         }
         ImGui::EndTable();
@@ -544,7 +542,7 @@ namespace Hestia
         const Profiler::ReadHistory& history)
     {
         details.PrepareTimeline(frame, history);
-        if (details.durationMs <= 0.0)
+        if (details.GetResult().durationMs <= 0.0)
             return;
 
         // 選択フレームが変わったときだけ、その実時間範囲を表示する
@@ -552,12 +550,12 @@ namespace Hestia
         {
             m_timelineFrameId = frame.frameId;
             m_timelineStartMs = 0.0;
-            m_timelineSpanMs = details.durationMs;
+            m_timelineSpanMs = details.GetResult().durationMs;
         }
 
         // スライダーで履歴内の離れた区間にも移動できるようにする
-        const double historyStart = details.historyStartMs;
-        const double historyEnd = details.historyEndMs;
+        const double historyStart = details.GetResult().historyStartMs;
+        const double historyEnd = details.GetResult().historyEndMs;
         const double lastStart = historyEnd - m_timelineSpanMs;
         m_timelineStartMs = std::clamp(m_timelineStartMs, historyStart, lastStart);
         if (historyStart < lastStart)
@@ -572,8 +570,8 @@ namespace Hestia
         const double viewSpan = m_timelineSpanMs;
         details.UpdateTimelineView(viewStart, viewStart + viewSpan, history);
 
-        const auto mainLanes = std::max(1u, details.timelineLaneCounts[0]);
-        const auto renderLanes = std::max(1u, details.timelineLaneCounts[1]);
+        const auto mainLanes = std::max(1u, details.GetResult().timelineLaneCounts[0]);
+        const auto renderLanes = std::max(1u, details.GetResult().timelineLaneCounts[1]);
         const auto mainRows = mainLanes + 1;
         const auto renderRows = renderLanes + 1;
         const float rowHeight = ImGui::GetTextLineHeightWithSpacing();
@@ -589,7 +587,7 @@ namespace Hestia
         {
             const auto anchor = std::clamp((io.MousePos.x - origin.x) / width, 0.0f, 1.0f);
             const double next = std::clamp(m_timelineSpanMs * std::pow(1.25, -io.MouseWheel),
-                std::min(0.02, details.durationMs), details.durationMs);
+                std::min(0.02, details.GetResult().durationMs), details.GetResult().durationMs);
             m_timelineStartMs += anchor * (m_timelineSpanMs - next);
             m_timelineSpanMs = next;
         }
@@ -608,7 +606,7 @@ namespace Hestia
         draw.AddText({ origin.x, origin.y + rowHeight * mainRows }, ImGui::GetColorU32(ImGuiCol_Text), "Render");
 
         const ProfilerDetailsBuilder::TimelineItem* tooltip = nullptr;
-        for (const auto& item : details.timeline)
+        for (const auto& item : details.GetResult().timeline)
         {
             const float x1 = std::max(origin.x, toX(item.startMs));
             const float x2 = std::min(origin.x + width, toX(item.endMs));
@@ -639,7 +637,7 @@ namespace Hestia
         ImGui::Text("%.3f – %.3f ms", viewStart, viewStart + viewSpan);
     }
 
-    void RenderingModule::DrawDetails(const FrameRecord& frame) const
+    void DrawRenderingDetails(const FrameRecord& frame)
     {
         ImGui::SeparatorText("Rendering");
         DrawStatsTable("##RenderingStats", frame, RENDERING_SERIES, [&](const RenderStats* stats)
@@ -649,7 +647,7 @@ namespace Hestia
         });
     }
 
-    void CullingModule::DrawDetails(const FrameRecord& frame) const
+    void DrawCullingDetails(const FrameRecord& frame)
     {
         ImGui::SeparatorText("Culling");
         DrawStatsTable("##CullingStats", frame, CULLING_SERIES, [&](const RenderStats* stats)

@@ -16,7 +16,7 @@
 #include <cstddef>
 #include <cstdint>
 
-#include "Engine/Include/API/EntityHandle.h"
+#include "API/EntityHandle.h"
 
 namespace Hestia
 {
@@ -59,8 +59,10 @@ namespace Hestia
         friend class ECSWorld;
         friend class Chunk;
 
+        // Chunkの未使用rowと破棄後のrowを埋める無効Entity
         Entity() noexcept = default;
 
+        // 破棄予約bitを立てる。実体の解放はECSWorldのEndFrameで行う
         void MarkDestroy() noexcept
         {
             m_indexAndFlags |= DESTROY_MASK;
@@ -92,11 +94,11 @@ namespace Hestia
 
     struct EntitySlot
     {
-        uint32_t generation = 1;
+        uint32_t generation = 1;                        // Slot解放ごとに進める。0は無効Handle用に飛ばす
         EntitySlotState state = EntitySlotState::Free;
-        Archetype* archetype = nullptr;
-        Chunk* chunk = nullptr;
-        size_t row = 0;
+        Archetype* archetype = nullptr;                 // 非所有。Aliveの間だけ有効
+        Chunk* chunk = nullptr;                         // 非所有。Aliveの間だけ有効
+        size_t row = 0;                                 // chunk内の行。Swap Removeで変わる
     };
 }
 

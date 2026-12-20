@@ -4,7 +4,7 @@
 
 | 型・入口 | 所有と操作 | 定義 |
 | --- | --- | --- |
-| `GameRuntimeAPI` | Game 側が持つ関数テーブル。生成・破棄、各更新、フレーム末尾の処理、Scene 用の照会・追加・反映・全解除を公開する | [GameRuntimeAPI.h](../../../Engine/Include/API/GameRuntimeAPI.h) |
+| `GameRuntimeAPI` | Game 側が持つ関数テーブル。生成・破棄、各更新、フレーム末尾の処理、Scene 用の照会・追加・反映・全解除を公開する | [GameRuntimeAPI.h](../../../GameCore/Include/API/GameRuntimeAPI.h) |
 | `ScriptAttachmentQuery` / `ScriptAttachmentVisitor` | Engine が Handle 列とコールバックを渡し、GameRuntime が反映済みの Entity Handle と型 GUID を返す | 同上 |
 | `SceneScriptResult` | GUID による Script 追加の結果。`Attached` は追加予約済み、`UnknownType` は型が未登録、`Failed` は Entity や生成処理の失敗 | 同上 |
 | `HestiaGame::Setup` | GameCore が Runtime 初期化中に呼ぶ `RegisterScripts` の宣言。関数の本体は GameCodeGenerator が生成する | [GameSetup.h](../../../GameCore/Include/Runtime/GameSetup.h) |
@@ -27,9 +27,9 @@
 | Facade | 利用する API と動作 |
 | --- | --- |
 | `HestiaGame::Time` | `TimeAPI` を借用する。Getter は Engine の `TimeData` を読み、倍率設定は Engine の関数ポインタを呼ぶ |
-| `HestiaGame::Logger` | `LogAPI` の4本の関数ポインタを呼ぶ。既定引数により Game の呼び出し位置を記録し、未接続では記録しない |
-| `HestiaGame::Assets` | `AssetAPI` から Mesh・Texture・Prefab のテーブルを選び、Material は `LoadMaterial` で取得する。未接続なら `Load`／`Register` は無効 Handle、`Get` は `nullptr` を返す。`Register` が受け取った Asset は未接続でも破棄する |
-| `HestiaGame::Scene` | `SceneAPI` から確定済みのパスを借用し、名前はそのファイル名から取得する。`LoadScene` はフレーム末尾の切り替えを予約する。未接続なら Getter は空、`LoadScene` は `false` を返す。 [GameScene.h](../../../GameCore/Include/API/GameScene.h) ・ [SceneAPI.h](../../../Engine/Include/API/SceneAPI.h) |
+| `HestiaGame::Logger` | `LogAPI` の3本の関数ポインタ（`Log`／`Warning`／`Error`）を呼ぶ。既定引数により Game の呼び出し位置を記録する。GameRuntime の生存中だけ使い、寿命の外からの呼び出しは契約違反（`assert`） |
+| `HestiaGame::Assets` | `AssetAPI` から Mesh・Texture・Prefab のテーブルを選び、Material は `LoadMaterial` で取得する。GameRuntime の生存中だけ使い、寿命の外からの呼び出しは契約違反（`assert`） |
+| `HestiaGame::Scene` | `SceneAPI` から確定済みのパスを借用し、名前はそのファイル名から取得する。`LoadScene` はフレーム末尾の切り替えを予約する。GameRuntime の生存中だけ使い、寿命の外からの呼び出しは契約違反（`assert`）。 [GameScene.h](../../../GameCore/Include/Facade/GameScene.h) ・ [SceneAPI.h](../../../Engine/Include/API/SceneAPI.h) |
 | `HestiaGame::Input` | `InputAPI` を借用し、キー・マウスの状態照会とカーソル設定を Engine へ委譲する。 [公開 API と戻り値](../Engine/Input.md#game-向け-api) |
 
 [Time](../Time/Types.md) ・ [Log](../Log/Types.md) ・ [Asset](../Asset/Types.md)

@@ -43,12 +43,8 @@ namespace Hestia
     };
 
 #if defined(HESTIA_ENGINE_INTERNAL)
-    /// @brief MeshRenderer の公開 API を Engine 側の操作に接続する。
-    class MeshRendererAPIImpl
-    {
-    public:
-        static MeshRendererAPI CreateAPI() noexcept;
-    };
+    /// @brief MeshRendererProcess の操作に結び付けたテーブルを作る
+    MeshRendererAPI CreateMeshRendererAPI() noexcept;
 #endif
 }
 

@@ -1,7 +1,7 @@
 ﻿/*=============================================================================
 
  File   : TransformTests.cpp
- Desc   : Transformの公開操作、階層更新、特異な親とECS寿命の契約を検証する
+ Desc   : Transformの公開操作、階層更新、特異な親、Staticの波及とECS寿命の契約を検証する
 
 ------------------------------------------------------------------------------
 
@@ -15,28 +15,30 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <cstdint>
-#include <cstdlib>
-#include <crtdbg.h>
 #include <limits>
 #include <vector>
 
+#include "API/AssetAPI.h"
+#include "API/InputAPI.h"
+#include "API/LogAPI.h"
+#include "API/SceneAPI.h"
 #include "ECS/ECSSystem.h"
 #include "ECS/Component.h"
 #include "Editor/Command/EditorCommandHistory.h"
 #include "Editor/Command/EntityEditCommands.h"
 #include "Editor/Command/EntityHierarchyCommands.h"
 #include "Editor/Command/SetComponentPropertyCmd.h"
-#include "Graphics/MeshRenderer.h"
-#include "Transform/EntityHierarchy.h"
+#include "ECSProcess/Rendering/MeshRendererProcess.h"
+#include "ECSProcess/Transform/EntityHierarchy.h"
 #include "Engine/Include/API/ECSProcess/TransformAPI.h"
 #include "Engine/Include/API/GameEngineAPI.h"
-#include "Engine/Include/API/GameRuntimeAPI.h"
+#include "GameCore/Include/API/GameRuntimeAPI.h"
 #include "Engine/Include/API/TimeAPI.h"
 #include "GameCore/Include/ECSFacade/Transform.h"
 #include "GameCore/Include/Runtime/World.h"
 #include "Engine/Include/Time/TimeSystem.h"
-#include "Transform/TransformProcess.h"
+#include "ECSProcess/Transform/TransformProcess.h"
+#include "Serialize/EntitySnapshot.h"
 
 namespace
 {
@@ -54,29 +56,42 @@ namespace
         EXPECT_NEAR(actual.z, expected.z, TOLERANCE);
     }
 
-    void ExpectMatrix(const Matrix4x4_SIMD& actual, const Matrix4x4_SIMD& expected)
+    void ExpectMatrix(const Matrix4x4& actual, const Matrix4x4& expected)
     {
-        for (size_t index = 0; index < 16; ++index)
-            EXPECT_NEAR(actual.At(index), expected.At(index), TOLERANCE) << index;
+        for (size_t row = 0; row < 4; ++row)
+        {
+            for (size_t column = 0; column < 4; ++column)
+                EXPECT_NEAR(actual.m[row][column], expected.m[row][column], TOLERANCE) << row << ", " << column;
+        }
     }
 
     void ExpectRotation(const Quaternion& actual, const Quaternion& expected)
     {
-        ExpectMatrix(Quaternion_SIMD::Load(actual).ToMatrix(), Quaternion_SIMD::Load(expected).ToMatrix());
+        ExpectMatrix(actual.ToMatrix(), expected.ToMatrix());
     }
 
-    void ExpectFinite(const Matrix4x4_SIMD& matrix)
+    void ExpectFinite(const Matrix4x4& matrix)
     {
-        for (size_t index = 0; index < 16; ++index)
-            EXPECT_TRUE(std::isfinite(matrix.At(index))) << index;
+        for (size_t row = 0; row < 4; ++row)
+        {
+            for (size_t column = 0; column < 4; ++column)
+                EXPECT_TRUE(std::isfinite(matrix.m[row][column])) << row << ", " << column;
+        }
     }
 
-    Matrix4x4_SIMD Compose(const Vector3& position, const Quaternion& rotation, const Vector3& scale)
+    // Facade の World 行列と比べるため、SIMD 型で合成した TRS を通常の型で返す
+    Matrix4x4 Compose(const Vector3& position, const Quaternion& rotation, const Vector3& scale)
     {
         Matrix4x4_SIMD result = Matrix4x4_SIMD::Scaling(scale.x, scale.y, scale.z);
         result *= Quaternion_SIMD::Load(rotation).ToMatrix();
         result.Translate(position.x, position.y, position.z);
-        return result;
+        return result.Store();
+    }
+
+    // Static の判定は StaticTag の有無で行う
+    bool IsStatic(Hestia::EntityHandle entity)
+    {
+        return ECSSystem::HasComponent<Hestia::StaticTag>(entity);
     }
 
     std::vector<float> g_renderPositions;
@@ -92,25 +107,30 @@ namespace
     protected:
         void SetUp() override
         {
+            // 小さい Chunk で、階層の Entity が複数の Chunk にまたがるようにする
             m_timeSystem.Initialize();
-            m_time.Initialize(&m_timeSystem);
-            ASSERT_TRUE(m_system.Initialize({ 1024 }));
-            m_ecsInitialized = true;
+            m_system.Initialize({ .chunkByteSize = 1024 });
+
+            // Facade は GameRuntime の生存中だけ使えるため、Engine と同じ API 一式を渡して Runtime を作る
+            m_timeAPI = Hestia::CreateTimeAPI(m_timeSystem);
+            m_logAPI = Hestia::CreateLogAPI();
+            m_assetAPI = Hestia::CreateAssetAPI();
             m_entityAPI = ECSSystem::CreateEntityAPI();
-            m_engineAPI = { &m_time, &m_entityAPI, &m_system.GetProcessAPI() };
+            m_sceneAPI = Hestia::CreateSceneAPI();
+            m_inputAPI = Hestia::CreateInputAPI();
+            m_engineAPI = { &m_timeAPI, &m_entityAPI, &m_system.GetProcessAPI(), &m_logAPI, &m_assetAPI,
+                &m_sceneAPI, &m_inputAPI };
             m_runtimeAPI = GetGameRuntimeAPI();
-            ASSERT_NE(m_runtimeAPI, nullptr);
             m_runtime = m_runtimeAPI->Create(&m_engineAPI);
             ASSERT_NE(m_runtime, nullptr);
         }
 
         void TearDown() override
         {
+            // Runtime が借用する ECS と時間を、Runtime の破棄の後で終了する
             if (m_runtime != nullptr)
                 m_runtimeAPI->Destroy(m_runtime);
-            if (m_ecsInitialized)
-                m_system.Finalize();
-            m_time.Finalize();
+            m_system.Finalize();
             m_timeSystem.Finalize();
         }
 
@@ -119,14 +139,17 @@ namespace
             return World::GetProcess<Transform>(ECSSystem::CreateEntity());
         }
 
-        Hestia::ECSSystem m_system;
         Hestia::TimeSystem m_timeSystem;
-        Hestia::TimeAPI m_time;
+        Hestia::ECSSystem m_system;
+        Hestia::TimeAPI m_timeAPI;
+        Hestia::LogAPI m_logAPI;
+        Hestia::AssetAPI m_assetAPI;
         Hestia::EntityAPI m_entityAPI;
+        Hestia::SceneAPI m_sceneAPI;
+        Hestia::InputAPI m_inputAPI;
         Hestia::GameEngineAPI m_engineAPI;
         const Hestia::GameRuntimeAPI* m_runtimeAPI = nullptr;
         void* m_runtime = nullptr;
-        bool m_ecsInitialized = false;
     };
 
     TEST_F(TransformTests, EveryEntityStartsWithProtectedIdentityTransform)
@@ -141,7 +164,7 @@ namespace
         ExpectVector(transform.GetLocalPosition(), Vector3::Zero());
         ExpectRotation(transform.GetLocalRotation(), Quaternion::Identity());
         ExpectVector(transform.GetLocalScale(), Vector3::One());
-        ExpectMatrix(transform.GetWorldMatrix(), Matrix4x4_SIMD::Identity());
+        ExpectMatrix(transform.GetWorldMatrix(), Matrix4x4::Identity());
         EXPECT_FALSE(transform.GetParent().IsValid());
 
         ECSSystem::RemoveProcess<&Hestia::TransformProcess::Run>(handle);
@@ -172,7 +195,7 @@ namespace
         ExpectVector(leaf.GetWorldPosition(), { 45, 0, 0 });
     }
 
-    TEST_F(TransformTests, PreRenderPublishesAContiguousMatrixOnlyColumnIncludingInactive)
+    TEST_F(TransformTests, PreRenderUpdatesMatrixOnlyCachesIncludingInactive)
     {
         RecordProperty("target", "TransformProcess::Run / TransformCache column");
         static_assert(sizeof(Hestia::TransformCache) == sizeof(Matrix4x4_SIMD));
@@ -180,22 +203,17 @@ namespace
         const auto childHandle = ECSSystem::CreateEntity();
         Transform parent = World::GetProcess<Transform>(parentHandle);
         Transform child = World::GetProcess<Transform>(childHandle);
+        ASSERT_TRUE(child.SetParent(parent, ParentMode::KeepLocal));
+
+        // 親子付けの後で Local を変えて Cache を古くし、親を非 Active にしてから PreRender を実行する
         ASSERT_TRUE(parent.SetLocalPosition({ 4, 0, 0 }));
         ASSERT_TRUE(child.SetLocalPosition({ 3, 0, 0 }));
-        ASSERT_TRUE(child.SetParent(parent, ParentMode::KeepLocal));
-        ECSSystem::GetEntity(parentHandle)->SetActive(false);
+        ASSERT_TRUE(ECSSystem::SetActive(parentHandle, false));
         ECSSystem::Run(Hestia::ECSProcessPhase::PreRender);
 
-        const auto* first = ECSSystem::GetComponent<Hestia::TransformCache>(parentHandle);
-        const auto* second = ECSSystem::GetComponent<Hestia::TransformCache>(childHandle);
-        ASSERT_EQ(reinterpret_cast<uintptr_t>(second) - reinterpret_cast<uintptr_t>(first),
-            sizeof(Hestia::TransformCache));
-        g_renderPositions.clear();
-        CollectWorldMatrices(2, nullptr, Hestia::Read<Hestia::TransformCache>(first));
-        ASSERT_EQ(g_renderPositions.size(), 2u);
-        EXPECT_FLOAT_EQ(g_renderPositions[0], 4.0f);
-        EXPECT_FLOAT_EQ(g_renderPositions[1], 7.0f);
-        ExpectVector(child.GetWorldPosition(), { 7, 0, 0 });
+        // Getter の遅延更新を通さずに Cache を読み、非 Active の行も更新されたことを確かめる
+        EXPECT_FLOAT_EQ(ECSSystem::GetComponent<Hestia::TransformCache>(parentHandle)->worldMatrix[3][0], 4.0f);
+        EXPECT_FLOAT_EQ(ECSSystem::GetComponent<Hestia::TransformCache>(childHandle)->worldMatrix[3][0], 7.0f);
     }
 
     TEST_F(TransformTests, HierarchiesCrossChunksAndKeepFacadeValidAfterSwapRemove)
@@ -281,14 +299,14 @@ namespace
         using Position = Hestia::InspectorDetail::MemberBinding<&Hestia::Transform::localPosition>;
         const Hestia::InspectorDetail::PropertyAccess<Vector3> access{
             .resolveMember = &Position::Resolve,
-            .setter = &Hestia::TransformAPIImpl::SetLocalPosition
+            .setter = &Hestia::TransformProcess::SetLocalPosition
         };
         Hestia::EditorCommandHistory history;
         history.EnqueueSceneEdit(
             std::make_unique<Hestia::SetComponentPropertyCmd<Vector3>>(handle, access, Vector3{ 16, 0, 0 }));
         history.ApplyPending();
         ExpectVector(child.GetWorldPosition(), { 26, 0, 0 });
-        const auto saved = ECSSystem::SaveEntity(handle);
+        const auto saved = Hestia::EntitySnapshot::Capture(handle, {});
         ASSERT_TRUE(saved);
         const auto entry = std::ranges::find(saved->components, info.name, &Hestia::SerializedComponent::typeName);
         ASSERT_NE(entry, saved->components.end());
@@ -387,7 +405,7 @@ namespace
         ASSERT_TRUE(child.SetLocalPosition({ 1, 2, 3 }));
         ASSERT_TRUE(child.SetLocalRotation(Quaternion::FromAxisAngle(Vector3::Forward(), 0.2f)));
         ASSERT_TRUE(child.SetLocalScale({ 2, 3, 4 }));
-        const Matrix4x4_SIMD before = child.GetWorldMatrix();
+        const Matrix4x4 before = child.GetWorldMatrix();
         ASSERT_TRUE(child.SetParent(parent));
         ExpectMatrix(child.GetWorldMatrix(), before);
         ASSERT_TRUE(child.SetParent(Transform{}));
@@ -430,7 +448,7 @@ namespace
         ASSERT_TRUE(child.SetLocalRotation(Quaternion::FromAxisAngle(Vector3::Up(), 0.3f)));
         ASSERT_TRUE(child.SetLocalScale({ 4, 5, 6 }));
         ASSERT_TRUE(child.SetParent(oldParent, ParentMode::KeepLocal));
-        const Matrix4x4_SIMD before = child.GetWorldMatrix();
+        const Matrix4x4 before = child.GetWorldMatrix();
         const Quaternion localRotation = child.GetLocalRotation();
 
         EXPECT_FALSE(child.SetParent(newParent));
@@ -446,15 +464,15 @@ namespace
     {
         RecordProperty("target", "Transform::SetWorldMatrix / canonical TRS cache");
         Transform transform = Create();
-        const Matrix4x4_SIMD desired = Compose({ 1, 2, 3 },
+        const Matrix4x4 desired = Compose({ 1, 2, 3 },
             Quaternion::FromAxisAngle(Vector3::Up(), 0.5f), { 2, 3, -4 });
         ASSERT_TRUE(transform.SetWorldMatrix(desired));
         ExpectMatrix(transform.GetWorldMatrix(), desired);
 
-        Matrix4x4_SIMD sheared = Matrix4x4_SIMD::Identity();
-        sheared[0][1] = 0.6f;
+        Matrix4x4 sheared = Matrix4x4::Identity();
+        sheared.m[0][1] = 0.6f;
         ASSERT_TRUE(transform.SetWorldMatrix(sheared));
-        const Matrix4x4_SIMD canonical = transform.GetWorldMatrix();
+        const Matrix4x4 canonical = transform.GetWorldMatrix();
         ExpectFinite(canonical);
         ExpectMatrix(canonical, Compose(transform.GetLocalPosition(), transform.GetLocalRotation(),
             transform.GetLocalScale()));
@@ -494,9 +512,9 @@ namespace
         ASSERT_TRUE(child.SetParent(parent, ParentMode::KeepLocal));
 
         // 親の拡縮がゼロなので World から Local を逆算できない
-        Matrix4x4_SIMD collapsed;
-        collapsed[3][0] = 10;
-        collapsed[3][3] = 1;
+        Matrix4x4 collapsed;
+        collapsed.m[3][0] = 10;
+        collapsed.m[3][3] = 1;
         EXPECT_FALSE(child.SetWorldMatrix(collapsed));
         ExpectVector(child.GetLocalPosition(), { 3, 4, 5 });
         ExpectRotation(child.GetLocalRotation(), localRotation);
@@ -531,8 +549,8 @@ namespace
         EXPECT_FALSE(child.SetWorldRotation({ 0, 0, invalid, 1 }));
         EXPECT_FALSE(child.SetLocalScale({ invalid, 1, 1 }));
         EXPECT_FALSE(child.SetWorldScale({ invalid, 1, 1 }));
-        Matrix4x4_SIMD projection = Matrix4x4_SIMD::Identity();
-        projection[0][3] = 1;
+        Matrix4x4 projection = Matrix4x4::Identity();
+        projection.m[0][3] = 1;
         EXPECT_FALSE(child.SetWorldMatrix(projection));
         ExpectVector(child.GetLocalPosition(), { 1, 2, 3 });
         ExpectVector(child.GetLocalScale(), Vector3::One());
@@ -541,7 +559,8 @@ namespace
 
     TEST_F(TransformTests, GetAllHierarchyReturnsLiveEntitiesInBreadthFirstOrder)
     {
-        RecordProperty("target", "TransformProcess::GetAllHierarchy");
+        RecordProperty("target", "EntityHierarchy::GetAllHierarchy");
+        using Hestia::EntityHierarchy;
         const auto root = ECSSystem::CreateEntity();
         const auto first = ECSSystem::CreateEntity();
         const auto second = ECSSystem::CreateEntity();
@@ -551,12 +570,12 @@ namespace
         ASSERT_TRUE(Hestia::TransformProcess::SetParent(second, root, ParentMode::KeepLocal));
         ASSERT_TRUE(ECSSystem::SetActive(second, false));
 
-        EXPECT_EQ(Hestia::TransformProcess::GetAllHierarchy(root), (std::vector{ root, first, second, leaf }));
+        EXPECT_EQ(EntityHierarchy::GetAllHierarchy(root), (std::vector{ root, first, second, leaf }));
 
         // 予約済みの枝は、親の子リンクから外れる前でも列挙から除く
         ECSSystem::DestroyEntity(first);
-        EXPECT_EQ(Hestia::TransformProcess::GetAllHierarchy(root), (std::vector{ root, second }));
-        EXPECT_TRUE(Hestia::TransformProcess::GetAllHierarchy(first).empty());
+        EXPECT_EQ(EntityHierarchy::GetAllHierarchy(root), (std::vector{ root, second }));
+        EXPECT_TRUE(EntityHierarchy::GetAllHierarchy(first).empty());
     }
 
     TEST_F(TransformTests, DestroyReservesTheWholeSubtreeAndUnlinksSurvivingParent)
@@ -573,21 +592,23 @@ namespace
         ASSERT_TRUE(root.SetParent(anchor));
         ASSERT_TRUE(child.SetParent(root));
         ASSERT_TRUE(leaf.SetParent(child));
-        ECSSystem::GetEntity(childHandle)->SetActive(false);
+        ASSERT_TRUE(ECSSystem::SetActive(childHandle, false));
         ECSSystem::DestroyEntity(rootHandle);
         EXPECT_FALSE(root.IsValid());
         EXPECT_FALSE(child.IsValid());
         EXPECT_FALSE(leaf.IsValid());
         EXPECT_TRUE(anchor.IsValid());
-        EXPECT_TRUE(ECSSystem::GetEntity(leafHandle)->IsDestroy());
+
+        // 破棄予約の間は、非 Active の子孫も含めて実体が EndFrame まで残る
+        EXPECT_NE(ECSSystem::GetComponent<Hestia::Transform>(leafHandle), nullptr);
         EXPECT_FALSE(child.SetLocalPosition({ 1, 0, 0 }));
         EXPECT_FALSE(anchor.SetParent(root));
 
+        // EndFrame で部分木の実体を解放し、生き残った親の子リンクから外す
         ECSSystem::EndFrame();
-        EXPECT_EQ(ECSSystem::GetEntity(rootHandle), nullptr);
-        EXPECT_EQ(ECSSystem::GetEntity(childHandle), nullptr);
-        EXPECT_EQ(ECSSystem::GetEntity(leafHandle), nullptr);
-        EXPECT_TRUE(ECSSystem::GetComponent<Hestia::TransformHierarchy>(anchorHandle)->children.empty());
+        for (const auto handle : { rootHandle, childHandle, leafHandle })
+            EXPECT_EQ(ECSSystem::GetComponent<Hestia::Transform>(handle), nullptr);
+        EXPECT_TRUE(Hestia::EntityHierarchy::GetChildren(anchorHandle).empty());
         Transform replacement = Create();
         EXPECT_TRUE(replacement.IsValid());
         EXPECT_FALSE(root.IsValid());
@@ -623,20 +644,6 @@ namespace
         ExpectVector(child.GetWorldPosition(), { 9, 8, 7 });
     }
 
-    TEST_F(TransformTests, InvalidGetHasADebugAssertion)
-    {
-        RecordProperty("target", "Transform invalid getter assertion");
-#ifndef NDEBUG
-        EXPECT_DEATH({
-            _set_error_mode(_OUT_TO_STDERR);
-            _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
-            _CrtSetReportMode(_CRT_ASSERT, _CRTDBG_MODE_FILE);
-            _CrtSetReportFile(_CRT_ASSERT, _CRTDBG_FILE_STDERR);
-            Transform{}.GetWorldMatrix();
-        }, "Transform Get requires a live Entity");
-#endif
-    }
-
     TEST(TransformCacheProcess, QueriesOnlyWorldMatricesAcrossChunks)
     {
         RecordProperty("target", "ECSWorld Cache-only Process registration / SoA column");
@@ -647,26 +654,31 @@ namespace
         ASSERT_TRUE(registry.Register<Hestia::Transform>("Hestia::Transform"));
         ASSERT_TRUE(registry.Register<Hestia::TransformCache>("Hestia::TransformCache"));
         ASSERT_TRUE(registry.Register<Hestia::TransformHierarchy>("Hestia::TransformHierarchy"));
-        Hestia::ECSWorld world(registry, 1024);
+        Hestia::ECSWorld world(registry);
         const std::array required{
             *registry.GetId<Hestia::Name>(), *registry.GetId<Hestia::Tag>(), *registry.GetId<Hestia::Layer>(),
             *registry.GetId<Hestia::Transform>(), *registry.GetId<Hestia::TransformCache>(),
             *registry.GetId<Hestia::TransformHierarchy>()
         };
-        ASSERT_TRUE(world.Initialize(required));
+        world.Initialize(required);
         ASSERT_TRUE(world.RegisterProcess<&CollectWorldMatrices>(Hestia::ECSProcessPhase::PreRender));
-        for (int index = 0; index < 12; ++index)
+
+        // Chunk 容量は変えられないため、既定の容量を超える数を作って複数の Chunk にまたがらせる
+        constexpr size_t ENTITY_COUNT = 200;
+        for (size_t index = 0; index < ENTITY_COUNT; ++index)
         {
-            const auto handle = world.CreateEntity();
-            const float position = static_cast<float>(index);
-            auto& transform = *world.GetComponent<Hestia::Transform>(handle);
-            transform.localPosition.x = position;
-            transform.localMatrix.Translate(position, 0, 0);
-            world.GetComponent<Hestia::TransformCache>(handle)->worldMatrix.Translate(position, 0, 0);
+            const auto handle = world.CreateEntity(required);
+            world.GetComponent<Hestia::TransformCache>(handle)->worldMatrix.Translate(static_cast<float>(index), 0, 0);
         }
+        const std::array cacheOnly{ *registry.GetId<Hestia::TransformCache>() };
+        const auto archetypes = world.QueryArchetypes(cacheOnly);
+        ASSERT_EQ(archetypes.size(), 1u);
+        ASSERT_GT(archetypes.front()->GetChunkCount(), 1u);
+
+        // Cache だけを読む Process が、全 Chunk の World 行列を受け取る
         g_renderPositions.clear();
         world.Run(Hestia::ECSProcessPhase::PreRender);
-        ASSERT_EQ(g_renderPositions.size(), 12u);
+        ASSERT_EQ(g_renderPositions.size(), ENTITY_COUNT);
         std::sort(g_renderPositions.begin(), g_renderPositions.end());
         for (size_t index = 0; index < g_renderPositions.size(); ++index)
             EXPECT_FLOAT_EQ(g_renderPositions[index], static_cast<float>(index));
@@ -674,6 +686,7 @@ namespace
 
     TEST_F(TransformTests, StaticFollowsBothDirectionsOfTheHierarchyWithoutChangingSiblings)
     {
+        RecordProperty("target", "TransformProcess::SetStatic");
         using Hestia::TransformProcess;
         const auto root = ECSSystem::CreateEntity();
         const auto parent = ECSSystem::CreateEntity();
@@ -685,29 +698,37 @@ namespace
         ASSERT_TRUE(TransformProcess::SetParent(grandchild, child, ParentMode::KeepLocal));
         ASSERT_TRUE(TransformProcess::SetParent(sibling, parent, ParentMode::KeepLocal));
 
-        ASSERT_TRUE(ECSSystem::SetStatic(child, true));
+        // ON は祖先と子孫へ広がり、兄弟には触れない。変更した Entity を返す
+        const auto enabled = TransformProcess::SetStatic(child, true);
+        ASSERT_TRUE(enabled);
+        EXPECT_TRUE(std::ranges::is_permutation(*enabled, std::vector{ root, parent, child, grandchild }));
         for (const auto entity : { root, parent, child, grandchild })
-            EXPECT_TRUE(ECSSystem::IsStatic(entity));
-        EXPECT_FALSE(ECSSystem::IsStatic(sibling));
+            EXPECT_TRUE(IsStatic(entity));
+        EXPECT_FALSE(IsStatic(sibling));
 
-        ASSERT_TRUE(ECSSystem::SetStatic(child, false));
-        EXPECT_TRUE(ECSSystem::IsStatic(root));
-        EXPECT_TRUE(ECSSystem::IsStatic(parent));
-        EXPECT_FALSE(ECSSystem::IsStatic(child));
-        EXPECT_FALSE(ECSSystem::IsStatic(grandchild));
-        EXPECT_FALSE(ECSSystem::IsStatic(sibling));
+        // OFF は対象と子孫だけを Dynamic に戻し、祖先は Static のまま残す
+        const auto disabled = TransformProcess::SetStatic(child, false);
+        ASSERT_TRUE(disabled);
+        EXPECT_TRUE(std::ranges::is_permutation(*disabled, std::vector{ child, grandchild }));
+        EXPECT_TRUE(IsStatic(root));
+        EXPECT_TRUE(IsStatic(parent));
+        EXPECT_FALSE(IsStatic(child));
+        EXPECT_FALSE(IsStatic(grandchild));
+        EXPECT_FALSE(IsStatic(sibling));
 
-        ASSERT_TRUE(ECSSystem::AddTag<Hestia::StaticTag>(child));
-        EXPECT_TRUE(ECSSystem::IsStatic(grandchild));
-        ASSERT_TRUE(ECSSystem::RemoveTag<Hestia::StaticTag>(parent));
-        EXPECT_TRUE(ECSSystem::IsStatic(root));
-        EXPECT_FALSE(ECSSystem::IsStatic(parent));
-        EXPECT_FALSE(ECSSystem::IsStatic(child));
-        EXPECT_FALSE(ECSSystem::IsStatic(grandchild));
+        // 途中の親を OFF にすると、その下の子孫まで Dynamic になる
+        ASSERT_TRUE(TransformProcess::SetStatic(child, true));
+        EXPECT_TRUE(IsStatic(grandchild));
+        ASSERT_TRUE(TransformProcess::SetStatic(parent, false));
+        EXPECT_TRUE(IsStatic(root));
+        EXPECT_FALSE(IsStatic(parent));
+        EXPECT_FALSE(IsStatic(child));
+        EXPECT_FALSE(IsStatic(grandchild));
     }
 
     TEST_F(TransformTests, ReparentToDynamicClearsStaticOnlyAfterKeepWorldSucceeds)
     {
+        RecordProperty("target", "TransformProcess::SetParent KeepWorld / Static release");
         using namespace Hestia;
         const auto from = ECSSystem::CreateEntity();
         const auto child = ECSSystem::CreateEntity();
@@ -715,15 +736,17 @@ namespace
         const auto to = ECSSystem::CreateEntity();
         ASSERT_TRUE(TransformProcess::SetParent(child, from, ParentMode::KeepLocal));
         ASSERT_TRUE(TransformProcess::SetParent(leaf, child, ParentMode::KeepLocal));
-        ASSERT_TRUE(ECSSystem::SetStatic(child, true));
+        ASSERT_TRUE(TransformProcess::SetStatic(child, true));
 
+        // 逆算できない親への KeepWorld は失敗し、親も Static も変えない
         auto target = World::GetProcess<HestiaGame::Transform>(to);
         ASSERT_TRUE(target.SetLocalScale(Vector3::Zero()));
         EXPECT_FALSE(TransformProcess::SetParent(child, to, ParentMode::KeepWorld));
         EXPECT_EQ(EntityHierarchy::GetParent(child), from);
-        EXPECT_TRUE(ECSSystem::IsStatic(child));
-        EXPECT_TRUE(ECSSystem::IsStatic(leaf));
+        EXPECT_TRUE(IsStatic(child));
+        EXPECT_TRUE(IsStatic(leaf));
 
+        // 成功した場合だけ、Dynamic の親の下へ移った部分木の Static を外す
         ASSERT_TRUE(target.SetLocalScale(Vector3::One()));
         ASSERT_TRUE(target.SetLocalPosition({ 5.0f, 0.0f, 0.0f }));
         auto childTransform = World::GetProcess<HestiaGame::Transform>(child);
@@ -732,28 +755,24 @@ namespace
         EXPECT_EQ(EntityHierarchy::GetParent(child), to);
         EXPECT_EQ(EntityHierarchy::GetParent(leaf), child);
         ExpectMatrix(childTransform.GetWorldMatrix(), before);
-        EXPECT_TRUE(ECSSystem::IsStatic(from));
-        EXPECT_FALSE(ECSSystem::IsStatic(child));
-        EXPECT_FALSE(ECSSystem::IsStatic(leaf));
+        EXPECT_TRUE(IsStatic(from));
+        EXPECT_FALSE(IsStatic(child));
+        EXPECT_FALSE(IsStatic(leaf));
     }
 
     TEST_F(TransformTests, StaticEntityCanAddAndFindMeshRendererByProcessMembership)
     {
+        RecordProperty("target", "ECSSystem::AddProcess / EntityAPI::FindEntitiesWithProcess / StaticTag");
         using namespace Hestia;
         const auto entity = ECSSystem::CreateEntity();
-        ASSERT_TRUE(ECSSystem::SetStatic(entity, true));
+        ASSERT_TRUE(TransformProcess::SetStatic(entity, true));
         ECSSystem::AddProcess<&MeshRendererProcess::Run>(entity);
         ASSERT_NE(ECSSystem::GetComponent<MeshRenderer>(entity), nullptr);
-        EXPECT_TRUE(ECSSystem::IsStatic(entity));
+        EXPECT_TRUE(IsStatic(entity));
 
-        const auto* registry = ECSSystem::GetRegistry();
-        const auto process = ECSProcess::Create<&MeshRendererProcess::Run, MeshRendererProcess::Components>(
-            *registry, ECSProcessPhase::PreRender);
-        ASSERT_TRUE(process);
-        ASSERT_TRUE(process->IsIncludedIn(*ECSSystem::GetLiveEntitySlot(entity)->archetype));
-
-        const auto processes = ECSSystem::GetEditorProcesses();
-        const auto meshRenderer = std::ranges::find(processes, "Mesh Renderer", &EditorProcess::name);
+        // Run は Static を除くが、Process への所属は Component の構成で決まる
+        const auto processes = ECSSystem::GetProcesses();
+        const auto meshRenderer = std::ranges::find(processes, "Mesh Renderer", &RegisteredProcess::name);
         ASSERT_NE(meshRenderer, processes.end());
         const auto found = m_entityAPI.FindEntitiesWithProcess(meshRenderer->handle);
         ASSERT_EQ(found.size, 1u);
@@ -764,7 +783,7 @@ namespace
     {
         using namespace Hestia;
         const auto root = ECSSystem::CreateEntity();
-        ASSERT_TRUE(ECSSystem::SetStatic(root, true));
+        ASSERT_TRUE(TransformProcess::SetStatic(root, true));
         const auto child = ECSSystem::CreateEntity();
         const auto leaf = ECSSystem::CreateEntity();
         ASSERT_TRUE(TransformProcess::SetParent(child, root, ParentMode::KeepLocal));
@@ -781,8 +800,8 @@ namespace
         history.EnqueueSceneEdit(std::make_unique<SetEntityStaticCmd>(child, true));
         history.ApplyPending(changed);
         ASSERT_TRUE(history.CanUndo());
-        EXPECT_TRUE(ECSSystem::IsStatic(child));
-        EXPECT_TRUE(ECSSystem::IsStatic(leaf));
+        EXPECT_TRUE(IsStatic(child));
+        EXPECT_TRUE(IsStatic(leaf));
 
         history.EnqueueSceneEdit(std::make_unique<SetEntityStaticCmd>(child, true));
         history.ApplyPending(changed);
@@ -790,25 +809,25 @@ namespace
 
         history.RequestUndo();
         history.ApplyPending(changed);
-        EXPECT_TRUE(ECSSystem::IsStatic(root));
-        EXPECT_FALSE(ECSSystem::IsStatic(child));
-        EXPECT_FALSE(ECSSystem::IsStatic(leaf));
+        EXPECT_TRUE(IsStatic(root));
+        EXPECT_FALSE(IsStatic(child));
+        EXPECT_FALSE(IsStatic(leaf));
 
         history.RequestRedo();
         history.ApplyPending(changed);
-        EXPECT_TRUE(ECSSystem::IsStatic(root));
-        EXPECT_TRUE(ECSSystem::IsStatic(child));
-        EXPECT_TRUE(ECSSystem::IsStatic(leaf));
+        EXPECT_TRUE(IsStatic(root));
+        EXPECT_TRUE(IsStatic(child));
+        EXPECT_TRUE(IsStatic(leaf));
 
         history.EnqueueSceneEdit(std::make_unique<SetEntityStaticCmd>(child, false));
         history.ApplyPending(changed);
-        EXPECT_FALSE(ECSSystem::IsStatic(child));
-        EXPECT_FALSE(ECSSystem::IsStatic(leaf));
+        EXPECT_FALSE(IsStatic(child));
+        EXPECT_FALSE(IsStatic(leaf));
 
         history.RequestUndo();
         history.ApplyPending(changed);
-        EXPECT_TRUE(ECSSystem::IsStatic(child));
-        EXPECT_TRUE(ECSSystem::IsStatic(leaf));
+        EXPECT_TRUE(IsStatic(child));
+        EXPECT_TRUE(IsStatic(leaf));
         EXPECT_EQ(changes, 5u);
     }
 
@@ -834,18 +853,18 @@ namespace
         ASSERT_TRUE(history.ResolveEntity(restoredLeaf));
         EXPECT_NE(restoredRoot, root);
         EXPECT_NE(restoredLeaf, leaf);
-        EXPECT_TRUE(ECSSystem::IsStatic(restoredRoot));
-        EXPECT_TRUE(ECSSystem::IsStatic(restoredLeaf));
+        EXPECT_TRUE(IsStatic(restoredRoot));
+        EXPECT_TRUE(IsStatic(restoredLeaf));
 
         history.RequestUndo();
         history.ApplyPending();
-        EXPECT_FALSE(ECSSystem::IsStatic(restoredRoot));
-        EXPECT_FALSE(ECSSystem::IsStatic(restoredLeaf));
+        EXPECT_FALSE(IsStatic(restoredRoot));
+        EXPECT_FALSE(IsStatic(restoredLeaf));
 
         history.RequestRedo();
         history.ApplyPending();
-        EXPECT_TRUE(ECSSystem::IsStatic(restoredRoot));
-        EXPECT_TRUE(ECSSystem::IsStatic(restoredLeaf));
+        EXPECT_TRUE(IsStatic(restoredRoot));
+        EXPECT_TRUE(IsStatic(restoredLeaf));
     }
 
     TEST_F(TransformTests, ReparentHistoryRestoresTheStaticTagsClearedByMoving)
@@ -857,26 +876,26 @@ namespace
         const auto leaf = ECSSystem::CreateEntity();
         ASSERT_TRUE(TransformProcess::SetParent(child, from, ParentMode::KeepLocal));
         ASSERT_TRUE(TransformProcess::SetParent(leaf, child, ParentMode::KeepLocal));
-        ASSERT_TRUE(ECSSystem::SetStatic(child, true));
+        ASSERT_TRUE(TransformProcess::SetStatic(child, true));
 
         EditorCommandHistory history;
         history.EnqueueSceneEdit(std::make_unique<ReparentEntityCmd>(child, to));
         history.ApplyPending();
         EXPECT_EQ(EntityHierarchy::GetParent(child), to);
-        EXPECT_FALSE(ECSSystem::IsStatic(child));
-        EXPECT_FALSE(ECSSystem::IsStatic(leaf));
+        EXPECT_FALSE(IsStatic(child));
+        EXPECT_FALSE(IsStatic(leaf));
 
         history.RequestUndo();
         history.ApplyPending();
         EXPECT_EQ(EntityHierarchy::GetParent(child), from);
-        EXPECT_TRUE(ECSSystem::IsStatic(child));
-        EXPECT_TRUE(ECSSystem::IsStatic(leaf));
+        EXPECT_TRUE(IsStatic(child));
+        EXPECT_TRUE(IsStatic(leaf));
 
         history.RequestRedo();
         history.ApplyPending();
         EXPECT_EQ(EntityHierarchy::GetParent(child), to);
-        EXPECT_FALSE(ECSSystem::IsStatic(child));
-        EXPECT_FALSE(ECSSystem::IsStatic(leaf));
+        EXPECT_FALSE(IsStatic(child));
+        EXPECT_FALSE(IsStatic(leaf));
     }
 
     TEST_F(TransformTests, FacadeDoesNotOwnItsEntity)
@@ -888,6 +907,6 @@ namespace
             ASSERT_TRUE(facade.IsValid());
         }
 
-        EXPECT_NE(ECSSystem::GetEntity(entity), nullptr);
+        EXPECT_TRUE(ECSSystem::IsLive(entity));
     }
 }

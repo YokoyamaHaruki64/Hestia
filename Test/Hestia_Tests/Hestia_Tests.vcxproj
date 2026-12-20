@@ -28,10 +28,10 @@
     <ClCompile>
       <WarningLevel>Level3</WarningLevel>
       <SDLCheck>true</SDLCheck>
-      <PreprocessorDefinitions>_DEBUG;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>_DEBUG;_CONSOLE;HESTIA_ENGINE_INTERNAL;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
-      <AdditionalIncludeDirectories>$(ProjectDir)..\ThirdParty\GoogleTest\googletest\include;$(ProjectDir)..\ThirdParty\GoogleTest\googletest;$(ProjectDir)..\..\Application\Include;$(ProjectDir)..\..\Engine\Include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(ProjectDir)..\ThirdParty\GoogleTest\googletest\include;$(ProjectDir)..\ThirdParty\GoogleTest\googletest;$(ProjectDir)..\..\Engine\Include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <Link>
       <SubSystem>Console</SubSystem>
@@ -40,11 +40,11 @@
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
-    <ClCompile Include="Source\ApplicationTests.cpp" />
     <ClCompile Include="Source\EngineTests.cpp" />
     <ClCompile Include="Source\AssetTests.cpp" />
     <ClCompile Include="Source\AssetGraphicsTests.cpp" />
     <ClCompile Include="Source\RenderWorldTests.cpp" />
+    <ClCompile Include="Source\ShadowPassTests.cpp" />
     <ClCompile Include="Source\ProfilerCoreTests.cpp" />
     <ClCompile Include="Source\ProfilerDetailsBuilderTests.cpp" />
     <ClCompile Include="Source\TimeTests.cpp" />
@@ -59,9 +59,6 @@
     <ClCompile Include="..\ThirdParty\GoogleTest\googletest\src\gtest_main.cc" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="..\..\Application\App.vcxproj">
-      <Project>{6f2d40f9-3276-4671-b6c0-664af95f0b2f}</Project>
-    </ProjectReference>
     <ProjectReference Include="..\..\Engine\Engine.vcxproj">
       <Project>{fe1d5632-593c-43bf-8047-219b71dd2c0e}</Project>
     </ProjectReference>

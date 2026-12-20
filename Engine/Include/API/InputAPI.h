@@ -189,6 +189,11 @@ namespace Hestia
         void (*SetCursorVisible)(bool visible) noexcept = nullptr;
         bool (*GetCursorVisible)() noexcept = nullptr;
     };
+
+#if defined(HESTIA_ENGINE_INTERNAL)
+    /// @brief InputSystem に結び付けたテーブルを作る
+    InputAPI CreateInputAPI() noexcept;
+#endif
 }
 
 #endif // _INPUT_API_H_

@@ -10,8 +10,8 @@
 
 =============================================================================*/
 
-#ifndef _SCRIPT_STORAGE_H_
-#define _SCRIPT_STORAGE_H_
+#ifndef _GAME_CORE_SCRIPT_STORAGE_H_
+#define _GAME_CORE_SCRIPT_STORAGE_H_
 
 #include <cstddef>
 #include <cstdint>
@@ -24,7 +24,7 @@
 
 #include "Engine/Include/API/GameEngineAPI.h"
 #include "Engine/Include/API/EntityHandle.h"
-#include "GameCore/Include/API/GameLogger.h"
+#include "GameCore/Include/Facade/GameLogger.h"
 #include "ScriptRef.h"
 #include "SerializeController.h"
 
@@ -58,7 +58,7 @@ namespace HestiaGame::Detail
         /// @brief Entity の Active 設定を受け取り、Script の有効状態の変化を通知する
         /// @param entity 対象
         /// @param active 状態
-        /// @param lastAttachment Entityが最後にアタッチされたScriptのAttachment番号。これより大きいAttachment番号のScriptはまだアタッチされていないため、通知しない。
+        /// @param lastAttachment Active変更の時点でRuntimeが最後に払い出したAttachment番号。これより大きいAttachment番号のScriptはまだアタッチされていないため、通知しない。
         virtual void NotifyActive(Hestia::EntityHandle entity, bool active, std::size_t lastAttachment) = 0;
 
         /// @brief Entityを削除する
@@ -71,7 +71,7 @@ namespace HestiaGame::Detail
 
         /// @brief Script実体の生成/削除をバッチ処理
         /// @note 初期配置の完了時とフレーム末尾に呼ぶ
-        virtual bool Flush(AttachedScriptIndices& attachments, std::size_t storageIndex) = 0;
+        virtual void Flush(AttachedScriptIndices& attachments, std::size_t storageIndex) = 0;
 
         /// @brief 既定状態のScriptを生成して追加を予約する。
         virtual bool AddDefault(Hestia::EntityHandle entity, std::size_t attachment) = 0;
@@ -105,9 +105,9 @@ namespace HestiaGame::Detail
         bool HasFields() const noexcept { return m_readAll != nullptr; }
 
     private:
-        std::string_view m_className;
+        std::string_view m_className;                       // 登録元が Game の生存中に有効な文字列を渡す
         SerializeController::Reader m_read;
-        SerializeController::ReadAllFields m_readAll;
+        SerializeController::ReadAllFields m_readAll;       // null は保存フィールドなし。ReadFields の前に HasFields で確認する
         SerializeController::Writer m_write;
     };
 
@@ -115,44 +115,21 @@ namespace HestiaGame::Detail
     struct ScriptState
     {
         ScriptState(Hestia::EntityHandle entity, T* script, std::size_t attachment)
-            : entity(entity), reference(new ScriptReference<T>{ script }), attachment(attachment)
+            : entity(entity), reference(std::make_shared<ScriptReference<T>>(script)), attachment(attachment)
         {
         }
 
-        // noexcept コピー
-        ScriptState(ScriptState&& other) noexcept
-            : entity(other.entity), reference(std::exchange(other.reference, nullptr)),
-              attachment(other.attachment), enabled(other.enabled),
-              entityActive(other.entityActive), started(other.started), removed(other.removed)
-        {
-        }
-
-        // noexcept ムーブ
-        ScriptState& operator=(ScriptState&& other) noexcept
-        {
-            std::swap(reference, other.reference);
-            entity = other.entity;
-            attachment = other.attachment;
-            enabled = other.enabled;
-            entityActive = other.entityActive;
-            started = other.started;
-            removed = other.removed;
-            return *this;
-        }
-
-        ~ScriptState()
-        {
-            if (reference != nullptr)
-                reference->Release();
-        }
+        // 1つのScriptに状態は1つだけ持たせるため、移動のみ許可する
+        ScriptState(ScriptState&&) noexcept = default;
+        ScriptState& operator=(ScriptState&&) noexcept = default;
 
         Hestia::EntityHandle entity;
-        ScriptReference<T>* reference;
-        std::size_t attachment;
-        bool enabled = true;
-        bool entityActive = false;
-        bool started = false;
-        bool removed = false;
+        std::shared_ptr<ScriptReference<T>> reference;     // ScriptRef と共有し、最後の参照の破棄で解放する
+        std::size_t attachment;                             // Runtime 全体のアタッチ順の通し番号
+        bool enabled = true;                                // Script 自身の有効設定。entityActive と両方 true で有効
+        bool entityActive = false;                          // 最後に受け取った Entity の Active 設定
+        bool started = false;                               // Start 済み。未開始の間は OnEnable などを呼ばない
+        bool removed = false;                               // OnDestroy 通知済み。実体は次の Flush まで残る
     };
 
     /// @brief ScriptStorageの具体型
@@ -236,7 +213,6 @@ namespace HestiaGame::Detail
             * requires(T& script, Hestia::EntityHandle self){ script.FixedUpdate(self); } の返り値はbool
             * T型のscriptがselfを引数に取るメンバ関数を持つかどうかを判定することができる
             */
-
 
             switch (phase)
             {
@@ -343,7 +319,7 @@ namespace HestiaGame::Detail
         }
 
         /// @brief Script実体の削除と追加を反映する
-        bool Flush(AttachedScriptIndices& attachments, std::size_t storageIndex) override
+        void Flush(AttachedScriptIndices& attachments, std::size_t storageIndex) override
         {
             // 再追加に備え、古いインスタンスを先に外す
             while (!m_pendingRemovals.empty())
@@ -358,6 +334,7 @@ namespace HestiaGame::Detail
                     attachments.erase(entry);
             }
 
+            // 追加待ちを予約順に Dense 配列へ確定する。削除済みの要求は破棄だけ行う
             while (!m_pending.empty())
             {
                 auto& pending = m_pending.front();
@@ -365,38 +342,23 @@ namespace HestiaGame::Detail
                 {
                     const auto index = m_denseCount;
                     const auto entity = pending.state.entity;
-                    std::vector<std::size_t>* attached = nullptr;
-                    try
-                    {
-                        // 実体の反映後に逆引きの確保が失敗しないよう、先に空きを確保する
-                        ReserveFor(entity);
-                        attached = &attachments[entity];
-                        attached->reserve(attached->size() + 1);
-                        GetPage(index).scripts.emplace_back(
-                            std::move_if_noexcept(pending.script));    // ムーブが例外を投げ得る場合はコピーを使う(move_if_noexceptの機能)
-                    }
-                    catch (...)
-                    {
-                        if (attached && attached->empty())
-                            attachments.erase(entity);
-                        Logger::Error("ScriptStorage failed to place a Script in dense storage");
-                        return false;
-                    }
 
-                    // Stateの設定とSparseの更新はScriptの配置に成功してから行う
+                    // Script を Dense 配列へ移し、State と Sparse と逆引き索引を揃える
+                    ReserveFor(entity);
                     auto& page = GetPage(index);
+                    page.scripts.emplace_back(std::move_if_noexcept(pending.script));    // ムーブが例外を投げ得る場合はコピーを使う(move_if_noexceptの機能)
                     auto& state = page.states.emplace_back(std::move(pending.state));
                     state.reference->script = &page.scripts.back();       // ScriptRefの参照先を更新
                     m_sparse[state.entity.index] = { state.entity.generation, index };
-                    attached->push_back(storageIndex);
+                    attachments[entity].push_back(storageIndex);
                     ++m_denseCount;
                 }
                 m_pending.pop_front();
             }
-            return true;
         }
 
     private:
+        // 未開始の Script を開始済みにし、OnEnable と OnStart を通知する
         void Start(ScriptState<T>& state)
         {
             if (state.started || state.removed)
@@ -415,6 +377,7 @@ namespace HestiaGame::Detail
             }
         }
 
+        // 有効状態の変化に応じて OnEnable / OnDisable を呼ぶ
         void NotifyEnabled(ScriptState<T>& state, bool enabled)
         {
             T& script = *state.reference->script;
@@ -433,7 +396,7 @@ namespace HestiaGame::Detail
 
         // Script配列系統の無効index
         static constexpr std::size_t INVALID_INDEX = static_cast<std::size_t>(-1);
-        static constexpr std::size_t PAGE_CAPACITY = 128;
+        static constexpr std::size_t PAGE_CAPACITY = 128;   // 1ページに置くScript数。ページ単位で確保し、既存要素のアドレスを固定する
 
         // 固定容量ページ
         struct Page
@@ -445,9 +408,10 @@ namespace HestiaGame::Detail
             }
 
             std::vector<T> scripts;
-            std::vector<ScriptState<T>> states;
+            std::vector<ScriptState<T>> states;     // scripts と同じ添字で対応する
         };
 
+        // Dense index から所属ページを引く
         Page& GetPage(std::size_t index) noexcept
         {
             return *m_pages[index / PAGE_CAPACITY];
@@ -456,7 +420,7 @@ namespace HestiaGame::Detail
         // Sparse配列の要素
         struct SparseEntry
         {
-            std::uint32_t generation = 0;
+            std::uint32_t generation = 0;               // Handle の世代と一致する場合だけ denseIndex を使う
             std::size_t denseIndex = INVALID_INDEX;
         };
 
@@ -471,7 +435,7 @@ namespace HestiaGame::Detail
             }
 
             T script;
-            ScriptState<T> state;
+            ScriptState<T> state;                       // reference は確定まで script を指す
         };
 
         // 関数呼出の本体
@@ -517,6 +481,7 @@ namespace HestiaGame::Detail
             }
         }
 
+        // 削除済みにして参照を無効化し、開始済みなら OnDestroy を呼ぶ
         void NotifyDestroy(ScriptState<T>& state)
         {
             if (state.removed)
@@ -533,6 +498,7 @@ namespace HestiaGame::Detail
             }
         }
 
+        // 確定済みと追加待ちの順に、削除されていない State を探す
         ScriptState<T>* Find(Hestia::EntityHandle entity) noexcept
         {
             const auto index = FindDenseIndex(entity);
@@ -552,6 +518,7 @@ namespace HestiaGame::Detail
             return nullptr;
         }
 
+        // Sparse 配列から確定済み Script の Dense index を引く。世代不一致は INVALID_INDEX
         std::size_t FindDenseIndex(Hestia::EntityHandle entity) const noexcept
         {
             if (entity.index >= m_sparse.size())
@@ -613,13 +580,13 @@ namespace HestiaGame::Detail
             source.states.pop_back();
             --m_denseCount;
         }
-        const Hestia::GameEngineAPI& m_engineAPI;
-        std::vector<std::unique_ptr<Page>> m_pages;
-        std::size_t m_denseCount = 0;
-        std::vector<SparseEntry> m_sparse;
-        std::list<PendingAdd> m_pending;
-        std::vector<Hestia::EntityHandle> m_pendingRemovals;
+        const Hestia::GameEngineAPI& m_engineAPI;                   // Engine が所有する API テーブルへの非所有参照
+        std::vector<std::unique_ptr<Page>> m_pages;                 // ページを個別確保し、増設時も既存 Script を移動しない
+        std::size_t m_denseCount = 0;                               // 全ページの確定済み Script 数
+        std::vector<SparseEntry> m_sparse;                          // EntityHandle の index で引く
+        std::list<PendingAdd> m_pending;                            // 追加通知中の追加でも既存要素を移動しないよう list で保持する
+        std::vector<Hestia::EntityHandle> m_pendingRemovals;        // 確定済み Script の削除待ち。Flush で SwapRemove する
     };
 }
 
-#endif // _SCRIPT_STORAGE_H_
+#endif // _GAME_CORE_SCRIPT_STORAGE_H_

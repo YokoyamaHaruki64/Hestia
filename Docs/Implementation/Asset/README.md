@@ -4,17 +4,17 @@
 
 [AssetDBの設計](../../Design/Asset/AssetDB.md) ・ [Prefabの保存と展開](../ECS/README.md#prefabの保存と展開)
 
-[AssetSystem.cpp](../../../Engine/Source/Asset/AssetSystem.cpp) ・ [AssetLoader.cpp](../../../Engine/Source/Asset/AssetLoader.cpp) ・ [AssetDB.cpp](../../../Engine/Source/Asset/AssetDB.cpp) ・ [AssetData.h](../../../Engine/Include/Asset/AssetData.h)
+[AssetSystem.cpp](../../../Engine/Source/Asset/AssetSystem.cpp) ・ [AssetTraits.h](../../../Engine/Include/Asset/AssetTraits.h) ・ [AssetDB.cpp](../../../Engine/Source/Asset/AssetDB.cpp) ・ [AssetData.h](../../../Engine/Include/Asset/AssetData.h)
 
 ## 所有とAsset参照の解決
 
-AssetSystemはAssetDBと型別のLoader・Storageを所有し、GraphicsSystemを借用する。単一インスタンスでMesh、Texture、MaterialShader、Material、Prefabを保持する。Graphicsが未初期化の場合もCPU側は利用できる。
+AssetSystemはAssetDBと型別のStorageを所有する。単一インスタンスでMesh、Texture、MaterialShader、Material、Prefabを保持する。型は`AssetTypeList`（`AssetTypes.h`）に参照される側から並べ、Storageの集合とAssetAPIの型ごとの表をそこから作る。Storageは一覧の逆順に破棄する。型ごとの読み込みと登録後の処理は`AssetTraits<T>`に置き、AssetSystem本体は型で分岐しない。`AssetTraits<T>::Load`はCPU Assetを作って返すだけで登録せず、AssetSystemがGUIDで登録してから、`OnRegistered`を持つ型だけそれを呼ぶ。
 
-AssetDB は初期化時にゲームの `Assets/` と SDK の `BuiltinAssets/` を再帰走査し、相対パスと GUID を共通の索引に登録する。各索引項目は所属ルートを保持する。ゲーム側では型に応じて不足する .meta を作り、Mesh・Material・Prefab には既存の .meta を求める。SDK 側での `.meta` の不足、型の不一致、相対パスや GUID の重複は初期化エラーとする。本体のない `.meta` は警告して索引から外す。拡張子の対応と `.meta` の読み書きは、Engine・MetaTool・GameCodeGenerator が共有する `AssetMetadata.cpp` にある。エンジンが保存した新規ファイルはその場で登録し、ディスク上の追加や改名は起動時に取り込む。 [拡張子とメタデータの契約](../../Design/Asset/MetaTool.md)
+AssetDB は初期化時にゲームの `Assets/` と SDK の `BuiltinAssets/` を再帰走査し、相対パスと GUID を共通の索引に登録する。各索引項目は所属ルートを保持する。ゲーム側では型に応じて不足する .meta を作り、Mesh・Material・Prefab には既存の .meta を求める。必須の `.meta` の不足（SDK 側はすべて必須）、型や GUID の不正、ルート間を含む相対パスや GUID の重複は、その項目（重複は重複したすべて）を索引から除いて `Error` を記録し、走査を続ける。ルートを走査できない場合だけ `Logger::Fatal` で終了する。本体のない `.meta` は警告して索引から外す。拡張子の対応と `.meta` の読み書きは、Engine・MetaTool・GameCodeGenerator が共有する `AssetMetadata.cpp` にある。エンジンが保存した新規ファイルはその場で登録し、ディスク上の追加や改名は起動時に取り込む。 [拡張子とメタデータの契約](../../Design/Asset/MetaTool.md)
 
-ファイルのパスはAssetルートからの相対パスで指定する。たとえば `Load<Texture>("Textures/Icon.png")`。パス指定はDBでGUID に解決する。 `Load<T>(AssetGuid)` も同じ型別キャッシュを使い、ロード済みなら同じHandleを返す。ロード後は型付きHandleのIndexとGenerationでCPU・GPU資源を引く。手動登録には名前の索引を使う。
+ファイルのパスはAssetルートからの相対パスで指定する。たとえば `Load<Texture>("Textures/Icon.png")`。パス指定はDBでGUID に解決する。 `Load<T>(AssetGuid)` も同じ型別キャッシュを使い、ロード済みなら同じHandleを返す。ロード後は型付きHandleのIndexとGenerationでCPU・GPU資源を引く。名前を付けた実行時の登録はなく、Storageの索引はGUIDだけ。
 
-組み込みMeshは`Cube`、`Plane`、`Quad`、`Sphere`。名前を固定GUIDの AssetGuid に解決してロードする。形状ごとの生成関数は初回Load時に呼び、通常のMesh登録・GPU Upload経路を通す。Scene・Prefabはこの参照で復元できる。寸法・分割数は[Asset設計](../../Design/AssetSystem.md#組み込みmesh)を参照。
+組み込みMeshは`Cube`、`Plane`、`Quad`、`Sphere`。AssetDBが固定GUIDと名前を持つ仮想項目（`AssetInfo::isVirtual`、物理ファイルなし）として索引に入れ、ファイルと同じ経路でロードする。形状の生成は`AssetTraits<Mesh>::Load`が初回のロードで行い、通常のMeshと同じ検証・登録・GPU転送を通す。Asset Browserでは`Builtin/`の直下に並ぶ。Scene・Prefabはこの参照で復元できる。寸法・分割数は[Asset設計](../../Design/AssetSystem.md#組み込みmesh)を参照。
 
 ## YAML Asset の保存
 
@@ -36,17 +36,16 @@ EditorのFileメニューからModelImporterを呼ぶ。Assimpでノード階層
 
 ## 登録と転送
 
-MeshのRegisterは生ポインタの所有権を呼び出し時点で受け取り、unique_ptrで管理する。失敗時も所有権を消費する。空名、衝突、不正Meshなどを拒否し、CPU登録後にGPUへ転送する。GPU転送失敗でもCPU AssetとHandleを保持する。Textureの手動Registerは拒否する。
+MeshとTextureのGPU転送は、`AssetTraits<T>::OnRegistered`がGraphicsSystemのstatic窓口（`UploadMesh`・`UploadTexture`）で依頼する。AssetSystemはGraphicsSystemへの参照を持たない。GPU転送だけが失敗した場合もCPU AssetとHandleを保持する。Meshは転送の前に境界を確定する。
 
-Texture LoaderはDirectXTexのWIC読込で単一2D画像をデコードする。配列・複数Mip等を拒否し、RGBA8 UNORMまたはsRGBへ変換する。CPU Textureを先に登録し、同じHandleでGraphicsへ画素を転送する。画素はCPU Assetに恒久保持せず、Loader内の一時画像からUpload Resourceへコピーする。
+Texture LoaderはDirectXTexのWIC読込で単一2D画像をデコードする。配列・複数Mip等を拒否し、RGBA8 UNORMまたはsRGBへ変換する。デコードした画素は`Texture::pendingPixels`に持たせて返し、登録後の`OnRegistered`が転送の依頼と一緒に所有をコマンドへ移す。画素はCPU Assetに恒久保持しない。 [TextureLoader.cpp](../../../Engine/Source/Asset/TextureLoader.cpp)
 
-MaterialShaderは `.matsh` を読み込んでCPU Assetとして登録する。Material は単独ファイル、モデルからの生成、Shader を設定した手動登録の各経路で Storage に入る。Propertyの配置や両者の寿命については[MaterialShaderの実装仕様](../Graphics/MaterialShader.md)を参照。
-
+MaterialShaderは `.matsh` を読み込んでCPU Assetとして登録する。Material は単独ファイルから Storage に入り、`OnRegistered`がdirtyに登録して定数をレンダー側へ送る。Propertyの配置や両者の寿命については[MaterialShaderの実装仕様](../Graphics/MaterialShader.md)を参照。
 ## 検証と寿命
 
 Meshは位置とindexが必須。任意属性は空または位置と同数とし、index範囲と各Bufferのuint32サイズ内への収まりを検査する。SubMeshの範囲は共通index列に収まる必要があり、未指定時は全indexをMaterialSlot 0として扱う。TextureDescは正の寸法、1Mip、対応する二つのformatを条件とする。
 
-Getの戻り値は非所有ポインタで、AssetSystem.Finalizeまで有効。個別unloadやslot再利用を公開する実装はない。FinalizeはCPU側のStorage/DB/Loaderを解放し、GraphicsのGPU StorageはGraphics自身が終了時に解放する。有効なCPU HandleだけではGPU登録を保証しない。
+Getの戻り値は非所有ポインタで、AssetSystem.Finalizeまで有効。個別unloadやslot再利用を公開する実装はない。FinalizeはCPU側のStorageを型の一覧の逆順に破棄してからDBを解放する。EngineはGraphicsを先に終了させ、レンダースレッドがCPU Assetを借用していない状態で呼ぶ。GraphicsのGPU StorageはGraphics自身が終了時に解放する。有効なCPU HandleだけではGPU登録を保証しない。
 
 ### 検証記録
 

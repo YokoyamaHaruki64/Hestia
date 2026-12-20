@@ -51,39 +51,10 @@ namespace Hestia
             bool& m_flag;
             bool m_previous;
         };
-
-        // 構造変更中の状態を一時的に保持し、終了時に関数を呼び出すためのスコープクラス
-        template<class Function>
-        class ScopeExit
-        {
-        public:
-            explicit ScopeExit(Function function) noexcept(
-                std::is_nothrow_move_constructible_v<Function>)
-                : m_function(std::move(function))
-            {
-                static_assert(std::is_nothrow_invocable_v<Function&>);
-            }
-
-            ~ScopeExit() noexcept
-            {
-                if (m_isActive)
-                    m_function();
-            }
-
-            void Release() noexcept { m_isActive = false; }
-
-        private:
-            Function m_function;
-            bool m_isActive = true;
-        };
-
-        template<class Function>
-        ScopeExit(Function) -> ScopeExit<Function>;
     }
 
-    ECSWorld::ECSWorld(const ComponentRegistry& registry, size_t chunkByteSize)
-        : m_registry(&registry),
-          m_chunkByteSize(chunkByteSize)
+    ECSWorld::ECSWorld(const ComponentRegistry& registry)
+        : m_registry(&registry)
     {
     }
 
@@ -92,21 +63,16 @@ namespace Hestia
         Finalize();
     }
 
-    bool ECSWorld::Initialize(std::span<const ComponentTypeId> requiredTypes)
+    void ECSWorld::Initialize(std::span<const ComponentTypeId> requiredTypes)
     {
-        if (m_isInitialized || m_chunkByteSize == 0)
-            return false;
+        assert(!m_isInitialized && m_chunkByteSize != 0);
 
-        // Entity生成と取り外し保護で共用する必須IDを検証する
+        // Entity生成と取り外し保護で共用する必須IDを解決する。必須型の登録はECSSystemが保証する
         m_nameType = m_registry->GetId<Name>();
         m_staticTagType = m_registry->GetId<StaticTag>();
-        if (!m_nameType || std::ranges::find(requiredTypes, *m_nameType) == requiredTypes.end())
-            return false;
-        for (const auto id : requiredTypes)
-        {
-            if (m_registry->GetInfo(id) == nullptr)
-                return false;
-        }
+        assert(m_nameType && std::ranges::find(requiredTypes, *m_nameType) != requiredTypes.end());
+        assert(std::ranges::all_of(requiredTypes,
+            [this](ComponentTypeId id) { return m_registry->GetInfo(id) != nullptr; }));
 
         // 取り外し時に必須かどうかを二分探索できるよう、ID順に揃える
         m_requiredTypes.assign(requiredTypes.begin(), requiredTypes.end());
@@ -115,12 +81,11 @@ namespace Hestia
         // 必須型が揃ってからWorldの使用を許可する
         m_isInitialized = true;
         m_acceptsProcessRegistration = true;
-        return true;
     }
 
     void ECSWorld::Finalize()
     {
-        if (m_isRunningProcess || m_isApplyingChanges || m_isEndingFrame)
+        if (IsStructureLocked())
         {
             Logger::Error("ECSWorld::Finalize is unavailable in the current ECS state");
             return;
@@ -157,7 +122,7 @@ namespace Hestia
     {
         // 初回の実行・Entity生成までは登録を許可し、同じ関数の重複も拒否する
         if (!m_acceptsProcessRegistration || key == nullptr ||
-            m_isRunningProcess || m_isApplyingChanges || m_isEndingFrame)
+            IsStructureLocked())
         {
             Logger::Error("ECSWorld::RegisterProcess is unavailable in the current ECS state");
             return false;
@@ -303,16 +268,13 @@ namespace Hestia
 
     EntitySlot* ECSWorld::FindAliveSlot(EntityHandle handle) noexcept
     {
-        // PendingCreateにはまだEntity実体がないためAliveだけを返す
-        EntitySlot* slot = FindSlot(handle);
-        if (slot == nullptr || slot->state != EntitySlotState::Alive)
-            return nullptr;
-
-        return slot;
+        // 照合処理は const 版に一本化する
+        return const_cast<EntitySlot*>(std::as_const(*this).FindAliveSlot(handle));
     }
 
     const EntitySlot* ECSWorld::FindAliveSlot(EntityHandle handle) const noexcept
     {
+        // PendingCreateにはまだEntity実体がないためAliveだけを返す
         const EntitySlot* slot = FindSlot(handle);
         if (slot == nullptr || slot->state != EntitySlotState::Alive)
             return nullptr;
@@ -320,9 +282,15 @@ namespace Hestia
         return slot;
     }
 
-    EntityHandle ECSWorld::CreateEntity()
+    EntitySlot* ECSWorld::FindLiveSlot(EntityHandle handle) noexcept
     {
-        return RequestCreate(m_requiredTypes);
+        return const_cast<EntitySlot*>(std::as_const(*this).FindLiveSlot(handle));
+    }
+
+    const EntitySlot* ECSWorld::FindLiveSlot(EntityHandle handle) const noexcept
+    {
+        const EntitySlot* slot = FindAliveSlot(handle);
+        return slot != nullptr && !slot->chunk->GetEntity(slot->row)->IsDestroy() ? slot : nullptr;
     }
 
     EntityHandle ECSWorld::CreateEntity(std::span<const ComponentTypeId> componentTypes)
@@ -422,20 +390,9 @@ namespace Hestia
         if (chunk.ConstructEntity(row, handle, true) == nullptr)
             return false;
 
-        // 構築途中で失敗した場合は、追加済みの列とEntityだけを片付ける
-        size_t constructedColumns = 0;
-        ScopeExit rollback([&]() noexcept
-        {
-            while (constructedColumns > 0)
-                chunk.DestroyComponent(--constructedColumns, row);
-
-            chunk.DestroyEntity(row);
-        });
-
         // 構成に含まれるComponentを既定構築し、NameにEntity indexを反映する
-        for (; constructedColumns < archetype.GetLayout().components.size();
-            ++constructedColumns)
-            chunk.ConstructDefault(constructedColumns, row);
+        for (size_t column = 0; column < archetype.GetLayout().components.size(); ++column)
+            chunk.ConstructDefault(column, row);
 
         const size_t nameColumn = archetype.FindColumn(*m_nameType);
         Name* name = static_cast<Name*>(chunk.GetElement(nameColumn, row));
@@ -447,7 +404,6 @@ namespace Hestia
         slot.archetype = &archetype;
         slot.chunk = &chunk;
         slot.row = row;
-        rollback.Release();
 #if HESTIA_PROFILER_ENABLED
         ++archetype.m_profileEntityCount;
         if (Profiler::WantsEcsStats())
@@ -476,39 +432,6 @@ namespace Hestia
 
         const EntitySlot* slot = FindAliveSlot(handle);
         return slot == nullptr ? nullptr : slot->chunk->GetEntity(slot->row);
-    }
-
-    std::optional<SerializedEntity> ECSWorld::SerializeEntity(EntityHandle handle) const
-    {
-        // Getterが参照できる状態でだけChunkから値を取得する
-        if (m_isApplyingChanges)
-            return std::nullopt;
-
-        const EntitySlot* slot = FindAliveSlot(handle);
-        if (slot == nullptr || slot->chunk->GetEntity(slot->row)->IsDestroy())
-            return std::nullopt;
-
-        // 列を持たないTagも保存構成に含める
-        const auto& types = slot->archetype->GetSignature().types;
-        const Chunk& chunk = *slot->chunk;
-        SerializedEntity result{ handle, {} };
-        result.active = chunk.GetEntity(slot->row)->IsActive();
-        result.components.reserve(types.size());
-        size_t column = 0;
-        for (const auto type : types)
-        {
-            const ComponentInfo& info = *m_registry->GetInfo(type);
-            auto& component = result.components.emplace_back(info.name);
-            if (info.size == 0)
-                continue;
-
-            component.fields.reserve(info.serializeFields.size());
-            const void* source = chunk.GetElement(column++, slot->row);
-            for (const auto& field : info.serializeFields)
-                component.fields.emplace(field.name, field.read(source, handle));
-        }
-
-        return result;
     }
 
     void ECSWorld::SetStaticEntityChangedCallback(void* context, void (*callback)(void*, EntityHandle)) noexcept
@@ -709,6 +632,7 @@ namespace Hestia
             m_pendingDestroy.reserve(std::max(requiredCapacity, pendingCapacity + pendingCapacity / 2));
 
         // 渡されたEntityを入力順に予約し、実体の解放はEndFrameまで遅らせる
+        // additionalは呼び出し元が生存中かつ未予約であることを保証する
         m_pendingDestroy.push_back(handle);
         // 破棄予約後の HasTag は false になるため予約前に通知する
         NotifyStaticEntityChanged(handle);
@@ -724,8 +648,8 @@ namespace Hestia
 
     bool ECSWorld::HasTag(EntityHandle handle, ComponentTypeId tag) const
     {
-        const auto* slot = m_isApplyingChanges ? nullptr : FindAliveSlot(handle);
-        if (!slot || slot->chunk->GetEntity(slot->row)->IsDestroy())
+        const auto* slot = m_isApplyingChanges ? nullptr : FindLiveSlot(handle);
+        if (!slot)
             return false;
 
         return std::ranges::binary_search(slot->archetype->GetSignature().types, tag);
@@ -774,6 +698,7 @@ namespace Hestia
             return false;
         }
 
+        // Process実行中はChunk構造を固定するため、現在のProcess完了後に反映する
         const ChangeRequest request{ handle, process, ChangeKind::AddProcess };
         if (m_isRunningProcess)
             AppendChange(request);
@@ -805,6 +730,7 @@ namespace Hestia
             return;
         }
 
+        // Process実行中はChunk構造を固定するため、現在のProcess完了後に反映する
         const ChangeRequest request{ handle, process, ChangeKind::RemoveProcess };
         if (m_isRunningProcess)
         {
@@ -848,31 +774,19 @@ namespace Hestia
 #endif
 
         // 実行条件と所属条件を個別に照合し、各用途の一覧を更新する
-        try
+        for (std::size_t index = 0; index < m_processes.size(); ++index)
         {
-            for (std::size_t index = 0; index < m_processes.size(); ++index)
-            {
-                auto& process = *m_processes[index];
-                if (process.CanExecute(*result))
-                    process.RegisterArchetype(*result);
+            auto& process = *m_processes[index];
+            if (process.CanExecute(*result))
+                process.RegisterArchetype(*result);
 #if HESTIA_EDITOR
-                if (process.IsIncludedIn(*result))
-                    result->m_matchingProcesses.push_back({ index });
+            if (process.IsIncludedIn(*result))
+                result->m_matchingProcesses.push_back({ index });
 #endif
-            }
-
-            // 構築済みArchetypeをMapに登録する。例外が発生した場合はProcess登録を巻き戻す
-            auto it = m_archetypes.try_emplace(result->GetSignature().types).first;
-            it->second = std::move(archetype);
         }
-        catch (...)
-        {
-            for (const auto& process : m_processes)
-                process->UnregisterArchetype(*result);
 
-            Logger::Error("ECS Archetype registration failed");
-            return nullptr;
-        }
+        // 構築済みArchetypeをMapに登録する
+        m_archetypes.try_emplace(result->GetSignature().types, std::move(archetype));
         return result;
     }
 
@@ -880,58 +794,43 @@ namespace Hestia
     {
         // queue反映時点でHandleと破棄状態を確認し、無効化された要求を捨てる
         ScopedFlag applyingChanges(m_isApplyingChanges);
+        EntitySlot* slot = FindSlot(request.entity);
 
-        try
+        // 新しいEntityの構築
+        if (request.kind == ChangeKind::Create)
         {
-            EntitySlot* slot = FindSlot(request.entity);
-
-            // 新しいEntityの構築
-            if (request.kind == ChangeKind::Create)
-            {
-                // 生成要求の反映に失敗した場合はSlotを解放して無効化する
-                if (!slot || slot->state != EntitySlotState::PendingCreate)
-                    return false;
-                if (ApplyCreate(request.entity, std::move(request.componentTypes)))
-                    return true;
-
-                ReleaseSlot(request.entity.index);
+            // 生成要求の反映に失敗した場合はSlotを解放して無効化する
+            if (!slot || slot->state != EntitySlotState::PendingCreate)
                 return false;
-            }
-
-            // FlushChangesの事前走査でSlotを解放済みのため、ここでは何もしない
-            if (request.kind == ChangeKind::CancelCreate)
+            if (ApplyCreate(request.entity, std::move(request.componentTypes)))
                 return true;
 
-            // ↓構造変更系
-
-            // Aliveかつ破棄予約済みのEntityは構造変更を受け付けない
-            if (slot == nullptr || slot->state != EntitySlotState::Alive ||
-                slot->chunk->GetEntity(slot->row)->IsDestroy())
-                return false;
-
-            if (request.kind == ChangeKind::AddTag || request.kind == ChangeKind::RemoveTag)
-                return ApplyTagChange(*slot, request.tag, request.kind == ChangeKind::AddTag);
-
-            const auto processIt = m_processIndices.find(request.process);
-            if (processIt == m_processIndices.end())
-                return false;
-
-            // Processの所属に従ってArchetypeを移行する
-            ApplyComponentChange(*slot, *m_processes[processIt->second],
-                request.kind == ChangeKind::AddProcess);
-            return true;
-        }
-        catch (...)
-        {
-            // 例外が発生した場合は、Create要求ならSlotを解放して無効化する
-            EntitySlot* slot = FindSlot(request.entity);
-            if (request.kind == ChangeKind::Create && slot != nullptr &&
-                slot->state == EntitySlotState::PendingCreate)
-                ReleaseSlot(request.entity.index);
-
-            Logger::Error("ECS change request failed");
+            ReleaseSlot(request.entity.index);
             return false;
         }
+
+        // FlushChangesの事前走査でSlotを解放済みのため、ここでは何もしない
+        if (request.kind == ChangeKind::CancelCreate)
+            return true;
+
+        // ↓構造変更系
+
+        // Aliveかつ破棄予約済みのEntityは構造変更を受け付けない
+        if (slot == nullptr || slot->state != EntitySlotState::Alive ||
+            slot->chunk->GetEntity(slot->row)->IsDestroy())
+            return false;
+
+        if (request.kind == ChangeKind::AddTag || request.kind == ChangeKind::RemoveTag)
+            return ApplyTagChange(*slot, request.tag, request.kind == ChangeKind::AddTag);
+
+        const auto processIt = m_processIndices.find(request.process);
+        if (processIt == m_processIndices.end())
+            return false;
+
+        // Processの所属に従ってArchetypeを移行する
+        ApplyComponentChange(*slot, *m_processes[processIt->second],
+            request.kind == ChangeKind::AddProcess);
+        return true;
     }
 
     bool ECSWorld::ApplyTagChange(EntitySlot& slot, ComponentTypeId tag, bool add)
@@ -1039,13 +938,12 @@ namespace Hestia
         return removable;
     }
 
-#if HESTIA_EDITOR || HESTIA_TEST
-    bool ECSWorld::RemoveEditorComponents(EntityHandle entity, std::span<const ComponentTypeId> types)
+    bool ECSWorld::RemoveComponents(EntityHandle entity, std::span<const ComponentTypeId> types)
     {
-        if (!m_isInitialized || m_isRunningProcess || m_isApplyingChanges || m_isEndingFrame)
+        if (!m_isInitialized || IsStructureLocked())
             return false;
-        auto* slot = FindAliveSlot(entity);
-        if (!slot || slot->chunk->GetEntity(slot->row)->IsDestroy())
+        auto* slot = FindLiveSlot(entity);
+        if (!slot)
             return false;
 
         // 記録済みの全 Component が残っているときだけ、一度の移行で取り除く
@@ -1063,12 +961,12 @@ namespace Hestia
         return destination && MoveEntity(*slot, *destination);
     }
 
-    bool ECSWorld::RestoreEditorComponents(EntityHandle entity, std::span<const ComponentSnapshot> snapshots)
+    bool ECSWorld::RestoreComponents(EntityHandle entity, std::span<const ComponentSnapshot> snapshots)
     {
-        if (!m_isInitialized || m_isRunningProcess || m_isApplyingChanges || m_isEndingFrame || snapshots.empty())
+        if (!m_isInitialized || IsStructureLocked() || snapshots.empty())
             return false;
-        auto* slot = FindAliveSlot(entity);
-        if (!slot || slot->chunk->GetEntity(slot->row)->IsDestroy())
+        auto* slot = FindLiveSlot(entity);
+        if (!slot)
             return false;
 
         // 既存 Component を上書きせず、復元する全列を一度の移行で追加する
@@ -1085,7 +983,6 @@ namespace Hestia
         auto* destination = GetOrCreateArchetype(std::move(signature));
         return destination && MoveEntity(*slot, *destination, snapshots);
     }
-#endif
 
     bool ECSWorld::MoveEntity(EntitySlot& slot, Archetype& destination, std::span<const ComponentSnapshot> snapshots)
     {
@@ -1105,41 +1002,21 @@ namespace Hestia
         if (destinationChunk.ConstructEntityCopy(destinationRow, *sourceEntity) == nullptr)
             return false;
 
-        // 不足分の構築が成功するまで移行元とSlotを変更しない
-        size_t processedColumns = 0;
-        try
+        // 移行先にしかない列を、履歴の値か既定値で構築する
+        for (size_t index = 0; index < destinationColumns.size(); ++index)
         {
-            for (; processedColumns < destinationColumns.size(); ++processedColumns)
-            {
-                const auto& column = destinationColumns[processedColumns];
-                if (sourceArchetype->FindColumn(column.type) < sourceColumns.size())
-                    continue;
+            const auto& column = destinationColumns[index];
+            if (sourceArchetype->FindColumn(column.type) < sourceColumns.size())
+                continue;
 
-                // 履歴から復元する列を先にコピーし、成功するまで移行元は保持する
-                const auto snapshot = std::ranges::find(snapshots, column.type, &ComponentSnapshot::type);
-                if (snapshot == snapshots.end())
-                    destinationChunk.ConstructDefault(processedColumns, destinationRow);
-                else
-                    column.info->copyConstruct(destinationChunk.GetElement(processedColumns, destinationRow),
-                        snapshot->value.get());
-            }
-        }
-        catch (...)
-        {
-            // 失敗した列は未構築なので、それより前に構築できた不足分だけを破棄する
-            while (processedColumns > 0)
-            {
-                const size_t column = --processedColumns;
-                const ComponentTypeId destType = destinationColumns[column].type;
-
-                if (sourceArchetype->FindColumn(destType) >= sourceColumns.size())
-                    destinationChunk.DestroyComponent(column, destinationRow);
-            }
-            destinationChunk.DestroyEntity(destinationRow);
-            return false;
+            const auto snapshot = std::ranges::find(snapshots, column.type, &ComponentSnapshot::type);
+            if (snapshot == snapshots.end())
+                destinationChunk.ConstructDefault(index, destinationRow);
+            else
+                column.info->copyConstruct(destinationChunk.GetElement(index, destinationRow), snapshot->value.get());
         }
 
-        // 以降のMoveと破棄はnoexceptなので、共通列を移してから移行元を片付ける
+        // 共通列を移してから移行元を片付ける
         for (size_t column = 0; column < sourceColumns.size(); ++column)
         {
             const ComponentTypeId type = sourceColumns[column].type;
@@ -1175,6 +1052,7 @@ namespace Hestia
 
     void ECSWorld::RemoveRow(Archetype& archetype, Chunk& chunk, size_t row) noexcept
     {
+        // 呼び出し元は対象rowのComponentとEntityを破棄済みにしておく
         const size_t lastRow = chunk.GetEntityCount() - 1;
         if (row != lastRow)
         {
@@ -1196,6 +1074,7 @@ namespace Hestia
             movedSlot->row = row;
         }
 
+        // 末尾行を外し、満杯から空きができたChunkを書き込み候補へ戻す
         archetype.RemoveLastRow(chunk);
     }
 
@@ -1221,6 +1100,7 @@ namespace Hestia
                 ReleaseSlot(request.entity.index);
         }
 
+        // 残りの要求を受付順に反映する。無効になった要求はApplyChangeが捨てる
         for (ChangeRequest& request : changes)
             ApplyChange(std::move(request));
     }
@@ -1249,7 +1129,7 @@ namespace Hestia
 
             // Entityの削除
             chunk->DestroyEntity(row);
-            auto start = std::chrono::high_resolution_clock::now();
+
             // rowをSwap Removeして、削除したEntityのSlotを解放する
             RemoveRow(*slot->archetype, *chunk, row);
 #if HESTIA_PROFILER_ENABLED
@@ -1265,7 +1145,7 @@ namespace Hestia
 
     void ECSWorld::Run(ECSProcessPhase phase)
     {
-        if (!m_isInitialized || m_isRunningProcess || m_isApplyingChanges || m_isEndingFrame)
+        if (!m_isInitialized || IsStructureLocked())
         {
             Logger::Error("ECSWorld::Run is unavailable in the current ECS state");
             return;
@@ -1280,25 +1160,15 @@ namespace Hestia
             if (process->GetPhase() != phase)
                 continue;
 
-            bool processFailed = false;
-
-            // 例外を記録し、保留要求の反映後に現在のRunを中断する
-            try
+            // Engine の Process の例外は回復しない不具合のため捕まえない
             {
                 ScopedFlag runningProcess(m_isRunningProcess);
                 HE_PROFILE_SCOPE(process->GetName());
                 process->Run();
             }
-            catch (...)
-            {
-                Logger::Error("ECS Process threw an exception");
-                processFailed = true;
-            }
 
             // Chunk間では構造を固定し、Process全体の終了後に要求を反映する
             FlushChanges();
-            if (processFailed)
-                return;
         }
     }
 
@@ -1320,7 +1190,7 @@ namespace Hestia
 
     bool ECSWorld::ClearSceneEntities(void* context, void (*clearScripts)(void*))
     {
-        if (!m_isInitialized || m_isRunningProcess || m_isApplyingChanges || m_isEndingFrame)
+        if (!m_isInitialized || IsStructureLocked())
             return false;
 
         // 旧Entityを読める状態でScriptを終了し、その間の新規生成を禁止する
@@ -1377,9 +1247,9 @@ namespace Hestia
     }
 #endif
 
-    void ECSWorld::EndFrame(void (*beforeDestroy)(ECSWorld&, std::span<const EntityHandle>))
+    void ECSWorld::EndFrame(void (*beforeDestroy)(std::span<const EntityHandle>))
     {
-        if (!m_isInitialized || m_isRunningProcess || m_isApplyingChanges || m_isEndingFrame)
+        if (!m_isInitialized || IsStructureLocked())
         {
             Logger::Error("ECSWorld::EndFrame is unavailable in the current ECS state");
             return;
@@ -1392,7 +1262,7 @@ namespace Hestia
         m_isEndingFrame = true;
         FlushChanges();
         if (beforeDestroy != nullptr && !m_pendingDestroy.empty())
-            beforeDestroy(*this, m_pendingDestroy);
+            beforeDestroy(m_pendingDestroy);
         FlushDestroy();
         m_isEndingFrame = false;
 

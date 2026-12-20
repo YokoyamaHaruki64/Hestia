@@ -12,6 +12,7 @@
 
 #include "pch.h"
 #include "Input/InputSystem.h"
+#include "Log/Logger.h"
 
 namespace Hestia
 {
@@ -20,7 +21,7 @@ namespace Hestia
         // Shift / Control / Alt の左右を区別せず、共通の修飾キーとして扱うための構造体
         struct ModifierKeys
         {
-            UINT combined;
+            UINT combined;  // 左右どちらかが押されている間は保持する共通キー
             UINT left;
             UINT right;
         };
@@ -46,23 +47,22 @@ namespace Hestia
     bool InputSystem::s_editorCapturesMouse = false;
     bool InputSystem::s_editorCapturesKeyboard = false;
 
-    bool InputSystem::Initialize(HWND window) noexcept
+    void InputSystem::Initialize(HWND window) noexcept
     {
         Reset();
 
         // Window なしで動く構成では Raw Input の登録を省く
         if (window == nullptr)
-            return true;
+            return;
 
         // 通常のマウスメッセージを残し、フォアグラウンド入力だけを登録する
         const RAWINPUTDEVICE device{ MOUSE_USAGE_PAGE, MOUSE_USAGE, 0, window };
         if (!RegisterRawInputDevices(&device, 1, sizeof(device)))
-            return false;
+            Logger::Fatal("Could not register mouse Raw Input (Win32 " + std::to_string(GetLastError()) + ")");
 
         // Window は Engine の起動前にフォーカスされていることがある
         s_window = window;
         s_hasFocus = GetFocus() == window;
-        return true;
     }
 
     void InputSystem::Finalize() noexcept
@@ -102,8 +102,11 @@ namespace Hestia
             Reset();
             return;
         }
+        // Editorがキーボードを使っている間はゲーム入力へ反映しない
         if (s_editorCapturesKeyboard)
             return;
+
+        // キー押下・解放以外のメッセージと範囲外のキーは無視する
         const bool held = message == WM_KEYDOWN || message == WM_SYSKEYDOWN;
         if ((!held && message != WM_KEYUP && message != WM_SYSKEYUP) || wParam >= s_keyboard.held.size())
             return;
@@ -190,6 +193,7 @@ namespace Hestia
 
     void InputSystem::ReadRawMouse(HRAWINPUT handle) noexcept
     {
+        // マウス分の固定サイズで読み取り、それ以外のデバイスは捨てる
         RAWINPUT input{};
         UINT size = sizeof(input);
         const UINT read = GetRawInputData(handle, RID_INPUT, &input, &size, sizeof(RAWINPUTHEADER));
@@ -338,17 +342,6 @@ namespace Hestia
         s_mouse.released.reset();
         s_mouse.deltaPosition = {};
         s_mouse.deltaScroll = {};
-    }
-
-    const InputAPI& InputSystem::GetAPI() noexcept
-    {
-        static constexpr InputAPI api{
-            &KeyHold, &KeyDown, &KeyRelease,
-            &MouseHold, &MouseDown, &MouseRelease,
-            &MousePosition, &DeltaPosition, &DeltaScroll,
-            &SetCursorLockMode, &GetCursorLockMode, &SetCursorVisible, &GetCursorVisible,
-        };
-        return api;
     }
 
     bool InputSystem::KeyHold(Key key) noexcept

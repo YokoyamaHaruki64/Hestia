@@ -26,12 +26,8 @@ extern "C" HESTIA_GAME_API const Hestia::GameRuntimeAPI* GetGameRuntimeAPI()
             // 型登録を完了し、初期配置はEngineの起動Sceneに委ねる
             return GameRuntime::Create(engineAPI, &HestiaGame::Setup::RegisterScripts);
         },
-        .Destroy = [](void* handle)
-        {
-            auto* runtime = static_cast<GameRuntime*>(handle);
-            runtime->Finalize();
-            delete runtime;
-        },
+        // デストラクタが Finalize を呼ぶ
+        .Destroy = [](void* handle) { delete static_cast<GameRuntime*>(handle); },
         .FixedUpdate = [](void* handle) { static_cast<GameRuntime*>(handle)->Run(ScriptPhase::FixedUpdate); },
         .Update = [](void* handle) { static_cast<GameRuntime*>(handle)->Run(ScriptPhase::Update); },
         .LateUpdate = [](void* handle) { static_cast<GameRuntime*>(handle)->Run(ScriptPhase::LateUpdate); },

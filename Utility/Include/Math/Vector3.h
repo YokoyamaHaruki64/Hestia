@@ -18,7 +18,6 @@
 
 #include "Math/MathCommon.h"
 
-
 /// @brief Left-Handed Coordinate System
 /// @brief Right	: +X
 /// @brief Up	: +Y

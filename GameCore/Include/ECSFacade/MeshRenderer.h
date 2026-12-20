@@ -10,11 +10,11 @@
 
 =============================================================================*/
 
-#ifndef _GAME_MESH_RENDERER_H_
-#define _GAME_MESH_RENDERER_H_
+#ifndef _GAME_CORE_MESH_RENDERER_H_
+#define _GAME_CORE_MESH_RENDERER_H_
 
 #include "Engine/Include/API/ECSProcess/MeshRendererAPI.h"
-#include "GameCore/Include/API/GameAssets.h"
+#include "GameCore/Include/Facade/GameAssets.h"
 #include "Utility/Include/StringUtils.h"
 
 namespace HestiaGame
@@ -70,18 +70,17 @@ namespace HestiaGame
             return m_api && m_api->SetMaterial(m_entity, index, Detail::AssetAccess::Handle(material));
         }
 
-        /// @brief Shader 非依存の個体別数値を設定する
-        bool SetInstanceProperty(Hestia::MaterialPropertyID id, const Hestia::MaterialPropertyValue& value)
-        {
-            return m_api && m_api->SetInstanceProperty(m_entity, id, value);
-        }
-
-        /// @brief フィールド名から個体別数値を設定する
-        bool SetInstanceProperty(std::string_view name, const Hestia::MaterialPropertyValue& value)
-        {
-            return SetInstanceProperty(Hestia::StringToHash(name), value);
-        }
-
+        /// @brief Shader 非依存の個体別の上書き値を、フィールド名と型ごとに設定する
+        /// @return 成功: true / 対象が無効、または同じ名前に別の型の値が設定済み: false
+        bool SetInstanceBool(std::string_view name, const bool& value) { return SetInstance(name, value); }
+        bool SetInstanceInt(std::string_view name, const int32_t& value) { return SetInstance(name, value); }
+        bool SetInstanceFloat(std::string_view name, const float& value) { return SetInstance(name, value); }
+        bool SetInstanceFloat2(std::string_view name, const Vector2& value) { return SetInstance(name, value); }
+        bool SetInstanceFloat3(std::string_view name, const Vector3& value) { return SetInstance(name, value); }
+        bool SetInstanceFloat4(std::string_view name, const Vector4& value) { return SetInstance(name, value); }
+        bool SetInstanceColor(std::string_view name, const Color& value) { return SetInstance(name, value); }
+        bool SetInstanceMatrix3x3(std::string_view name, const Matrix3x3& value) { return SetInstance(name, value); }
+        bool SetInstanceMatrix4x4(std::string_view name, const Matrix4x4& value) { return SetInstance(name, value); }
         /// @brief 指定したフィールドの上書きを解除する
         bool RemoveInstanceProperty(Hestia::MaterialPropertyID id)
         {
@@ -99,11 +98,18 @@ namespace HestiaGame
     private:
         friend class World;
 
+        // フィールド名をハッシュ化し、型付きの値を DLL のテーブルの値の型で渡す
+        bool SetInstance(std::string_view name, const Hestia::MaterialPropertyValue& value)
+        {
+            return m_api && m_api->SetInstanceProperty(m_entity, Hestia::StringToHash(name), value);
+        }
+
+        // World::GetProcess が対象 Entity と接続中の API から生成する
         MeshRenderer(Hestia::EntityHandle entity, const API* api) noexcept : m_entity(entity), m_api(api) {}
 
         Hestia::EntityHandle m_entity;
-        const API* m_api = nullptr;
+        const API* m_api = nullptr;     // Engine が所有する Process API の借用。未接続なら null
     };
 }
 
-#endif // _GAME_MESH_RENDERER_H_
+#endif // _GAME_CORE_MESH_RENDERER_H_

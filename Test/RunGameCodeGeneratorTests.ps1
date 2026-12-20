@@ -27,7 +27,7 @@ Push-Location $root
 try {
     $source = Join-Path $actors 'Spin.cpp'
     [IO.File]::WriteAllText($source, @'
-SCRIPT_TYPE HestiaGame::Spin
+SCRIPT_TYPE(HestiaGame::Spin)
 HEADER_BEGIN
 namespace HestiaGame { struct Spin {}; }
 HEADER_END

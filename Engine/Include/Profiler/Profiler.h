@@ -30,6 +30,8 @@ namespace Hestia
         /// @brief Render Thread起動前に計測基盤を生成する
         static void Initialize();
         /// @brief Render Thread停止後に計測基盤と登録名を破棄する
+        /// @pre Render Thread は停止済みで、以後は再起動しない。スレッドごとの記録先（thread_local）は
+        /// 呼び出したスレッドの分しか外れないため、停止前のスレッドで Shutdown と Initialize を跨いで記録しない
         static void Shutdown();
         /// @brief 履歴を破棄する。フレームIDはResetをまたいで増加させる
         static void Reset();
@@ -51,7 +53,7 @@ namespace Hestia
             ProfileRecordMode mode = ProfileRecordMode::FullHistory);
 
         /// @brief 最新の確定集計と指定ターゲットの描画統計を値で取得する
-        /// @note GPU時間はReadback済みの直近値を含む。targetKeyは参照しない
+        /// @note GPU時間はReadback済みの直近値を含む。targetKeyは照合にだけ使い、参照先は読まない
         static std::optional<LiveStats> ReadLiveStats(std::uintptr_t targetKey = 0);
 
         /// @brief Render Threadがフレーム集計を提出できる状態か返す
@@ -92,7 +94,7 @@ namespace Hestia
             std::uint64_t GetSession() const;
 
         private:
-            std::unique_lock<std::mutex> m_lock;
+            std::unique_lock<std::mutex> m_lock;    // 生存中は履歴への提出を止める。Profiler未初期化なら空
         };
 
         class BreakdownScope;
@@ -109,11 +111,14 @@ namespace Hestia
 
         private:
             friend class BreakdownScope;
+            // BreakdownScopeが同じ開始時刻で開くための未開始Scope
             Scope() = default;
+            // 現在のScopeを親としてイベントを追加し、最内のScopeにする
             void Begin(const char* name, ProfileClock::time_point start, std::uint8_t section);
+            // 終了時刻を記録し、最内のScopeを親へ戻す
             void End(ProfileClock::time_point end);
 
-            std::uint16_t m_index = NO_PARENT_SCOPE;
+            std::uint16_t m_index = NO_PARENT_SCOPE;    // スレッドのScope配列の添字。NO_PARENT_SCOPEは未記録
         };
 
         /// @brief 排他的なCPU区間を計測し、同じ時刻から詳細イベントも作る
@@ -127,11 +132,12 @@ namespace Hestia
             BreakdownScope& operator=(const BreakdownScope&) = delete;
 
         private:
+            // 対象スレッドが記録中なら区間計測を始め、FullHistoryでは詳細Scopeも開く
             void Begin(ProfileThreadKind thread, std::uint8_t section, const char* name);
 
             ProfileClock::time_point m_start{};
-            std::uint8_t m_section = NO_BREAKDOWN_SECTION;
-            Scope m_scope;
+            std::uint8_t m_section = NO_BREAKDOWN_SECTION;  // NO_BREAKDOWN_SECTIONは計測していない
+            Scope m_scope;                                  // FullHistoryでだけ開く詳細区間
         };
 
         /// @brief 描画統計項目を追加し、スコープ内の提出をこの添字に対応付ける
@@ -144,7 +150,7 @@ namespace Hestia
             RenderStatsScope& operator=(const RenderStatsScope&) = delete;
 
         private:
-            std::size_t m_index = NO_RENDER_STATS;
+            std::size_t m_index = NO_RENDER_STATS;  // スレッドの描画統計配列の添字。NO_RENDER_STATSは未記録
         };
 
         /// @brief 現在のスレッドで描画統計を集計できる場合はtrue

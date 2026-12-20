@@ -69,7 +69,7 @@
     "BuildTroubleshooting.md": { "category": "guides", "order": 30, "summary": "MSVCのProgram Database Manager不整合に関する対応記録。" },
     "GraphicsPerformanceNotes.md": {
       "category": "guides", "order": 40, "summary": "初期描画実装に対する手動計測値、原因候補と計測上の留保。",
-      "notes": [{ "text": "これは過去の観測記録。本文にはRenderDataがDXMeshを保持するという記述があるが、現在の定義はAssetHandle<Mesh>。当時の数値や原因候補を現在の実装の確定仕様として扱わない。", "sources": ["Engine/Include/Graphics/DX12Object.h"] }]
+      "notes": [{ "text": "これは過去の観測記録。本文にはRenderDataがDXMeshを保持するという記述があるが、現在の定義はAssetHandle<Mesh>。当時の数値や原因候補を現在の実装の確定仕様として扱わない。", "sources": ["Engine/Include/Graphics/DX12Types.h"] }]
     },
     "Architecture.md": { "category": "design", "order": 10, "summary": "Application・Engine・Gameの責務と所有、DLL境界、起動から終了までの契約。" },
     "DesignSources.md": { "category": "design", "order": 20, "summary": "参照資料の出典、優先関係、設計案の位置づけ。" },

@@ -10,12 +10,11 @@
 
 =============================================================================*/
 
-#ifndef _SCRIPT_REF_H_
-#define _SCRIPT_REF_H_
+#ifndef _GAME_CORE_SCRIPT_REF_H_
+#define _GAME_CORE_SCRIPT_REF_H_
 
-#include <cstddef>
 #include <cstdlib>
-#include <utility>
+#include <memory>
 
 namespace HestiaGame
 {
@@ -24,19 +23,11 @@ namespace HestiaGame
         template<class T>
         class ScriptStorage;
 
+        // ScriptState と ScriptRef が共有し、Storage 内の移動と削除予約を反映する参照先
         template<class T>
         struct ScriptReference
         {
-            T* script;
-            std::size_t refCount = 1;
-
-            void AddRef() noexcept { ++refCount; }
-
-            void Release() noexcept
-            {
-                if (--refCount == 0)
-                    delete this;
-            }
+            T* script;  // 削除予約後は null
         };
     }
 
@@ -47,29 +38,6 @@ namespace HestiaGame
     {
     public:
         ScriptRef() noexcept = default;
-
-        ScriptRef(const ScriptRef& other) noexcept : m_reference(other.m_reference)
-        {
-            if (m_reference != nullptr)
-                m_reference->AddRef();
-        }
-
-        ScriptRef(ScriptRef&& other) noexcept
-            : m_reference(std::exchange(other.m_reference, nullptr))
-        {
-        }
-
-        ScriptRef& operator=(ScriptRef other) noexcept
-        {
-            std::swap(m_reference, other.m_reference);
-            return *this;
-        }
-
-        ~ScriptRef()
-        {
-            if (m_reference != nullptr)
-                m_reference->Release();
-        }
 
         /// @brief Script を現在参照できるか返す。
         explicit operator bool() const noexcept { return Get() != nullptr; }
@@ -88,15 +56,17 @@ namespace HestiaGame
     private:
         friend class Detail::ScriptStorage<T>;
 
-        explicit ScriptRef(Detail::ScriptReference<T>* reference) noexcept : m_reference(reference)
+        // ScriptStorage が ScriptState と共有する参照先から生成する
+        explicit ScriptRef(std::shared_ptr<Detail::ScriptReference<T>> reference) noexcept
+            : m_reference(std::move(reference))
         {
-            m_reference->AddRef();
         }
 
+        // 現在の Script 本体を返す。空の参照や削除予約後は null
         T* Get() const noexcept { return m_reference != nullptr ? m_reference->script : nullptr; }
 
-        Detail::ScriptReference<T>* m_reference = nullptr;
+        std::shared_ptr<Detail::ScriptReference<T>> m_reference;  // ScriptState と共有し、Storage 側の移動・削除を反映する
     };
 }
 
-#endif // _SCRIPT_REF_H_
+#endif // _GAME_CORE_SCRIPT_REF_H_

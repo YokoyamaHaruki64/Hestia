@@ -31,6 +31,7 @@ namespace Hestia
         bool rowMajor = true;                 // 行列の Reflection が row_major を示す場合に設定。-ZprをDXCで指定するため、基本はtrueになる
         std::string displayName;
         std::optional<std::array<float, 2>> range;
+        bool blackFallback = false;           // Texture2D の既定が "black"。未設定・未解決の Texture を黒で補う（既定は白）
     };
 }
 

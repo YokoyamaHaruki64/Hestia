@@ -12,6 +12,8 @@ Script 用 `.cpp` は `Assets/` 配下の任意のフォルダに置き、`Game.
 
 Generatorは独立した行に書かれたディレクティブとブロックの構造を解析する。各ブロックのC++はそのまま出力し、型名とソースの整合はC++コンパイル時に確認する。実装をヘッダーに含める場合は、実装ブロックを空にできる。
 
+Scriptが使うFacadeと共有型は、一括ヘッダーの`GameCore/Include/H_Script.h`から取得する。`H_Script.h`はグローバルスコープで`using namespace HestiaGame;`を行い、Scriptの名前空間によらず`HestiaGame`の名前を修飾なしで使えるようにする。これはScript作者に対する契約とする。`H_Script.h`をincludeするのはScriptのファイルと生成ファイルだけで、Engine側からはincludeしない。Scriptで定義した名前などとぶつかった場合は、名前空間で修飾して解決する。
+
 ```text
 HEADER_BEGIN
 #include "Engine/Include/API/EntityHandle.h"
@@ -45,6 +47,17 @@ SOURCE_END
 
 MetaTool と GameCodeGenerator は、各ツールのフォルダに置いた `Release|x64` の exe を直接起動する。いずれかが見つからなければ MSBuild はビルドエラーを報告する。Game の Debug・Release と Editor・Game の四構成、および既存の `Test` 構成は維持する。
 
+### Editorのビルド記録と省略
+
+`Editor|x64`のビルドでは、変更がないときのPlayでMSBuildの起動を省けるよう、ビルドに使った入力を記録する。変更がなくてもPlayのたびに再ビルドが走ると操作が大きく妨げられるため、この仕組みを持つ。
+
+1. ビルドの開始時に`GameScripts.props`が`Game_raw.inputs`を「ビルド中」の内容で上書きし、そのファイルの時刻を開始時刻とする。ビルドが失敗した場合は前回の記録が使われない。
+2. ビルドの完了後に`GameCodeGenerator --record-build`が、入力一覧とMSBuildのトラッキングログ（`CL.read.1.tlog`・`link.read.1.tlog`）から、コンパイラとリンカが読んだ全ファイルの時刻とサイズを`Game_raw.inputs`へ記録する。ビルド中に更新された入力があれば記録しない。
+3. EditorのPlayは、`GameCodeGenerator --check-build`を別プロセスで起動し、250 msで打ち切る。記録とDLL・全入力の時刻とサイズが一致した場合だけ、MSBuildを起動せずにDLLを読み直す。打ち切りや不一致の場合は通常の増分ビルドを行う。照合を別プロセスにするのは、ヘッダーを含む多数のファイル時刻を調べるため、Editorの描画スレッドで直接行うと待ち時間に上限がなくなるからである。
+4. 省略するのはPlayだけで、Compileは常にMSBuildでビルドする。
+
+記録の形式を読み書きするのはGameCodeGeneratorだけとする。トラッキングログはMSBuildの非公開の形式で、形式が変わった場合は記録の作成に失敗し、常にビルドする側に倒れる。照合とMSBuildの起動はEditorの`GameBuildController`が行う。 [Edit／Playのビルド](../EditorPlayMode.md)
+
 ## 保存監視
 
 `--watch` は分割前の同一リポジトリ配置を前提とする。Sandbox と外部ゲームのビルドは現行の SDK 配置で単発生成を行う。 [SDK の仕様](../SDK/Specification.md#script-の生成)
@@ -65,11 +78,13 @@ Script の追加・削除・移動を生成対象に反映するのは、`Game.v
 | `Enemy.generated.cpp` | 対応する生成ヘッダーの include と実装部分 |
 | `GameSetup.generated.cpp` | `HestiaGame::Setup::RegisterScripts()` の実装 |
 
+生成ファイルはGitの管理対象外のため、[コーディング規約](../../CodingStandard.md)のファイルヘッダー・ガード形式・include形式の対象外とする。ただし、先頭の1行に生成元と「編集しない」旨のコメントを必ず書く。Scriptの生成ヘッダーは、別フォルダの同名Scriptとガード名が衝突し得るため`#pragma once`を使う。
+
 `RegisterScripts()` は生成ヘッダーを参照し、入力一覧の順に `World::RegisterScript<T>()` を呼ぶ。GameRuntime の Storage 実行順が型登録順に従うため、登録順は `Game.vcxproj` の入力順で決める。登録には GUID とクラス名を渡し、保存フィールドがある型は読み書きの関数ポインタも渡す。 [Setup の宣言](../../../GameCore/Include/Runtime/GameSetup.h) ・ [GameRuntime の実行順](../../../GameCore/Source/Runtime/GameRuntime.cpp)
 
 フィールド宣言に対応する生成コードと登録引数は [Script のシリアライズ](../Serialize/ScriptSerialization.md#gamesetup-の型登録) に定める。
 
-リポジトリ直下の `GeneratedScript/` を、監視・MSBuild・IntelliSense の共通出力先とする。Script ごとの生成物は `GeneratedScript/Scripts/` の下に置き、`Assets/` からの相対ディレクトリ構成を保つ。`GameSetup.generated.cpp` は `GeneratedScript/` の直下に置く。他の Script を参照する場合は `#include "GeneratedScript/Scripts/Gameplay/Enemy.generated.h"` のように記述する。
+リポジトリ直下の `GeneratedScript/` を、監視・MSBuild・IntelliSense の共通出力先とする。Script ごとの生成物は `GeneratedScript/Scripts/` の下に置き、`Assets/` からの相対ディレクトリ構成を保つ。`GameSetup.generated.cpp` は `GeneratedScript/` の直下に置く。Gameのinclude pathには`GeneratedScript/Scripts/`を含め、他のScriptを参照する場合はそこを基準に`#include "Gameplay/Enemy.generated.h"`のように記述する。 [Script の入力設定](../../../Props/GameScripts.props)
 
 `GeneratedScript/` と差分キャッシュは Git の管理対象から外す。オブジェクトファイルとビルド追跡情報は構成ごとの `$(IntDir)` に置く。初版の同期範囲は生成処理の完了までとし、コンパイル中にさらに保存した場合の入力固定は今後の課題とする。
 

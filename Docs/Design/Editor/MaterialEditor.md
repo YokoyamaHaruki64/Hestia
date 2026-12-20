@@ -19,26 +19,28 @@ ImGui の Window 名は `Material Editor` で固定する。編集中の Materia
 | 対象 Material | 上部に Asset の相対パスを表示する。Asset Browser から Material をドロップすると対象が切り替わる |
 | Material 名 | ファイル名から拡張子を除いた名前を表示する。改名は Asset Browser で行う |
 | Shader | 参照先のパスを表示する。MaterialShader をドロップすると Shader を差し替える |
-| Properties | Shader の宣言順に、型に応じた入力欄を表示する。色はカラーピッカー、`Range` はスライダー、Texture はパス付きのドロップ欄で扱う |
+| Properties | Shaderの宣言順に、型に応じた入力欄を表示する。数値と行列はDrag、色はカラーピッカー、`Range`はスライダー、Textureはパス付きのドロップ欄で扱う。入力欄はInspectorと共通の`InspectorUI`の関数で描く |
 
 参照欄が狭いときはパスの左側を省略し、ホバー時に全体を表示する。ドロップされた GUID は AssetDB で照合し、欄が求める `AssetType` と一致するものを受け付ける。Shader と Texture は `Builtin` の Asset も参照できる。 [Asset Browser のドロップ](AssetBrowser.md#ウィンドウ間の-asset-ドロップ)
 
-Property は `MaterialShader::GetProperties()` から定義を、Material から現在の `MaterialPropertyValue` を読む。表示名と `Range` の上下限は、Shader の解析時に取得した値を記述子へ残して使う。コマンドと保存では宣言上の識別子を使い、表示名はラベルに使う。 [Material の値と Shader のレイアウト](../MaterialShader.md#material-の値と-shader-のレイアウト)
+Propertyは`MaterialShader::GetProperties()`から定義を、`Material::FindPropertyValue`で現在の`MaterialPropertyValue`を読む。表示名と`Range`の上下限は、Shaderの解析時に取得した値を記述子へ残して使う。コマンドと保存では宣言上の識別子を使い、表示名はラベルに使う。 [Materialの値とShaderのレイアウト](../MaterialShader.md#material-の値と-shader-のレイアウト)
+
+値の欄は`MaterialPropertyValue`の各型を`InspectorUI`の関数に対応させるvisitorだけを持ち、独自のウィジェットを持たない。行列は`InspectorUI`の行列用の関数で行ごとに編集する。 [Inspectorの描画関数](Inspector.md#inspectorui-の描画関数)
 
 ## 編集コマンド
 
-両コマンドは `IEditorCommand` を継承し、Editor の共通キューと Undo／Redo 履歴を使う。対象の Material を実行時に GUID から解決し、既存の Material の更新経路で値と描画用キャッシュを更新する。変更の適用に成功したときに `Editor::MarkAssetDirty(guid)` を呼ぶ。 [Editor の編集コマンド](../Editor.md#編集コマンド) ・ [未保存の変更と保存](../Editor.md#未保存の変更と保存)
+両コマンドは`IEditorCommand`を継承し、Editorの共通キューとUndo／Redo履歴を使う。対象のMaterialを実行時にGUIDから解決し、Materialの公開操作で値と描画用キャッシュを更新する。値の読み書きには、Engine内部（`Hestia`）に公開する値の型を問わない`Material::SetProperty`／`FindPropertyValue`を使い、`Material`はMaterialEditorやコマンドを`friend`にしない。DLL境界（AssetAPI・`HestiaGame`）には`MaterialPropertyValue`を出さない。変更の適用に成功したときに`Editor::MarkAssetDirty(guid)`を呼ぶ。 [Editorの編集コマンド](../Editor.md#編集コマンド) ・ [未保存の変更と保存](../Editor.md#未保存の変更と保存)
 
 | コマンド | 保持する値と操作 |
 | --- | --- |
 | `SetMaterialPropertyCmd` | Material の GUID、Property ID、変更前後の `MaterialPropertyValue` を保持する。実行時に Property と値型を照合し、数値・色・Texture 参照などを同じ経路で更新する |
 | `SetMaterialShaderCmd` | Material の GUID、変更前後の Shader の GUID、変更前の Property 値一式を保持する。差し替えは既存の `Material::SetShader()` を使う。Undo では旧 Shader と旧 Property 値を復元し、Redo では差し替えを再適用する |
 
-スライダーなどの数値ドラッグは変更があったフレームごとに描画へ反映し、同じドラッグ・Material GUID・Property ID の連続操作を履歴 1 件にまとめる。最初の値から最後の値までを Undo／Redo の対象にする。
+スライダーなどの数値ドラッグは変更があったフレームごとに描画へ反映し、同じドラッグ・Material GUID・Property IDの連続操作を履歴1件にまとめる。操作の継続は`InspectorUI`の関数が返す`InspectorEditState`で判定し、MaterialEditor独自のドラッグ追跡は持たない。最初の値から最後の値までをUndo／Redoの対象にする。
 
 ## 保存と対象の寿命
 
-書き出しは Editor 全体の `File > Save` から行う。MaterialEditor を閉じたり対象を切り替えたりしても、未保存の Material は Editor が追跡する。Asset Browser で開いている Material の削除が成功したときは、対象表示を解除する。フォルダ削除の場合も同じ扱いとする。 [Editor の保存](../Editor.md#未保存の変更と保存) ・ [Asset とフォルダの削除](AssetBrowser.md#asset-とフォルダの削除)
+書き出しはEditor全体の`File > Save`から行う。書き出しに失敗したMaterialは`Error`を記録して未保存のまま残し、Editorは動作を続ける。MaterialEditorを閉じたり対象を切り替えたりしても、未保存のMaterialはEditorが追跡する。Asset Browserで開いているMaterialの削除が成功したときは、対象表示を解除する。フォルダ削除の場合も同じ扱いとする。 [Editorの保存](../Editor.md#未保存の変更と保存) ・ [Assetとフォルダの削除](AssetBrowser.md#asset-とフォルダの削除)
 
 ## 確認項目
 

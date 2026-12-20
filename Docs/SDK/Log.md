@@ -9,4 +9,4 @@
 | 操作の失敗を記録する | `Error(message)` |
 | 致命的な問題を記録する | `Fatal(message)` |
 
-各操作のメッセージは `std::string_view`。ファイルログは `Editor` と `Development` で有効。 [Logger の公開ヘッダー](../../GameCore/Include/API/GameLogger.h) ・ [構成ごとのログ設定](../Design/SDK/Specification.md#sdk-参照とビルド)
+各操作のメッセージは `std::string_view`。ファイルログは `Editor` と `Development` で有効。 [Logger の公開ヘッダー](../../GameCore/Include/Facade/GameLogger.h) ・ [構成ごとのログ設定](../Design/SDK/Specification.md#sdk-参照とビルド)

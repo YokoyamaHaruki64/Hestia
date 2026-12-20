@@ -20,11 +20,11 @@
 bool Window::Initialize(
     int nCmdShow,
     WNDPROC windowProc,
-    void* userData,
     const wchar_t* title,
     int width,
     int height)
 {
+    // ウィンドウクラス名に使うタイトルは解除まで保持する
     HINSTANCE hInstance = GetModuleHandle(nullptr);
     m_title = title;
 
@@ -33,7 +33,7 @@ bool Window::Initialize(
     int x = CW_USEDEFAULT;
     int y = CW_USEDEFAULT;
     RECT windowRect{ 0, 0, width, height };
-#if !HESTIA_EDITOR && !HESTIA_TEST
+#if !HESTIA_EDITOR
     MONITORINFO monitor{};
     monitor.cbSize = sizeof(monitor);
     if (!GetMonitorInfo(MonitorFromPoint(POINT{}, MONITOR_DEFAULTTOPRIMARY), &monitor))
@@ -55,39 +55,20 @@ bool Window::Initialize(
 #endif
 
     // ウィンドウクラスの登録
-    WNDCLASSEX wcex;
-    {
-        wcex.cbSize = sizeof(WNDCLASSEX);
-        wcex.style = 0;
-        wcex.lpfnWndProc = windowProc;
-        wcex.cbClsExtra = 0;
-        wcex.cbWndExtra = 0;
-        wcex.hInstance = hInstance;
-        wcex.hIcon = nullptr;
-        wcex.hCursor = LoadCursor(nullptr, IDC_ARROW);
-        wcex.hbrBackground = nullptr;
-        wcex.lpszMenuName = nullptr;
-        wcex.lpszClassName = title;
-        wcex.hIconSm = nullptr;
+    const WNDCLASSEX wcex{ .cbSize = sizeof(WNDCLASSEX), .lpfnWndProc = windowProc, .hInstance = hInstance,
+        .hCursor = LoadCursor(nullptr, IDC_ARROW), .lpszClassName = title };
+    RegisterClassEx(&wcex);
 
-        RegisterClassEx(&wcex);
+    // 通常ウィンドウは指定寸法をクライアント領域として扱う
+    if (windowStyle == WS_OVERLAPPEDWINDOW)
+        AdjustWindowRect(&windowRect, windowStyle, menu != nullptr);
 
-
-        if (windowStyle == WS_OVERLAPPEDWINDOW)
-            AdjustWindowRect(&windowRect, windowStyle, menu != nullptr);
-
-        m_handle = CreateWindowEx(0, title, title, windowStyle, x, y,
-            windowRect.right - windowRect.left, windowRect.bottom - windowRect.top,
-            nullptr, menu, hInstance, nullptr);
-    }
-
+    // 失敗した場合、呼び出し元は後始末をせずに終了するため、作りかけの資源は解放しない
+    m_handle = CreateWindowEx(0, title, title, windowStyle, x, y,
+        windowRect.right - windowRect.left, windowRect.bottom - windowRect.top,
+        nullptr, menu, hInstance, nullptr);
     if (m_handle == nullptr)
-    {
-        if (menu != nullptr)
-            DestroyMenu(menu);
-        UnregisterClass(m_title.c_str(), hInstance);
         return false;
-    }
 
     // Editor の UI スレッドは STA で COM を初期化する
 #if HESTIA_EDITOR
@@ -96,12 +77,7 @@ bool Window::Initialize(
     const auto com = CoInitializeEx(nullptr, COINITBASE_MULTITHREADED);
 #endif
     if (FAILED(com))
-    {
-        DestroyWindow(m_handle);
-        m_handle = nullptr;
-        UnregisterClass(m_title.c_str(), hInstance);
         return false;
-    }
 
     ShowWindow(m_handle, nCmdShow);
 #if HESTIA_EDITOR
@@ -131,6 +107,7 @@ void Window::Finalize()
 
 bool Window::RegisterMenuItem(std::string_view path, void (*execute)(void*), void* context)
 {
+    // メニューを持つ Editor ウィンドウで、空の階層や ID の枯渇を含む登録を拒否する
     HMENU menu = m_handle ? GetMenu(m_handle) : nullptr;
     if (menu == nullptr || execute == nullptr || path.empty() ||
         path.front() == '/' || path.back() == '/' || path.find("//") != std::string_view::npos ||
@@ -197,4 +174,3 @@ bool Window::ExecuteMenuCommand(WORD id) const
     command.execute(command.context);
     return true;
 }
-

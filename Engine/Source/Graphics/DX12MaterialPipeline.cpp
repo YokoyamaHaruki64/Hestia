@@ -26,9 +26,10 @@ namespace Hestia
         // Pass の RenderType から出力先が一意に決まるので PSO を Pass 単位で保持する
         const auto type = pass.info.renderType;
         const bool shadow = type == RenderType::ShadowCaster;
-        if (!device || !m_RootSignature || (!shadow && type != RenderType::Forward))
+        if (!device || !m_rootSignature || (!shadow && type != RenderType::Forward))
             return nullptr;
 
+        // 作成に失敗して null で記録した Pass も含め、キャッシュ済みなら作り直さない
         if (const auto cached = m_materialPipelines.find(&pass); cached != m_materialPipelines.end())
             return cached->second.Get();
 
@@ -38,10 +39,10 @@ namespace Hestia
 
         // 要求 Stream の既存レイアウトを抽出。NormalTangent の場合は同一 Slot の両要素を追加
         std::vector<D3D12_INPUT_ELEMENT_DESC> inputElements;
-        inputElements.reserve(m_InputLayoutDesc.NumElements);
-        for (UINT index = 0; index < m_InputLayoutDesc.NumElements; ++index)
+        inputElements.reserve(m_inputLayoutDesc.NumElements);
+        for (UINT index = 0; index < m_inputLayoutDesc.NumElements; ++index)
         {
-            const auto& element = m_InputLayoutDesc.pInputElementDescs[index];
+            const auto& element = m_inputLayoutDesc.pInputElementDescs[index];
             if (std::ranges::find(pipeline.requiredVertexStreams, static_cast<VertexStream>(element.InputSlot)) !=
                 pipeline.requiredVertexStreams.end())
                 inputElements.push_back(element);
@@ -49,7 +50,7 @@ namespace Hestia
 
         // ShadowCaster は色を出力せず、ビュー共通の Shadow Map フォーマットへ書く
         D3D12_GRAPHICS_PIPELINE_STATE_DESC desc{};
-        desc.pRootSignature = m_RootSignature.Get();
+        desc.pRootSignature = m_rootSignature.Get();
         desc.VS = { pipeline.vertexShader.data(), pipeline.vertexShader.size() };
         if (!pipeline.pixelShader.empty())
             desc.PS = { pipeline.pixelShader.data(), pipeline.pixelShader.size() };
@@ -129,13 +130,13 @@ namespace Hestia
         case PrimitiveTopologyType::Point:    desc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_POINT; break;
         }
 
-        // 生成が成功した PSO を Shader Pass に対応付ける
+        // 失敗も null として記録し、毎フレームの再生成とエラーログの連続出力を防ぐ
         ComPtr<ID3D12PipelineState> state;
         const HRESULT result = device->CreateGraphicsPipelineState(&desc, IID_PPV_ARGS(state.GetAddressOf()));
         if (FAILED(result))
         {
             Logger::Error("Failed to create MaterialShader pipeline state for pass " + pass.info.name);
-            return nullptr;
+            state.Reset();
         }
         return m_materialPipelines.try_emplace(&pass, std::move(state)).first->second.Get();
     }

@@ -12,7 +12,7 @@
 
 #include <fstream>
 
-#include "GameCore/Include/API/GameTime.h"
+#include "GameCore/Include/Facade/GameTime.h"
 #include "GameCore/Include/ECSFacade/Transform.h"
 #include "GameCore/Include/Runtime/GameSetup.h"
 #include "GameCore/Include/Runtime/World.h"

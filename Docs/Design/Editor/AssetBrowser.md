@@ -53,7 +53,7 @@ Explorer を開く操作は WinFileSystem へ渡す。メニューの描画と�
 
 ## 対象の選択とショートカット
 
-`AssetBrowser` は選択した Asset を `AssetGuid`、フォルダを相対パスで保持する。`Select` では選択を強調し、`SemiSelect` では弱く強調する。`None` に遷移したら対象の選択と入力中の名前を解除する。 [EditorWindow とフォーカス遷移](../Editor.md#editorwindow-とフォーカス遷移)
+`AssetBrowser`は選択したAssetを`AssetGuid`、フォルダを相対パスで保持する。`Select`では選択を強調し、`SemiSelect`では弱く強調する。`None`に遷移したら対象の選択と入力中の名前を解除する。Asset Browserへフォーカスが移ると、Editorは遷移表に従ってHierarchyの選択を解除する。 [EditorWindowとフォーカス遷移](../Editor.md#editorwindow-とフォーカス遷移)
 
 `Editor::CheckShortcutKey()` は Asset Browser が `Select` のとき、`F2` を Rename、`Delete` を Delete の操作へ配送する。各操作はコンテキストメニューと同じ入口で選択対象を照合する。名前の入力中は入力欄がキーを使う。編集可能な対象は Edit 中の `Assets` 配下の項目とする。ルートと `Builtin` は閲覧に使う。 [Editor のショートカット](../Editor.md#ショートカット)
 
@@ -107,7 +107,7 @@ Inspector はドロップされた Asset の型と代入先の期待型を比べ
 
 ### Script のアタッチ
 
-Script の .cpp タイルを Inspector の `Add Script` 欄にドロップする。GUID は対象 Entity に付ける Script 型を指定する。候補一覧から選ぶ操作と同じ `AddScriptCmd` を発行し、GameRuntime に登録された型を既存の `AttachSceneScript` で解決する。Entity に付いた実体は Game 側の `ScriptRef<T>` から扱う。 [Inspector の追加操作](../Editor.md#process-と-script-の追加) ・ [GameRuntime API](../../../Engine/Include/API/GameRuntimeAPI.h)
+Script の .cpp タイルを Inspector の `Add Script` 欄にドロップする。GUID は対象 Entity に付ける Script 型を指定する。候補一覧から選ぶ操作と同じ `AddScriptCmd` を発行し、GameRuntime に登録された型を既存の `AttachSceneScript` で解決する。Entity に付いた実体は Game 側の `ScriptRef<T>` から扱う。 [Inspector の追加操作](../Editor.md#process-と-script-の追加) ・ [GameRuntime API](../../../GameCore/Include/API/GameRuntimeAPI.h)
 
 ### Hierarchy への Prefab ドロップ
 

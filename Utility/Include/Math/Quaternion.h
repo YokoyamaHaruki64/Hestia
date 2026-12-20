@@ -16,8 +16,8 @@
 #include <algorithm>
 #include <cmath>
 
-#include "math/Matrix4x4.h"
-#include "math/Vector3.h"
+#include "Math/Matrix4x4.h"
+#include "Math/Vector3.h"
 
 #include "Math/MathCommon.h"
 
@@ -247,6 +247,7 @@ struct Quaternion
     }
 
 private:
+    // 対角成分の大小で数値的に安定な分岐を選び、回転行列から変換する
     static Quaternion FromRotationMatrix(const Matrix4x4& matrix)
     {
         const float trace = matrix.m[0][0] + matrix.m[1][1] + matrix.m[2][2];

@@ -21,18 +21,10 @@
 
 #include "Engine/Include/API/EntityHandle.h"
 #include "Engine/Include/API/AssetTypes.h"
-#include "Engine/Include/Scene/SceneSettings.h"
+#include "Engine/Include/API/SerializedValue.h"
 
 namespace Hestia
 {
-    struct SerializedValue
-    {
-        using Array = std::vector<SerializedValue>;
-
-        std::variant<bool, int64_t, uint64_t, double, std::string, Array, AssetGuid> value;
-        bool operator==(const SerializedValue&) const = default;
-    };
-
     struct SerializedComponent
     {
         std::string typeName;
@@ -61,7 +53,6 @@ namespace Hestia
     /// @brief Scene設定とEntity階層をまとめた保存データ。
     struct SceneSnapshot
     {
-        SceneSettings settings;
         std::vector<SerializedEntity> roots;
     };
 

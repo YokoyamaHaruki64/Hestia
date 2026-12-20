@@ -26,7 +26,7 @@ namespace Hestia
     {
         MaterialPropertyDesc desc;
         std::string hlslType;
-        std::string textureName;
+        std::string textureName;    // Texture2D の既定 Texture の Asset パス。空または white は既定 Texture
     };
 
     /// @brief 固定描画状態と、コンパイル前の HLSL・エントリーポイント
@@ -57,7 +57,7 @@ namespace Hestia
         std::string name;
         std::string instanceStructName; // 空なら worldMatrix のみの構造体を生成
         std::vector<ParsedInstanceField> instanceFields;
-        std::string sharedHlsl;
+        std::string sharedHlsl;         // 全 Pass の HLSL 先頭へ挿入する共通コード
         std::vector<ParsedMaterialShaderProperty> properties;
         std::vector<ParsedMaterialShaderPass> passes;
     };

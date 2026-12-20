@@ -2,7 +2,7 @@
 <Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <PropertyGroup>
     <HestiaEditor>0</HestiaEditor>
-    <HestiaEditor Condition="'$(Configuration)'=='Editor'">1</HestiaEditor>
+    <HestiaEditor Condition="'$(Configuration)'=='Editor' Or '$(Configuration)'=='Test'">1</HestiaEditor>
     <HestiaDevelopment>1</HestiaDevelopment>
     <HestiaDevelopment Condition="'$(Configuration)'=='Shipping' Or '$(Configuration)'=='Release' Or '$(Configuration)'=='ReleaseIncremental'">0</HestiaDevelopment>
     <HestiaTest>0</HestiaTest>

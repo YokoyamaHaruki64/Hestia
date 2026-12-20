@@ -52,7 +52,7 @@ namespace Hestia
         T* Data() const noexcept { return m_data; }
 
     private:
-        T* m_data;
+        T* m_data;  // 非所有。Chunk内の列の先頭で、構造変更まで有効
     };
 
     template<class T>
@@ -92,6 +92,7 @@ namespace Hestia
 
     namespace ECSDetail
     {
+        // Run引数型からComponent型・アクセス種別・列の解決方法を引く
         template<class Argument>
         struct QueryArgument;
 
@@ -132,6 +133,7 @@ namespace Hestia
         template<class T>
         concept QueryParameter = requires { typename QueryArgument<T>::Component; };
 
+        // Process::Componentsがあればその型、なければvoidを所属指定として返す
         template<class Process, class = void>
         struct ProcessComponents
         {
@@ -174,6 +176,7 @@ namespace Hestia
         }
 
     private:
+        // 1引数分の実行条件を検証して追加する
         template<class Arg>
         static bool AppendRequirement(const ComponentRegistry& registry,
             std::vector<ECSProcessComponent>& requirements)
@@ -197,6 +200,7 @@ namespace Hestia
             return true;
         }
 
+        // 各引数を列番号から解決し、Chunkの全行を一度にFunctionへ渡す
         template<auto Function, size_t... Indices>
         static void InvokeImpl(Chunk& chunk, std::span<const size_t> columnIndices,
             std::index_sequence<Indices...>)

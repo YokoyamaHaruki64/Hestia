@@ -25,10 +25,6 @@
 
 | 型 | 役割・契約 | 定義 |
 | --- | --- | --- |
-| `Curve<T>` | vector<Key>を所有し、キー編集、時刻正規化、評価、stream入出力を提供 | [Curve.h](../../../Utility/Include/Math/Curve.h) |
-| `Curve<T>::Key` | value、time、inControl、outControl。値だけ指定すると制御値も同じ値になる | 同上 |
-| `CurveVector3` | x/y/zごとのCurve<float>を所有し、Vector3として評価 | 同上 |
-| `CurveColor` | RGBA成分ごとの曲線をまとめ、Colorとして評価 | 同上 |
 | `ColorHSV` | h/s/v/a。既定値はh/s/v=0、a=1 | [Color.h](../../../Utility/Include/Color.h) |
 | `Color` | r/g/b/a。既定は不透明白。成分演算、色生成、HSV変換など | 同上 |
 | `Random` | staticの範囲乱数・球内/球面/円錐方向生成。mt19937は内部共有状態 | [Random.h](../../../Utility/Include/Random.h) |

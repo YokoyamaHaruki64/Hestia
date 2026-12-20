@@ -24,10 +24,10 @@
 
 namespace Hestia
 {
-    inline constexpr std::size_t HISTORY_SIZE = 2000;
-    inline constexpr auto NO_PARENT_SCOPE = std::numeric_limits<std::uint16_t>::max();
-    inline constexpr auto NO_BREAKDOWN_SECTION = std::numeric_limits<std::uint8_t>::max();
-    inline constexpr auto NO_RENDER_STATS = std::numeric_limits<std::size_t>::max();
+    inline constexpr std::size_t HISTORY_SIZE = 2000;                                       // FullHistoryで保持するフレーム数
+    inline constexpr auto NO_PARENT_SCOPE = std::numeric_limits<std::uint16_t>::max();      // 親Scopeなし・未記録を表す番兵。Scope数の上限も兼ねる
+    inline constexpr auto NO_BREAKDOWN_SECTION = std::numeric_limits<std::uint8_t>::max();  // Breakdown区間外を表す番兵
+    inline constexpr auto NO_RENDER_STATS = std::numeric_limits<std::size_t>::max();        // 親項目なし・未記録を表す番兵
     using ProfileClock = std::chrono::steady_clock;
 
     enum class ProfileRecordMode : std::uint8_t { Off, LiveStatsOnly, FullHistory };
@@ -42,7 +42,7 @@ namespace Hestia
     };
     enum class GpuBreakdownCategory : std::uint8_t
     {
-        Shadow, ForwardOpaque, Sky, ForwardTransparent, UI, Overlay, Others, Count
+        Shadow, ForwardOpaque, Background, ForwardTransparent, UI, Overlay, Others, Count
     };
 
     enum class FrameValidFlags : std::uint8_t { Main = 1, Render = 2, Complete = 3, Gpu = 4, Memory = 8, Ecs = 16 };
@@ -50,12 +50,12 @@ namespace Hestia
 
     struct ScopeEvent
     {
-        const char* name = "";
+        const char* name = "";                          // 非所有。Shutdownまで生存する文字列
         ProfileClock::time_point start{};
         ProfileClock::time_point end{};
-        std::uint16_t parentIndex = NO_PARENT_SCOPE;
+        std::uint16_t parentIndex = NO_PARENT_SCOPE;    // 同じフレームのScope配列内の親添字
         std::uint16_t depth = 0;
-        std::uint8_t section = NO_BREAKDOWN_SECTION;
+        std::uint8_t section = NO_BREAKDOWN_SECTION;    // 開始時に計測中だったBreakdown区間
     };
 
     struct RenderCounters
@@ -88,11 +88,11 @@ namespace Hestia
 
     struct RenderStats
     {
-        std::string name;
+        std::string name;                               // LiveStatsOnlyでは空
         RenderStatsKind kind = RenderStatsKind::Pass;
-        std::size_t parentIndex = NO_RENDER_STATS;
-        std::uintptr_t targetKey = 0;
-        RenderCounters render;
+        std::size_t parentIndex = NO_RENDER_STATS;      // 同じフレームの描画統計配列内の親添字
+        std::uintptr_t targetKey = 0;                   // 描画先の照合キー。参照先は読まない
+        RenderCounters render;                          // 提出確定後は子項目の件数を含む
         CullingCounters culling;
     };
 
@@ -101,10 +101,10 @@ namespace Hestia
     {
         ProfileClock::time_point start{};
         ProfileClock::time_point end{};
-        std::array<float, static_cast<std::size_t>(Category::Count)> breakdown{};
+        std::array<float, static_cast<std::size_t>(Category::Count)> breakdown{};  // ms。Othersは未分類の残り時間
         std::vector<ScopeEvent> scopes;
         float totalMs = 0.0f;
-        float workMs = 0.0f;
+        float workMs = 0.0f;    // totalMsから末尾の待機区間を除いた時間
     };
 
     struct GpuScopeEvent
@@ -191,9 +191,9 @@ namespace Hestia
 
     struct FrameRecord
     {
-        std::uint64_t frameId = 0;
-        std::uint8_t validFlags = 0;
-        float frameTimeMs = 0.0f;
+        std::uint64_t frameId = 0;      // 0は未使用スロット
+        std::uint8_t validFlags = 0;    // 提出済み項目を表すFrameValidFlagsのビット和
+        float frameTimeMs = 0.0f;       // 次のAppフレームで確定する開始間隔
         ThreadFrameRecord<MainBreakdownCategory> main;
         ThreadFrameRecord<RenderBreakdownCategory> render;
         GpuFrameRecord gpu;

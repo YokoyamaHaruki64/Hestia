@@ -27,48 +27,54 @@ namespace Hestia
 {
     namespace
     {
+        // 計測スレッドごとの記録中フレーム。登録後は所属スレッドだけが更新する
         struct ThreadContext
         {
             ProfileThreadKind thread{};
             ProfileRecordMode mode = ProfileRecordMode::Off;
-            std::uint64_t activeFrameId = 0;
+            std::uint64_t activeFrameId = 0;    // 0は記録中のフレームなし
             ProfileClock::time_point start;
+            // Main・Renderで共用するため要素数の多いRender側に合わせる。単位はms
             std::array<float, static_cast<std::size_t>(RenderBreakdownCategory::Count)> breakdown{};
             std::vector<ScopeEvent> scopes;
-            std::uint16_t currentScope = NO_PARENT_SCOPE;
-            std::uint8_t section = NO_BREAKDOWN_SECTION;
+            std::uint16_t currentScope = NO_PARENT_SCOPE;   // 開いている最内のscopes添字
+            std::uint8_t section = NO_BREAKDOWN_SECTION;    // 計測中のBreakdown区間
             std::vector<RenderStats> renderStats;
-            std::size_t currentStats = NO_RENDER_STATS;
-            std::optional<MemoryStats> memory;
-            std::optional<EcsStats> ecs;
+            std::size_t currentStats = NO_RENDER_STATS;     // 開いている最内のrenderStats添字
+            std::optional<MemoryStats> memory;              // Render Frameでだけ提出する
+            std::optional<EcsStats> ecs;                    // Main FrameのFullHistoryでだけ提出する
         };
 
+        // 全スレッドの記録と履歴を所有し、mutexで提出と参照を排他する
         struct ProfilerCore
         {
             std::mutex mutex;
-            std::vector<std::unique_ptr<ThreadContext>> threads;
-            std::unordered_set<std::string> scopeNames;
-            std::array<FrameRecord, HISTORY_SIZE> history;
+            std::vector<std::unique_ptr<ThreadContext>> threads;    // 各スレッドのg_contextの所有者
+            std::unordered_set<std::string> scopeNames;             // RegisterScopeNameで返す文字列の所有者
+            std::array<FrameRecord, HISTORY_SIZE> history;          // frameIdを剰余で割り当てるリング
 
             // 描画の2枠と準備中のMain Frameを受け、確定した最新の1枠だけを公開する
             std::array<FrameRecord, 3> livePending;
             FrameRecord liveRecord;
             ProfileRecordMode mode = ProfileRecordMode::Off;
-            std::uint64_t firstLiveFrameId = 0;
+            std::uint64_t firstLiveFrameId = 0;     // 現在のLive区間で予約した最初と最後のID
             std::uint64_t lastLiveFrameId = 0;
-            std::uint64_t liveGpuFrameId = 0;
+            std::uint64_t liveGpuFrameId = 0;       // liveGpuWorkMsを提出したID。古いGPU結果を拒否する
             std::optional<float> liveGpuWorkMs;
-            std::uint64_t firstRetained = 1;
-            std::uint64_t oldest = 0;
+            std::uint64_t firstRetained = 1;        // historyに残る最古のID
+            std::uint64_t oldest = 0;               // Main・Render完了済みの公開範囲。0は空
             std::uint64_t newest = 0;
-            std::uint64_t revision = 0;
-            std::uint64_t scopeRevision = 0;
-            std::uint64_t session = 0;
+            std::uint64_t revision = 0;             // 完了済みフレームの公開内容が変わるたびに進める
+            std::uint64_t scopeRevision = 0;        // 提出済みScopeが増減するたびに進める
+            std::uint64_t session = 0;              // Resetのたびに進める
 
+            // FullHistoryでframeIdが入る履歴スロット
             FrameRecord& Slot(std::uint64_t frameId) { return history[frameId % HISTORY_SIZE]; }
 
+            // LiveStatsOnlyでframeIdが入る準備中スロット
             FrameRecord& LivePending(std::uint64_t frameId) { return livePending[frameId % livePending.size()]; }
 
+            // Modeに応じた保存先から、同じIDが残っているレコードを探す
             FrameRecord* FindFrame(std::uint64_t frameId, ProfileRecordMode mode)
             {
                 if (frameId == 0 || mode == ProfileRecordMode::Off)
@@ -87,6 +93,7 @@ namespace Hestia
                 return pending.frameId == frameId ? &pending : nullptr;
             }
 
+            // Mode変更時にLiveの準備中・公開中レコードを破棄する
             void ChangeMode(ProfileRecordMode mode)
             {
                 if (this->mode == mode)
@@ -103,13 +110,15 @@ namespace Hestia
         };
 
         std::unique_ptr<ProfilerCore> g_core;
-        thread_local ThreadContext* g_context = nullptr;
+        thread_local ThreadContext* g_context = nullptr;    // 非所有。g_core->threadsが所有する
 
+        // 現在のスレッドがフレームを記録中ならそのContextを返す
         ThreadContext* ActiveContext()
         {
             return g_context && g_context->activeFrameId != 0 ? g_context : nullptr;
         }
 
+        // スレッドのContextを初回に登録し、フレームの記録状態を初期化する
         void BeginFrame(ProfileThreadKind thread, std::uint64_t frameId, ProfileRecordMode mode)
         {
             if (frameId == 0 || mode == ProfileRecordMode::Off)
@@ -130,6 +139,7 @@ namespace Hestia
                 g_core->threads.push_back(std::move(context));
             }
 
+            // 前フレームの集計を捨て、このフレームの記録を始める
             auto& context = *g_context;
             context.thread = thread;
             context.mode = mode;
@@ -145,6 +155,7 @@ namespace Hestia
             context.ecs.reset();
         }
 
+        // スレッドの集計をフレームレコードへ移す
         template<class Category>
         void StoreThread(ThreadContext& context, ThreadFrameRecord<Category>& target, ProfileClock::time_point end)
         {
@@ -159,6 +170,7 @@ namespace Hestia
             target.scopes.swap(context.scopes);
         }
 
+        // 描画件数を合計へ加える
         void Accumulate(RenderCounters& total, const RenderCounters& counters)
         {
             total.drawCalls += counters.drawCalls;
@@ -168,6 +180,7 @@ namespace Hestia
             total.vertices += counters.vertices;
         }
 
+        // カリング件数を合計へ加える
         void Accumulate(CullingCounters& total, const CullingCounters& counters)
         {
             total.staticCandidates += counters.staticCandidates;
@@ -176,6 +189,7 @@ namespace Hestia
             total.dynamicVisible += counters.dynamicVisible;
         }
 
+        // 描画統計の項目をレコードへ移し、フレーム合計と親子の合計を作る
         void StoreRenderStats(ThreadContext& context, FrameRecord& record)
         {
             record.renderStats.swap(context.renderStats);
@@ -199,12 +213,14 @@ namespace Hestia
             }
         }
 
+        // スレッドの集計を予約済みレコードへ提出し、完成したフレームを公開する
         void EndFrame(ProfileThreadKind thread)
         {
             auto* context = ActiveContext();
             if (!context || context->thread != thread)
                 return;
 
+            // 記録を閉じてから、上書き・Reset後も同じIDが残っている場合だけ提出する
             const auto end = ProfileClock::now();
             const auto frameId = std::exchange(context->activeFrameId, 0);
             std::lock_guard lock(g_core->mutex);
@@ -213,6 +229,7 @@ namespace Hestia
                 return;
             auto& record = *target;
 
+            // スレッドごとの集計と付随する統計を移し、提出済みビットを立てる
             if (thread == ProfileThreadKind::Main)
             {
                 StoreThread(*context, record.main, end);
@@ -259,6 +276,7 @@ namespace Hestia
             }
         }
 
+        // Breakdown区間のScope表示名。各Categoryの並びと一致させる
         constexpr const char* MAIN_NAMES[] = { "Fixed Update", "ECS", "Script",
             "Editor UI", "Frame End", "Others", "Render Wait" };
         constexpr const char* RENDER_NAMES[] = { "Sync Commands", "Culling", "Build / Sort",
@@ -276,6 +294,7 @@ namespace Hestia
 
     void Profiler::Shutdown()
     {
+        // thread_localのため外せるのは呼び出しスレッドの参照だけ。他の計測スレッドは停止済みが前提
         g_context = nullptr;
         g_core.reset();
     }
@@ -285,6 +304,7 @@ namespace Hestia
         if (!g_core)
             return;
 
+        // 履歴を無効化し、各世代を進めて参照側に再取得させる
         std::lock_guard lock(g_core->mutex);
         for (auto& record : g_core->history)
             record.frameId = 0;
@@ -320,6 +340,7 @@ namespace Hestia
             }
             else if (mode == ProfileRecordMode::FullHistory)
             {
+                // 履歴スロットを予約し、上書きで押し出された範囲を保持範囲から外す
                 auto& record = g_core->Slot(frameId);
                 record.frameId = frameId;
                 record.validFlags = 0;
@@ -428,6 +449,7 @@ namespace Hestia
         stats.frameTimeMs = frame->frameTimeMs;
         stats.mainWorkMs = frame->main.workMs;
         stats.renderWorkMs = frame->render.workMs;
+        // GPU結果は遅れて届くため、履歴ではGPU提出済みの直近フレームまで遡る
         if (useLive)
             stats.gpuWorkMs = g_core->liveGpuWorkMs;
         else

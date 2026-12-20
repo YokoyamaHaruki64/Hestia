@@ -17,31 +17,24 @@ namespace Hestia
 {
     namespace
     {
+        // Engineを生成・初期化し、所有権を不透明なHandleとしてApplicationへ渡す
+        // 初期化の失敗はEngine内でFatalになり戻らないため、戻ったHandleは常に有効
         EngineHandle CreateEngine(const ApplicationAPI* applicationAPI)
         {
-            if (applicationAPI == nullptr)
-                return nullptr;
-
-            Engine* engine = new (std::nothrow) Engine();
-            if (engine == nullptr || !engine->Initialize(*applicationAPI))
-            {
-                delete engine;
-                return nullptr;
-            }
-
+            assert(applicationAPI != nullptr);
+            auto* engine = new Engine();
+            engine->Initialize(*applicationAPI);
             return engine;
         }
 
+        // CreateEngineで渡した所有権を受け取り、Engineを破棄する
         void DestroyEngine(EngineHandle engineHandle)
         {
-            if (engineHandle == nullptr)
-                return;
-
-            Engine* engine = static_cast<Engine*>(engineHandle);
-            engine->Finalize();
-            delete engine;
+            // デストラクタが Finalize を呼ぶ。null の delete は何もしない
+            delete static_cast<Engine*>(engineHandle);
         }
 
+        // 以下はHandleをEngineへ戻して各処理へ委譲する。null Handleは何もしない
         WindowMessageResult ProcessEngineMessage(EngineHandle engineHandle, HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
         {
             if (engineHandle == nullptr)
@@ -62,6 +55,7 @@ namespace Hestia
                 static_cast<Engine*>(engineHandle)->FrameExecute(deltaTime);
         }
 
+        // GetEngineAPIが返す、プロセス内で共有する関数テーブル
         constexpr EngineAPI ENGINE_API_TABLE
         {
             &CreateEngine,

@@ -18,7 +18,7 @@
 
 #include "Asset/MaterialShaderParser.h"
 #include "Asset/Material.h"
-#include "Graphics/DX12Object.h"
+#include "Graphics/DX12Types.h"
 #include "Log/Logger.h"
 
 #pragma comment(lib, "dxcompiler.lib")
@@ -37,9 +37,11 @@ namespace Hestia
             ComPtr<ID3D12ShaderReflection> reflection;
         };
 
+        // DXC の Utils・Compiler・IncludeHandler を保持し、1 Stage 分のコンパイルを行う
         class DXCCompiler
         {
         public:
+            // 初回だけ DXC のインスタンスを作成する。作成済みなら何もしない
             bool Initialize()
             {
                 if (m_initialized)
@@ -71,6 +73,7 @@ namespace Hestia
 
             }
 
+            // 生成済みの HLSL を指定 Entry と Profile でコンパイルし、DXIL と Reflection を取り出す
             bool Compile(
                 const std::filesystem::path& path,
                 std::string_view source,
@@ -167,7 +170,7 @@ namespace Hestia
             }
 
         private:
-            bool m_initialized = false;
+            bool m_initialized = false;                 // 3 つの DXC インスタンスをすべて作成できたか
 
             ComPtr<IDxcUtils> m_utils;
             ComPtr<IDxcCompiler3> m_compiler;
@@ -177,14 +180,16 @@ namespace Hestia
 
         // --- ここまでコンパイラ ---
 
+        // エラーを記録して false を返し、失敗経路を 1 行で書けるようにする
         bool FailMessage(std::string_view message)
         {
             Logger::Error(message);
             return false;
         }
 
-        constexpr std::string_view TEXTURE_INDEX_PREFIX = "__hestia_srv_";
+        constexpr std::string_view TEXTURE_INDEX_PREFIX = "__hestia_srv_"; // Texture の SRV インデックス変数名の接頭辞。Reflection で Property 名へ戻す
 
+        // Property 宣言から PerMaterial CBuffer と Texture 取得関数の HLSL を生成する
         std::string GeneratePropertyDeclarations(std::span<const ParsedMaterialShaderProperty> properties)
         {
             // Common.hlsl を読み込まない Shader も DXC 1.9 でコンパイルできるよう、関数経由で取得する
@@ -214,6 +219,7 @@ namespace Hestia
             return declarations;
         }
 
+        // Stage の Reflection から PerMaterial の配置を Property へ記録し、Stage 間の不一致を検出する
         bool MergeMaterialReflection(ID3D12ShaderReflection& reflection,
             std::span<MaterialPropertyDesc> properties, uint32_t& constantBufferSize)
         {
@@ -312,6 +318,7 @@ namespace Hestia
             return true;
         }
 
+        // HESTIA_INSTANCE_ID 入力を宣言しているかと、最適化後も実際に読んでいるかを調べる
         bool UsesInstanceId(ID3D12ShaderReflection& reflection, bool& declared)
         {
             D3D12_SHADER_DESC desc{};
@@ -332,11 +339,14 @@ namespace Hestia
             return false;
         }
 
+        // Instances を参照する Stage について、t0 の StructuredBuffer とストライドが一致するか検証する
         bool VerifyInstanceBinding(ID3D12ShaderReflection& reflection, uint32_t stride, bool& usesInstances)
         {
+            // Instances を参照しない Stage は検証しない
             D3D12_SHADER_INPUT_BIND_DESC binding{};
             if (FAILED(reflection.GetResourceBindingDescByName("Instances", &binding)))
                 return true;
+            // StructuredBuffer では NumSamples にストライドが入る
             if (binding.Type != D3D_SIT_STRUCTURED || binding.BindPoint != 0 || binding.Space != 0 ||
                 binding.NumSamples != stride)
                 return FailMessage("Instances at t0 has an incompatible StructuredBuffer stride (expected " +
@@ -346,6 +356,7 @@ namespace Hestia
             return true;
         }
 
+        // VS 入力のセマンティクスと形式を検証し、Pass が要求する頂点 Stream を集める
         bool CollectRequiredVertexStreams(ID3D12ShaderReflection& reflection, std::vector<VertexStream>& streams)
         {
             struct MeshInput
@@ -411,6 +422,7 @@ namespace Hestia
             return true;
         }
 
+        // DXC の出力 Blob を CPU Asset が所有するバイト列へコピーする
         void CopyBytecode(IDxcBlob& bytecode, std::vector<std::byte>& out)
         {
             const auto* begin = static_cast<const std::byte*>(bytecode.GetBufferPointer());
@@ -436,9 +448,9 @@ namespace Hestia
             if (pass.passDesc.info.renderType == RenderType::GBuffer)
                 return fail("GBuffer Pass compilation is not implemented");
 
-            // Forward PassはShadingModelをサポートしていない
+            // ShadingModel はまだどの Pass でも使えない
             if (pass.shadingModel != "None")
-                return fail("Forward Pass does not support ShadingModel");
+                return fail("MaterialShader Pass does not support ShadingModel yet");
         }
 
         // 全 Stage に同じ構造体を生成し、既定値を密な StructuredBuffer 配置で書く
@@ -473,11 +485,13 @@ namespace Hestia
         for (const auto& field : layout.fields)
             WriteInstanceField(layout.defaultTemplate.data() + field.offset, field.defaultValue);
 
+        // 生成した宣言を共有 HLSL の前に置き、Property 定義を Reflection 統合の初期値にする
         const std::string sharedSource = declarations + parsed.sharedHlsl + "\n";
         compiled.properties.reserve(parsed.properties.size());
         for (const ParsedMaterialShaderProperty& property : parsed.properties)
             compiled.properties.push_back(property.desc);
 
+        // DXC のインスタンスは初回の呼び出しで作成し、以降の Compile で再利用する。スレッドセーフではないため、Compile はメインスレッドからだけ呼ぶ（Asset の読み込みはメインスレッドで行う）
         static DXCCompiler compiler;
         if (!compiler.Initialize())
             return fail("could not initialize DXC");
@@ -500,6 +514,7 @@ namespace Hestia
                     return fail("could not compile pixel entry '" + pass.pixelEntry + "'");
                 bool declared = false;
                 forwardToPixel = UsesInstanceId(*pixel.reflection.Get(), declared);
+                // 宣言だけで読まれない ID は VS から供給しないため、挿入なしで PS を作り直す
                 if (declared && !forwardToPixel)
                 {
                     pixel = {};
@@ -508,6 +523,7 @@ namespace Hestia
                 }
             }
 
+            // VS へ ID の受け取りを挿入し、PS が使う場合だけ出力へ渡す
             auto vsSource = passSource;
             if (!InsertInstanceId(vsSource, pass.vertexEntry, true, forwardToPixel))
                 return fail("vertex entry must be defined directly in the .matsh HLSL");
@@ -530,6 +546,7 @@ namespace Hestia
                     !MergeMaterialReflection(*pixel.reflection.Get(), compiled.properties, compiled.constantBufferSize)))
                 return fail("incompatible material bindings or constant buffer layout");
 
+            // 検証を通った Stage の DXIL を Pass 記述へコピーする
             CopyBytecode(*vertex.bytecode.Get(), pipeline.vertexShader);
             if (pixel.bytecode)
                 CopyBytecode(*pixel.bytecode.Get(), pipeline.pixelShader);

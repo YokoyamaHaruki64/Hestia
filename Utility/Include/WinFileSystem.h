@@ -1,4 +1,16 @@
-﻿#ifndef _WIN_FILE_SYSTEM_H_
+﻿/*=============================================================================
+
+ File   : WinFileSystem.h
+ Desc   : Windowsのファイル選択ダイアログとファイル操作を提供する。
+
+------------------------------------------------------------------------------
+
+ Date   : 2026/12/04
+ Author : Yokoyama Haruki
+
+=============================================================================*/
+
+#ifndef _WIN_FILE_SYSTEM_H_
 #define _WIN_FILE_SYSTEM_H_
 
 #include "WindowsHeaders.h"
@@ -75,6 +87,7 @@ namespace Hestia
             FileWriter writer, const void* context);
 
     private:
+        // static 関数だけを提供するため生成を禁止する
         WinFileSystem() = delete;
     };
 }

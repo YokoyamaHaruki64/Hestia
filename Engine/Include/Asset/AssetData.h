@@ -15,12 +15,13 @@
 
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
 #include "Utility/Include/Math/Vector3.h"
-#include "Engine/Include/API/AssetTypes.h"
-#include "Engine/Include/Serialize/SerializedEntity.h"
+#include "API/AssetTypes.h"
+#include "Serialize/SerializedEntity.h"
 
 namespace Hestia
 {
@@ -92,7 +93,7 @@ namespace Hestia
     {
         uint32_t firstIndex = 0;
         uint32_t indexCount = 0;
-        uint32_t materialSlot = 0;
+        uint32_t materialSlot = 0;      // 描画側の Material 配列の添字。範囲外は代替 Material で描画
     };
 
     /// @brief 静的 Mesh の CPU 頂点 Stream、Index と SubMesh を保持する
@@ -106,8 +107,8 @@ namespace Hestia
         std::vector<ColorVertex> colors;
         std::vector<uint32_t> indices;
         std::vector<SubMesh> subMeshes;
-        Vector3 boundsCenter{};
-        Vector3 boundsExtents{};
+        Vector3 boundsCenter{};         // ローカル AABB の中心。ComputeBounds で確定する
+        Vector3 boundsExtents{};        // ローカル AABB の各軸の半分の長さ
 
         /// @brief 登録時に全頂点からローカル AABB を確定する。空の Mesh は原点の点とする
         void ComputeBounds();
@@ -131,8 +132,18 @@ namespace Hestia
     /// @brief GPU Texture の参照情報だけを持つ CPU Asset。
     struct Texture
     {
+        /// @brief 登録後の GPU 転送まで持つデコード済みの画素。転送の依頼で手放す
+        struct PendingPixels
+        {
+            const void* data = nullptr;
+            size_t rowPitch = 0;
+            size_t slicePitch = 0;
+            std::shared_ptr<const void> owner;  // data を所有する。転送コマンドの消化まで生かす
+        };
+
         AssetHandle<Texture> handle;
         TextureDesc desc;
+        PendingPixels pendingPixels;
     };
 
     inline bool TextureDesc::IsValid() const

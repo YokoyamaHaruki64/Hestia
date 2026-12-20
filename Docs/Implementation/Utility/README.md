@@ -19,9 +19,7 @@ Utility は数学やプラットフォーム補助など、各プロジェクト
 
 通常のVector/Matrix/Quaternion型は保存・一般演算を担い、SIMD型はSIMD演算と通常型へのLoad/Store等を提供する。行参照proxyやSIMD内部表現を永続化用のファイル形式として扱わない。投影のnear/far等の前提は各関数のassert・契約に従う。
 
-## Curve、Color、Random
-
-[Curve.h](../../../Utility/Include/Math/Curve.h) はキー時刻を0〜1へ収めて並べ、Evaluate時刻も0〜1へ収める。空ならT{}、単一キーならその値、範囲端なら端の値を返し、内部区間を制御値による補間で評価する。Curve<float>の既定構築は0→1のキーを持つ。Vector3/Color版は成分別のCurve<float>をまとめる。
+## Color、Random
 
 [Color.h](../../../Utility/Include/Color.h) はRGBAとHSVの変換、色の演算を提供する。成分演算を行うため、すべての操作が自動的に0〜1へ制限されるとは扱わない。
 

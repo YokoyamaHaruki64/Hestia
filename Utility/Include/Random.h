@@ -1,10 +1,24 @@
-﻿#pragma once
+﻿/*=============================================================================
+
+ File   : Random.h
+ Desc   : 乱数生成の補助関数を定義する。
+
+------------------------------------------------------------------------------
+
+ Date   : 2026/10/09
+ Author : Yokoyama Haruki
+
+=============================================================================*/
+
+#ifndef _RANDOM_H_
+#define _RANDOM_H_
+
 #include <random>
 #include <algorithm>
 #include <cmath>
 
-#include "math/MathCommon.h"
-#include "math/Vector3.h"
+#include "Math/MathCommon.h"
+#include "Math/Vector3.h"
 
 class Random
 {
@@ -91,7 +105,8 @@ public:
 
         return randomDirection;
 
-
     }
 
 };
+
+#endif // _RANDOM_H_

@@ -87,9 +87,9 @@ namespace Hestia
         void RemoveLastRow() noexcept;
 
     private:
-        const ChunkLayout* m_layout = nullptr;
-        std::byte* m_data = nullptr;
-        size_t m_entityCount = 0;
+        const ChunkLayout* m_layout = nullptr;  // 非所有。所有するArchetypeが保持するLayout
+        std::byte* m_data = nullptr;            // 所有。Layoutのalignmentで確保した保存領域
+        size_t m_entityCount = 0;               // CommitRow済みのrow数。構築途中のrowは含めない
     };
 }
 

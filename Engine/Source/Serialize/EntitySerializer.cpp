@@ -27,6 +27,7 @@ namespace Hestia
 {
     namespace
     {
+        // Prefab 名を書き込み、Entity を追加する entities 配列を返す。名前が空なら無効なノード
         ryml::NodeRef BeginPrefab(ryml::Tree& tree, std::string_view prefabName)
         {
             if (prefabName.empty())
@@ -43,6 +44,7 @@ namespace Hestia
             return entities;
         }
 
+        // Registry に登録済みの Component と保存フィールドだけを書き込む
         bool WriteComponents(ryml::NodeRef components, const SerializedEntity& entity,
             const ComponentRegistry& registry)
         {
@@ -79,6 +81,8 @@ namespace Hestia
                     WriteYamlValue(fieldNode, found->second);
                     ++writtenFields;
                 }
+
+                // Registry にないフィールドが残る場合は黙って捨てず失敗とする
                 if (writtenFields != component.fields.size())
                 {
                     Logger::Error("Entity YAML fields do not match the Registry: " + component.typeName);
@@ -87,6 +91,8 @@ namespace Hestia
             }
             return true;
         }
+
+        // Entity 1 件を ID・親 ID・Component として追記する。Scene では active と Script も書く
         bool WriteEntity(ryml::NodeRef entities, const SerializedEntity& entity,
             const ComponentRegistry& registry, uint64_t id, uint64_t parentId, bool scene)
         {
@@ -97,6 +103,7 @@ namespace Hestia
             if (parentId != 0)
                 entry["parent"].save(parentId);
 
+            // Prefab は active と Script を保存しない
             if (scene)
             {
                 entry["active"].set_val(entity.active ? "true" : "false");
@@ -140,6 +147,7 @@ namespace Hestia
             return WriteComponents(entry["components"], entity, registry);
         }
 
+        // 全ルートの階層を親が子より先に並ぶ順で entities へ書き込む
         bool WriteHierarchy(ryml::NodeRef entities, std::span<const SerializedEntity> roots, bool scene)
         {
             const auto* registry = ECSSystem::GetRegistry();
@@ -185,29 +193,13 @@ namespace Hestia
     }
 
     std::optional<ryml::Tree> Serializer<std::span<const SerializedEntity>>::Serialize(
-        std::span<const SerializedEntity> roots, const SceneSettings& sceneSettings)
+        std::span<const SerializedEntity> roots)
     {
-        // 設定がある場合だけキーを追加し、Prefabと同じEntity形式で階層を出力する
+        // Prefabと同じEntity形式で階層を出力する
         ryml::Tree tree;
         auto document = tree.rootref();
         document |= ryml::MAP;
         document["version"].save(2);
-        if (sceneSettings.skyMaterial || sceneSettings.skyTexture)
-        {
-            // 指定のあるAsset参照だけを書き出し、省略時の復元はSceneSystemに任せる
-            auto settings = document["settings"];
-            settings |= ryml::MAP;
-            const auto writeReference = [&settings](ryml::csubstr key, const AssetGuid& guid)
-            {
-                if (!guid)
-                    return;
-                auto reference = settings[key];
-                reference |= ryml::MAP;
-                reference["guid"].save(ryml::to_csubstr(AssetMetadata::FormatGuid(guid)));
-            };
-            writeReference("skyMaterial", sceneSettings.skyMaterial);
-            writeReference("skyTexture", sceneSettings.skyTexture);
-        }
         auto entities = document["entities"];
         entities |= ryml::SEQ;
         if (roots.empty())

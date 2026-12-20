@@ -51,19 +51,17 @@ namespace Hestia
 
         /// @brief 境界に接する AABB を含む可視候補の添字で出力を置き換える
         void CullFrustum(const FrustumPlanes& frustum, std::vector<uint32_t>& outIndices) const;
-        /// @brief 負のスケールやせん断を含むアフィン変換後の AABB を求める
-        static void TransformBounds(const Vector3& localCenter, const Vector3& localExtents,
-            const Matrix4x4_SIMD& worldMatrix, Vector3& outWorldCenter, Vector3& outWorldExtents);
 
     private:
+        // SSE で 1 回にロードする 4 件分の同じ成分
         struct alignas(16) Block
         {
             float values[4]{};
         };
 
-        std::size_t m_size = 0;
+        std::size_t m_size = 0;                         // 有効な AABB の件数。末尾ブロックの余りレーンは無効
         std::vector<Block> m_centerX, m_centerY, m_centerZ;
-        std::vector<Block> m_extentX, m_extentY, m_extentZ;
+        std::vector<Block> m_extentX, m_extentY, m_extentZ; // 中心からの半幅
     };
 
     /// @brief GPU 資源を借用し、可視な SubMesh だけを Pass ごとに展開する
@@ -72,10 +70,12 @@ namespace Hestia
     {
     public:
         /// @brief 同じ Entity の値を更新する。Slot 再利用時は旧世代を置換する
+        /// @param boundsCenter, boundsExtents ECS 側で計算済みのワールド AABB
         /// @pre entity は有効、mesh は非 null、Material は SubMesh 順
         void UpsertStatic(EntityHandle entity, const DXMesh* mesh,
-            std::vector<const DXMaterial*> subMeshMaterials,
-            const Matrix4x4_SIMD& worldMatrix, std::span<const InstancePropertyOverride> overrides = {});
+            std::vector<const DXMaterial*> subMeshMaterials, const Matrix4x4_SIMD& worldMatrix,
+            const Vector3& boundsCenter, const Vector3& boundsExtents,
+            std::span<const InstancePropertyOverride> overrides = {});
         /// @brief 登録済みの同一世代だけを削除する
         void RemoveStatic(EntityHandle entity);
         /// @brief Scene の永続データを破棄する
@@ -83,11 +83,12 @@ namespace Hestia
 
         /// @brief 前フレームの Dynamic を空にして領域を予約する
         void BeginDynamicFrame(std::size_t estimatedCount, std::size_t estimatedMaterialCount);
-        /// @brief 今フレームの行列と SubMesh 順の Material 参照をコピーする
+        /// @brief 今フレームの行列、ワールド AABB、SubMesh 順の Material 参照をコピーする
         /// @pre mesh は非 null
         /// @note overrides は ClearDynamic または次の BeginDynamicFrame まで有効な領域を参照する
         void PushDynamic(const DXMesh* mesh, std::span<const DXMaterial* const> subMeshMaterials,
-            const Matrix4x4_SIMD& worldMatrix, std::span<const InstancePropertyOverride> overrides = {});
+            const Matrix4x4_SIMD& worldMatrix, const Vector3& boundsCenter, const Vector3& boundsExtents,
+            std::span<const InstancePropertyOverride> overrides = {});
         /// @brief Dynamic のみを破棄する
         void ClearDynamic();
 
@@ -106,32 +107,36 @@ namespace Hestia
         void Clear();
 
     private:
+        // 上書き値を持つ Static の SubMesh ごとに、パック済みのインスタンスデータを保持する
         struct StaticSubMeshCache
         {
-            const MaterialShader* shader = nullptr;
-            std::vector<std::byte> bytes;
+            const MaterialShader* shader = nullptr;     // パック時のレイアウトの元。Material の Shader 差し替えを検出する
+            std::vector<std::byte> bytes;               // 空はインスタンス用フィールドなし
         };
 
+        // 今フレームの Dynamic 1 件。Material は m_dynamicMaterials の範囲で表す
         struct DynamicEntry
         {
-            const DXMesh* mesh;
+            const DXMesh* mesh;                         // DX12Resources から借用
             std::size_t materialOffset;
             std::size_t materialCount;
-            std::span<const InstancePropertyOverride> overrides{};
+            std::span<const InstancePropertyOverride> overrides{}; // フレームの提出列を借用する
         };
 
+        // Static は以下の密配列を同じ添字で対応させ、削除時は末尾と入れ替えて詰める
         BoundsSoA m_staticBounds;
-        std::vector<uint32_t> m_staticSparse;
-        std::vector<EntityHandle> m_staticEntities;
-        std::vector<const DXMesh*> m_staticMeshes;
-        std::vector<std::vector<const DXMaterial*>> m_staticMaterials;
+        std::vector<uint32_t> m_staticSparse;           // Entity の index から密配列の添字への逆引き。UINT32_MAX は未登録
+        std::vector<EntityHandle> m_staticEntities;     // 世代の照合と、末尾移動時の逆引き更新に使う
+        std::vector<const DXMesh*> m_staticMeshes;      // DX12Resources から借用
+        std::vector<std::vector<const DXMaterial*>> m_staticMaterials; // SubMesh 順
         std::vector<Matrix4x4_SIMD> m_staticWorldMatrices;
-        std::vector<std::vector<InstancePropertyOverride>> m_staticOverrides;
-        mutable std::vector<std::vector<StaticSubMeshCache>> m_staticSubMeshCaches;
+        std::vector<std::vector<InstancePropertyOverride>> m_staticOverrides; // 上書き値のコピー。Shader 差し替え時の再パックに使う
+        mutable std::vector<std::vector<StaticSubMeshCache>> m_staticSubMeshCaches; // 上書きがない個体は空。CollectVisible で再パックするため mutable
 
+        // Dynamic は BeginDynamicFrame で毎フレーム作り直す
         BoundsSoA m_dynamicBounds;
         std::vector<DynamicEntry> m_dynamicEntries;
-        std::vector<const DXMaterial*> m_dynamicMaterials;
+        std::vector<const DXMaterial*> m_dynamicMaterials; // 全 Dynamic の Material を SubMesh 順に連結した列
         std::vector<Matrix4x4_SIMD> m_dynamicWorldMatrices;
 
         // 同じスレッドから順次処理する全ビューとカスケードで再利用する

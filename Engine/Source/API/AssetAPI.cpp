@@ -17,28 +17,18 @@
 
 namespace Hestia
 {
-    void AssetAPI::Initialize(AssetSystem* system)
+    AssetAPI CreateAssetAPI() noexcept
     {
-        if (system == nullptr)
+        // 型の一覧から、AssetSystem の static 窓口に結び付けた型ごとの表を作る
+        AssetAPI api;
+        [&api]<class... Types>(TypeList<Types...>)
         {
-            Finalize();
-            return;
-        }
-
-        // 共有ヘッダーから Engine 内の AssetSystem を呼ぶための入口を設定する
-        m_mesh = { &AssetSystem::Load<Mesh>, &AssetSystem::Get<Mesh>,
-            &AssetSystem::Register<Mesh>, &AssetSystem::Load<Mesh>, &AssetSystem::GetReference<Mesh> };
-        m_texture = { &AssetSystem::Load<Texture>, &AssetSystem::Get<Texture>,
-            &AssetSystem::Register<Texture>, &AssetSystem::Load<Texture>, &AssetSystem::GetReference<Texture> };
-        m_prefab = { &AssetSystem::Load<Prefab>, &AssetSystem::Get<Prefab>,
-            nullptr, &AssetSystem::Load<Prefab>, &AssetSystem::GetReference<Prefab> };
-        m_material = { &AssetSystem::Load<Material>, &AssetSystem::Get<Material>,
-            nullptr, &AssetSystem::Load<Material>, &AssetSystem::GetReference<Material> };
-        m_shader = { &AssetSystem::Load<MaterialShader>, &AssetSystem::Get<MaterialShader>,
-            nullptr, &AssetSystem::Load<MaterialShader>, &AssetSystem::GetReference<MaterialShader> };
+            ((api.GetOperations<Types>() = { &AssetSystem::Load<Types>, &AssetSystem::Get<Types>,
+                &AssetSystem::Load<Types>, &AssetSystem::GetReference<Types> }), ...);
+        }(AssetTypeList{});
 
         // Facade で解決済みの実体を受け、既存の型検証と Shader 更新処理を使う
-        m_materialOperations = {
+        api.materialOperations = {
             [](const Material* material, MaterialPropertyID id, MaterialPropertyValue& out)
             {
                 const auto* value = material->FindPropertyValue(id);
@@ -58,15 +48,6 @@ namespace Hestia
             },
             [](Material* material, MaterialShader* shader) { material->SetShader(shader); }
         };
-    }
-
-    void AssetAPI::Finalize()
-    {
-        m_mesh = {};
-        m_texture = {};
-        m_prefab = {};
-        m_material = {};
-        m_shader = {};
-        m_materialOperations = {};
+        return api;
     }
 }

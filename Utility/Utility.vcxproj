@@ -17,7 +17,6 @@
   <ItemGroup>
     <ClInclude Include="Include\Color.h" />
     <ClInclude Include="Include\H_Math.h" />
-    <ClInclude Include="Include\Math\Curve.h" />
     <ClInclude Include="Include\Math\MathCommon.h" />
     <ClInclude Include="Include\Math\Matrix3x3.h" />
     <ClInclude Include="Include\Math\Matrix3x3_SIMD.h" />
@@ -45,9 +44,6 @@
     <ClCompile Include="Source\RapidYaml.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <ExceptionHandling>Sync</ExceptionHandling>
-    </ClCompile>
-    <ClCompile Include="Source\LibMain.cpp">
-      <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
   </ItemGroup>
   <PropertyGroup Label="Globals">
@@ -117,10 +113,6 @@
     </Link>
   </ItemDefinitionGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
-  <!-- 共有の生成ヘッダーは従来の構成で作り、同時にビルドされる差分リンク用構成からは書き込まない。 -->
-  <Target Name="GenerateECSProcessAPI" BeforeTargets="PrepareForBuild" Condition="'$(Configuration)'!='ReleaseIncremental'">
-    <Exec Command="powershell.exe -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildThisFileDirectory)..\Tools\APIGenerator\GenerateECSProcessAPI.ps1&quot;" />
-  </Target>
   <ImportGroup Label="ExtensionTargets">
   </ImportGroup>
 </Project>

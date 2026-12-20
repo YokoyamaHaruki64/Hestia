@@ -13,11 +13,13 @@
 #include "pch.h"
 #include "API/EntityAPI.h"
 #include "ECS/ECSSystem.h"
+#include "Serialize/EntitySnapshot.h"
 
 namespace Hestia
 {
     EntityAPI ECSSystem::CreateEntityAPI() noexcept
     {
+        // 各操作はECSSystemが未生成なら失敗値を返し、文字列はポインタとバイト数から借用する
         return {
             .CreateEntity = &ECSSystem::CreateEntity,
             .DestroyEntity = &ECSSystem::DestroyEntity,
@@ -84,12 +86,13 @@ namespace Hestia
                     s_instance->m_world.TryGetPendingDestroy(index, *handle);
             },
             .SetActiveChangedCallback = &ECSSystem::SetEntityActiveChangedCallback,
-            .Instantiate = &ECSSystem::Instantiate,
+            .Instantiate = &EntitySnapshot::Instantiate,
         };
     }
 
     ECSProcessInvoke ECSSystem::ResolveProcess(ProcessHandle process) const noexcept
     {
+        // ProcessHandleは登録順の添字なので、範囲外なら未登録としてnullptrを返す
         return process.index < m_world.m_processes.size() ?
             m_world.m_processes[process.index]->GetInvoke() : nullptr;
     }

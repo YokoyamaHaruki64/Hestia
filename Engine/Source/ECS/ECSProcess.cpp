@@ -32,6 +32,10 @@ namespace Hestia
 
     bool ECSProcess::IsIncludedIn(const Archetype& archetype) const noexcept
     {
+        // 所属を空で指定した内部 Process にはどの Entity も属さず、着脱の共有判定にも加わらない
+        if (m_components.empty())
+            return false;
+
         const auto& types = archetype.GetSignature().types;
         return std::ranges::all_of(m_components, [&types](ComponentTypeId type)
         {
@@ -60,15 +64,6 @@ namespace Hestia
         }
 
         m_archetypes.push_back(std::move(target));
-    }
-
-    void ECSProcess::UnregisterArchetype(const Archetype& archetype) noexcept
-    {
-        // 破棄されるArchetypeへの非所有参照を実行対象から外す
-        std::erase_if(m_archetypes, [&archetype](const ECSProcessArchetype& entry)
-        {
-            return entry.archetype == &archetype;
-        });
     }
 
     void ECSProcess::Run()

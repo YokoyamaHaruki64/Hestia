@@ -1,8 +1,8 @@
 ﻿# Meshの読み込み
 
-AssetLoaderは .mesh ファイルをバイナリのMesh Serializerで読み、CPU MeshをAssetSystemへ登録する。登録後、GraphicsSystemが必要に応じてGPUへアップロードする。GPU Uploadだけが失敗した場合もCPU MeshとHandleは保持する。 [Meshバイナリの形式](ModelImportProposal.md#mesh-バイナリ-v1)
+`AssetTraits<Mesh>::Load`は`.mesh`ファイルをバイナリのMesh Serializerで読み、`Mesh::IsValid()`で検証したCPU Meshを返す。登録はAssetSystemが行い、登録直後に`AssetTraits<Mesh>::OnRegistered`がGraphicsSystemのstatic窓口（`GraphicsSystem::UploadMesh`）でGPU転送を依頼する。GPU Uploadだけが失敗した場合もCPU MeshとHandleは保持する。読み込みや検証に失敗した場合は`nullptr`を返し、呼び出し側は無効なHandleを受け取る。 [読み込みと登録](../AssetSystem.md#読み込みと登録) [Meshバイナリの形式](ModelImportProposal.md#mesh-バイナリ-v1)
 
-Meshはパス指定の Assets::Load<Mesh>("Models/Chair/Leg.mesh") とGUID指定の両方で読み込める。組み込みMeshは既存の固定GUIDで解決する。 [AssetDBの設計](AssetDB.md) ・ [組み込みMesh](../AssetSystem.md#組み込みmesh)
+Meshはパス指定の Assets::Load<Mesh>("Models/Chair/Leg.mesh") とGUID指定の両方で読み込める。組み込みMeshもAssetDBの仮想項目として固定GUIDと名前で解決し、同じ経路で読み込む。形状は`AssetTraits<Mesh>::Load`が生成する。 [AssetDBの設計](AssetDB.md) ・ [組み込みMesh](../AssetSystem.md#組み込みmesh)
 
 ## インポート時の座標と頂点属性
 

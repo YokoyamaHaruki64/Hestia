@@ -13,8 +13,7 @@
 #ifndef _GRAPHICS_SYSTEM_H_
 #define _GRAPHICS_SYSTEM_H_
 
-#include "Graphics/DX12Object.h"
-#include "Graphics/DX12Support.h"
+#include "Graphics/RenderSubmission.h"
 #include "Graphics/Camera.h"
 #include "Graphics/OverlayHook.h"
 #include "Graphics/RenderTarget.h"
@@ -31,6 +30,8 @@
 #include "Utility/Include/WindowsHeaders.h"
 #include "Utility/Include/Math/Vector2.h"
 
+struct ID3D12Device;
+struct ID3D12CommandQueue;
 
 namespace Hestia
 {
@@ -41,29 +42,26 @@ namespace Hestia
     {
     public:
 
-        /// @brief Dynamic の行列と Material Slot 列をフレームへコピーする
+        /// @brief Dynamic の行列、ワールド AABB、Material Slot 列をフレームへコピーする
         /// @return 未初期化・無効な Mesh・提出上限超過の場合は false
-        static bool SubmitDynamic(const Matrix4x4_SIMD& worldMatrix, AssetHandle<Mesh> mesh,
-            std::span<const Material* const> materials, std::span<const InstancePropertyOverride> overrides = {});
+        static bool SubmitDynamic(const Matrix4x4_SIMD& worldMatrix, const Vector3& boundsCenter,
+            const Vector3& boundsExtents, AssetHandle<Mesh> mesh, std::span<const Material* const> materials,
+            std::span<const InstancePropertyOverride> overrides = {});
 
         /// @brief UI を 3D と独立した提出列にコピーする
         /// @return 未初期化・無効な Mesh・提出上限超過の場合は false
         static bool SubmitUI(const UIDrawItem& item);
 
-        /// @brief 次のフレーム先頭で Static を登録・更新する
-        static void EnqueueUpsertStatic(StaticRenderableData data);
-        /// @brief 対象世代の Static を削除する
-        static void EnqueueRemoveStatic(EntityHandle entity);
-        /// @brief この呼び出しより前の Static 登録をすべて解除する
-        static void EnqueueClearStatic();
+        /// @brief 1 フレーム分の Static の変化を、次のフレーム先頭の 1 つのコマンドで反映させる
+        static void SyncStaticRenderables(StaticRenderableChanges changes);
 
         /// @brief カメラの描画先と設定を今フレームの描画キューへ提出する
         static void SubmitCamera(const CameraSubmission& submission);
 
-        /// @brief ゲーム描画のカメラ定数と次の Render の背景モードをまとめて設定する
-        /// @note カメラ定数は次の設定まで保持し、背景モードは Render ごとに ClearColor へ戻す
+        /// @brief ゲーム描画のカメラ定数と次の Render の背景モード・背景 Material をまとめて設定する
+        /// @note カメラ定数は次の設定まで保持し、背景モードと背景 Material は Render ごとに ClearColor と null へ戻す
         static void SetGameCamera(const CameraConstants& camera, CameraClearMode clearMode = CameraClearMode::ClearColor,
-            std::string_view name = "DefaultCamera");
+            const Material* backgroundMaterial = nullptr, std::string_view name = "DefaultCamera");
 
         /// @brief 次の Render で使う平行光を提出する。最初の提出を採用する
         static void SubmitDirectionalLight(const DirectionalLightData& light);
@@ -73,24 +71,26 @@ namespace Hestia
         static Vector2 GetScreenSize();
 
         /// @brief 描画記録の開始前に、正の整数ピクセルでゲーム描画先をリサイズする
-        /// @return 成功または変更なし: true / 未初期化・無効な寸法・再作成失敗: false
+        /// @return 寸法を受け付けた・変更なし: true / 無効な寸法: false
+        /// @note GPU 資源の再作成は次のフレーム先頭でレンダースレッドが行い、その成否は待たない
         static bool ResizeScreen(Vector2 size);
 
         /// @brief RenderTarget::Resize から描画先のリサイズを通知する
         static bool NotifyRenderTargetResized(const RenderTarget* target, int width, int height);
 
         const RenderTarget* GetGameRenderTarget() const { return &m_gameTarget; }
-        const CameraConstants& GetGameCamera() const { return m_gameCamera; }
-        CameraClearMode GetGameClearMode() const { return m_cameraClearMode; }
-#if HESTIA_PROFILE_COUNTERS
-        std::string_view GetGameCameraName() const { return m_gameCameraName; }
-#endif
+        /// @brief ゲームカメラを、ゲーム描画先の現在の寸法に合わせた提出の形で返す
+        /// @note ゲーム描画先への自動提出と、自動提出を止めて自分で提出する Editor の両方が使う。有効なカメラは 1 台とし、
+        /// 複数ある場合は最後に SetGameCamera したものになる
+        CameraSubmission GetGameCameraSubmission() const;
 
         /// @brief Mesh の頂点 Stream と Index を GPU へ登録
-        bool UploadMesh(AssetHandle<Mesh> handle, const Mesh& mesh);
+        /// @pre Graphics の初期化から終了までの間に呼ぶ（Asset の登録後処理が使う）
+        static bool UploadMesh(AssetHandle<Mesh> handle, const Mesh& mesh);
 
         /// @brief Texture 画素を GPU へ登録
-        bool UploadTexture(
+        /// @pre Graphics の初期化から終了までの間に呼ぶ（Asset の登録後処理が使う）
+        static bool UploadTexture(
             AssetHandle<Texture> handle,
             const TextureDesc& desc,
             const void* pixels,
@@ -108,7 +108,10 @@ namespace Hestia
         /// @param width ウィンドウのクライアント幅
         /// @param height ウィンドウのクライアント高さ
         /// @param initialGameSize ゲーム描画先の初期寸法（未指定時はクライアント寸法）
-        bool Initialize(HWND hWnd, int width, int height, Vector2 initialGameSize = {});
+        /// @note D3D12／DXGI の失敗やクライアント領域が空の場合は Fatal で終了する
+        void Initialize(HWND hWnd, int width, int height, Vector2 initialGameSize = {});
+        /// @brief 常駐レンダースレッドを起動する。以後の転送・Resize・コマンドはすべてフレーム先頭で消化する
+        /// @pre 外部初期化（Editor の ImGui）が Device と Queue の借用を終えている。一度だけ呼ぶ
         void StartRenderThread();
         void StopRenderThread();
         void Finalize();
@@ -131,42 +134,45 @@ namespace Hestia
             m_currentFrameNumber = frameNumber;
             m_currentProfileMode = mode;
         }
+        /// @brief メインスレッドがレンダースレッドへ渡すデータを書く、今フレームの枠の番号
         std::size_t GetWriteSlotIndex() const { return m_writeIndex; }
 
     private:
+        // メインが書き込み、引き渡し後はレンダースレッドだけが読む 1 フレーム分の受け渡し枠
         struct FrameSlot
         {
-            std::vector<std::unique_ptr<IRenderCommand>> commands;
+            std::vector<std::unique_ptr<IRenderCommand>> commands; // フレーム先頭で Order 順に消化する非同期コマンド
             RenderFramePacket packet;
         };
 
+        // 書き込み枠へ積み、次に引き渡すフレームの先頭でレンダースレッドが Order 順に消化する
         void EnqueueCommand(std::unique_ptr<IRenderCommand> command);
+        // 引き渡された枠のコマンド消化と描画を、停止要求まで繰り返す
         void RenderThreadMain();
 
-        inline static GraphicsSystem* s_instance = nullptr;
+        inline static GraphicsSystem* s_instance = nullptr; // static 提出 API の接続先。Initialize から Finalize まで有効
 
         std::array<FrameSlot, DX12_FRAME_COUNT> m_slots;
-        std::mutex m_mutex;
-        std::condition_variable m_cv;
-        std::size_t m_writeIndex = 0;
-        std::size_t m_readIndex = DX12_FRAME_COUNT;
+        std::mutex m_mutex;                                 // m_writeIndex の更新、m_readIndex、m_stopRequested を保護
+        std::condition_variable m_cv;                       // 枠の引き渡しと消化完了をメインとレンダーの双方へ通知
+        std::size_t m_writeIndex = 0;                       // メインが次に書き込む枠。書き換えはメインだけがロック下で行う
+        std::size_t m_readIndex = DX12_FRAME_COUNT;         // レンダーが処理中の枠。DX12_FRAME_COUNT は未処理の枠なし
         bool m_stopRequested = false;
         std::thread m_renderThread;
 
-        CameraConstants m_gameCamera;
+        CameraConstants m_gameCamera;                       // 次の SetGameCamera まで保持するゲーム描画の視点
 #if HESTIA_PROFILE_COUNTERS
         std::string m_gameCameraName = "DefaultCamera";
 #endif
-        std::optional<DirectionalLightData> m_directionalLight;
-        CameraClearMode m_cameraClearMode = CameraClearMode::ClearColor;
-        bool m_autoSubmitGameCamera = true;
+        std::optional<DirectionalLightData> m_directionalLight; // 今フレーム最初に提出された平行光。Render で packet へ移す
+        CameraClearMode m_cameraClearMode = CameraClearMode::ClearColor; // 次の Render だけに使い、Render ごとに ClearColor へ戻す
+        const Material* m_gameBackgroundMaterial = nullptr; // 次の Render だけに使う背景 Material。AssetSystem から借用
+        bool m_autoSubmitGameCamera = true;                 // Editor 構成ではゲームカメラを Editor が提出するため false
         std::uint64_t m_currentFrameNumber = 0;
         ProfileRecordMode m_currentProfileMode = ProfileRecordMode::Off;
-        AssetHandle<Texture> m_lastSkyTexture;
-        RenderTarget m_gameTarget;
-        Vector2 m_screenSize;
+        RenderTarget m_gameTarget;                          // Backend にはアドレスを GPU 描画先の検索キーとして渡す
 
-        std::unique_ptr<DX12Backend> m_DX12Backend;
+        std::unique_ptr<DX12Backend> m_dx12Backend;         // 起動後はレンダースレッド専有。メインは初期化中の借用と停止後だけ直接触れる
     };
 }
 

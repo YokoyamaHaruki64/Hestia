@@ -55,6 +55,7 @@ namespace Hestia
 
     void LogProcess::WriteMessage(std::string_view text)
     {
+        // CRLF・CRはLFへ揃え、続きがあれば次行も2スペース下げる
         m_stream << "  ";
         bool endsWithNewline = false;
 
@@ -87,6 +88,7 @@ namespace Hestia
             endsWithNewline = false;
         }
 
+        // 本文が改行で終わらない場合も記録の区切りを付ける
         if (!endsWithNewline)
             m_stream.put('\n');
     }
@@ -113,6 +115,7 @@ namespace Hestia
                 return;
             }
 
+            // 重要度の表記
             const char* level = "Log";
             switch (entry.level)
             {
@@ -136,8 +139,12 @@ namespace Hestia
             // 本文を出力
             WriteMessage(entry.message);
 
+            // 書き込みに失敗したら以降の記録を出力しない
             if (!m_stream.good())
                 return;
         }
+
+        // Fatalは後始末をせずに終了するため、まとまりごとにファイルへ反映する
+        m_stream.flush();
     }
 }

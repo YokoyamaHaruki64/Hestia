@@ -37,14 +37,16 @@ namespace Hestia
 
         /// @brief 重要度・UTC 時刻・位置をヘッダー、本文を2スペース下げて出力する。
         /// @param entries 出力するLogEntryの配列
-        /// @note 本文の改行はそのまま出力する。書き込み失敗はLoggerへ再記録しない。
+        /// @note 本文の改行はエスケープせずLFへ揃えて出力し、最後にflushする。書き込み失敗はLoggerへ再記録しない。
         void Process(std::span<const LogEntry> entries);
 
     private:
+        // ヘッダー内の文字列を、改行・制御文字をエスケープして1行に出力する
         void WriteText(std::string_view text);
+        // 本文の各行を2スペース下げ、改行をLFへ揃えて出力する
         void WriteMessage(std::string_view text);
 
-        std::ofstream m_stream;
+        std::ofstream m_stream; // 改行変換を避けるためbinaryで追記する
     };
 }
 

@@ -1,7 +1,8 @@
 ﻿/*=============================================================================
 
  File   : EngineTests.cpp
- Desc   : Engine API の生成・更新・破棄契約を検証する。
+ Desc   : Engine API の Handle を受け取る関数の契約を検証する。
+          Engine の生成には App の Window が要るため、生成から破棄までは smoke で確かめる。
 
 ------------------------------------------------------------------------------
 
@@ -10,68 +11,38 @@
 
 =============================================================================*/
 
+#include "Utility/Include/WindowsHeaders.h"
+
 #include <gtest/gtest.h>
+
+#include <objbase.h>
 
 #include "API/EngineAPI.h"
 
 namespace
 {
-    TEST(EngineAPI, ExposesEveryLifecycleAndUpdateFunction)
+    /// @brief テストプロセスのメインスレッドで、App の Editor 構成と同じ STA の COM を1回だけ初期化する
+    /// @note Texture の読み込み（DirectXTex の WIC）が使う。テストごとに初期化と解除を繰り返すと、
+    /// DirectXTex がプロセス全体で保持する WIC ファクトリが解除後の COM を使って落ちる
+    class ComEnvironment : public ::testing::Environment
     {
-        const Hestia::EngineAPI* engineAPI = GetEngineAPI();
+    public:
+        void SetUp() override
+        {
+            ASSERT_TRUE(SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE)));
+        }
+    };
 
-        ASSERT_NE(engineAPI, nullptr);
-        EXPECT_NE(engineAPI->Create, nullptr);
-        EXPECT_NE(engineAPI->Destroy, nullptr);
-        EXPECT_NE(engineAPI->ProcessMessage, nullptr);
-        EXPECT_NE(engineAPI->FixedUpdate, nullptr);
-        EXPECT_NE(engineAPI->FrameExecute, nullptr);
-    }
-
-    TEST(EngineAPI, CreateRejectsNullApplicationAPI)
-    {
-        const Hestia::EngineAPI* engineAPI = GetEngineAPI();
-        ASSERT_NE(engineAPI, nullptr);
-        EXPECT_EQ(engineAPI->Create(nullptr), nullptr);
-    }
-
-    TEST(EngineAPI, CreatedEngineAcceptsCallbacksAndCanBeDestroyed)
-    {
-        Hestia::ApplicationAPI applicationAPI;
-        const Hestia::EngineAPI* engineAPI = GetEngineAPI();
-        ASSERT_NE(engineAPI, nullptr);
-        Hestia::EngineHandle engine = engineAPI->Create(&applicationAPI);
-        ASSERT_NE(engine, nullptr);
-
-        engineAPI->ProcessMessage(engine, nullptr, WM_NULL, 0, 0);
-        engineAPI->FixedUpdate(engine, 1.0f / 60.0f);
-        engineAPI->FrameExecute(engine, 1.0f / 60.0f);
-        engineAPI->Destroy(engine);
-    }
+    ::testing::Environment* const COM_ENVIRONMENT = ::testing::AddGlobalTestEnvironment(new ComEnvironment);
 
     TEST(EngineAPI, NullHandleIsIgnoredByNonCreatingFunctions)
     {
+        RecordProperty("target", "EngineAPI::ProcessMessage / FixedUpdate / FrameExecute / Destroy");
         const Hestia::EngineAPI* engineAPI = GetEngineAPI();
         ASSERT_NE(engineAPI, nullptr);
         engineAPI->ProcessMessage(nullptr, nullptr, WM_NULL, 0, 0);
         engineAPI->FixedUpdate(nullptr, 0.0f);
         engineAPI->FrameExecute(nullptr, 0.0f);
         engineAPI->Destroy(nullptr);
-    }
-
-    TEST(EngineAPI, EngineCanBeRecreatedAfterDestruction)
-    {
-        Hestia::ApplicationAPI applicationAPI;
-        const Hestia::EngineAPI* engineAPI = GetEngineAPI();
-        ASSERT_NE(engineAPI, nullptr);
-        Hestia::EngineHandle firstEngine = engineAPI->Create(&applicationAPI);
-        ASSERT_NE(firstEngine, nullptr);
-
-        engineAPI->Destroy(firstEngine);
-
-        Hestia::EngineHandle secondEngine = engineAPI->Create(&applicationAPI);
-        ASSERT_NE(secondEngine, nullptr);
-        engineAPI->FixedUpdate(secondEngine, 1.0f / 60.0f);
-        engineAPI->Destroy(secondEngine);
     }
 }

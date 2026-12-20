@@ -12,7 +12,7 @@
 
 #include "pch.h"
 #include "Utility/Include/StringUtils.h"
-#include "Asset/AssetLoader.h"
+#include "Asset/AssetTraits.h"
 
 #include <filesystem>
 #include <fstream>
@@ -25,14 +25,14 @@
 
 namespace Hestia
 {
-    AssetHandle<MaterialShader> AssetLoader<MaterialShader>::Load(const AssetGuid& ref, std::string_view path,
-        const std::filesystem::path& builtinRoot)
+    std::unique_ptr<MaterialShader> AssetTraits<MaterialShader>::Load(const AssetSource& source)
     {
-        // エラー報告用のラムダ。呼び出し元に AssetHandle<MaterialShader>{} を返す
-        const auto fail = [path](std::string_view message)
+        // エラー報告用のラムダ。呼び出し元に nullptr を返す
+        const auto& path = source.path;
+        const auto fail = [&path](std::string_view message)
         {
-            Logger::Error("MaterialShader [" + std::string(path) + "]: " + std::string(message));
-            return AssetHandle<MaterialShader>{};
+            Logger::Error("MaterialShader [" + path + "]: " + std::string(message));
+            return std::unique_ptr<MaterialShader>{};
         };
 
         // UTF-8 のパスと DSL 本体を読み込み、すべての Pass を先に解析
@@ -48,24 +48,30 @@ namespace Hestia
         if (!file)
             return fail("could not open file");
 
-        const std::string source((std::istreambuf_iterator<char>(file)), {});
+        const std::string text((std::istreambuf_iterator<char>(file)), {});
         ParsedMaterialShader parsed;
 
         std::string error;
-        if (!ParseMaterialShader(source, parsed, error))
+        if (!ParseMaterialShader(text, parsed, error))
             return fail(error);
 
         // 解析済みのPassをコンパイルしMaterialの共通レイアウトを取得
         DXMaterialShaderCompiler::Result compiled;
-        if (!DXMaterialShaderCompiler::Compile(filePath, parsed, compiled, error, builtinRoot))
+        if (!DXMaterialShaderCompiler::Compile(filePath, parsed, compiled, error, source.builtinRoot))
             return fail(error);
 
         // 名前付きTextureはAssetDBで解決し、whiteは既定Texture用に空Handleを保持
         for (std::size_t index = 0; index < compiled.properties.size(); ++index)
         {
+            // Compiler は parsed.properties の宣言順を保つため、同じ添字で対応付ける
             const std::string& textureName = parsed.properties[index].textureName;
             if (textureName.empty() || textureName == "white")
                 continue;
+            if (textureName == "black")
+            {
+                compiled.properties[index].blackFallback = true;
+                continue;
+            }
 
             const auto texture = AssetSystem::Load<Texture>(textureName);
             if (!texture.IsValid())
@@ -74,6 +80,7 @@ namespace Hestia
             compiled.properties[index].defaultValue = texture;
         }
 
+        // Property ID と CBuffer 配置を検証して CPU Asset を構築する
         auto shader = MaterialShader::Create(
             std::move(parsed.name), std::move(compiled.properties),
             compiled.constantBufferSize, std::move(compiled.passes),
@@ -81,7 +88,6 @@ namespace Hestia
 
         if (!shader)
             return fail("invalid MaterialShader definition");
-
-        return AssetSystem::RegisterFromLoader(ref, std::move(shader));
+        return shader;
     }
 }

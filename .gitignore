@@ -9,8 +9,6 @@ Build/
 /Sandbox/GeneratedScript/
 /Sandbox/Tools/MetaTool/MetaTool.exe
 /Library/
-/Engine/Include/API/Generated/ECSProcessAPI.generated.h
-/Engine/Source/API/Generated/ECSProcessAPI.generated.cpp
 
 # Build Library
 /Library/
@@ -25,6 +23,7 @@ Build/
 # Codex working notes
 /.codex/working/
 /.agents/handoff/
+/.agents/working/
 
 # GameAssets
 /Assets/**

@@ -24,14 +24,6 @@ namespace Hestia
     template<class T>
     class InspectorPropertyBuilder;
 
-    namespace InspectorDetail
-    {
-        constexpr bool IsReadOnly(InspectorItemFlags flags) noexcept
-        {
-            return (std::to_underlying(flags) & std::to_underlying(InspectorItemFlags::ReadOnly)) != 0;
-        }
-    }
-
     /// @brief 列から解決した型付きの値を描画し、値の変更を共通履歴に渡す
     template<class T>
     class Property final : public IInspectorItem
@@ -51,10 +43,8 @@ namespace Hestia
             if (!value)
                 return {};
 
-            // 描画に必要なほかの値は、現在の Entity からコンテキストへ取り込む
-            if (m_updateContext)
-                m_updateContext(entity, m_ctx.get());
-            const auto edit = m_draw(m_name.c_str(), *value, m_ctx.get(), m_flags);
+            // 描画に必要なほかの値は、描画関数が Entity から読む
+            const auto edit = m_draw(entity, m_name.c_str(), *value, m_flags);
 
             // 同じ Entity を連続して描画したときだけドラッグの履歴番号を引き継ぐ
             const int frame = ImGui::GetFrameCount();
@@ -63,7 +53,7 @@ namespace Hestia
             m_dragId = edit.active ? dragId : 0;
             m_dragEntity = entity;
             m_drawFrame = frame;
-            if (edit.changed && !InspectorDetail::IsReadOnly(m_flags))
+            if (edit.changed && !IsReadOnly(m_flags))
                 commands.EnqueueSceneEdit(std::make_unique<SetComponentPropertyCmd<T>>(entity, m_access, std::move(*value)),
                     dragId, m_name);
             return edit;
@@ -74,15 +64,13 @@ namespace Hestia
 
         bool IsReady() const noexcept override
         {
-            return m_draw && (m_access.resolveMember || m_access.getter) &&
-                (m_access.resolveMember || m_access.setter || InspectorDetail::IsReadOnly(m_flags));
+            return static_cast<bool>(m_draw) && (m_access.resolveMember || m_access.getter) &&
+                (m_access.resolveMember || m_access.setter || IsReadOnly(m_flags));
         }
 
         std::string m_name;
         InspectorDetail::PropertyAccess<T> m_access;
-        DrawUIFn<T> m_draw = nullptr;
-        std::unique_ptr<void, void (*)(void*)> m_ctx{ nullptr, nullptr };
-        void (*m_updateContext)(EntityHandle, void*) = nullptr;
+        DrawUIFn<T> m_draw;                             // ウィジェットの値と入力の途中の状態を覚えた描画関数
         InspectorItemFlags m_flags = InspectorItemFlags::None;
         EntityHandle m_dragEntity;
         std::size_t m_dragId = 0;

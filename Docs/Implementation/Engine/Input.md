@@ -4,7 +4,7 @@
 
 ## 入力経路と寿命
 
-`InputSystem` はキーボード・マウスの状態とカーソル設定を静的に保持する。Application が Window を所有し、Engine は起動時に借りた HWND を `InputSystem::Initialize` に渡す。マウスの Raw Input は通常のマウスメッセージを残したままフォアグラウンド入力として登録する。HWND が空なら登録を省き、登録に失敗した場合は Engine がログを出して初期化を中断する。 [InputSystem.cpp](../../../Engine/Source/Input/InputSystem.cpp) ・ [Engine.cpp](../../../Engine/Source/Engine.cpp)
+`InputSystem` はキーボード・マウスの状態とカーソル設定を静的に保持する。Application が Window を所有し、Engine は起動時に借りた HWND を `InputSystem::Initialize` に渡す。マウスの Raw Input は通常のマウスメッセージを残したままフォアグラウンド入力として登録する。HWND が空なら登録を省き、登録に失敗した場合は `Logger::Fatal` で終了する。 [InputSystem.cpp](../../../Engine/Source/Input/InputSystem.cpp) ・ [Engine.cpp](../../../Engine/Source/Engine.cpp)
 
 `Application::WindowProc` からのメッセージを `Engine::ProcessMessage` が受け、`KeyboardHook`、`MouseHook` の順に渡す。GameRuntime は `GameEngineAPI` から `InputAPI` を借りて `HestiaGame::Input` に接続し、Script の終了処理後に切断する。Engine はその後、Window が有効な間にカーソル制限と Raw Input の登録を解除する。 [Application.cpp](../../../Application/Source/Application.cpp) ・ [GameRuntime.cpp](../../../GameCore/Source/Runtime/GameRuntime.cpp)
 
@@ -28,7 +28,7 @@
 | `SetCursorLockMode`、`GetCursorLockMode` | 移動制限モードを設定・照会する。初期値は `None`。 |
 | `SetCursorVisible`、`GetCursorVisible` | 表示設定を指定・照会する。初期値は `true`。 |
 
-未接続時はボタン・キーの照会が `false`、座標と差分がゼロ、カーソル設定の照会が初期値を返す。Setter は未接続時に何も行わない。Leir の `Player::Update` は `KeyHold` で WASD を読む。 [GameInput.h](../../../GameCore/Include/API/GameInput.h) ・ [InputAPI.h](../../../Engine/Include/API/InputAPI.h)
+Facade は `Detail::Engine()` の `InputAPI` をそのまま呼ぶ。GameRuntime の生存中だけ使い、寿命の外からの呼び出しは契約違反（`assert`）。Leir の `Player::Update` は `KeyHold` で WASD を読む。 [GameInput.h](../../../GameCore/Include/Facade/GameInput.h) ・ [InputAPI.h](../../../Engine/Include/API/InputAPI.h)
 
 ## カーソル制御
 

@@ -5,14 +5,15 @@
 
 ===============================================================================*/
 
-#pragma once
+#ifndef _VECTOR3_SIMD_H_
+#define _VECTOR3_SIMD_H_
 
 #include <cassert>
 #include <cmath>
 #include <cstddef>
 
 #include <immintrin.h>
-#include "math/Vector3.h"
+#include "Math/Vector3.h"
 
 /// @brief SSEレジスタを使って3次元ベクトルを演算する。
 struct Vector3_SIMD
@@ -24,7 +25,7 @@ private:
     {
         __m128 value;
         float lanes[4];
-    } m_storage;
+    } m_storage;    // lanes[3] は 0 を保ち、Dot などの水平加算に含めても結果を変えない
 
 public:
 
@@ -88,6 +89,7 @@ public:
     }
 
 private:
+    // 演算結果のレジスタから直接構築する
     explicit Vector3_SIMD(const __m128 value) { m_storage.value = value; }
 
 public:
@@ -389,3 +391,5 @@ public:
         result.m_storage.value = _mm_sub_ps(a.m_storage.value, b.m_storage.value);
     }
 };
+
+#endif // _VECTOR3_SIMD_H_

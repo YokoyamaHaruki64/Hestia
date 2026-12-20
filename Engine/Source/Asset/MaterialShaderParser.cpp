@@ -38,9 +38,10 @@ namespace Hestia
         struct Token
         {
             TokenKind kind = TokenKind::End;
-            std::string_view text;
-            std::size_t offset = 0;
+            std::string_view text;          // 元のソースを指す View
+            std::size_t offset = 0;         // ソース先頭からのバイト位置
 
+            // 字句の直後の位置を返す
             std::size_t End() const { return offset + text.size(); }
         };
 
@@ -171,8 +172,8 @@ namespace Hestia
         struct PendingPass
         {
             ParsedMaterialShaderPass result;
-            std::vector<StateAssignment> overrides;
-            Token start;
+            std::vector<StateAssignment> overrides;     // Pass 内で明示した設定。全体設定の後に適用する
+            Token start;                                // Pass キーワードの字句。Pass 単位の診断位置に使う
         };
 
         // 次の字句を1個保持し、DSL の各ブロックを読み進める
@@ -202,8 +203,11 @@ namespace Hestia
             bool ReadTuple(std::array<float, Count>& values);
 
             // Propertyの読み取り
+            // [InstancedStruct] の本体からインスタンスフィールドを読み込む
             bool ReadInstanceFields(std::vector<ParsedInstanceField>& fields);
+            // Properties ブロックから Property 宣言を読み込む
             bool ReadProperties(std::vector<ParsedMaterialShaderProperty>& properties);
+            // DSL の型名に応じて既定値を読み込み、HLSL の宣言型を決める
             bool ReadPropertyDefault(std::string_view type, ParsedMaterialShaderProperty& property);
 
             // key = value の設定の読み取り
@@ -291,9 +295,9 @@ namespace Hestia
                 { "Always", CompareFunc::Always },
             };
 
-            std::string_view m_source;
-            std::string& m_error;
-            Token m_token;
+            std::string_view m_source;  // 解析対象。呼び出し元が Parser より長く保持する
+            std::string& m_error;       // 呼び出し元が所有するエラー出力先
+            Token m_token;              // 先読み中の字句
         };
 
         bool Parser::Fail(const Token& token, std::string_view reason)
@@ -352,6 +356,7 @@ namespace Hestia
         template<class T>
         bool Parser::ReadNumber(T& value)
         {
+            // from_chars が受け付けない先頭の + と float の f 接尾辞を除く。+- の重複は拒否する
             auto text = m_token.text;
             if (text.starts_with('+'))
                 text.remove_prefix(1);
@@ -563,6 +568,7 @@ namespace Hestia
                     property.desc.range = range;
                 }
 
+                // 既定値を読み込む。Property 末尾の ; は省略できる
                 if (!Expect(")") || !Expect("=") || !ReadPropertyDefault(type, property))
                     return false;
                 Consume(";");
@@ -673,6 +679,7 @@ namespace Hestia
             if (key == "ZWrite" || key == "Zwrite")
                 return SetChoice(setting, pipeline.depthStencil.depthWrite, ON_OFF_CHOICES);
 
+            // On / Off は比較関数を変えず、比較関数の指定は深度テストを有効にする
             if (key == "ZTest")
             {
                 pipeline.depthStencil.depthTest = value != "Off";
@@ -845,6 +852,7 @@ namespace Hestia
 
         bool Parser::ReadPass(PendingPass& pass)
         {
+            // Pass キーワードを診断位置として控えて読み進める
             pass.start = m_token;
             Advance();
 
@@ -938,7 +946,6 @@ namespace Hestia
                    Fill = Solid;
                    Cull = Back;
                    Blend = None;
-
 
                    SHARED_HLSL_BEGIN
                    // 共通の HLSL コード
@@ -1086,6 +1093,7 @@ namespace Hestia
             if (open.text != "(")
                 continue;
 
+            // 引数リストの閉じ括弧を探し、Vertex Stage では既存の SV_InstanceID 引数名を控える
             const auto first = ReadToken(source, open.End());
             int parentheses = 1;
             Token previous = open;
@@ -1115,6 +1123,8 @@ namespace Hestia
                 body = ReadToken(source, ReadToken(source, body.End()).End());
             if (body.text != "{")
                 continue;
+
+            // 同名の定義が複数あると挿入先を一意に決められない
             if (functionBody != std::string::npos)
                 return false;
 
@@ -1137,6 +1147,7 @@ namespace Hestia
             parameters += value;
         };
 
+        // Pixel Stage は VS から受け取り、Vertex Stage は既存の SV_InstanceID 引数がなければ追加する
         if (!vertexStage)
         {
             instanceId = "__hestia_in_id";
@@ -1155,6 +1166,7 @@ namespace Hestia
             assignment += "__hestia_out_id = " + instanceId + "; ";
         }
 
+        // 本体、引数末尾、void の順に後方から書き換える。void は同じ長さの空白に置き換えて位置を保つ
         source.insert(functionBody, assignment);
         source.insert(parametersEnd, parameters);
         if (voidParameter != std::string::npos)

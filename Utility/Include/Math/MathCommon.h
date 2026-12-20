@@ -1,7 +1,19 @@
-﻿#pragma once
+﻿/*=============================================================================
+
+ File   : MathCommon.h
+ Desc   : 数学型で共有する定数と補助関数を定義する。
+
+------------------------------------------------------------------------------
+
+ Date   : 2026/10/09
+ Author : Yokoyama Haruki
+
+=============================================================================*/
+
+#ifndef _MATH_COMMON_H_
+#define _MATH_COMMON_H_
 
 #include <cmath>
-
 
 namespace Math
 {
@@ -11,7 +23,6 @@ namespace Math
     static constexpr float PI_DIV4 = 0.25f * PI;    // 度数法:45度
     static constexpr float DEG2RAD = PI / 180.0f;
     static constexpr float RAD2DEG = 180.0f / PI;
-
 
     inline static constexpr float Abs(const float value)
     {
@@ -85,7 +96,6 @@ namespace Math
         return Lerp(toBegin, toEnd, InverseLerp(fromBegin, fromEnd, value));
     }
 
-
     inline constexpr float LerpAngle(const float begin,const float end,const float t)
     {
         float delta = end - begin;
@@ -140,3 +150,5 @@ namespace Math
         return std::sqrt(value);
     }
 }
+
+#endif // _MATH_COMMON_H_

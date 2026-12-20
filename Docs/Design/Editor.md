@@ -2,7 +2,7 @@
 
 ## 対象と依存
 
-`Editor|x64` で Dear ImGui `v1.93.1-docking` と ImPlot `v1.1` を使う。公式 Win32／Direct3D 12 バックエンドも同じ ImGui タグから取り込む。ヘッダーは `ThirdParty/Include/`、実装は `ThirdParty/Source/` に置き、Engine.dll でソースからビルドする。Development、Shipping、Test のビルド対象からは外す。Game.dll は既存の SDK 境界を使う。 [外部依存の配置](../../ThirdParty/README.md)
+`Editor|x64`でDear ImGui `v1.93.1-docking`を使う。Profilerのグラフは`ImDrawList`で自作し、ImPlotは使わない。公式Win32／Direct3D 12バックエンドも同じImGuiタグから取り込む。ヘッダーは`ThirdParty/Include/`、実装は`ThirdParty/Source/`に置き、Engine.dllでソースからビルドする。Development、Shipping、Testのビルド対象からは外す。Game.dllは既存のSDK境界を使う。 [外部依存の配置](../../ThirdParty/README.md)
 
 メインウィンドウのクライアント領域上端に ImGui のツールバーを置き、その下のドックスペースに Performance、Hierarchy、Inspector、GameWindow、SceneWindow を表示する。パネルはメインウィンドウ内のドックやフロートに加えて、外部のネイティブウィンドウに切り離し、再ドックできる。Hierarchy、Inspector、SceneWindow は単一の `ECSWorld` を対象とする。ゲーム更新と World の編集範囲は Edit／Play に従う。 [Edit／Play](EditorPlayMode.md) ・ [公式 Docking ガイド](https://github.com/ocornut/imgui/wiki/Docking)
 
@@ -12,10 +12,28 @@ Material の Shader と Property は専用の MaterialEditor で編集する。 
 
 ## 初期化と所有
 
+Engine（Engine.dllの最上位のホスト）が`Editor`を生成して所有する。Editorの実装は`Engine/Source/Editor/`に置き、Editor構成でだけビルドする。Engineの`#if HESTIA_EDITOR`は、Editorの生成とフレームの中継に限る。Game.dllとGameRuntimeのHandleの所有者はEngineとし、EditorにはEngineの汎用の操作を非所有の参照として渡す。 [Edit／Playの責務の分担](EditorPlayMode.md#責務の分担)
+
+### Editorの構成
+
+`Editor`は次の部品をメンバーに持って組み立てる。`Editor`自身が持つのは、各パネル、ツールバー、ショートカット、Hierarchyの操作、アクティブなWindow、操作の実行キューとUndo／Redo履歴だけとする。各パネルは自身の操作対象を保持する。
+
+| 部品 | 責務 |
+| --- | --- |
+| `EditorImGuiBackend` | `IOverlayHook`の実装。ImGuiとDX12／Win32バックエンドの初期化、UI用のshader-visible SRVヒープ、GameWindow・SceneWindowのSRVの更新（`UpdateViewSrv`）、マルチビューポートの関数差し替え、スレッド間の描画データのスナップショット、`RecordOverlay`／`PostExecuteOverlay`（`RecordMain`／`PostExecute`の本体） |
+| `EditorFileActions` | 保存・名前を付けて保存・Scene／Materialを開く操作、Fileメニュー、未保存の確認、未保存の状態と保存要求 [未保存の変更と保存](#未保存の変更と保存) |
+| `EditorSession` | Edit／Playの遷移と、Sceneの退避・復元の手順 [Edit／Play](EditorPlayMode.md) |
+| `GameBuildController` | GameプロジェクトのMSBuildの探索・起動・完了確認と、ビルドを省略できるかの最新判定 [CompileとPlayの共通処理](EditorPlayMode.md#compile-と-play-の共通処理) |
+
+各部品の終了処理はデストラクターに書き（RAII）、`Editor`は手で状態を戻す終了処理の羅列を持たない。初期化の失敗は回復せず`Fatal`で終了するため、途中まで初期化した状態の片付けも持たない。 [終了](#終了)
+
+### 初期化の順序
+
 1. App がメインの HWND を作り、既存の Engine API から Engine を初期化する。
-2. Engine が `Editor` を所有する。`Editor` は各パネル、アクティブな Window、操作の実行キューと Undo／Redo 履歴を管理する。各パネルは自身の操作対象を保持する。
-3. Engine は Editor を GraphicsSystem に渡す。DX12Backend は Device、Direct Queue、描画ターゲット、フレーム資源を揃えた後で Editor の初期化を呼び、描画と終了処理の間だけ借用する。Editor は ImGui／ImPlot のコンテキストと UI 用の shader-visible SRV ヒープを所有する。Win32 バックエンドにはメイン HWND、DX12 バックエンドには Device、Direct Queue、色ターゲット形式、同時フレーム数と SRV の確保・返却を渡す。
-4. ImGui の `DockingEnable` と `ViewportsEnable` を有効にする。初期化に失敗した場合は確保済みの UI 資源を解放し、DX12Backend の初期化を失敗させる。
+2. EngineはGraphicsSystemを初期化した後、DeviceとDirect Queueを外部初期化へ貸す時間帯にEditorを生成する。`EditorImGuiBackend`はImGuiのコンテキストとUI用のshader-visible SRVヒープを所有する。Win32バックエンドにはメインHWND、DX12バックエンドにはDevice、Direct Queue、色ターゲット形式、同時フレーム数とSRVの確保・返却を渡す。Editorは`EditorImGuiBackend`を`IOverlayHook`として描画末尾に接続する。
+3. ImGuiの`DockingEnable`と`ViewportsEnable`を有効にする。
+4. EngineはEditorの生成の直後、AssetDB・ECS・起動Sceneの読み込みより前にレンダースレッドを起動する。以降のEditorはDeviceとQueueを直接使わず、`OverlayContext`で一時的に借りる。 [レンダースレッドの起動と初期化中の貸与](Graphics/RenderThread.md#スレッド境界ライフサイクル公開制限)
+5. 初期化に失敗した場合は回復せず、失敗した場所で理由を付けて`Fatal`で終了する。
 
 ## レイアウトの保存
 
@@ -48,30 +66,39 @@ GameWindow のサイズはゲーム映像の描画後に得られるため、Edi
 
 ## GameWindow
 
-`Editor` が `GameWindow` を所有し、`Editor::Render` からゲーム描画の SRV を渡す。GameWindow は最初にメインのドックスペースに入り、内容領域に収まる 16:9 の整数ピクセル寸法を求めて中央に `ImGui::Image` を描く。ドック、フロート、切り離し、パネルのリサイズでは画像の表示矩形が変わる。パネルが畳まれている間は Image の描画を省く。
+`Editor`が`GameWindow`を所有し、`Editor::PrepareFrame`からゲーム描画のSRVを渡す。GameWindowは最初にメインのドックスペースに入り、内容領域に収まる16:9の整数ピクセル寸法を求めて中央に`ImGui::Image`を描く。ドック、フロート、切り離し、パネルのリサイズでは画像の表示矩形が変わる。パネルが畳まれている間はImageの描画を省く。
 
-SceneColor は DX12Presentation が所有する。Editor は最終 SceneColor の SRV を UI 用 shader-visible heap の専用スロットに作る。DX12Backend は対応する GPU Descriptor Handle を保持し、DX12Frames はフレームの最後にそれを `Editor::Render` に渡す。GameWindow は GPU SRV の値を `ImTextureID` として使う。メインと切り離し先が同じテクスチャと SRV スロットを借用するため、どちらの描画も GPU で完了するまで資源とスロットを保持する。SceneColor を再作成したら、GPU 待機後に同じスロットへ新しい SRV を書き込む。 [公式 DX12 バックエンドのテクスチャ参照](../../ThirdParty/Source/ImGui/backends/imgui_impl_dx12.cpp#L461)
+SceneColorはDX12Presentationが所有する。`EditorImGuiBackend`は`RecordMain`で`OverlayContext::GetColor`から最終SceneColorを受け取り、前回と異なるときだけUI用shader-visible heapの専用スロットへSRVを書き込む（`UpdateViewSrv`）。GameWindowはそのスロットのGPU SRVの値を`ImTextureID`として使う。メインと切り離し先が同じテクスチャとSRVスロットを借用するため、どちらの描画もGPUで完了するまで資源とスロットを保持する。SceneColorを再作成したら、GPU待機後に同じスロットへ新しいSRVを書き込む。 [公式DX12バックエンドのテクスチャ参照](../../ThirdParty/Source/ImGui/backends/imgui_impl_dx12.cpp#L461)
 
 初版の対象は映像の表示とする。画像上の操作をゲーム入力へ渡す条件と、ゲーム映像内の座標への変換は [OpenDecisions](../OpenDecisions.md) の Editor 入力の検討に含める。
 
+### ゲームカメラの提出
+
+Editor構成ではGraphicsSystemによるゲームカメラの自動提出を止め、Editorが提出する。`GraphicsSystem`はゲームカメラを`CameraSubmission`の形で返す関数を1つ持ち、自動提出とEditorの両方がこれを使う。Editorは受け取った提出のアスペクト比を適用済みのゲーム描画サイズに合わせ、GameWindowが表示されているフレームだけ提出する。カメラ定数・クリアモード・名前を個別に取得する口は使わない。 [ゲームカメラの提出](Graphics/RenderThread.md#入出力モデルeditor依存の撤去)
+
+ゲーム描画に使う有効なCameraは1つとし、複数ある場合は最後に処理されたCameraを採用する。GameWindowのツールバーでカメラを選ぶプルダウンは、複数カメラに対応するときに検討する。
+
 ## SceneWindow
 
-`Editor` が `SceneWindow` を所有する。SceneWindow は専用カメラで現在の World を表示し、描画サイズは ImGui の内容領域に合わせる。描画サイズとカメラは `SceneWindow::Draw()` で更新し、次フレームの Scene 描画に渡す。 [SceneWindow の設計](Editor/SceneWindow.md)
+`Editor`が`SceneWindow`を所有する。SceneWindowは専用カメラで現在のWorldを表示し、描画サイズはImGuiの内容領域に合わせる。描画サイズとカメラは`SceneWindow::Draw()`で更新し、次フレームのScene描画に渡す。Sceneビューは独自の背景を持たず、ゲームカメラの`CameraSubmission`から背景Materialと影の設定を借りる。Sceneビュー独自の設定が必要になったら追加し、その既定値をゲームカメラの設定にする。 [SceneWindowの設計](Editor/SceneWindow.md)
 
 ## Win32 メッセージ
 
-メインウィンドウのメッセージは `Application::WindowProc` → `Engine::ProcessMessage` → `Editor::ProcessMessage` の順に渡す。Editor は Win32 バックエンドの処理結果を返す。バックエンドが処理済みであれば Engine はその結果を App に返し、それ以外は既存の入力処理を続ける。切り離し先の HWND とそのメッセージは公式バックエンドが管理し、App の既存メッセージループで配送する。
+メインウィンドウのメッセージは`Application::WindowProc` → `Engine::ProcessMessage` → `Editor::ProcessMessage`の順に渡す。Editorは`EditorImGuiBackend`が持つWin32バックエンドの処理結果を返す。バックエンドが処理済みであればEngineはその結果をAppに返し、それ以外は既存の入力処理を続ける。切り離し先のHWNDとそのメッセージは公式バックエンドが管理し、Appの既存メッセージループで配送する。
 
-マウスとキーは ImGui に渡し、`WantCaptureMouse`／`WantCaptureKeyboard` で対応するゲーム入力を抑止する。SceneWindow がカメラ操作を受けている間は、マウスとキーボードの両方を Editor がキャプチャする。入力先が Editor に移ったときは `InputSystem` の対象デバイスに残っている押下状態と差分を解消する。フォーカス通知はキャプチャ中も `InputSystem` に届くようにする。 [InputSystem の設計](InputSystem.md) ・ [Dear ImGui の入力連携](https://github.com/ocornut/imgui/blob/v1.93.1-docking/docs/FAQ.md)
+マウスとキーはImGuiに渡し、`WantCaptureMouse`／`WantCaptureKeyboard`に応じて`InputSystem::SetEditorCapture`で対応するゲーム入力を抑止する。`SetEditorCapture`の名前と意味は、[OpenDecisions](../OpenDecisions.md) のゲーム入力の抑止規則が決まった時点で決め直す。SceneWindowがカメラ操作を受けている間は、マウスとキーボードの両方をEditorがキャプチャする。入力先がEditorに移ったときは`InputSystem`の対象デバイスに残っている押下状態と差分を解消する。フォーカス通知はキャプチャ中も`InputSystem`に届くようにする。 [InputSystemの設計](InputSystem.md) ・ [Dear ImGuiの入力連携](https://github.com/ocornut/imgui/blob/v1.93.1-docking/docs/FAQ.md)
 
 ## 描画サイクル
 
-1. `GraphicsSystem::Render` はフレームを開始する。Editor 構成では前フレームの GameWindow・SceneWindow の表示状態と現在の表示先 HWND で描画対象を決める。メインが最小化されていても、切り離し先に表示中のビューは描画する。`DX12Backend::Draw` は描画提出からコマンドを一度組み立て、表示中のビューごとに描画先とカメラ定数を設定して記録する。両方が非表示なら、そのフレームの描画提出を破棄し、表示可能な Editor パネルの描画へ進む。 [描画提出とビューごとの記録](RenderPass.md#描画提出とビューごとの記録)
-2. `DX12Frames::EndDraw` で、`HESTIA_EDITOR` の分岐により 3D 描画後の出力を切り替える。
-   - **Editor あり**。描画した各ビューの Color を `PIXEL_SHADER_RESOURCE` に移す。メインが表示中なら BackBuffer を `PRESENT` から `RENDER_TARGET` に移してクリアする。`Editor::Render` は DX12／Win32 と ImGui のフレームを始め、GameWindow と SceneWindow に対応する SRV を渡して各パネルを構築する。Hierarchy の選択は同じフレームの Inspector に表示し、Performance は Profiler のフレーム履歴を表示する。メインが表示中なら `ImGui::Render` 後に UI 用ヒープをバインドして DrawData を BackBuffer に描き、BackBuffer を `PRESENT` に戻す。
-   - **Editor なし**。`RecordBackBufferCopy` でゲーム映像の SceneColor を BackBuffer へコピーする。
-3. 主コマンドリストを Direct Queue に送信する。Editor がある場合は、その後に `UpdatePlatformWindows` と `RenderPlatformWindowsDefault` で切り離し先の描画を同じ Queue に送る。各ビューの Color は ImGui から参照できるよう `PIXEL_SHADER_RESOURCE` に保ち、それぞれの次の描画直前に `RENDER_TARGET` へ戻す。フレームフェンスはメインと切り離し先の描画送信より後に Signal し、メインウィンドウが表示中なら Present する。 [公式 Win32／DX12 サンプル](https://github.com/ocornut/imgui/blob/v1.93.1-docking/examples/example_win32_directx12/main.cpp)
-4. `GraphicsSystem::Render` が戻った後、Engine は Editor の操作キューを順に処理する。続いて既存の `GameRuntime::EndFrame`、`ECSSystem::EndFrame`、保存、Scene 切り替えを実行する。Active 変更に伴う Script 通知は World の構成を変え得るため、すべてのパネルが World の参照を使い終わった後にコマンドを実行する。同じフレームに保存要求がある場合は、編集と `EndFrame` を経た World が保存対象となる。 [未保存の変更と保存](#未保存の変更と保存) ・ [SceneSystem のフレーム末尾処理](SceneSystem.md#フレーム末尾での処理) ・ [Script と Entity の寿命](GameRuntime/Script.md#entity-との寿命の同期)
+UIの構築はメインスレッド、描画の記録はレンダースレッドで行う。両者は描画データのスナップショットで受け渡す。スレッド境界と記録順の詳細は [EditorとImGuiマルチビューポート](Graphics/RenderThread.md#editorとimguiマルチビューポート) に定める。
+
+1. メインスレッドの`Editor::PrepareFrame`は、前フレームのGameWindow・SceneWindowの表示状態と現在の表示先HWNDから提出するビューを決め、ゲームカメラとSceneカメラをGraphicsSystemに提出する。メインが最小化されていても、切り離し先に表示中のビューは提出する。両方が非表示ならカメラを提出せず、表示可能なEditorパネルの描画へ進む。 [描画提出とビューごとの記録](RenderPass.md#描画提出とビューごとの記録)
+2. 続けてImGuiのフレームを始め、各パネルを構築する。Hierarchyの選択は同じフレームのInspectorに表示し、PerformanceはProfilerのフレーム履歴を表示する。`ImGui::Render`と`UpdatePlatformWindows`の後、`EditorImGuiBackend`が全ビューポートの描画データを、`GraphicsSystem::GetWriteSlotIndex()`が返す今フレームのスロットへスナップショットとしてコピーする。
+3. `GraphicsSystem::Render`がフレームをレンダースレッドへ渡す。レンダースレッドは描画提出からコマンドを一度組み立て、表示中のビューごとに描画先とカメラ定数を設定して記録する。出力は構成で切り替える。
+   - **Editorあり**。描画した各ビューのColorを`PIXEL_SHADER_RESOURCE`に移し、メインが表示中ならBackBufferをクリアしてから`RecordMain`を呼ぶ。`EditorImGuiBackend`はビューのSRVを更新し、メインが表示中ならスナップショットのメインビューポートをBackBufferに描く。メインCommandListの送信後、`PostExecute`で切り離し先のビューポートを同じQueueに描画する。各ビューのColorはImGuiから参照できるよう`PIXEL_SHADER_RESOURCE`に保ち、それぞれの次の描画直前に`RENDER_TARGET`へ戻す。
+   - **Editorなし**。ゲーム映像のSceneColorをBackBufferへコピーする。
+   フレームフェンスはメインと切り離し先の描画送信より後にSignalし、メインウィンドウが表示中ならPresentする。 [公式Win32／DX12サンプル](https://github.com/ocornut/imgui/blob/v1.93.1-docking/examples/example_win32_directx12/main.cpp)
+4. `GraphicsSystem::Render`が戻った後、EngineはEditorの操作キューを順に処理する。続いて既存の`GameRuntime::EndFrame`、`ECSSystem::EndFrame`、保存、Scene切り替えを実行する。保存とSceneを開く要求は`EditorFileActions`、Edit／Playの要求は`EditorSession`が処理する。Active変更に伴うScript通知はWorldの構成を変え得るため、すべてのパネルがWorldの参照を使い終わった後にコマンドを実行する。同じフレームに保存要求がある場合は、編集と`EndFrame`を経たWorldが保存対象となる。 [未保存の変更と保存](#未保存の変更と保存) ・ [SceneSystemのフレーム末尾処理](SceneSystem.md#フレーム末尾での処理) ・ [ScriptとEntityの寿命](GameRuntime/Script.md#entity-との寿命の同期)
 
 ## EditorWindow とフォーカス遷移
 
@@ -95,26 +122,35 @@ struct WindowTransition
     std::optional<EditorWindowKind> from;
     std::optional<EditorWindowKind> to;
     EditorWindowState sourceState;
+    bool clearHierarchySelection = false;
 };
 
 constexpr auto ANY_WINDOW = std::nullopt;
 
 constexpr WindowTransition WINDOW_TRANSITIONS[] = {
     { ANY_WINDOW, EditorWindowKind::Inspector, EditorWindowState::SemiSelect },
+    { ANY_WINDOW, EditorWindowKind::AssetBrowser, EditorWindowState::None, true },
     { ANY_WINDOW, ANY_WINDOW, EditorWindowState::None },
 };
 ```
+
+| 列 | 意味 |
+| --- | --- |
+| `from`／`to` | 遷移元と遷移先のWindowの種別。`ANY_WINDOW`は任意の種別に一致する |
+| `sourceState` | 遷移元に設定する状態 |
+| `clearHierarchySelection` | `true`の行では、遷移時にHierarchyの選択を解除する。Asset Browserへ移るとInspectorの表示対象がEntityから外れる |
 
 | 移動 | 遷移後の状態 |
 | --- | --- |
 | Asset Browser → Inspector | Asset Browser は `SemiSelect`、Inspector は `Select` |
 | 続けて Inspector → Hierarchy | Asset Browser と Inspector は `None`、Hierarchy は `Select` |
+| Hierarchy → Asset Browser | Hierarchyは`None`になり選択を解除する。Asset Browserは`Select` |
 
-対象を保持するか解除するかは各 Window が決める。Hierarchy と Asset Browser は `SemiSelect` で対象を保持し、`None` で選択を解除する。Window の対象に作用するショートカットは、アクティブ Window が `Select` で、有効な対象を持つときに受け付ける。 [Asset Browser の選択と操作](Editor/AssetBrowser.md#対象の選択とショートカット)
+対象を保持するか解除するかは各Windowが決める。Asset Browserは`SemiSelect`で対象を保持し、`None`で選択と入力中の名前を解除する。Hierarchyは`SemiSelect`と`None`のどちらでも選択を保ち、`None`では入力中の名前だけを取り消す。Hierarchyの選択は、上の表の`clearHierarchySelection`の行で解除する。Assetタイルを押してからドロップが確定するまでは、InspectorのEntity選択を保つためフォーカスの遷移を更新しない。Windowの対象に作用するショートカットは、アクティブWindowが`Select`で、有効な対象を持つときに受け付ける。 [Asset Browserの選択と操作](Editor/AssetBrowser.md#対象の選択とショートカット)
 
 ## ショートカット
 
-`Editor::CheckShortcutKey()` に Editor 操作のキー判定をまとめる。`Editor::Render()` は各パネルを描画し、`UpdateWindowFocus()` でフォーカスを確定した後、`ImGui::Render()` の前に一度だけ呼ぶ。既存の F2、Delete、Undo／Redo のキー判定もここに置く。新しいショートカットを追加するときはキーと配送条件を加え、メニューやボタンと共通の操作関数を呼ぶ。操作の実行条件、対象の照合、保存の予約、コマンドの発行は呼び出した関数が担当する。
+`Editor::CheckShortcutKey()`にEditor操作のキー判定をまとめる。`Editor::PrepareFrame()`は各パネルを描画し、`UpdateWindowFocus()`でフォーカスを確定した後、`ImGui::Render()`の前に一度だけ呼ぶ。既存のF2、Delete、Undo／Redoのキー判定もここに置く。新しいショートカットを追加するときはキーと配送条件を加え、メニューやボタンと共通の操作関数を呼ぶ。操作の実行条件、対象の照合、保存の予約、コマンドの発行は呼び出した関数が担当する。
 
 キーの取得には ImGui の入力を使う。現行の `InputSystem` は Editor がキャプチャしている間のキーボード入力をゲーム側へ渡さない。保存と Undo／Redo は Editor 全体の操作として `ImGui::Shortcut()` のグローバルルートで受け取る。パネル固有のキーは確定したフォーカスを基準に配送する。文字入力中は入力欄の Undo／Redo、Copy／Paste、Delete を優先する。 [ゲーム入力の抑止](#win32-メッセージ) ・ [InputSystem のキーボード処理](../../Engine/Source/Input/InputSystem.cpp)
 
@@ -144,7 +180,7 @@ Hierarchy は選択した Entity の `EntityHandle` を保持し、Inspector は
 
 Hierarchy の右クリックメニュー、Delete と Copy／Paste のショートカット、階層を取得・構築する関数は [Hierarchy の Entity 操作](Editor/Hierarchy.md) に定める。
 
-- **Hierarchy** は現在の Scene 名と親子ツリーを表示する。`TransformHierarchy` の Archetype クエリでルートを収集し、ルートは Handle のインデックス順、展開した子は `children` の順に表示する。非 Active は薄く表示し、破棄予約済みは表示対象から除く。行クリックで単一選択、余白クリックで解除し、展開矢印は開閉を担当する。行の ImGui ID は表示名から独立させ、Handle のインデックスと世代を使う。 [Transform の親子関係](Transform.md#transformhierarchy) ・ [Dear ImGui の ID Stack](https://github.com/ocornut/imgui/blob/v1.93.1-docking/docs/FAQ.md)
+- **Hierarchy** は現在のScene名と親子ツリーを表示する。親子の読み取りは`EntityHierarchy`だけを使い、`EntityHierarchy::CollectRoots`でルートを収集する。ルートはHandleのインデックス順、展開した子は`EntityHierarchy::GetChildren`の順に表示する。親の変更は3Dなら`TransformProcess::SetParent`、UIなら`UITransformProcess::SetParent`を通す。非Activeは薄く表示し、破棄予約済みは表示対象から除く。行クリックで単一選択、余白クリックで解除し、展開矢印は開閉を担当する。行のImGui IDは表示名から独立させ、Handleのインデックスと世代を使う。 [Transformの親子関係](Transform.md#transformhierarchy) ・ [Dear ImGuiのID Stack](https://github.com/ocornut/imgui/blob/v1.93.1-docking/docs/FAQ.md)
 - **Inspector** は選択中の Entity の共通項目、Archetype に一致する Process のセクション、Script を表示する。項目の定義、描画、編集の契約は [Process 単位の Inspector](Editor/Inspector.md) に定める。
 
 Component と Script の Material 参照欄では、設定済みの参照を開く操作を `Editor::OpenMaterial(AssetGuid)` に渡す。参照の差し替えは従来どおり Inspector のフィールド操作で行う。 [Material Editor の開き方](Editor/MaterialEditor.md#開き方とフォーカス)
@@ -158,7 +194,7 @@ Asset Browser から `.prefab` をドロップすると、Hierarchy はペイロ
 | Scene Root またはツリーの余白 | Scene のルートに追加する |
 | Entity の行 | その Entity の子に追加し、Prefab に保存された Local TRS を使う |
 
-コマンドは描画後に既存の `ECSSystem::Instantiate()` で展開し、生成したルートの Handle を保持する。Undo はこの配置で生成した階層を配下ごと削除し、Redo は同じドロップ先へ再展開する。親を指定した場合は実行時に親を照合する。Edit 中の適用・Undo・Redo が成功したら Scene を未保存にする。 [Prefab の展開](Serialize/ComponentSerialization.md) ・ [再展開後の EntityHandle](#再展開後の-entityhandle)
+コマンドは描画後にSerializeのPrefab展開で展開し、生成したルートのHandleを保持する。Undoはこの配置で生成した階層を配下ごと削除し、Redoは同じドロップ先へ再展開する。親を指定した場合は実行時に親を照合する。Edit中の適用・Undo・Redoが成功したらSceneを未保存にする。 [Prefabの展開](Serialize/ComponentSerialization.md) ・ [再展開後のEntityHandle](#再展開後の-entityhandle)
 
 ### Process と Script の追加
 
@@ -169,7 +205,7 @@ Asset Browser から `.prefab` をドロップすると、Hierarchy はペイロ
 | Add Process | 名前付きで登録した Process を候補とする。Inspector は表示名と `ProcessHandle` を取得し、選択すると `AddProcessCmd(entity, processHandle)` を発行する |
 | Add Script | GameRuntime に登録されたクラス名と GUID を照会する。候補の選択と、Asset Browser から `Add Script` 欄への Script のドロップは、同じ `AddScriptCmd(entity, scriptGuid)` を発行する |
 
-`AddProcessCmd` は既存の `AddProcess` で、不足している要求 Component を追加する。要求が揃っていれば変更なしとする。Undo はこの操作で追加した Component だけを取り除き、Redo は再追加する。既存 Component の値は維持し、保存は Scene の Component 構成に従う。 [Process と構造変更](ECS.md#process-と構造変更)
+`AddProcessCmd`はECSの`AddProcess(entity, process)`で、不足している要求Componentを追加する。要求が揃っていれば変更なしとする。Undoはこの操作で追加したComponentだけを取り除き、Redoは再追加する。既存Componentの値は維持し、保存はSceneのComponent構成に従う。 [Processと構造変更](ECS.md#process-と構造変更)
 
 追加の可否は適用時の ECS の契約に従う。例えば 3D Entity に `UITransform` を追加する要求は座標系の制約で拒否される。用途に合う Process の組み合わせは利用者が選ぶ。UI 用 Entity を所定の構成で作る場合は `CreateCanvas()` などの専用の生成経路を使う。 [UI Entity の生成と構成](UI/README.md#entity-の生成と-component)
 
@@ -177,7 +213,7 @@ Asset Browser から `.prefab` をドロップすると、Hierarchy はペイロ
 
 ### Process と Script の削除
 
-Edit 中は Process と Script の見出しを右クリックして `Remove` を選べる。折りたたんだ見出しも対象にする。Process は必須 Component と現在一致する他の Process の要求を残す。削除できる Component がなく対象 Process に一致し続ける場合は、項目を無効にして理由を表示する。変更は描画後に適用し、削除する Component をコピーして Undo で元の値を復元する。コピーできない Component の削除も理由を表示して無効にする。
+Edit中はProcessとScriptの見出しを右クリックして`Remove`を選べる。折りたたんだ見出しも対象にする。Processは必須Componentと現在一致する他のProcessの要求を残す。削除できるComponentがなく対象Processに一致し続ける場合は、項目を無効にして理由を表示する。変更は描画後に適用し、削除するComponentをコピーしてUndoで元の値を復元する。コピーできないComponentの削除も理由を表示して無効にする。削除可否の判定（`GetProcessRemoval`）とComponentの退避・除去・復元（`CaptureComponents`／`RemoveComponents`／`RestoreComponents`）には、Editorの名前を持たず全構成で公開するECSの操作を使う。 [ECSの公開操作](ECS.md)
 
 Script は選択 Entity へのアタッチを解除する。Undo は同じ GUID で再度アタッチし、削除前に取得した全フィールドを追加確定前に書き戻す。
 
@@ -185,9 +221,9 @@ Script は選択 Entity へのアタッチを解除する。Undo は同じ GUID 
 
 ## SettingsWindow
 
-`SettingsWindow` は `Editor` が所有する ImGui の設定パネル。ツールバーの `Settings` から開き、設定の単位をタブで切り替える。初版は `Scene Settings` タブを表示し、ProjectSettings を導入する段階で `Project Settings` タブを加える。
+設定パネル（`SettingsWindow`）とツールバーの`Settings`ボタンは持たない。唯一の内容だった`Scene Settings`タブを撤去し、表示するものがなくなったため、ウィンドウとボタンも撤去した。ProjectSettingsなど設定する対象ができた時点で、設定の単位をタブで切り替えるパネルとして作り直す。
 
-`Scene Settings` では、現在開いている Scene の Sky Material と Sky Texture を既存の Asset 参照欄で選択・解除する。Material を解除すると組み込みの既定 Material に戻る。設定の反映は既存の Scene 編集コマンド経路を使い、変更は Undo／Redo と Scene の未保存判定の対象にする。ファイルへの書き出しは既存の Scene 保存操作で行う。 [SceneSettings](SceneSystem.md#scenesettings) ・ [Scene の保存スキーマ](Serialize/SceneSerialization.md#scene-settings)
+SceneごとのSky設定は持たない。`Scene Settings`タブとSkyのMaterial・Textureを設定するUndoコマンドは、`SceneSettings`とともに撤去した。背景はゲームカメラの背景Materialとして指定し、CameraのInspectorで編集する。SkyのTextureは背景MaterialのプロパティとしてMaterial Editorで設定する。 [ゲームカメラの提出](#ゲームカメラの提出) ・ [Material Editor](Editor/MaterialEditor.md)
 
 ## 編集コマンド
 
@@ -203,7 +239,7 @@ Component のフィールド設定は、Inspector のプロパティに登録し
 
 ### Entity の Active 設定
 
-Active は `SetEntityActiveCmd(EntityHandle entity, bool active)` で扱う。実行時に Entity の生存を確認し、`Entity::IsActive` で現在値を読み、`ECSSystem::SetActive` で適用する。変更前後の値を持ち、Component フィールド設定と同じ実行キューと Undo／Redo 履歴に入る。 [Entity のフラグ](../../Engine/Include/ECS/Entity.h) ・ [ECSSystem](../../Engine/Include/ECS/ECSSystem.h)
+Activeは`SetEntityActiveCmd(EntityHandle entity, bool active)`で扱う。実行時に`ECSSystem::IsLive`でEntityの生存を確認し、`ECSSystem::IsActive`で現在値を読み、`ECSSystem::SetActive`で適用する。変更前後の値を持ち、Componentフィールド設定と同じ実行キューとUndo／Redo履歴に入る。 [Entityのフラグ](../../Engine/Include/ECS/Entity.h) ・ [ECSSystem](../../Engine/Include/ECS/ECSSystem.h)
 
 ### ラムダで実装するコマンド
 
@@ -224,15 +260,15 @@ Active は `SetEntityActiveCmd(EntityHandle entity, bool active)` で扱う。�
 
 1. コマンドは後で復元する階層を削除する前に、ルートと全子孫の Handle を登録する。登録時の `NextHandle` は無効値とする。
 2. 階層を再生成したら、再生成前と階層内の同じ位置にある Entity を対応づけ、旧 Handle の `NextHandle` に新 Handle を入れる。Prefab 配置・作成・複製・貼り付けは Redo、削除は Undo で対応を更新する。
-3. Entity を参照するコマンドは、Undo／Redo でその操作に必要な Handle を解決する。`ECSSystem::GetLiveEntitySlot(handle)` が `nullptr` なら対応表を引き、再生成を繰り返した場合は生存している Handle に到達するまで `NextHandle` をたどる。解決できたらコマンドが保持する Handle を更新して実行する。解決先がなければ既存の失効扱いとする。
+3. Entityを参照するコマンドは、Undo／Redoでその操作に必要なHandleを解決する。`ECSSystem::IsLive(handle)`が`false`なら対応表を引き、再生成を繰り返した場合は生存しているHandleに到達するまで`NextHandle`をたどる。解決できたらコマンドが保持するHandleを更新して実行する。解決先がなければ既存の失効扱いとする。
 
-親子変更などで複数の Entity を参照するコマンドは、それぞれの Handle を解決する。ルート指定の空の親 Handle はそのまま使う。生存確認は Slot の世代と状態を照合する `GetLiveEntitySlot()` を使う。Handle の発行規則と Scene の保存形式は既存の契約に従う。 [EntityHandle の定義](../../Engine/Include/API/EntityHandle.h) ・ [生存中の Slot の取得](../../Engine/Source/ECS/ECSSystem.cpp)
+親子変更などで複数のEntityを参照するコマンドは、それぞれのHandleを解決する。ルート指定の空の親Handleはそのまま使う。生存確認はSlotの世代と状態を照合する、全構成で公開の`IsLive()`を使う。Handleの発行規則とSceneの保存形式は既存の契約に従う。 [EntityHandleの定義](../../Engine/Include/API/EntityHandle.h) ・ [生存確認の実装](../../Engine/Source/ECS/ECSSystem.cpp)
 
 対応表は `EditorCommandHistory::Reset()` で履歴と一緒にクリアする。Scene の切り替え・再読み込み、Play／Stop に伴う World の再構築、Editor の終了では既存のリセット経路を使う。保存時や、新規編集で Redo スタックだけを消すときは対応表を保持する。
 
 ## 未保存の変更と保存
 
-`Editor` は Scene の未保存フラグと、未保存の Asset GUID の集合を持つ。初版の Asset 保存対象は Material とする。編集コマンドの Execute／Undo／Redo で実際に保存対象が変わったとき、Scene の変更は `MarkSceneDirty()`、Asset の変更は `MarkAssetDirty(guid)` を呼ぶ。同じ GUID の編集は集合の一件にまとまる。Scene のフラグは初回保存前から使え、Component と Script のフィールドは Scene に含めて保存する。
+保存とファイル操作は`EditorFileActions`が担当し、Sceneの未保存フラグと、未保存のAsset GUIDの集合を持つ。初版のAsset保存対象はMaterialとする。編集コマンドのExecute／Undo／Redoで実際に保存対象が変わったとき、Sceneの変更はEditorの`MarkSceneDirty()`、Assetの変更は`MarkAssetDirty(guid)`を呼び、Editorは`EditorFileActions`へ伝える。同じGUIDの編集は集合の一件にまとまる。Sceneのフラグは初回保存前から使え、ComponentとScriptのフィールドはSceneに含めて保存する。
 
 | 操作 | 処理 |
 | --- | --- |
@@ -241,7 +277,7 @@ Active は `SetEntityActiveCmd(EntityHandle entity, bool active)` で扱う。�
 | `SaveScene()` | SceneSystem の保存経路を使う。通常保存は現在の Scene のパスを使い、未設定ならダイアログを開く。別名保存では指定されたパスを使う |
 | `SaveAsset()` | 未保存の GUID を順に `AssetSystem::Save(guid)` に渡す。成功した GUID を集合から外し、失敗した GUID は次の保存に残す |
 
-書き出しは描画後に Editor コマンド、Script、ECS の変更が反映された状態で行う。Scene の書き出しが成功してから Asset を保存する。保存先の選択をキャンセルした場合は、その操作の保存要求を取り消す。通常保存で Scene の書き出しに成功したら、Scene の未保存フラグを解除する。別ファイルへの別名保存では現在の Scene の未保存状態を維持する。保存操作は Undo／Redo 履歴の外で扱う。 [Scene の保存と別名保存](SceneSystem.md#guid-とパスの要求) ・ [Play 開始時の保存](EditorPlayMode.md#compile-と-play-の共通処理) ・ [GUID 指定の Asset 保存](AssetSystem.md#guid-で編集中の-asset-を保存)
+書き出しは描画後にEditorコマンド、Script、ECSの変更が反映された状態で行う。Sceneの書き出しが成功してからAssetを保存する。保存先の選択をキャンセルした場合は、その操作の保存要求を取り消す。通常保存でSceneの書き出しに成功したら、Sceneの未保存フラグを解除する。別ファイルへの別名保存では現在のSceneの未保存状態を維持する。Scene・Materialの書き出しの失敗からは回復する。`Error`を記録してその保存操作を失敗として返し、失敗した項目を未保存のまま残してEditorは動作を続ける。保存操作はUndo／Redo履歴の外で扱う。 [Sceneの保存と別名保存](SceneSystem.md#guid-とパスの要求) ・ [Play開始時の保存](EditorPlayMode.md#compile-と-play-の共通処理) ・ [GUID指定のAsset保存](AssetSystem.md#guid-で編集中の-asset-を保存)
 
 Material を改名・移動した場合は同じ GUID で追跡する。Asset やフォルダの削除で AssetDB から登録を外した Material は未保存集合から除き、開いていれば MaterialEditor の対象を解除する。Scene の切り替えや MaterialEditor の開閉をまたいで、未保存の Material を追跡する。 [Asset Browser の削除](Editor/AssetBrowser.md#asset-とフォルダの削除)
 
@@ -254,6 +290,7 @@ Material を改名・移動した場合は同じ GUID で追跡する。Asset �
 - Development／Shipping はモニター全体を使い、SceneColor から BackBuffer への既存のコピー経路で表示できる。
 - 同名の Entity を区別し、非 Active の Entity も選択できる。対象の破棄予約と同じ Scene の再ロードで選択が解除される。
 - Asset Browser または Hierarchy から Inspector に移ると、選択元は `SemiSelect` で対象を保持する。次に別の選択元へ移ると、前回の準選択とハイライトを解除する。対象を持たないアクティブ Window も `Select` になり、対象操作は発行しない。
+- Asset Browserへ移るとHierarchyの選択が解除される。AssetタイルをInspectorの欄へドラッグしている間は、InspectorのEntity選択が保たれる。
 - Entity を切り替えると、Inspector の Process セクションと値が切り替わる。詳細は [Inspector の実装時の確認項目](Editor/Inspector.md#実装時の確認項目) に定める。
 - 名前と Transform の Local TRS、Active を同じ履歴で順に Undo／Redo できる。数値ドラッグの複数フレーム分が履歴 1 件になる。Undo 後に新しい編集を Undo 履歴へ積むと、Redo 履歴が消える。
 - 履歴の対象 Component を外した場合は、その履歴が失効する。
@@ -270,6 +307,6 @@ Material を改名・移動した場合は同じ GUID で追跡する。Asset �
 
 ## 終了
 
-DX12Backend は新規描画を止め、Direct Queue の処理完了を待ってから `Editor::Finalize` を呼ぶ。Editor は切り離しウィンドウの破棄を含む DX12 バックエンドの終了処理を呼び、Win32 バックエンド、ImPlot／ImGui コンテキスト、GameWindow と SceneWindow の SRV を含む UI 用 SRV ヒープをこの順に解放する。その後で DX12Backend が借用を終了して各ビューの描画先や Device を解放し、App がメイン HWND を破棄する。
+EngineはGraphicsSystemの新規描画を止めてDirect Queueの処理完了を待ち、Overlayフックの接続を外してからEditorを破棄する。Editorは手で戻す終了処理を持たず、各部品のデストラクターで後始末する。ImGuiの終了順は`EditorImGuiBackend`のデストラクターに書き、切り離しウィンドウの破棄を含むDX12バックエンドの終了 → プラットフォーム関数の差し替えの復元 → Win32バックエンドの終了 → ImGuiコンテキストの破棄 → GameWindowとSceneWindowのSRVを含むUI用SRVヒープの解放の順に行う。その後でGraphicsSystemが各ビューの描画先やDeviceを解放し、AppがメインHWNDを破棄する。レンダースレッドの停止を含む終了順の全体は [RenderThread](Graphics/RenderThread.md#スレッド境界ライフサイクル公開制限) に従う。
 
 Performance パネルを使った CPU 計測の追加設計は [Profiler](Profiler.md) に定める。

@@ -18,6 +18,9 @@
 #include "Editor/Profiler/ProfilerDetailsBuilder.h"
 #include "Editor/Profiler/ProfilerModules.h"
 
+#include <array>
+#include <optional>
+
 namespace Hestia
 {
     /// @brief PlayとStepで記録した確定フレームを可視化する
@@ -34,21 +37,17 @@ namespace Hestia
     private:
         void UpdateView(const Profiler::ReadHistory& history, EditorState state);
         void Navigate(const Profiler::ReadHistory& history);
-        void DrawToolbar(const Profiler::ReadHistory& history, std::span<IProfilerModule* const> modules, EditorState state);
-        const IProfilerModule* DrawBreakdown(const Profiler::ReadHistory& history,
-            std::span<IProfilerModule* const> modules, EditorState state);
-        void DrawDetails(const Profiler::ReadHistory& history, const IProfilerModule* selectedModule);
+        void DrawToolbar(const Profiler::ReadHistory& history, EditorState state);
+        // グラフを描き、クリックでフレームを選んだグラフの添字を返す。選ばなければ空
+        std::optional<std::size_t> DrawBreakdown(const Profiler::ReadHistory& history, EditorState state);
+        void DrawDetails(const Profiler::ReadHistory& history, ProfilerDetailsTab openTab);
 
         ProfilerViewState m_view;
         ProfilerGraphHelper m_overview;
-        MainThreadModule m_main;
-        RenderThreadModule m_render;
-        GpuModule m_gpu;
-        MemoryModule m_memory;
-        EcsModule m_ecs;
-        RenderingModule m_rendering;
-        CullingModule m_culling;
+        std::array<ProfilerGraphState, PROFILER_GRAPHS.size()> m_graphs; // PROFILER_GRAPHS と同じ並びの表示状態
         ProfilerCpuDetails m_cpuDetails;
+        ProfilerGpuDetails m_gpuDetails;
+        ProfilerEcsDetails m_ecsDetails;
         ProfilerDetailsBuilder m_details;
         std::uint64_t m_session = 0;
         std::uint64_t m_detailsFrameId = 0;

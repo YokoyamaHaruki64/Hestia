@@ -8,7 +8,7 @@
 | Game から Application への操作 | FPS 設定や終了要求など、用途に応じた公開範囲と API を決める |
 | Game 向けサブシステム | Audio、Physics の利用ケースと公開操作を決める |
 | Input の拡張 | ゲームパッドと操作割り当ての公開範囲を決める。キーボードとマウスは [InputSystem の設計](Design/InputSystem.md) に定める |
-| Asset の拡張 | Game からの Material 作成・Property 操作、個別アンロード時の Handle と CPU／GPU 資源の寿命を決める |
+| Asset の拡張 | GameからのMaterial作成と、Property操作の公開範囲を決める。GameからMaterialのShaderを差し替える操作は認める。Scriptに見えるFacadeのAPIは型別にし、DLLのテーブルでは値を`MaterialPropertyValue`（variant）のまま渡す。個別アンロード時のHandleとCPU／GPU資源の寿命は、Assetのアンロードを導入する時点で、`AssetStorage`の`generation`の更新、GPU側のMaterialとPSOキャッシュのHandleを使うキーへの置き換え、Fenceの完了を待つ遅延解放を合わせて入れる。[Asset Facade](Design/Asset/AssetFacade.md)・[アンロードの段階導入](DesignPrinciples.md#asset) |
 | 描画の拡張 | RenderGraph、描画スレッド、Record の分割を機能要件と計測結果から決める。初期 Pass は [RenderPass](Design/RenderPass.md) に定める |
 | Transform の並列化 | 更新起点、親子間の順序、書き込みと描画参照の同期点を決める。現行設計は [Transform](Design/Transform.md) に定める |
 | ProjectSettings | [Sceneの起動設定](Design/SceneSystem.md#起動scene)を移す段階で、設定ファイルの形式と読み込む境界を決める |
@@ -19,4 +19,4 @@
 
 ## 将来案：ECS 初期構成と Prefab
 
-Prefabの初版は、Entityの親子関係、Component構成、選択したフィールドの初期値をYAMLに保存する。スナップショットの取得、YAML入出力、`ECSSystem::Instantiate` によるWorldへの展開は[Componentのシリアライズ](Design/Serialize/ComponentSerialization.md)に定める。Process実行中に展開を要求した場合の扱い、PrefabでのScript型の保存・復元、展開元を追跡する `PrefabInstance` は今後決める。
+Prefabの初版は、Entityの親子関係、Component構成、選択したフィールドの初期値をYAMLに保存する。スナップショットの取得、YAML入出力、`EntitySnapshot::Instantiate` によるWorldへの展開は[Componentのシリアライズ](Design/Serialize/ComponentSerialization.md)に定める。Process実行中に展開を要求した場合の扱い、PrefabでのScript型の保存・復元、展開元を追跡する `PrefabInstance` は今後決める。

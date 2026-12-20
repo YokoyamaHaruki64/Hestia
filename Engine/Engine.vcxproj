@@ -30,24 +30,25 @@
     <ClCompile Include="Source\API\EngineAPI.cpp" />
     <ClCompile Include="Source\API\EntityAPI.cpp" />
     <ClCompile Include="Source\ECS\ComponentRegistry.cpp" />
-    <ClCompile Include="Source\ECS\Entity.cpp" />
     <ClCompile Include="Source\ECS\Archetype.cpp" />
     <ClCompile Include="Source\ECS\Chunk.cpp" />
     <ClCompile Include="Source\ECS\ECSProcess.cpp" />
     <ClCompile Include="Source\ECS\ECSWorld.cpp" />
     <ClCompile Include="Source\Serialize\EntitySerializer.cpp" />
+    <ClCompile Include="Source\Serialize\EntitySnapshot.cpp" />
     <ClCompile Include="Source\Serialize\YamlFile.cpp">
       <ExceptionHandling>Sync</ExceptionHandling>
     </ClCompile>
     <ClCompile Include="Source\Serialize\PrefabLoader.cpp" />
     <ClCompile Include="Source\Scene\SceneSystem.cpp" />
     <ClCompile Include="Source\ECS\ECSSystem.cpp" />
-    <ClCompile Include="Source\Transform\TransformProcess.cpp" />
-    <ClCompile Include="Source\Transform\EntityHierarchy.cpp" />
-    <ClCompile Include="Source\UI\UIProcess.cpp" />
+    <ClCompile Include="Source\ECSProcess\Transform\TransformProcess.cpp" />
+    <ClCompile Include="Source\ECSProcess\Transform\EntityHierarchy.cpp" />
+    <ClCompile Include="Source\ECSProcess\UI\UIProcess.cpp" />
     <ClCompile Include="Source\API\ECSProcess\TransformAPI.cpp" />
     <ClCompile Include="Source\API\ECSProcess\MeshRendererAPI.cpp" />
-    <ClCompile Include="Source\API\Generated\ECSProcessAPI.generated.cpp" />
+    <ClCompile Include="Source\API\ECSProcessAPI.cpp" />
+    <ClCompile Include="Source\API\InputAPI.cpp" />
     <ClCompile Include="Source\Asset\Material.cpp" />
     <ClCompile Include="Source\Asset\MaterialSerialization.cpp" />
     <ClCompile Include="Source\Asset\MaterialShader.cpp" />
@@ -60,7 +61,7 @@
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <ExceptionHandling>Sync</ExceptionHandling>
     </ClCompile>
-    <ClCompile Include="Source\Asset\AssetLoader.cpp" />
+    <ClCompile Include="Source\Asset\TextureLoader.cpp" />
     <ClCompile Include="Source\Asset\MeshLoader.cpp" />
     <ClInclude Include="Include\Editor\Command\EntityEditCommands.h" />
     <ClInclude Include="Include\Editor\Command\SetComponentPropertyCmd.h" />
@@ -71,25 +72,52 @@
     <ClInclude Include="Include\Editor\Command\LambdaEditorCommand.h" />
     <ClInclude Include="Include\Editor\Command\MaterialCommands.h" />
     <ClCompile Include="Source\Editor\Command\EntityEditCommands.cpp">
-      <ExcludedFromBuild Condition="'$(Configuration)'!='Editor' and '$(Configuration)'!='Test'">true</ExcludedFromBuild>
+      <ExcludedFromBuild Condition="'$(HestiaEditor)'!='1'">true</ExcludedFromBuild>
     </ClCompile>
     <ClCompile Include="Source\Editor\Command\EntityHierarchyCommands.cpp">
-      <ExcludedFromBuild Condition="'$(Configuration)'!='Editor' and '$(Configuration)'!='Test'">true</ExcludedFromBuild>
+      <ExcludedFromBuild Condition="'$(HestiaEditor)'!='1'">true</ExcludedFromBuild>
     </ClCompile>
     <ClCompile Include="Source\Editor\Command\AssetBrowserCommands.cpp">
-      <ExcludedFromBuild Condition="'$(Configuration)'!='Editor' and '$(Configuration)'!='Test'">true</ExcludedFromBuild>
+      <ExcludedFromBuild Condition="'$(HestiaEditor)'!='1'">true</ExcludedFromBuild>
     </ClCompile>
     <ClCompile Include="Source\Editor\Command\EditorCommandHistory.cpp">
-      <ExcludedFromBuild Condition="'$(Configuration)'!='Editor' and '$(Configuration)'!='Test'">true</ExcludedFromBuild>
+      <ExcludedFromBuild Condition="'$(HestiaEditor)'!='1'">true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="Source\Editor\Inspectors\CameraInspector.cpp">
+      <ExcludedFromBuild Condition="'$(HestiaEditor)'!='1'">true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="Source\Editor\Inspectors\DirectionalLightInspector.cpp">
+      <ExcludedFromBuild Condition="'$(HestiaEditor)'!='1'">true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="Source\Editor\Inspectors\MeshRendererInspector.cpp">
+      <ExcludedFromBuild Condition="'$(HestiaEditor)'!='1'">true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="Source\Editor\Inspectors\TransformInspector.cpp">
+      <ExcludedFromBuild Condition="'$(HestiaEditor)'!='1'">true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="Source\Editor\Inspectors\UIInspector.cpp">
+      <ExcludedFromBuild Condition="'$(HestiaEditor)'!='1'">true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="Source\Editor\EditorFileActions.cpp">
+      <ExcludedFromBuild Condition="'$(HestiaEditor)'!='1'">true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="Source\Editor\EditorImGuiBackend.cpp">
+      <ExcludedFromBuild Condition="'$(HestiaEditor)'!='1'">true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="Source\Editor\EditorSession.cpp">
+      <ExcludedFromBuild Condition="'$(HestiaEditor)'!='1'">true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="Source\Editor\GameBuildController.cpp">
+      <ExcludedFromBuild Condition="'$(HestiaEditor)'!='1'">true</ExcludedFromBuild>
     </ClCompile>
     <ClCompile Include="Source\Editor\Command\LambdaEditorCommand.cpp">
-      <ExcludedFromBuild Condition="'$(Configuration)'!='Editor' and '$(Configuration)'!='Test'">true</ExcludedFromBuild>
+      <ExcludedFromBuild Condition="'$(HestiaEditor)'!='1'">true</ExcludedFromBuild>
     </ClCompile>
     <ClCompile Include="Source\Editor\Command\MaterialCommands.cpp">
-      <ExcludedFromBuild Condition="'$(Configuration)'!='Editor' and '$(Configuration)'!='Test'">true</ExcludedFromBuild>
+      <ExcludedFromBuild Condition="'$(HestiaEditor)'!='1'">true</ExcludedFromBuild>
     </ClCompile>
     <ClCompile Include="Source\Asset\ModelImporter.cpp">
-      <ExcludedFromBuild Condition="'$(Configuration)'!='Editor' and '$(Configuration)'!='Test'">true</ExcludedFromBuild>
+      <ExcludedFromBuild Condition="'$(HestiaEditor)'!='1'">true</ExcludedFromBuild>
     </ClCompile>
     <ClCompile Include="Source\Asset\AssetSystem.cpp" />
     <ClCompile Include="Source\API\AssetAPI.cpp" />
@@ -101,24 +129,24 @@
     <ClCompile Include="Source\Graphics\DX12Frames.cpp" />
     <ClCompile Include="Source\Graphics\ForwardRenderPass.cpp" />
     <ClCompile Include="Source\Graphics\UIRenderPass.cpp" />
-    <ClCompile Include="Source\Graphics\SkyRenderPass.cpp" />
     <ClCompile Include="Source\Graphics\DX12Backend.cpp" />
     <ClCompile Include="Source\Graphics\DX12MaterialPipeline.cpp" />
     <ClCompile Include="Source\Graphics\DXMaterialShaderCompiler.cpp" />
     <ClCompile Include="Source\Graphics\GraphicsSystem.cpp" />
     <ClCompile Include="Source\Graphics\RenderTarget.cpp" />
-    <ClCompile Include="Source\Graphics\MeshRenderer.cpp" />
+    <ClCompile Include="Source\ECSProcess\Rendering\MeshRendererProcess.cpp" />
     <ClCompile Include="Source\Graphics\InstancePropertyBlock.cpp" />
     <ClCompile Include="Source\Graphics\Camera.cpp" />
-    <ClCompile Include="Source\Graphics\DirectionalLight.cpp" />
+    <ClCompile Include="Source\ECSProcess\Rendering\DirectionalLightProcess.cpp" />
+    <ClCompile Include="Source\ECSProcess\Rendering\CameraProcess.cpp" />
     <ClCompile Include="Source\Graphics\RenderWorld.cpp" />
-    <ClCompile Include="Source\Graphics\StaticRenderSync.cpp" />
+    <ClCompile Include="Source\ECSProcess\Rendering\StaticRenderSync.cpp" />
+    <ClCompile Include="Source\ECSProcess\Rendering\WorldBoundsProcess.cpp" />
     <ClCompile Include="Source\Graphics\ShadowPass.cpp" />
     <ClCompile Include="Source\Time\TimeSystem.cpp" />
     <ClCompile Include="Source\API\TimeAPI.cpp" />
     <ClCompile Include="Source\API\SceneAPI.cpp" />
     <ClCompile Include="Source\Input\InputSystem.cpp" />
-    <ClCompile Include="Source\Log\LogStorage.cpp" />
     <ClCompile Include="Source\Log\Logger.cpp" />
     <ClCompile Include="Source\Log\LogProcess.cpp" />
     <ClCompile Include="Source\Log\LogSystem.cpp" />
@@ -134,17 +162,17 @@
     <ClInclude Include="Include\API\EngineAPI.h" />
     <ClInclude Include="Include\API\EntityHandle.h" />
     <ClInclude Include="Include\API\EntityAPI.h" />
-    <ClInclude Include="Include\API\GameRuntimeAPI.h" />
     <ClInclude Include="Include\API\ScriptFieldValue.h" />
     <ClInclude Include="Include\Editor\EditorState.h" />
     <ClInclude Include="Include\ECS\ComponentRegistry.h" />
-    <ClInclude Include="Include\Serialize\SerializeFields.h" />
+    <ClInclude Include="Include\API\SerializeFields.h" />
+    <ClInclude Include="Include\API\SerializedValue.h" />
     <ClInclude Include="Include\Serialize\SerializedEntity.h" />
     <ClInclude Include="Include\Serialize\Serializer.h" />
     <ClInclude Include="Include\Serialize\YamlFile.h" />
+    <ClInclude Include="Include\Serialize\EntitySnapshot.h" />
     <ClInclude Include="Include\Serialize\EntityYamlReader.h" />
     <ClInclude Include="Include\Scene\SceneSystem.h" />
-    <ClInclude Include="Include\Scene\SceneSettings.h" />
     <ClInclude Include="Include\ECS\Component.h" />
     <ClInclude Include="Include\ECS\Entity.h" />
     <ClInclude Include="Include\ECS\Archetype.h" />
@@ -153,16 +181,15 @@
     <ClInclude Include="Include\ECS\ECSProcessExecution.h" />
     <ClInclude Include="Include\ECS\ECSWorld.h" />
     <ClInclude Include="Include\ECS\ECSSystem.h" />
-    <ClInclude Include="Include\Transform\TransformData.h" />
-    <ClInclude Include="Include\Transform\TransformProcess.h" />
-    <ClInclude Include="Include\Transform\EntityHierarchy.h" />
-    <ClInclude Include="Include\UI\UIData.h" />
-    <ClInclude Include="Include\UI\UIProcess.h" />
+    <ClInclude Include="Include\ECSComponents\Transform\TransformData.h" />
+    <ClInclude Include="Include\ECSProcess\Transform\TransformProcess.h" />
+    <ClInclude Include="Include\ECSProcess\Transform\EntityHierarchy.h" />
+    <ClInclude Include="Include\ECSComponents\UI\UIData.h" />
+    <ClInclude Include="Include\ECSProcess\UI\UIProcess.h" />
     <ClInclude Include="Include\API\GameEngineAPI.h" />
     <ClInclude Include="Include\API\ECSProcessAPI.h" />
     <ClInclude Include="Include\API\ECSProcess\TransformAPI.h" />
     <ClInclude Include="Include\API\ECSProcess\MeshRendererAPI.h" />
-    <ClInclude Include="Include\API\Generated\ECSProcessAPI.generated.h" />
     <ClInclude Include="Include\API\AssetTypes.h" />
     <ClInclude Include="Include\API\MaterialPropertyValue.h" />
     <ClInclude Include="Include\Asset\AssetMetadata.h" />
@@ -173,7 +200,7 @@
     <ClInclude Include="Include\Asset\MaterialShaderParser.h" />
     <ClInclude Include="Include\Asset\AssetDB.h" />
     <ClInclude Include="Include\Asset\AssetStorage.h" />
-    <ClInclude Include="Include\Asset\AssetLoader.h" />
+    <ClInclude Include="Include\Asset\AssetTraits.h" />
     <ClInclude Include="Include\Asset\ModelImporter.h" />
     <ClInclude Include="Include\Asset\AssetSystem.h" />
     <ClInclude Include="Include\API\AssetAPI.h" />
@@ -189,18 +216,24 @@
     <ClInclude Include="Include\Graphics\RenderCommand.h" />
     <ClInclude Include="Include\Graphics\ForwardRenderPass.h" />
     <ClInclude Include="Include\Graphics\UIRenderPass.h" />
-    <ClInclude Include="Include\Graphics\SkyRenderPass.h" />
     <ClInclude Include="Include\Graphics\DX12Backend.h" />
-    <ClInclude Include="Include\Graphics\DX12Object.h" />
+    <ClInclude Include="Include\Graphics\DX12Types.h" />
+    <ClInclude Include="Include\Graphics\RenderSubmission.h" />
     <ClInclude Include="Include\Graphics\DXMaterialShaderCompiler.h" />
     <ClInclude Include="Include\Graphics\GraphicsSystem.h" />
     <ClInclude Include="Include\Graphics\RenderTarget.h" />
-    <ClInclude Include="Include\Graphics\MeshRenderer.h" />
+    <ClInclude Include="Include\ECSComponents\Rendering\MeshRenderer.h" />
     <ClInclude Include="Include\Graphics\InstancePropertyBlock.h" />
     <ClInclude Include="Include\Graphics\Camera.h" />
-    <ClInclude Include="Include\Graphics\DirectionalLight.h" />
+    <ClInclude Include="Include\ECSComponents\Rendering\DirectionalLight.h" />
+    <ClInclude Include="Include\ECSProcess\Rendering\DirectionalLightProcess.h" />
+    <ClInclude Include="Include\ECSProcess\Rendering\MeshRendererProcess.h" />
+    <ClInclude Include="Include\ECSComponents\Rendering\Camera.h" />
+    <ClInclude Include="Include\ECSProcess\Rendering\CameraProcess.h" />
     <ClInclude Include="Include\Graphics\RenderWorld.h" />
-    <ClInclude Include="Include\Graphics\StaticRenderSync.h" />
+    <ClInclude Include="Include\ECSProcess\Rendering\StaticRenderSync.h" />
+    <ClInclude Include="Include\ECSComponents\Rendering\WorldBounds.h" />
+    <ClInclude Include="Include\ECSProcess\Rendering\WorldBoundsProcess.h" />
     <ClInclude Include="Include\Graphics\ShadowPass.h" />
     <ClInclude Include="Include\Graphics\GPUResourceStorage.h" />
     <ClInclude Include="Include\Time\TimeData.h" />
@@ -210,7 +243,6 @@
     <ClInclude Include="Include\API\InputAPI.h" />
     <ClInclude Include="Include\Input\InputSystem.h" />
     <ClInclude Include="Include\Log\LogData.h" />
-    <ClInclude Include="Include\Log\LogStorage.h" />
     <ClInclude Include="Include\Log\Logger.h" />
     <ClInclude Include="Include\Log\LogProcess.h" />
     <ClInclude Include="Include\Log\LogSystem.h" />
@@ -256,7 +288,7 @@
     <Import Project="$(HestiaRoot)Props\Hestia_Internal.props" />
   </ImportGroup>
   <PropertyGroup Label="UserMacros" />
-  <ItemGroup Condition="'$(Configuration)'=='Editor'">
+  <ItemGroup Condition="'$(HestiaEditor)'=='1'">
     <ClInclude Include="Include\Editor\ImGuiUtil.h" />
     <ClInclude Include="Include\Editor\InspectorBuilder.h" />
     <ClInclude Include="Include\Editor\InspectorLayout.h" />
@@ -270,7 +302,6 @@
     <ClInclude Include="Include\Editor\Panel\InspectorWindow.h" />
     <ClInclude Include="Include\Editor\Panel\MaterialEditor.h" />
     <ClInclude Include="Include\Editor\Panel\SceneWindow.h" />
-    <ClInclude Include="Include\Editor\Panel\SettingsWindow.h" />
     <ClCompile Include="Source\Editor\ImGuiUtil.cpp" />
     <ClCompile Include="Source\Editor\InspectorBuilder.cpp" />
     <ClCompile Include="Source\Editor\InspectorLayout.cpp" />
@@ -283,9 +314,11 @@
     <ClCompile Include="Source\Editor\Panel\InspectorWindow.cpp" />
     <ClCompile Include="Source\Editor\Panel\MaterialEditor.cpp" />
     <ClCompile Include="Source\Editor\Panel\SceneWindow.cpp" />
-    <ClCompile Include="Source\Editor\Panel\SettingsWindow.cpp" />
     <ClInclude Include="Include\Editor\Editor.h" />
-    <ClInclude Include="Include\Editor\Profiler\IProfilerModule.h" />
+    <ClInclude Include="Include\Editor\EditorFileActions.h" />
+    <ClInclude Include="Include\Editor\EditorImGuiBackend.h" />
+    <ClInclude Include="Include\Editor\EditorSession.h" />
+    <ClInclude Include="Include\Editor\GameBuildController.h" />
     <ClInclude Include="Include\Editor\Profiler\ProfilerDetailsBuilder.h" />
     <ClInclude Include="Include\Editor\Profiler\ProfilerGraphHelper.h" />
     <ClInclude Include="Include\Editor\Profiler\ProfilerModules.h" />
@@ -303,13 +336,10 @@
     <ClCompile Include="..\ThirdParty\Source\ImGui\backends\imgui_impl_win32.cpp;..\ThirdParty\Source\ImGui\backends\imgui_impl_dx12.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
-    <ClCompile Include="..\ThirdParty\Source\ImPlot\implot.cpp;..\ThirdParty\Source\ImPlot\implot_items.cpp">
-      <PrecompiledHeader>NotUsing</PrecompiledHeader>
-    </ClCompile>
   </ItemGroup>
-  <ItemDefinitionGroup Condition="'$(Configuration)'=='Editor'">
+  <ItemDefinitionGroup Condition="'$(HestiaEditor)'=='1'">
     <ClCompile>
-      <AdditionalIncludeDirectories>$(HestiaThirdPartyDir)Include\ImGui;$(HestiaThirdPartyDir)Include\ImGui\backends;$(HestiaThirdPartyDir)Include\ImPlot;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(HestiaThirdPartyDir)Include\ImGui;$(HestiaThirdPartyDir)Include\ImGui\backends;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup>
@@ -356,7 +386,7 @@
   </Target>
   <ImportGroup Label="ExtensionTargets">
   </ImportGroup>
-  <ItemGroup Condition="'$(Configuration)'=='Editor' Or '$(Configuration)'=='Test'">
+  <ItemGroup Condition="'$(HestiaEditor)'=='1'">
     <ClCompile Include="Source\Editor\Profiler\ProfilerDetailsBuilder.cpp" />
   </ItemGroup>
 </Project>

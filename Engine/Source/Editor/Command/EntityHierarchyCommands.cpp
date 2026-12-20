@@ -21,14 +21,15 @@
 #include "Asset/AssetSystem.h"
 #include "ECS/Component.h"
 #include "ECS/ECSSystem.h"
+#include "Serialize/EntitySnapshot.h"
 #include "Editor/Command/EditorCommandHistory.h"
-#include "Graphics/DirectionalLight.h"
+#include "ECSProcess/Rendering/DirectionalLightProcess.h"
 #include "Scene/SceneSystem.h"
-#include "Transform/EntityHierarchy.h"
-#include "Transform/TransformProcess.h"
-#include "Transform/TransformData.h"
-#include "UI/UIData.h"
-#include "UI/UIProcess.h"
+#include "ECSProcess/Transform/EntityHierarchy.h"
+#include "ECSProcess/Transform/TransformProcess.h"
+#include "ECSComponents/Transform/TransformData.h"
+#include "ECSComponents/UI/UIData.h"
+#include "ECSProcess/UI/UIProcess.h"
 
 namespace Hestia
 {
@@ -147,9 +148,9 @@ namespace Hestia
         switch (m_kind)
         {
         case EditorEntityKind::Empty: created = ECSSystem::CreateEntity(); break;
-        case EditorEntityKind::Canvas: created = ECSSystem::CreateCanvas(); break;
-        case EditorEntityKind::UI: created = ECSSystem::CreateUI(m_parent); break;
-        case EditorEntityKind::UIImage: created = ECSSystem::CreateUIImage(m_parent); break;
+        case EditorEntityKind::Canvas: created = UITransformProcess::CreateCanvas(); break;
+        case EditorEntityKind::UI: created = UITransformProcess::CreateUI(m_parent); break;
+        case EditorEntityKind::UIImage: created = UITransformProcess::CreateUIImage(m_parent); break;
         case EditorEntityKind::DirectionalLight:
             created = ECSSystem::CreateEntity<Transform, TransformCache, DirectionalLight>();
             break;
@@ -192,9 +193,9 @@ namespace Hestia
             return EditorCommandResult::NoChange;
 
         // Dynamic親への移動でタグを失うEntityだけを記録する
-        if (m_parent.IsValid() && !ECSSystem::IsStatic(m_parent) && ECSSystem::IsStatic(m_entity))
+        if (m_parent.IsValid() && !ECSSystem::HasComponent<StaticTag>(m_parent) && ECSSystem::HasComponent<StaticTag>(m_entity))
         {
-            m_clearedStatic = ECSSystem::CollectStaticChanges(ECSSystem::s_instance->m_world, m_entity, false);
+            m_clearedStatic = TransformProcess::CollectStaticChanges(m_entity, false);
         }
 
         const auto* uiTransform = ECSSystem::GetComponent<UITransform>(m_entity);
@@ -211,7 +212,7 @@ namespace Hestia
     {
         if (!m_previousParent)
             return EditorCommandResult::Rejected;
-        if (!m_clearedStatic.empty() && m_previousParent->IsValid() && !ECSSystem::IsStatic(*m_previousParent))
+        if (!m_clearedStatic.empty() && m_previousParent->IsValid() && !ECSSystem::HasComponent<StaticTag>(*m_previousParent))
             return EditorCommandResult::Expired;
 
         const auto result = RestoreParent(m_parent, *m_previousParent);
@@ -219,7 +220,7 @@ namespace Hestia
             return result;
 
         // 元のStatic親へ戻してから、移動で解除されたタグだけを復元する
-        if (ECSSystem::ApplyStaticChanges(ECSSystem::s_instance->m_world, m_clearedStatic, true))
+        if (TransformProcess::ApplyStaticChanges(m_clearedStatic, true))
             return EditorCommandResult::Applied;
 
         RestoreParent(*m_previousParent, m_parent);
@@ -231,9 +232,9 @@ namespace Hestia
         if (!m_previousParent)
             return EditorCommandResult::Rejected;
         // 移動先や部分木のStatic状態が変わった場合は、記録外のタグ解除を行わない
-        if (m_parent.IsValid() && !ECSSystem::IsStatic(m_parent) && ECSSystem::IsStatic(m_entity))
+        if (m_parent.IsValid() && !ECSSystem::HasComponent<StaticTag>(m_parent) && ECSSystem::HasComponent<StaticTag>(m_entity))
         {
-            const auto cleared = ECSSystem::CollectStaticChanges(ECSSystem::s_instance->m_world, m_entity, false);
+            const auto cleared = TransformProcess::CollectStaticChanges(m_entity, false);
             if (!std::ranges::is_permutation(cleared, m_clearedStatic))
                 return EditorCommandResult::Expired;
         }
@@ -334,7 +335,7 @@ namespace Hestia
             return EditorCommandResult::Expired;
 
         // Prefab の保存値で展開し、親がある場合もルートの Local TRS を維持する
-        const auto root = ECSSystem::Instantiate(AssetSystem::Load<Prefab>(m_prefab));
+        const auto root = EntitySnapshot::Instantiate(AssetSystem::Load<Prefab>(m_prefab));
         if (!root.IsValid())
             return EditorCommandResult::Rejected;
         if (m_parent.IsValid() && !TransformProcess::SetParent(root, m_parent, ParentMode::KeepLocal))

@@ -13,9 +13,6 @@
     <ClInclude Include="Include\Color.h">
       <Filter>Include</Filter>
     </ClInclude>
-    <ClInclude Include="Include\Math\Curve.h">
-      <Filter>Include</Filter>
-    </ClInclude>
     <ClInclude Include="Include\Math\MathCommon.h">
       <Filter>Include</Filter>
     </ClInclude>
@@ -78,9 +75,6 @@
     </ClInclude>
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="Source\LibMain.cpp">
-      <Filter>Source</Filter>
-    </ClCompile>
     <ClCompile Include="Source\WinFileSystem.cpp">
       <Filter>Source</Filter>
     </ClCompile>

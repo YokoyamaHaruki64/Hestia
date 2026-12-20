@@ -119,6 +119,9 @@ namespace Hestia
             if (!m_stream.good())
                 return;
         }
+
+        // Fatalは後始末をせずに終了するため、まとまりごとにファイルへ反映する
+        m_stream.flush();
     }
 }
 ```
@@ -126,13 +129,15 @@ namespace Hestia
 実コード: [LogProcess.cpp](../Engine/Source/Log/LogProcess.cpp)
 
 見出しだけでは分からない前提や理由は、該当する処理の近くへ短く補足
-例えば LogStorage の保持件数更新では、単なる「件数を加算」ではなく順序の理由を記載
+例えば`LogSystem::PushAndWait`の分岐では、単なる「その場で書く」ではなく、そうする理由と守られる前提を記載
 
 ```cpp
-m_pending[m_writeIndex].push(std::move(entry));
-
-// index の交換前に保持件数を反映し、LogStorage の処理側への公開と整合させる
-m_bufferedCount.fetch_add(1);
+// 書き出しスレッドは自分を待っても進まないため、その場で書く。ファイルへ書くスレッドは変わらない
+if (std::this_thread::get_id() == m_thread.get_id())
+{
+    m_process.Process({ &entry, 1 });
+    return;
+}
 ```
 
-実コード: [LogStorage.cpp](../Engine/Source/Log/LogStorage.cpp)
+実コード: [LogSystem.cpp](../Engine/Source/Log/LogSystem.cpp)

@@ -10,7 +10,7 @@
 | `DX12Backend` | DX12資源・コマンド記録・同期・Presentを管理 | [DX12Backend.h](../../../Engine/Include/Graphics/DX12Backend.h) |
 | `FrameContext` | フレームごとのallocator、command list、Frame定数Buffer、Uploadページ、Materialのバインドキャッシュ、shader-visible SRV heapとFence値 | [DX12Frames.h](../../../Engine/Include/Graphics/DX12Frames.h) |
 | `WaitingResource` | 転送用ResourceのComPtrと解放可能になるFence値 | 同上 |
-| `UploadContextPool` | Upload用allocator/listを管理し、空きがなければ追加。初期数16 | 同上 |
+| 転送の記録先（`DX12Resources`） | 1つのCommandListとフレーム数分のAllocator。1フレーム分の転送を記録し、`SubmitUploads`で1回の送信にまとめる | 同上 |
 | `UploadContext` | allocator、command list、使用中Fence値、空き状態 | 同上、Pool内部 |
 | `RootParameterIndex` | Frame/Object/Material CBV、System/Material SRVのRoot引数番号 | 同上 |
 | `DrawDataPage` | Object定数・Material定数・インスタンスデータのUpload用Resourceとmap先 | [DX12Frames.h](../../../Engine/Include/Graphics/DX12Frames.h) |
@@ -20,7 +20,7 @@
 
 ## 描画データ
 
-以下のC++型は [DX12Object.h](../../../Engine/Include/Graphics/DX12Object.h) に定義される。ComPtrはCOM参照を所有する。descriptor indexはBackend所有heap内の位置であり、それ単独ではheapを所有しない。
+以下のC++型は、スレッドをまたぐ提出の型が [RenderSubmission.h](../../../Engine/Include/Graphics/RenderSubmission.h)、GPUの型が [DX12Types.h](../../../Engine/Include/Graphics/DX12Types.h) に定義される。ComPtrはCOM参照を所有する。descriptor indexはBackend所有heap内の位置であり、それ単独ではheapを所有しない。
 
 | 型 | 保持するデータ・意味 |
 | --- | --- |

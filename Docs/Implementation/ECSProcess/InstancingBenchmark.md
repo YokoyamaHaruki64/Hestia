@@ -11,7 +11,7 @@
 | Script 版 | Game.dll の `RotateTransformScript` が、`OnStart` で取得した Transform Facade の Getter／Setter を使う | 約 55 | 約 18.2 ms |
 | Process 版 | Engine の `MoveTransform` が、ECS の Transform Component 列を直接更新する | 約 77 | 約 13.0 ms |
 
-当時の Script 版は手書きの Game Setup でアタッチしていた。Process 版の更新関数は Engine 側にある。 [MoveTransform](../../../Engine/Source/Transform/TransformProcess.cpp)
+当時の Script 版は手書きの Game Setup でアタッチしていた。Process 版の更新関数（`MoveTransform`）は Engine 側にあったが、2026-12-20 に削除した。
 
 | 測定環境 | 構成 |
 | --- | --- |

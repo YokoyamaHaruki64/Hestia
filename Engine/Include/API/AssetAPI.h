@@ -14,59 +14,40 @@
 #define _ASSET_API_H_
 
 #include <string_view>
-#include <type_traits>
 
 #include "AssetTypes.h"
 #include "MaterialPropertyValue.h"
 
 namespace Hestia
 {
-    class AssetSystem;
+    /// @brief Asset 型ごとの公開操作。
+    template<class T>
+    struct AssetOperations
+    {
+        /// @brief 相対パスまたは組み込み Mesh の名前でロードする。失敗時は無効Handle
+        AssetHandle<T> (*Load)(std::string_view path) = nullptr;
+        /// @brief Handle に対応する Asset を借用する。不一致時は nullptr。
+        T* (*Get)(AssetHandle<T> handle) = nullptr;
+        /// @brief 永続参照でロードする。失敗時は無効Handle
+        AssetHandle<T> (*LoadByReference)(const AssetGuid& ref) = nullptr;
+        /// @brief 保存形式に使う GUID を Handle から得る。
+        AssetGuid (*GetGuid)(AssetHandle<T> handle) = nullptr;
+    };
+
+    /// @brief 型の一覧の各型に AssetOperations を 1 つずつ持つ
+    template<class List>
+    struct AssetOperationSet;
+
+    template<class... Types>
+    struct AssetOperationSet<TypeList<Types...>> : AssetOperations<Types>...
+    {
+    };
 
     /// @brief AssetSystem の操作を型ごとの関数テーブルとして Game に公開する。
-    /// @note 未接続時の各ポインタは nullptr。
-    class AssetAPI
+    struct AssetAPI
     {
-    public:
-        /// @brief 初期化済み AssetSystem の操作を接続する。
-        /// @param system AssetAPI の利用期間を通じて生存する AssetSystem。
-        void Initialize(AssetSystem* system);
-
-        /// @brief AssetSystem の操作との接続を解除する。
-        void Finalize();
-
-        /// @brief Asset 型ごとの公開操作。
         template<class T>
-        struct Operations
-        {
-            /// @brief 相対パスまたは組み込み名でロードする。失敗時は無効Handle
-            AssetHandle<T> (*Load)(std::string_view path) = nullptr;
-            /// @brief Handle に対応する Asset を借用する。不一致時は nullptr。
-            T* (*Get)(AssetHandle<T> handle) = nullptr;
-            /// @brief 名前 Cache に登録する。失敗時も Asset の所有権を受け取る。
-            AssetHandle<T> (*Register)(std::string_view name, T* asset) = nullptr;
-            /// @brief 永続参照でロードする。失敗時は無効Handle
-            AssetHandle<T> (*LoadByReference)(const AssetGuid& ref) = nullptr;
-            /// @brief 保存形式に使う GUID を Handle から得る。
-            AssetGuid (*GetGuid)(AssetHandle<T> handle) = nullptr;
-        };
-
-        /// @brief 指定された Asset 型の関数テーブルを返す。
-        template<class T>
-        const Operations<T>& GetOperations() const noexcept
-        {
-            static_assert(AssetTypeOf<T>() != AssetType::None);
-            if constexpr (std::is_same_v<T, Mesh>)
-                return m_mesh;
-            else if constexpr (std::is_same_v<T, Texture>)
-                return m_texture;
-            else if constexpr (std::is_same_v<T, Prefab>)
-                return m_prefab;
-            else if constexpr (std::is_same_v<T, Material>)
-                return m_material;
-            else
-                return m_shader;
-        }
+        using Operations = AssetOperations<T>;
 
         /// @brief Material の解決済みポインタを借用して呼ぶ操作。
         struct MaterialOperations
@@ -77,17 +58,32 @@ namespace Hestia
             void (*SetShader)(Material*, MaterialShader*) = nullptr;
         };
 
-        /// @brief Game の Material Facade に固有の関数テーブルを渡す。
-        const MaterialOperations& GetMaterialOperations() const noexcept { return m_materialOperations; }
+        AssetOperationSet<AssetTypeList> operations;    // AssetTypeList の型ごとの表
+        MaterialOperations materialOperations;
 
-    private:
-        Operations<Mesh> m_mesh;
-        Operations<Texture> m_texture;
-        Operations<Prefab> m_prefab;
-        Operations<Material> m_material;
-        Operations<MaterialShader> m_shader;
-        MaterialOperations m_materialOperations;
+        /// @brief 指定された Asset 型の関数テーブルを返す。
+        template<class T>
+        const Operations<T>& GetOperations() const noexcept
+        {
+            // 型ごとの表は基底クラスのため、参照の変換で選ぶ
+            return operations;
+        }
+
+        /// @brief 一覧のAssetOperationsのテーブルを返す
+        template<class T>
+        Operations<T>& GetOperations() noexcept
+        {
+            return operations;
+        }
+
+        /// @brief Game の Material Facade に固有の関数テーブルを渡す。
+        const MaterialOperations& GetMaterialOperations() const noexcept { return materialOperations; }
     };
+
+#if defined(HESTIA_ENGINE_INTERNAL)
+    /// @brief AssetSystem の static 窓口に結び付けたテーブルを作る
+    AssetAPI CreateAssetAPI() noexcept;
+#endif
 }
 
 #endif // _ASSET_API_H_

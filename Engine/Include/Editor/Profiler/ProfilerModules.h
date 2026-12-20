@@ -1,7 +1,7 @@
 ﻿/*=============================================================================
 
  File   : ProfilerModules.h
- Desc   : Main・Render・Rendering・CullingをProfilerウィンドウへ公開する
+ Desc   : Breakdown のグラフの定義の表と、詳細タブの描画を定義する
 
 ------------------------------------------------------------------------------
 
@@ -13,13 +13,14 @@
 #ifndef _PROFILER_MODULES_H_
 #define _PROFILER_MODULES_H_
 
-#include "Editor/Profiler/IProfilerModule.h"
+#include <array>
+#include <span>
+
+#include "Editor/Profiler/ProfilerGraphHelper.h"
 #include "Editor/Profiler/ProfilerDetailsBuilder.h"
 
 namespace Hestia
 {
-    class ProfilerDetailsBuilder;
-
     /// @brief 全CPUスレッドのHierarchyとTimelineを描画する
     class ProfilerCpuDetails
     {
@@ -37,25 +38,41 @@ namespace Hestia
         double m_timelineSpanMs = 0.0;
     };
 
-    class MainThreadModule final : public IProfilerModule
+    /// @brief Breakdown のグラフで選んだ時に開く詳細タブ
+    enum class ProfilerDetailsTab { None, Gpu, Memory, Ecs };
+
+    /// @brief Breakdown のグラフの定義。グラフごとに違うのは名前・描き方・系列だけ
+    struct ProfilerGraph
     {
-    public:
-        MainThreadModule();
+        const char* name;
+        ProfilerGraphStyle style;
+        std::span<const ProfilerSeries> series;
+        ProfilerDetailsTab opensTab;                    // グラフで選んだ時に開く詳細タブ
     };
 
-    class RenderThreadModule final : public IProfilerModule
+    /// @brief Breakdown のグラフの一覧。表示する順に並べる。グラフを足す時は系列の配列とこの表の 1 行だけを足す
+    extern const std::array<ProfilerGraph, 7> PROFILER_GRAPHS;
+
+    /// @brief グラフごとの表示状態。ProfilerWindow が表と同じ数だけ持つ
+    struct ProfilerGraphState
     {
-    public:
-        RenderThreadModule();
+        ProfilerGraphHelper graph;
+        std::uint32_t visibleMask = 0;                  // 表示する系列のビット
+        float height = 90.0f;
+        bool visible = true;
     };
 
-    class GpuModule final : public IProfilerModule
+    /// @brief グラフの見出し・凡例・本体を描画する
+    /// @param legendFrame 凡例に表示する確定フレーム。選択がない場合は nullptr
+    /// @return グラフのクリックで履歴フレームを選択した場合は true
+    bool DrawProfilerGraph(const ProfilerGraph& definition, ProfilerGraphState& state,
+        const Profiler::ReadHistory& history, ProfilerViewState& view, int index, const FrameRecord* legendFrame);
+
+    /// @brief 選択フレームの Pass Hierarchy または GPU Timeline を描画する
+    class ProfilerGpuDetails
     {
     public:
-        GpuModule();
-
-        /// @brief 選択フレームのPass HierarchyまたはGPU Timelineを描画する
-        void DrawDetails(const FrameRecord& frame);
+        void Draw(const FrameRecord& frame);
 
     private:
         void DrawTimeline();
@@ -68,43 +85,22 @@ namespace Hestia
         double m_spanMs = 0.0;
     };
 
-    class MemoryModule final : public IProfilerModule
+    /// @brief 選択フレームの ECS の構造統計と Archetype を表示する
+    class ProfilerEcsDetails
     {
     public:
-        MemoryModule();
-
-        /// @brief 選択フレームのRAM・VRAMとGPU管理資源を表示する
-        void DrawDetails(const FrameRecord& frame) const;
-    };
-
-    class EcsModule final : public IProfilerModule
-    {
-    public:
-        EcsModule();
-
-        /// @brief 選択フレームの構造統計とArchetypeを表示する
-        void DrawDetails(const FrameRecord& frame);
+        void Draw(const FrameRecord& frame);
 
     private:
         std::vector<std::size_t> m_sortedArchetypes;
         std::uint64_t m_frameId = 0;
     };
 
-    class RenderingModule final : public IProfilerModule
-    {
-    public:
-        RenderingModule();
-        /// @brief 選択フレームの統計を全ビューとパス単位で描画する
-        void DrawDetails(const FrameRecord& frame) const;
-    };
-
-    class CullingModule final : public IProfilerModule
-    {
-    public:
-        CullingModule();
-        /// @brief 選択フレームの統計を全ビューとパス単位で描画する
-        void DrawDetails(const FrameRecord& frame) const;
-    };
-}
+    /// @brief 選択フレームの RAM・VRAM と GPU 管理資源を表示する
+    void DrawMemoryDetails(const FrameRecord& frame);
+    /// @brief 選択フレームの描画の統計を全ビューとパス単位で描画する
+    void DrawRenderingDetails(const FrameRecord& frame);
+    /// @brief 選択フレームのカリングの統計を全ビューとパス単位で描画する
+    void DrawCullingDetails(const FrameRecord& frame);}
 
 #endif // _PROFILER_MODULES_H_

@@ -24,6 +24,7 @@ namespace Hestia
 {
     namespace
     {
+        // valueをalignmentの倍数へ切り上げる。オーバーフロー時はfalse
         bool AlignUp(size_t value, size_t alignment, size_t& result) noexcept
         {
             const size_t remainder = value % alignment;
@@ -41,6 +42,7 @@ namespace Hestia
             return true;
         }
 
+        // Entity列と全SoA列をcapacity行分並べたときbyteSizeに収まるか
         bool Fits(size_t byteSize, size_t capacity,
             const ChunkLayout& layout) noexcept
         {
@@ -146,7 +148,6 @@ namespace Hestia
 
         m_isValid = true;
     }
-
 
     Chunk& Archetype::GetOrCreateWritableChunk()
     {

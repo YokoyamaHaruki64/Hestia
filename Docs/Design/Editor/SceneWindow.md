@@ -18,6 +18,8 @@
 
 カメラ姿勢は `SceneWindow` が Editor セッション中に保持する位置と Quaternion の回転で表す。`UpdateCamera()` が現在の姿勢を更新し、View を作る。Projection は固定の縦 FOV・Near・Far を持つ透視投影で、アスペクト比は Scene 用描画サイズの `width / height` を使う。カメラ姿勢は Editor の表示状態として扱い、World の Entity や Scene の保存データから独立した寿命を持つ。Editor の起動時に初期姿勢を設定する。 [カメラ定数と Shader の接続](../RenderPass.md#カメラ定数と-shader-の接続)
 
+Sceneビューは独自の背景を持たず、`GraphicsSystem`が`CameraSubmission`の形で返すゲームカメラから、背景Material（クリアモードを含む）と影の距離・カスケード設定を借りて提出する。Sceneの背景はゲームカメラの設定に従って変わる。Sceneビュー独自の背景設定が必要になったら追加し、その既定値をゲームカメラの設定にして、既存の見た目を変えない。 [ゲームカメラの提出](../Graphics/RenderThread.md#入出力モデルeditor依存の撤去)
+
 | 入力 | 動作 |
 | --- | --- |
 | 右ボタン＋ドラッグ | 現在位置で視点を回す。水平は World の上軸、垂直はカメラの右軸を使う |
@@ -36,3 +38,4 @@ Scene の画像領域内で押し始めた操作を ImGui の入力から取得�
 - Game と Scene を同時に表示し、Scene カメラを動かしても各映像が自身の視点を使う。Game が非表示のときも、表示中の Scene に World が描画される。Scene の映像は切り離し後も確認できる。
 - 右／中／Alt＋右ドラッグがそれぞれの軸に作用する。同じ時間の WASD 操作で Shift を押したときの移動距離が 10 倍になる。枠外へドラッグした後に解放した場合も操作が終了する。
 - Play 中に Scene のカメラを操作したとき、ゲーム側の入力でカメラやプレイヤーが動かない。Scene の姿勢変更は Editor の表示にだけ反映される。
+- ゲームカメラの背景Materialを差し替えると、GameとSceneの両方の背景が切り替わる。

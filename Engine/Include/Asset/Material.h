@@ -23,8 +23,9 @@
 
 namespace Hestia
 {
+
     class MaterialShader;
-    template<class T> class AssetLoader;
+    template<class T> struct AssetTraits;
     template<class T> struct Serializer;
     template<class T> class AssetStorage;
 
@@ -50,320 +51,27 @@ namespace Hestia
         /// @brief 現在の Shader を借用する。未設定または解除済みなら nullptr。
         const MaterialShader* GetShader() const { return m_shader; }
 
-        /// @brief bool値を指定したPropertyIDに設定する
-        /// @param id PropertyID MakePropertyIDで生成可能
-        /// @param value 設定するbool値
-        /// @return 設定成功: true / PropertyIDがShaderに存在しない: false
-        bool SetBool(MaterialPropertyID id, bool value) { return SetProperty(id, value); }
+        /// @brief 型を検証して値を更新し、CBuffer キャッシュと世代、dirty を反映する
+        /// @return 設定成功: true / Property が Shader に存在しない・型が異なる: false
+        /// @note Engine 内では値をそのまま渡せば MaterialPropertyValue へ暗黙に変換される
+        bool SetProperty(MaterialPropertyID id, const MaterialPropertyValue& value);
 
-        /// @brief bool値を指定したProperty名に設定する
-        /// @param name Property名 内部でMakePropertyIDを使用。頻繁に使う場合IDキャッシュ推奨
-        /// @param value 設定するbool値
-        /// @return 設定成功: true / PropertyIDがShaderに存在しない: false
-        bool SetBool(std::string_view name, bool value) { return SetBool(MakePropertyID(name), value); }
+        /// @brief 現在の Shader 定義から値を探す。存在しない場合はログを残して nullptr
+        const MaterialPropertyValue* FindPropertyValue(MaterialPropertyID id) const;
 
-        /// @brief bool値を指定したPropertyIDから取得する
-        /// @param id PropertyID MakePropertyIDで生成可能
-        /// @return 取得したbool値。PropertyIDがShaderに存在しない場合はfalseを返す
-        bool GetBool(MaterialPropertyID id) const
+        /// @brief 型が一致する Property 値を返す。存在しない・型が異なる場合はログを残して既定値を返す
+        template<class T>
+        T GetPropertyOr(MaterialPropertyID id) const
         {
-            bool ret;
-            if (GetProperty(id, ret)) return ret;
-            else
-            {
-                Logger::Error("Material GetBool failed: PropertyID not found in Shader");
-                return false;
-            }
-                
+            const MaterialPropertyValue* value = FindPropertyValue(id);
+            if (value == nullptr)
+                return T{};
+            if (const T* typed = std::get_if<T>(value))
+                return *typed;
+
+            Logger::Error("Material Property type does not match the request");
+            return T{};
         }
-
-        /// @brief bool値を指定したProperty名から取得する
-        /// @param name Property名 内部でMakePropertyIDを使用。頻繁に使う場合IDキャッシュ推奨
-        /// @return 取得したbool値。PropertyIDがShaderに存在しない場合はfalseを返す
-        bool GetBool(std::string_view name) const { return GetBool(MakePropertyID(name)); }
-
-        /// @brief Int値を指定したPropertyIDに設定する
-        /// @param id PropertyID MakePropertyIDで生成可能
-        /// @param value 設定するInt値
-        /// @return 設定成功: true / PropertyIDがShaderに存在しない: false
-        bool SetInt(MaterialPropertyID id, int32_t value) { return SetProperty(id, value); }
-
-        /// @brief Int値を指定したProperty名に設定する
-        /// @param name Property名 内部でMakePropertyIDを使用。頻繁に使う場合IDキャッシュ推奨
-        /// @param value 設定するInt値
-        /// @return 設定成功: true / PropertyIDがShaderに存在しない: false
-        bool SetInt(std::string_view name, int32_t value) { return SetInt(MakePropertyID(name), value); }
-
-        /// @brief Int値を指定したPropertyIDから取得する
-        /// @param id PropertyID MakePropertyIDで生成可能
-        /// @return 取得したInt値。PropertyIDがShaderに存在しない場合は既定値を返す
-        int32_t GetInt(MaterialPropertyID id) const
-        {
-            int32_t ret = int32_t{};
-            if (GetProperty(id, ret)) return ret;
-            else
-            {
-                Logger::Error("Material GetInt failed: PropertyID not found in Shader");
-                return int32_t{};
-            }
-        }
-
-        /// @brief Int値を指定したProperty名から取得する
-        /// @param name Property名 内部でMakePropertyIDを使用。頻繁に使う場合IDキャッシュ推奨
-        /// @return 取得したInt値。PropertyIDがShaderに存在しない場合は既定値を返す
-        int32_t GetInt(std::string_view name) const { return GetInt(MakePropertyID(name)); }
-
-        /// @brief Float値を指定したPropertyIDに設定する
-        /// @param id PropertyID MakePropertyIDで生成可能
-        /// @param value 設定するFloat値
-        /// @return 設定成功: true / PropertyIDがShaderに存在しない: false
-        bool SetFloat(MaterialPropertyID id, float value) { return SetProperty(id, value); }
-
-        /// @brief Float値を指定したProperty名に設定する
-        /// @param name Property名 内部でMakePropertyIDを使用。頻繁に使う場合IDキャッシュ推奨
-        /// @param value 設定するFloat値
-        /// @return 設定成功: true / PropertyIDがShaderに存在しない: false
-        bool SetFloat(std::string_view name, float value) { return SetFloat(MakePropertyID(name), value); }
-
-        /// @brief Float値を指定したPropertyIDから取得する
-        /// @param id PropertyID MakePropertyIDで生成可能
-        /// @return 取得したFloat値。PropertyIDがShaderに存在しない場合は既定値を返す
-        float GetFloat(MaterialPropertyID id) const
-        {
-            float ret = 0.0f;
-            if (GetProperty(id, ret)) return ret;
-            else
-            {
-                Logger::Error("Material GetFloat failed: PropertyID not found in Shader");
-                return 0.0f;
-            }
-        }
-
-        /// @brief Float値を指定したProperty名から取得する
-        /// @param name Property名 内部でMakePropertyIDを使用。頻繁に使う場合IDキャッシュ推奨
-        /// @return 取得したFloat値。PropertyIDがShaderに存在しない場合は既定値を返す
-        float GetFloat(std::string_view name) const { return GetFloat(MakePropertyID(name)); }
-
-        /// @brief Float2値を指定したPropertyIDに設定する
-        /// @param id PropertyID MakePropertyIDで生成可能
-        /// @param value 設定するFloat2値
-        /// @return 設定成功: true / PropertyIDがShaderに存在しない: false
-        bool SetFloat2(MaterialPropertyID id, const Vector2& value) { return SetProperty(id, value); }
-
-        /// @brief Float2値を指定したProperty名に設定する
-        /// @param name Property名 内部でMakePropertyIDを使用。頻繁に使う場合IDキャッシュ推奨
-        /// @param value 設定するFloat2値
-        /// @return 設定成功: true / PropertyIDがShaderに存在しない: false
-        bool SetFloat2(std::string_view name, const Vector2& value) { return SetFloat2(MakePropertyID(name), value); }
-
-        /// @brief Float2値を指定したPropertyIDから取得する
-        /// @param id PropertyID MakePropertyIDで生成可能
-        /// @return 取得したFloat2値。PropertyIDがShaderに存在しない場合は既定値を返す
-        Vector2 GetFloat2(MaterialPropertyID id) const
-        {
-            Vector2 ret = Vector2{};
-            if (GetProperty(id, ret)) return ret;
-            else
-            {
-                Logger::Error("Material GetFloat2 failed: PropertyID not found in Shader");
-                return Vector2{};
-            }
-        }
-
-        /// @brief Float2値を指定したProperty名から取得する
-        /// @param name Property名 内部でMakePropertyIDを使用。頻繁に使う場合IDキャッシュ推奨
-        /// @return 取得したFloat2値。PropertyIDがShaderに存在しない場合は既定値を返す
-        Vector2 GetFloat2(std::string_view name) const { return GetFloat2(MakePropertyID(name)); }
-
-        /// @brief Float3値を指定したPropertyIDに設定する
-        /// @param id PropertyID MakePropertyIDで生成可能
-        /// @param value 設定するFloat3値
-        /// @return 設定成功: true / PropertyIDがShaderに存在しない: false
-        bool SetFloat3(MaterialPropertyID id, const Vector3& value) { return SetProperty(id, value); }
-
-        /// @brief Float3値を指定したProperty名に設定する
-        /// @param name Property名 内部でMakePropertyIDを使用。頻繁に使う場合IDキャッシュ推奨
-        /// @param value 設定するFloat3値
-        /// @return 設定成功: true / PropertyIDがShaderに存在しない: false
-        bool SetFloat3(std::string_view name, const Vector3& value) { return SetFloat3(MakePropertyID(name), value); }
-
-        /// @brief Float3値を指定したPropertyIDから取得する
-        /// @param id PropertyID MakePropertyIDで生成可能
-        /// @return 取得したFloat3値。PropertyIDがShaderに存在しない場合は既定値を返す
-        Vector3 GetFloat3(MaterialPropertyID id) const
-        {
-            Vector3 ret = Vector3{};
-            if (GetProperty(id, ret)) return ret;
-            else
-            {
-                Logger::Error("Material GetFloat3 failed: PropertyID not found in Shader");
-                return Vector3{};
-            }
-        }
-
-        /// @brief Float3値を指定したProperty名から取得する
-        /// @param name Property名 内部でMakePropertyIDを使用。頻繁に使う場合IDキャッシュ推奨
-        /// @return 取得したFloat3値。PropertyIDがShaderに存在しない場合は既定値を返す
-        Vector3 GetFloat3(std::string_view name) const { return GetFloat3(MakePropertyID(name)); }
-
-        /// @brief Float4値を指定したPropertyIDに設定する
-        /// @param id PropertyID MakePropertyIDで生成可能
-        /// @param value 設定するFloat4値
-        /// @return 設定成功: true / PropertyIDがShaderに存在しない: false
-        bool SetFloat4(MaterialPropertyID id, const Vector4& value) { return SetProperty(id, value); }
-
-        /// @brief Float4値を指定したProperty名に設定する
-        /// @param name Property名 内部でMakePropertyIDを使用。頻繁に使う場合IDキャッシュ推奨
-        /// @param value 設定するFloat4値
-        /// @return 設定成功: true / PropertyIDがShaderに存在しない: false
-        bool SetFloat4(std::string_view name, const Vector4& value) { return SetFloat4(MakePropertyID(name), value); }
-
-        /// @brief Float4値を指定したPropertyIDから取得する
-        /// @param id PropertyID MakePropertyIDで生成可能
-        /// @return 取得したFloat4値。PropertyIDがShaderに存在しない場合は既定値を返す
-        Vector4 GetFloat4(MaterialPropertyID id) const
-        {
-            Vector4 ret = Vector4{};
-            if (GetProperty(id, ret)) return ret;
-            else
-            {
-                Logger::Error("Material GetFloat4 failed: PropertyID not found in Shader");
-                return Vector4{};
-            }
-        }
-
-        /// @brief Float4値を指定したProperty名から取得する
-        /// @param name Property名 内部でMakePropertyIDを使用。頻繁に使う場合IDキャッシュ推奨
-        /// @return 取得したFloat4値。PropertyIDがShaderに存在しない場合は既定値を返す
-        Vector4 GetFloat4(std::string_view name) const { return GetFloat4(MakePropertyID(name)); }
-
-        /// @brief Color値を指定したPropertyIDに設定する
-        /// @param id PropertyID MakePropertyIDで生成可能
-        /// @param value 設定するColor値
-        /// @return 設定成功: true / PropertyIDがShaderに存在しない: false
-        bool SetColor(MaterialPropertyID id, const Color& value) { return SetProperty(id, value); }
-
-        /// @brief Color値を指定したProperty名に設定する
-        /// @param name Property名 内部でMakePropertyIDを使用。頻繁に使う場合IDキャッシュ推奨
-        /// @param value 設定するColor値
-        /// @return 設定成功: true / PropertyIDがShaderに存在しない: false
-        bool SetColor(std::string_view name, const Color& value) { return SetColor(MakePropertyID(name), value); }
-
-        /// @brief Color値を指定したPropertyIDから取得する
-        /// @param id PropertyID MakePropertyIDで生成可能
-        /// @return 取得したColor値。PropertyIDがShaderに存在しない場合は既定値を返す
-        Color GetColor(MaterialPropertyID id) const
-        {
-            Color ret = Color{};
-            if (GetProperty(id, ret)) return ret;
-            else
-            {
-                Logger::Error("Material GetColor failed: PropertyID not found in Shader");
-                return Color{};
-            }
-        }
-
-        /// @brief Color値を指定したProperty名から取得する
-        /// @param name Property名 内部でMakePropertyIDを使用。頻繁に使う場合IDキャッシュ推奨
-        /// @return 取得したColor値。PropertyIDがShaderに存在しない場合は既定値を返す
-        Color GetColor(std::string_view name) const
-        { return GetColor(MakePropertyID(name)); }
-
-        /// @brief Matrix3x3値を指定したPropertyIDに設定する
-        /// @param id PropertyID MakePropertyIDで生成可能
-        /// @param value 設定するMatrix3x3値
-        /// @return 設定成功: true / PropertyIDがShaderに存在しない: false
-        bool SetMatrix3x3(MaterialPropertyID id, const Matrix3x3& value) { return SetProperty(id, value); }
-
-        /// @brief Matrix3x3値を指定したProperty名に設定する
-        /// @param name Property名 内部でMakePropertyIDを使用。頻繁に使う場合IDキャッシュ推奨
-        /// @param value 設定するMatrix3x3値
-        /// @return 設定成功: true / PropertyIDがShaderに存在しない: false
-        bool SetMatrix3x3(std::string_view name, const Matrix3x3& value) { return SetMatrix3x3(MakePropertyID(name), value); }
-
-        /// @brief Matrix3x3値を指定したPropertyIDから取得する
-        /// @param id PropertyID MakePropertyIDで生成可能
-        /// @return 取得したMatrix3x3値。PropertyIDがShaderに存在しない場合は既定値を返す
-        Matrix3x3 GetMatrix3x3(MaterialPropertyID id) const
-        {
-            Matrix3x3 ret = Matrix3x3{};
-            if (GetProperty(id, ret)) return ret;
-            else
-            {
-                Logger::Error("Material GetMatrix3x3 failed: PropertyID not found in Shader");
-                return Matrix3x3{};
-            }
-        }
-
-        /// @brief Matrix3x3値を指定したProperty名から取得する
-        /// @param name Property名 内部でMakePropertyIDを使用。頻繁に使う場合IDキャッシュ推奨
-        /// @return 取得したMatrix3x3値。PropertyIDがShaderに存在しない場合は既定値を返す
-        Matrix3x3 GetMatrix3x3(std::string_view name) const
-        { return GetMatrix3x3(MakePropertyID(name)); }
-
-        /// @brief Matrix4x4値を指定したPropertyIDに設定する
-        /// @param id PropertyID MakePropertyIDで生成可能
-        /// @param value 設定するMatrix4x4値
-        /// @return 設定成功: true / PropertyIDがShaderに存在しない: false
-        bool SetMatrix4x4(MaterialPropertyID id, const Matrix4x4& value) { return SetProperty(id, value); }
-
-        /// @brief Matrix4x4値を指定したProperty名に設定する
-        /// @param name Property名 内部でMakePropertyIDを使用。頻繁に使う場合IDキャッシュ推奨
-        /// @param value 設定するMatrix4x4値
-        /// @return 設定成功: true / PropertyIDがShaderに存在しない: false
-        bool SetMatrix4x4(std::string_view name, const Matrix4x4& value) { return SetMatrix4x4(MakePropertyID(name), value); }
-
-        /// @brief Matrix4x4値を指定したPropertyIDから取得する
-        /// @param id PropertyID MakePropertyIDで生成可能
-        /// @return 取得したMatrix4x4値。PropertyIDがShaderに存在しない場合は既定値を返す
-        Matrix4x4 GetMatrix4x4(MaterialPropertyID id) const
-        {
-            Matrix4x4 ret = Matrix4x4{};
-            if (GetProperty(id, ret)) return ret;
-            else
-            {
-                Logger::Error("Material GetMatrix4x4 failed: PropertyID not found in Shader");
-                return Matrix4x4{};
-            }
-        }
-
-        /// @brief Matrix4x4値を指定したProperty名から取得する
-        /// @param name Property名 内部でMakePropertyIDを使用。頻繁に使う場合IDキャッシュ推奨
-        /// @return 取得したMatrix4x4値。PropertyIDがShaderに存在しない場合は既定値を返す
-        Matrix4x4 GetMatrix4x4(std::string_view name) const
-        { return GetMatrix4x4(MakePropertyID(name)); }
-
-        /// @brief Texture値を指定したPropertyIDに設定する
-        /// @param id PropertyID MakePropertyIDで生成可能
-        /// @param value 設定するTexture値
-        /// @return 設定成功: true / PropertyIDがShaderに存在しない: false
-        bool SetTexture(MaterialPropertyID id, AssetHandle<Texture> value) { return SetProperty(id, value); }
-
-        /// @brief Texture値を指定したProperty名に設定する
-        /// @param name Property名 内部でMakePropertyIDを使用。頻繁に使う場合IDキャッシュ推奨
-        /// @param value 設定するTexture値
-        /// @return 設定成功: true / PropertyIDがShaderに存在しない: false
-        bool SetTexture(std::string_view name, AssetHandle<Texture> value) { return SetTexture(MakePropertyID(name), value); }
-
-        /// @brief Texture値を指定したPropertyIDから取得する
-        /// @param id PropertyID MakePropertyIDで生成可能
-        /// @return 取得したTexture値。PropertyIDがShaderに存在しない場合は既定値を返す
-        AssetHandle<Texture> GetTexture(MaterialPropertyID id) const
-        {
-            AssetHandle<Texture> ret = AssetHandle<Texture>{};
-            if (GetProperty(id, ret)) return ret;
-            else
-            {
-                Logger::Error("Material GetTexture failed: PropertyID not found in Shader");
-                return AssetHandle<Texture>{};
-            }
-        }
-
-        /// @brief Texture値を指定したProperty名から取得する
-        /// @param name Property名 内部でMakePropertyIDを使用。頻繁に使う場合IDキャッシュ推奨
-        /// @return 取得したTexture値。PropertyIDがShaderに存在しない場合は既定値を返す
-        AssetHandle<Texture> GetTexture(std::string_view name) const
-        { return GetTexture(MakePropertyID(name)); }
 
         /// @brief GPU 転送用 CBuffer の View。Shader の変更または破棄まで有効。
         std::span<const std::byte> GetConstantBuffer() const { return m_constantBuffer; }
@@ -377,33 +85,21 @@ namespace Hestia
         /// @brief 描画同期対象として自身を dirty 集合へ登録する
         void MarkDirty();
 
+        /// @brief Property 値の配列を借用する。現在の Shader の Property の宣言順に並び、Shader の変更まで有効
+        std::span<const MaterialPropertyValue> GetPropertyValues() const { return m_values; }
+
+        /// @brief 2 つの Property 値が同じ型で等しいか。同じ値の再設定で世代と dirty を進めないために使う
+        static bool PropertyValuesEqual(const MaterialPropertyValue& left, const MaterialPropertyValue& right);
+
         /// @brief 前回回収以降の dirty Material 一覧を取り出し、dirty フラグを解除する
         static std::vector<Material*> ConsumeDirtyMaterials();
 
     private:
         friend class MaterialShader;
-        friend class AssetAPI;
+
         friend class AssetStorage<Material>;
-        friend class AssetLoader<Material>;
+        friend struct AssetTraits<Material>;
         friend struct Serializer<Material>;
-        friend class MaterialEditor;
-        friend class SetMaterialPropertyCmd;
-        friend class SetMaterialShaderCmd;
-
-        bool SetProperty(MaterialPropertyID id, const MaterialPropertyValue& value);
-        const MaterialPropertyValue* FindPropertyValue(MaterialPropertyID id) const;
-        static bool PropertyValuesEqual(const MaterialPropertyValue& left, const MaterialPropertyValue& right);
-
-        template<class T>
-        bool GetProperty(MaterialPropertyID id, T& out) const
-        {
-            const T* value = std::get_if<T>(FindPropertyValue(id));
-            if (value == nullptr)
-                return false;
-
-            out = *value;
-            return true;
-        }
 
         // Shader のレイアウト検証に実際のパックサイズを使う
         static std::size_t GetPackedConstantSize(const MaterialPropertyDesc& property);
@@ -416,9 +112,9 @@ namespace Hestia
         std::vector<MaterialPropertyValue> m_values;    // Property 値の配列。Shader の定義順に対応
         std::vector<std::byte> m_constantBuffer;        // GPU 転送用 CBuffer のキャッシュ
         uint64_t m_valueRevision = 0;                   // 値の更新または Shader の差し替えごとに進む世代
-        bool m_dirty = false;
+        bool m_dirty = false;                           // s_dirtyMaterials に登録済み
 
-        static std::vector<Material*> s_dirtyMaterials;
+        static std::vector<Material*> s_dirtyMaterials; // 描画同期待ちの Material。破棄時に自身を外す
     };
 }
 
