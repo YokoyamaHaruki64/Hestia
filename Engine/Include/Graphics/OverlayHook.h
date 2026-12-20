@@ -29,8 +29,8 @@ namespace Hestia
         ID3D12Device* device = nullptr;
         ID3D12GraphicsCommandList* commandList = nullptr;
         D3D12_CPU_DESCRIPTOR_HANDLE backBufferRtv{};
-        std::size_t slotIndex = 0;
-        const DX12Presentation* presentation = nullptr;
+        std::size_t slotIndex = 0;                      // 描画中の GraphicsSystem の受け渡し枠の添字
+        const DX12Presentation* presentation = nullptr; // GetColor の検索先。フックの呼び出し中だけ有効
 
         /// @brief 指定 RenderTarget に対応する描画済み Color リソースを取得する
         ID3D12Resource* GetColor(const RenderTarget* target) const;

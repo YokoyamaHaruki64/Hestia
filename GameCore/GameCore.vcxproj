@@ -19,7 +19,6 @@
     </ProjectConfiguration>
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="Source\Bootstrap\DllMain.cpp" />
     <ClCompile Include="Source\Bootstrap\GameEntry.cpp" />
     <ClCompile Include="Source\Runtime\GameRuntime.cpp" />
     <ClCompile Include="Source\Runtime\World.cpp" />

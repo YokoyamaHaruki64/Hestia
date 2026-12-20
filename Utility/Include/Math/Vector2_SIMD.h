@@ -5,14 +5,15 @@
 
 ===============================================================================*/
 
-#pragma once
+#ifndef _VECTOR2_SIMD_H_
+#define _VECTOR2_SIMD_H_
 
 #include <cassert>
 #include <cmath>
 #include <cstddef>
 
 #include <immintrin.h>
-#include "math/Vector2.h"
+#include "Math/Vector2.h"
 
 /// @brief SSEレジスタを使って2次元ベクトルを演算する。
 struct Vector2_SIMD
@@ -283,3 +284,5 @@ public:
         result.m_storage.value = _mm_sub_ps(a.m_storage.value, b.m_storage.value);
     }
 };
+
+#endif // _VECTOR2_SIMD_H_

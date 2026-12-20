@@ -29,6 +29,7 @@ namespace Hestia
         if (!device || !m_rootSignature || (!shadow && type != RenderType::Forward))
             return nullptr;
 
+        // 作成に失敗して null で記録した Pass も含め、キャッシュ済みなら作り直さない
         if (const auto cached = m_materialPipelines.find(&pass); cached != m_materialPipelines.end())
             return cached->second.Get();
 

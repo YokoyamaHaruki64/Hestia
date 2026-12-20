@@ -29,10 +29,11 @@ namespace HestiaGame::Detail
     class GameRuntime
     {
     public:
-        /// @brief 型登録、初期配置の順に実行して Runtime を生成する。
-        /// @note 初期化の関数は Game 内で呼ぶ。省略時は空の Runtime を生成する。
-        static GameRuntime* Create(const Hestia::GameEngineAPI* api,
-            bool (*registerScripts)() = nullptr, bool (*createInitialScripts)() = nullptr);
+        /// @brief 型登録を実行して Runtime を生成する。
+        /// @note 型登録の関数は Game 内で呼ぶ。null の場合は空の Runtime を生成する。
+        static GameRuntime* Create(const Hestia::GameEngineAPI* api, bool (*registerScripts)());
+        /// @brief Script を解放し、Facade の接続を解除する
+        ~GameRuntime() { Finalize(); }
         void Finalize();
         void Run(ScriptPhase phase);
         void EndFrame();
@@ -139,16 +140,20 @@ namespace HestiaGame::Detail
         }
 
     private:
+        // Create で API と型登録を検証してから生成する
         explicit GameRuntime(const Hestia::GameEngineAPI& api) : m_engineAPI(api) {}
+        // 全 Storage の追加・削除を反映し、Entity からの逆引き索引を同期する
         bool CommitAttachments();
 
+        // 配信待ちの Entity Active 変更
         struct ActiveChange
         {
             Hestia::EntityHandle entity;
             bool active;
-            std::size_t lastAttachment;
+            std::size_t lastAttachment;     // 変更時点の m_lastAttachment。後からアタッチした Script には配信しない
         };
 
+        // C++ 型から登録済みの ScriptStorage を引く。未登録なら null
         template<class T>
         ScriptStorage<T>* FindStorage() const noexcept
         {
@@ -156,18 +161,17 @@ namespace HestiaGame::Detail
             return it == m_storageIndices.end() ? nullptr : static_cast<ScriptStorage<T>*>(m_storages[it->second].get());
         }
 
-
-        const Hestia::GameEngineAPI& m_engineAPI;
-        std::vector<std::unique_ptr<IScriptStorage>> m_storages;
-        std::unordered_map<std::type_index, std::size_t> m_storageIndices;
-        std::vector<Hestia::AssetGuid> m_storageGuids;
-        std::unordered_map<Hestia::AssetGuid, std::size_t, Hestia::AssetGuid::Hash> m_guidStorageIndices;
-        AttachedScriptIndices m_entityScripts;
-        std::vector<ActiveChange> m_activeChanges;
-        std::size_t m_lastAttachment = 0;
-        bool m_initializing = false;
-        bool m_initialized = false;
-        bool m_startScripts = true;
+        const Hestia::GameEngineAPI& m_engineAPI;                       // Engine が所有する API テーブルへの非所有参照
+        std::vector<std::unique_ptr<IScriptStorage>> m_storages;        // 型の登録順。添字を各索引で Storage 番号として共有する
+        std::unordered_map<std::type_index, std::size_t> m_storageIndices;  // C++ 型から m_storages の添字
+        std::vector<Hestia::AssetGuid> m_storageGuids;                  // m_storages と同じ添字で永続 GUID を保持する
+        std::unordered_map<Hestia::AssetGuid, std::size_t, Hestia::AssetGuid::Hash> m_guidStorageIndices;  // 永続 GUID から m_storages の添字
+        AttachedScriptIndices m_entityScripts;                          // Entity から確定済み Script の Storage 添字。Flush で同期する
+        std::vector<ActiveChange> m_activeChanges;                      // 空でない間は Active 変更を配信中
+        std::size_t m_lastAttachment = 0;                               // 最後に払い出した Attachment 番号。アタッチごとに前置インクリメントする
+        bool m_initializing = false;                                    // 型登録工程の間だけ true
+        bool m_initialized = false;                                     // false の間は Script の追加・削除と更新を拒否する
+        bool m_startScripts = true;                                     // false の間は追加した Script を StartSceneScripts まで開始しない
     };
 }
 

@@ -99,18 +99,19 @@ namespace Hestia
     private:
         friend class ECSWorld;
 
+        // Chunkの末尾行を外し、満杯から空いたChunkを書き込み候補へ戻す
         void RemoveLastRow(Chunk& chunk) noexcept;
 
-        const ComponentRegistry* m_registry = nullptr;
-        ArchetypeSignature m_signature;
-        ChunkLayout m_layout;
-        std::vector<std::unique_ptr<Chunk>> m_chunks;
+        const ComponentRegistry* m_registry = nullptr;  // 非所有。Archetypeより長く存続する
+        ArchetypeSignature m_signature;                 // ID昇順。Tagも含む
+        ChunkLayout m_layout;                           // Tagを除いた列だけを持つ
+        std::vector<std::unique_ptr<Chunk>> m_chunks;   // 空になってもScene解放まで保持する
 #if HESTIA_EDITOR
-        std::vector<ProcessHandle> m_matchingProcesses;
+        std::vector<ProcessHandle> m_matchingProcesses; // ECSWorldが所属条件の照合時に登録する
 #endif
 #if HESTIA_PROFILER_ENABLED
-        const char* m_profileLabel = "";
-        std::size_t m_profileEntityCount = 0;
+        const char* m_profileLabel = "";        // Profilerが所有する署名文字列
+        std::size_t m_profileEntityCount = 0;   // ECSWorldが行の増減時に更新する
 #endif
         bool m_isValid = false;
 

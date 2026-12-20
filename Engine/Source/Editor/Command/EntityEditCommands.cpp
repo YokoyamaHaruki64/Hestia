@@ -19,15 +19,20 @@
 
 #include "ECS/ECSSystem.h"
 #include "Editor/Command/EditorCommandHistory.h"
-#include "Engine/Include/API/GameRuntimeAPI.h"
-#include "Engine/Include/API/ScriptFieldValue.h"
+#include "API/GameRuntimeAPI.h"
+#include "API/ScriptFieldValue.h"
 #include "Utility/Include/Math/Quaternion.h"
 
 namespace Hestia
 {
+    bool EntityEditCommand::ResolveEntities(const EditorCommandHistory& history)
+    {
+        return history.ResolveEntity(m_entity);
+    }
+
     SetScriptFieldCmd::SetScriptFieldCmd(const GameRuntimeAPI& api, void* runtime, EntityHandle entity,
         AssetGuid script, std::string name, SerializedValue value)
-        : m_api(api), m_runtime(runtime), m_entity(entity), m_script(script), m_name(std::move(name)),
+        : EntityEditCommand(entity), m_api(api), m_runtime(runtime), m_script(script), m_name(std::move(name)),
           m_after(std::move(value))
     {
     }
@@ -45,11 +50,6 @@ namespace Hestia
     EditorCommandResult SetScriptFieldCmd::Redo()
     {
         return m_before ? Apply(m_after, &*m_before) : EditorCommandResult::Rejected;
-    }
-
-    bool SetScriptFieldCmd::ResolveEntities(const EditorCommandHistory& history)
-    {
-        return history.ResolveEntity(m_entity);
     }
 
     EditorCommandResult SetScriptFieldCmd::Apply(const SerializedValue& value, const SerializedValue* expected)
@@ -88,7 +88,7 @@ namespace Hestia
         return EditorCommandResult::Applied;
     }
 
-    SetEntityActiveCmd::SetEntityActiveCmd(EntityHandle entity, bool active) : m_entity(entity), m_after(active)
+    SetEntityActiveCmd::SetEntityActiveCmd(EntityHandle entity, bool active) : EntityEditCommand(entity), m_after(active)
     {
     }
 
@@ -125,11 +125,6 @@ namespace Hestia
         return WriteActive(*m_before, m_after);
     }
 
-    bool SetEntityActiveCmd::ResolveEntities(const EditorCommandHistory& history)
-    {
-        return history.ResolveEntity(m_entity);
-    }
-
     std::optional<bool> SetEntityActiveCmd::ReadActive() const
     {
         const Entity* entity = ECSSystem::GetEntity(m_entity);
@@ -153,7 +148,7 @@ namespace Hestia
     }
 
     SetEntityStaticCmd::SetEntityStaticCmd(EntityHandle entity, bool isStatic)
-        : m_entity(entity), m_after(isStatic)
+        : EntityEditCommand(entity), m_after(isStatic)
     {
     }
 
@@ -180,7 +175,7 @@ namespace Hestia
 
     bool SetEntityStaticCmd::ResolveEntities(const EditorCommandHistory& history)
     {
-        return history.ResolveEntity(m_entity) && std::ranges::all_of(m_changed, [&](EntityHandle& entity)
+        return EntityEditCommand::ResolveEntities(history) && std::ranges::all_of(m_changed, [&](EntityHandle& entity)
         {
             return history.ResolveEntity(entity);
         });
@@ -199,7 +194,7 @@ namespace Hestia
     }
 
     AddProcessCmd::AddProcessCmd(EntityHandle entity, ProcessHandle process)
-        : m_entity(entity), m_process(process)
+        : EntityEditCommand(entity), m_process(process)
     {
     }
 
@@ -229,13 +224,8 @@ namespace Hestia
         return result == EditorCommandResult::NoChange ? EditorCommandResult::Expired : result;
     }
 
-    bool AddProcessCmd::ResolveEntities(const EditorCommandHistory& history)
-    {
-        return history.ResolveEntity(m_entity);
-    }
-
     RemoveProcessCmd::RemoveProcessCmd(EntityHandle entity, ProcessHandle process)
-        : m_entity(entity), m_process(process)
+        : EntityEditCommand(entity), m_process(process)
     {
     }
 
@@ -253,11 +243,6 @@ namespace Hestia
     EditorCommandResult RemoveProcessCmd::Redo()
     {
         return Remove(true);
-    }
-
-    bool RemoveProcessCmd::ResolveEntities(const EditorCommandHistory& history)
-    {
-        return history.ResolveEntity(m_entity);
     }
 
     EditorCommandResult RemoveProcessCmd::Remove(bool redo)
@@ -280,7 +265,7 @@ namespace Hestia
     }
 
     AddScriptCmd::AddScriptCmd(const GameRuntimeAPI& api, void* runtime, EntityHandle entity, AssetGuid script)
-        : m_api(api), m_runtime(runtime), m_entity(entity), m_script(script)
+        : EntityEditCommand(entity), m_api(api), m_runtime(runtime), m_script(script)
     {
     }
 
@@ -305,13 +290,8 @@ namespace Hestia
         return Execute();
     }
 
-    bool AddScriptCmd::ResolveEntities(const EditorCommandHistory& history)
-    {
-        return history.ResolveEntity(m_entity);
-    }
-
     RemoveScriptCmd::RemoveScriptCmd(const GameRuntimeAPI& api, void* runtime, EntityHandle entity, AssetGuid script)
-        : m_api(api), m_runtime(runtime), m_entity(entity), m_script(script)
+        : EntityEditCommand(entity), m_api(api), m_runtime(runtime), m_script(script)
     {
     }
 
@@ -383,10 +363,5 @@ namespace Hestia
         }
         return m_api.DetachSceneScript(m_runtime, m_entity, m_script) ?
             EditorCommandResult::Applied : EditorCommandResult::Expired;
-    }
-
-    bool RemoveScriptCmd::ResolveEntities(const EditorCommandHistory& history)
-    {
-        return history.ResolveEntity(m_entity);
     }
 }

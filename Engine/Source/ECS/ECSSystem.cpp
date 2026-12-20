@@ -18,7 +18,7 @@
 #include <unordered_set>
 
 #include "API/ECSProcess/TransformAPI.h"
-#include "Engine/Include/API/ScriptFieldValue.h"
+#include "API/ScriptFieldValue.h"
 #include "Asset/AssetSystem.h"
 #include "ECS/Component.h"
 #include "Graphics/Camera.h"
@@ -70,18 +70,12 @@ namespace Hestia
         m_isInitializing = true;
         m_world.m_acceptsProcessRegistration = true;
         m_processAPI = CreateECSProcessAPI();
-        bool registrationSucceeded = false;
-
-        registrationSucceeded = RegisterECS();
-
-        if (!registrationSucceeded)
+        if (!RegisterECS())
         {
             Logger::Error("ECSSystem::Initialize failed to register Components");
             Finalize();
             return false;
         }
-
-        m_world.m_acceptsProcessRegistration = false;
 
         // 登録済みの必須型を渡し、Worldには型IDで構成を管理させる
         const std::array requiredTypes{
@@ -96,7 +90,6 @@ namespace Hestia
             Finalize();
             return false;
         }
-
 
         m_isInitializing = false;
         m_isInitialized = true;
@@ -162,8 +155,7 @@ namespace Hestia
 
     void ECSSystem::Finalize()
     {
-        if (m_world.m_isRunningProcess || m_world.m_isApplyingChanges ||
-            m_world.m_isEndingFrame)
+        if (m_world.IsStructureLocked())
         {
             Logger::Error("ECSSystem::Finalize is unavailable in the current ECS state");
             return;
@@ -386,8 +378,7 @@ namespace Hestia
 #if HESTIA_EDITOR || HESTIA_TEST
     const EntitySlot* ECSSystem::GetLiveEntitySlot(EntityHandle handle) noexcept
     {
-        const auto* slot = s_instance == nullptr ? nullptr : s_instance->m_world.FindAliveSlot(handle);
-        return slot != nullptr && !slot->chunk->GetEntity(slot->row)->IsDestroy() ? slot : nullptr;
+        return s_instance == nullptr ? nullptr : s_instance->m_world.FindLiveSlot(handle);
     }
 #endif
 
@@ -510,8 +501,7 @@ namespace Hestia
     bool ECSSystem::InstantiateScene(std::span<const SerializedEntity> roots, std::vector<SceneScriptAttachment>& scripts,
         std::span<const EntityHandle> parents, InstantiatedEntityHierarchies* result)
     {
-        if (!s_instance || !s_instance->m_isInitialized || s_instance->m_world.m_isRunningProcess ||
-            s_instance->m_world.m_isApplyingChanges || s_instance->m_world.m_isEndingFrame)
+        if (!s_instance || !s_instance->m_isInitialized || s_instance->m_world.IsStructureLocked())
             return false;
 
         if (!parents.empty() && parents.size() != roots.size())
@@ -584,7 +574,7 @@ namespace Hestia
     EntityHandle ECSSystem::InstantiateImpl(const Prefab& prefab,
         const Vector3* position, const Quaternion* rotation, const Vector3* scale)
     {
-        if (!m_isInitialized || m_world.m_isRunningProcess || m_world.m_isApplyingChanges || m_world.m_isEndingFrame)
+        if (!m_isInitialized || m_world.IsStructureLocked())
         {
             Logger::Error("Prefab instantiation requires immediate Entity creation");
             return {};
@@ -770,7 +760,7 @@ namespace Hestia
     bool ECSSystem::ApplyStaticChanges(ECSWorld& world, std::span<const EntityHandle> entities, bool isStatic)
     {
         // 一括変更はChunk走査と同時に行わない
-        if (world.m_isRunningProcess || world.m_isApplyingChanges || world.m_isEndingFrame)
+        if (world.IsStructureLocked())
             return false;
         if (entities.empty())
             return true;
@@ -781,9 +771,8 @@ namespace Hestia
         previous.reserve(entities.size());
         for (const auto entity : entities)
         {
-            const auto* slot = world.FindAliveSlot(entity);
-            if (!slot || slot->chunk->GetEntity(slot->row)->IsDestroy() ||
-                world.HasTag<StaticTag>(entity) == isStatic)
+            const auto* slot = world.FindLiveSlot(entity);
+            if (!slot || world.HasTag<StaticTag>(entity) == isStatic)
                 return false;
 
             const auto& hierarchy = *world.GetComponent<TransformHierarchy>(entity);

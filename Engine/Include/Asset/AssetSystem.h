@@ -131,28 +131,36 @@ namespace Hestia
         static AssetHandle<T> Register(std::string_view name, T* asset);
 
     private:
+        // 明示パスを検証するか、既存ファイル・.meta・索引と衝突しない新規の相対パスを決める
         std::optional<std::string> ResolveSavePath(std::string_view path, std::string_view extension,
             std::string_view name, std::string_view defaultName);
 
+        // Serializer で YAML を作り、.meta の確定・本体の書き出し・索引登録を順に行う
         template<class T, class... Args>
         std::optional<std::string> SaveFile(const std::string& path, bool replaceExisting, Args&&... args);
 
+        // 永続参照のキャッシュを確認し、未ロードなら組み込み Mesh の生成か型別 Loader で読み込む
         template<class T>
         AssetHandle<T> LoadReference(const AssetGuid& ref, const AssetInfo* info);
 
+        // 型ごとの事前条件と名前の衝突を検証してから名前索引へ登録する
         template<class T>
         AssetHandle<T> RegisterNamed(std::string_view name, std::unique_ptr<T> asset);
 
+        // Loader が生成・検証した CPU Asset を永続参照で登録する
         template<class T>
         static AssetHandle<T> RegisterFromLoader(
             const AssetGuid& ref, std::unique_ptr<T> asset);
 
+        // 型に対応する Loader を m_loaders から取り出す
         template<class T>
         AssetLoader<T>& GetLoader();
 
+        // 型に対応する Storage を m_storages から取り出す
         template<class T>
         AssetStorage<T>& GetStorage();
 
+        // 登録経路によらず Mesh の境界を確定し、GPU へ Upload する
         void OnRegistered(AssetHandle<Mesh> handle, Mesh& mesh);
 
         template<class T>
@@ -175,9 +183,9 @@ namespace Hestia
             AssetStorage<Prefab>
         > m_storages;
 
-        GraphicsSystem* m_graphics = nullptr;
+        GraphicsSystem* m_graphics = nullptr;   // 本 System より長く生存する非所有参照
 
-        static AssetSystem* s_instance;
+        static AssetSystem* s_instance;         // 静的 API が参照する稼働中の instance。Initialize 成功から Finalize まで有効
     };
 }
 

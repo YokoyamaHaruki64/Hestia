@@ -1,6 +1,6 @@
 ﻿# Hestia の自動テスト
 
-`RunTests.ps1` は `Test|x64` で App と Engine を static library としてビルドし、GoogleTest の実行ファイルを起動します。通常実行は `./Test/RunTests.ps1`、ビルドのみの場合は `./Test/RunTests.ps1 -BuildOnly`、テストを絞る場合は `./Test/RunTests.ps1 -Filter 'SuiteName.TestName'` を使います。
+`RunTests.ps1` は `Test|x64` で Engine と Game を static library としてビルドし、GoogleTest の実行ファイルを起動します。通常実行は `./Test/RunTests.ps1`、ビルドのみの場合は `./Test/RunTests.ps1 -BuildOnly`、テストを絞る場合は `./Test/RunTests.ps1 -Filter 'SuiteName.TestName'` を使います。
 
 ## ディレクトリ
 

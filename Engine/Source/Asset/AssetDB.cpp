@@ -26,6 +26,7 @@ namespace Hestia
         decltype(m_paths) paths;
         const auto indexRoot = [&](const std::filesystem::path& root, bool builtin)
         {
+            // SDK 側は読み取り専用のため、不足した .meta を作らずエラーとする
             std::vector<AssetInfo> scanned;
             std::vector<std::string> warnings;
             std::string error;
@@ -61,8 +62,11 @@ namespace Hestia
             return true;
         };
 
+        // SDK を先に登録し、ゲーム側との重複をゲーム側の走査で検出する
         if ((!builtinRoot.empty() && !indexRoot(builtinRoot, true)) || !indexRoot(assetsRoot, false))
             return false;
+
+        // 両方の走査が成功した場合だけ索引を差し替える
         m_root = assetsRoot;
         m_builtinRoot = builtinRoot;
         m_entries.swap(entries);
@@ -92,6 +96,7 @@ namespace Hestia
 
     std::filesystem::path AssetDB::SourcePath(std::string_view relativePath) const
     {
+        // 絶対パスと親ディレクトリへ抜けるパスはゲーム Asset ルート外として拒否する
         const auto path = PathFromUtf8(relativePath).lexically_normal();
         if (m_root.empty() || path.empty() || path.has_root_path() || *path.begin() == L"..")
             return {};
@@ -101,10 +106,12 @@ namespace Hestia
 
     bool AssetDB::RegisterFile(std::string_view relativePath)
     {
+        // ルート外を拒否し、索引と同じ正規化済みの相対パス表記に揃える
         const auto source = SourcePath(relativePath);
         if (source.empty())
             return false;
 
+        // 上書き保存では登録済みのため、SDK Asset でなければそのまま成功とする
         const auto path = PathToUtf8(source.lexically_relative(m_root));
         if (const auto* existing = FindByPath(path))
             return !existing->builtin;
@@ -139,6 +146,7 @@ namespace Hestia
 
     bool AssetDB::UpdatePath(const AssetGuid& guid, std::string_view relativePath)
     {
+        // SDK Asset は読み取り専用のため移動できない
         const auto found = m_entries.find(guid);
         if (found == m_entries.end() || found->second.builtin)
             return false;
@@ -152,6 +160,7 @@ namespace Hestia
         const auto previous = ToLowerAscii(found->second.path);
         if (key != previous)
         {
+            // 移動先が他の Asset と衝突した場合は元の索引を残して失敗する
             if (!m_paths.emplace(key, guid).second)
                 return false;
             m_paths.erase(previous);

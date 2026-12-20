@@ -29,9 +29,9 @@ namespace Hestia
         Vector3 localPosition = Vector3::Zero();
         Quaternion localRotation = Quaternion::Identity();
         Vector3 localScale = Vector3::One();
-        Matrix4x4_SIMD localMatrix = Matrix4x4_SIMD::Identity();
-        bool localDirty = false;
-        bool worldDirty = false;
+        Matrix4x4_SIMD localMatrix = Matrix4x4_SIMD::Identity();   // Local TRSから作る行列。localDirtyの間は古い
+        bool localDirty = false;    // Local TRSの変更後、localMatrixが未更新
+        bool worldDirty = false;    // TransformCacheが未更新。立てるときは子孫へも伝播する
 
         SERIALIZE_FIELDS(
             ("position", &TransformAPIImpl::GetLocalPosition, &TransformAPIImpl::SetLocalPosition)
@@ -43,7 +43,7 @@ namespace Hestia
     /// @brief 描画収集が連続して読む計算済みWorld行列
     struct TransformCache
     {
-        Matrix4x4_SIMD worldMatrix = Matrix4x4_SIMD::Identity();
+        Matrix4x4_SIMD worldMatrix = Matrix4x4_SIMD::Identity();   // Transform::worldDirtyがfalseの間だけ有効
     };
 
     /// @brief Entityを所有しない親子関係。空の親Handleはrootを表す
@@ -51,7 +51,7 @@ namespace Hestia
     struct TransformHierarchy
     {
         EntityHandle parent;
-        std::vector<EntityHandle> children;
+        std::vector<EntityHandle> children;     // 破棄予約済みの子もリンク解除まで残る
     };
 }
 

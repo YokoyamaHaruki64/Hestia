@@ -50,7 +50,7 @@ namespace Hestia
         float aspect = 1.777777777f;  // 16:9
         float nearZ = 0.2f;
         float farZ = 1000.0f;
-        float orthographicHeight = 2.0f;
+        float orthographicHeight = 2.0f;  // 正射影の縦幅。横幅は aspect から求める
 
         /// @brief 投影範囲とアスペクト比が有効かを判定する
         bool IsValid() const;

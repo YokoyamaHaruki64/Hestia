@@ -42,24 +42,6 @@ namespace Hestia
         /// @pre この時計を参照する TimeAPI の利用が終了している。
         void Finalize();
 
-        /// @brief 通常更新のスケール適用済み経過時間（秒）。
-        /// @return 通常更新のスケール適用済み経過時間（秒）。
-        /// @pre TimeSystem が存在する。
-        inline static float DeltaTime()
-        {
-            assert(s_instance != nullptr);
-            return s_instance->m_data.deltaTime;
-        }
-
-        /// @brief 通常更新の実経過時間（秒）。
-        /// @return 通常更新の実経過時間（秒）。
-        /// @pre TimeSystem が存在する。
-        inline static float UnscaledDeltaTime()
-        {
-            assert(s_instance != nullptr);
-            return s_instance->m_data.unscaledDeltaTime;
-        }
-
         /// @brief 通常更新で累積したスケール適用済み時間（秒）。
         /// @return 通常更新で累積したスケール適用済み時間（秒）。
         /// @pre TimeSystem が存在する。
@@ -67,42 +49,6 @@ namespace Hestia
         {
             assert(s_instance != nullptr);
             return s_instance->m_data.totalTime;
-        }
-
-        /// @brief 通常更新で累積した実時間（秒）。
-        /// @return 通常更新で累積した実時間（秒）。
-        /// @pre TimeSystem が存在する。
-        inline static float UnscaledTotalTime()
-        {
-            assert(s_instance != nullptr);
-            return s_instance->m_data.unscaledTotalTime;
-        }
-
-        /// @brief 固定更新のスケール適用済み刻み（秒）。
-        /// @return 固定更新のスケール適用済み刻み（秒）。
-        /// @pre TimeSystem が存在する。
-        inline static float FixedDeltaTime()
-        {
-            assert(s_instance != nullptr);
-            return s_instance->m_data.fixedDeltaTime;
-        }
-
-        /// @brief 固定更新の実時間刻み（秒）。
-        /// @return 固定更新の実時間刻み（秒）。
-        /// @pre TimeSystem が存在する。
-        inline static float UnscaledFixedDeltaTime()
-        {
-            assert(s_instance != nullptr);
-            return s_instance->m_data.unscaledFixedDeltaTime;
-        }
-
-        /// @brief 現在の時間倍率。
-        /// @return 現在の時間倍率。
-        /// @pre TimeSystem が存在する。
-        inline static float TimeScale()
-        {
-            assert(s_instance != nullptr);
-            return s_instance->m_data.timeScale;
         }
 
         /// @brief 時間倍率を設定する。更新済みの時間値には遡って適用しない。
@@ -128,7 +74,7 @@ namespace Hestia
     private:
         TimeData m_data;
 
-        static TimeSystem* s_instance;
+        static TimeSystem* s_instance;  // static Getterの参照先。InitializeからFinalizeまで有効
     };
 }
 

@@ -23,8 +23,7 @@
 
 namespace HestiaGame::Detail
 {
-    GameRuntime* GameRuntime::Create(const Hestia::GameEngineAPI* api,
-        bool (*registerScripts)(), bool (*createInitialScripts)())
+    GameRuntime* GameRuntime::Create(const Hestia::GameEngineAPI* api, bool (*registerScripts)())
     {
         if (World::s_runtime != nullptr || api == nullptr || api->time == nullptr ||
             api->entity == nullptr || api->ecsProcess == nullptr)
@@ -45,11 +44,12 @@ namespace HestiaGame::Detail
             !entity.TryGetPendingDestroy || !entity.SetActiveChangedCallback)
             return nullptr;
 
-        GameRuntime* runtime = new (std::nothrow) GameRuntime(*api);
+        // 生成に失敗した Runtime は unique_ptr の破棄で Finalize される
+        std::unique_ptr<GameRuntime> runtime(new (std::nothrow) GameRuntime(*api));
         if (!runtime)
             return nullptr;
 
-        World::s_runtime = runtime;
+        World::s_runtime = runtime.get();
         Time::Bind(api->time);
         Logger::Bind(api->log);
         Assets::Bind(api->asset);
@@ -57,26 +57,22 @@ namespace HestiaGame::Detail
         Input::Bind(api->input);
 
         // 初期配置のコールバックから Active を変更する場合も ECS から通知を受ける
-        entity.SetActiveChangedCallback(runtime, [](void* context, Hestia::EntityHandle handle, bool active)
+        entity.SetActiveChangedCallback(runtime.get(), [](void* context, Hestia::EntityHandle handle, bool active)
         {
             static_cast<GameRuntime*>(context)->OnEntityActiveChanged(handle, active);
         });
 
-        // 型一覧を確定させてから、初期 Script の配置とコールバックを許可する
+        // 型一覧を確定させてから、Script の配置とコールバックを許可する
         runtime->m_initializing = true;
         const bool registered = registerScripts == nullptr || registerScripts();
         runtime->m_initializing = false;
         runtime->m_initialized = registered;
-        if (!registered || (createInitialScripts != nullptr && !createInitialScripts()))
-        {
-            runtime->Finalize();
-            delete runtime;
+        if (!registered)
             return nullptr;
-        }
 
-        // 初期配置分は最初の FixedUpdate から実行できるように反映する
+        // 型登録中に保留された変更を、最初の FixedUpdate より前に反映する
         runtime->EndFrame();
-        return runtime;
+        return runtime.release();
     }
 
     void GameRuntime::Finalize()
@@ -87,6 +83,7 @@ namespace HestiaGame::Detail
         for (auto& storage : m_storages)
             storage->DestroyAll();
 
+        // 索引と Storage を破棄してから Facade の接続を解除する
         m_storageIndices.clear();
         m_guidStorageIndices.clear();
         m_storageGuids.clear();
@@ -179,6 +176,7 @@ namespace HestiaGame::Detail
 
             for (const auto storageIndex : found->second)
             {
+                // AttachmentsOnly 以外では保存フィールドの現在値を読む
                 auto& storage = *m_storages[storageIndex];
                 std::vector<Hestia::ScriptFieldValue> fields;
                 if (mode != Hestia::ScriptQueryMode::AttachmentsOnly && storage.HasFields())
@@ -187,6 +185,8 @@ namespace HestiaGame::Detail
                         fields = storage.ReadFields(instance);
                 }
 
+                // Overrides では型の既定値と異なるフィールドだけを前詰めで残す
+                // ReadFields と ReadDefaultFields は同じ型の生成関数から得るため、添字でフィールドが対応する
                 if (mode == Hestia::ScriptQueryMode::Overrides && !fields.empty())
                 {
                     auto [entry, inserted] = defaultsByStorage.try_emplace(storageIndex);
@@ -299,6 +299,7 @@ namespace HestiaGame::Detail
         if (isNotifying)
             return;
 
+        // 配信中に追加された変更も順に届けるため、伸びる配列を添字で走査する
         for (std::size_t index = 0; index < m_activeChanges.size(); ++index)
         {
             const auto change = m_activeChanges[index];

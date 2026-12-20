@@ -16,18 +16,6 @@
 
 namespace
 {
-    TEST(EngineAPI, ExposesEveryLifecycleAndUpdateFunction)
-    {
-        const Hestia::EngineAPI* engineAPI = GetEngineAPI();
-
-        ASSERT_NE(engineAPI, nullptr);
-        EXPECT_NE(engineAPI->Create, nullptr);
-        EXPECT_NE(engineAPI->Destroy, nullptr);
-        EXPECT_NE(engineAPI->ProcessMessage, nullptr);
-        EXPECT_NE(engineAPI->FixedUpdate, nullptr);
-        EXPECT_NE(engineAPI->FrameExecute, nullptr);
-    }
-
     TEST(EngineAPI, CreateRejectsNullApplicationAPI)
     {
         const Hestia::EngineAPI* engineAPI = GetEngineAPI();

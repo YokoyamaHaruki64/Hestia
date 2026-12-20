@@ -62,7 +62,7 @@ namespace Hestia
         AssetHandle<Texture> Load(const AssetGuid& ref, std::string_view path);
 
     private:
-        GraphicsSystem* m_graphics = nullptr;
+        GraphicsSystem* m_graphics = nullptr;   // GPU Upload 先。AssetSystem から借用する非所有参照
     };
 
     /// @brief MaterialShader の解析、コンパイル、登録境界。

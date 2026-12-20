@@ -34,11 +34,6 @@ namespace Hestia::InspectorUI
         const std::array SPLIT_COLORS{ ImVec4{ 0.24f, 0.45f, 0.60f, 1.0f }, ImVec4{ 0.24f, 0.49f, 0.38f, 1.0f },
             ImVec4{ 0.56f, 0.42f, 0.22f, 1.0f }, ImVec4{ 0.45f, 0.34f, 0.61f, 1.0f } };
 
-        bool IsReadOnly(InspectorItemFlags flags)
-        {
-            return static_cast<int>(flags) & static_cast<int>(InspectorItemFlags::ReadOnly);
-        }
-
         template<class Draw>
         InspectorEditState DrawWidget(const char* name, InspectorItemFlags flags, Draw draw,
             bool trackActivity = true, bool fullWidth = false)
@@ -232,11 +227,6 @@ namespace Hestia::InspectorUI
             }
             ImGui::EndTable();
         }
-    }
-
-    PropertyRowLayout BeginPropertyRow(const char* name)
-    {
-        return BeginPropertyRow(std::string_view{ name });
     }
 
     PropertyRowLayout BeginPropertyRow(std::string_view name)

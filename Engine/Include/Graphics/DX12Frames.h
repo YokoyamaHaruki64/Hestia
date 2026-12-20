@@ -40,21 +40,20 @@ namespace Hestia
     public:
         static constexpr std::size_t DRAW_DATA_PAGE_SIZE = 1u << 20;
 
-        bool CreateCommandLists(ID3D12Device* device, UINT64 timestampFrequency = 0);
-        bool CreateConstants(ID3D12Device* device);
+        bool CreateCommandLists(ID3D12Device* device, UINT64 timestampFrequency);
         /// @brief 描画を開始し、ビューがあれば共通ヒープとフレーム定数をバインドする
         bool BeginDraw(DX12Device& device, const DX12Pipelines& pipelines, const DX12Descriptors& descriptors,
-            bool hasViews, const PerFrameConstants& constants, std::uint64_t profileFrameId = 0,
-            ProfileRecordMode profileMode = ProfileRecordMode::Off);
+            bool hasViews, const PerFrameConstants& constants, std::uint64_t profileFrameId,
+            ProfileRecordMode profileMode);
         /// @brief 指定ビューの記録前に、そのフレームへ書き込んだカメラ定数をバインドする
         void BindCamera(D3D12_GPU_VIRTUAL_ADDRESS address);
         /// @brief 現在のビューの LightConstants を ShadowCaster と Forward へ接続する
         void BindLight(D3D12_GPU_VIRTUAL_ADDRESS address);
         bool EndDraw(DX12Device& device, DX12Presentation& presentation, const DX12Descriptors& descriptors,
             bool presentMain, DXRenderTarget* presentTarget,
-            std::span<DXRenderTarget* const> drawnTargets = {},
-            std::span<IOverlayHook* const> overlayHooks = {},
-            std::size_t slotIndex = 0);
+            std::span<DXRenderTarget* const> drawnTargets,
+            std::span<const std::unique_ptr<IOverlayHook>> overlayHooks,
+            std::size_t slotIndex);
         D3D12_GPU_VIRTUAL_ADDRESS UploadDrawData(ID3D12Device* device, std::span<const std::byte> bytes);
         void Finalize();
 
@@ -113,7 +112,6 @@ namespace Hestia
 
             ComPtr<ID3D12CommandAllocator> commandAllocator;
             ComPtr<ID3D12GraphicsCommandList> commandList;
-            ComPtr<ID3D12Resource> perFrameCB;
             std::unordered_map<const DXMaterial*, D3D12_GPU_VIRTUAL_ADDRESS> materialBindings; // 今フレームで転送済みの Material 定数
             std::vector<DrawDataPage> drawDataPages;    // 不足時だけ追加し、フレームをまたいで再利用する
             std::size_t drawDataOffset = 0;             // 全ページを通した次の書き込み位置（バイト）

@@ -15,7 +15,7 @@
 
 #include "Asset/AssetMetadata.h"
 #include "Asset/AssetSystem.h"
-#include "Engine/Include/API/GameRuntimeAPI.h"
+#include "API/GameRuntimeAPI.h"
 #include "Utility/Include/StringUtils.h"
 #include "ECS/ECSSystem.h"
 #include "Log/Logger.h"
@@ -39,6 +39,7 @@ namespace Hestia
 
     namespace
     {
+        // 稼働中の AssetDB から Scene の相対パスを引く。未登録や未初期化なら空
         std::string_view FindScenePath(const AssetGuid& guid) noexcept
         {
             const auto* database = AssetSystem::GetActiveDatabase();
@@ -46,6 +47,7 @@ namespace Hestia
             return info ? std::string_view(info->path) : std::string_view{};
         }
 
+        // Asset ルート内の .scene を指す相対パスへ正規化する。条件を満たさなければ空
         std::string NormalizeScenePath(std::string_view input)
         {
             const auto path = PathFromUtf8(input).lexically_normal();
@@ -113,9 +115,11 @@ namespace Hestia
 
     bool SceneSystem::SerializeScene()
     {
+        // 要求を先に消費し、失敗しても次フレームで再試行しない
         if (!std::exchange(s_saveRequested, false))
             return true;
 
+        // 保存先の指定がなければ、ロード済みの Scene か直近に保存した Scene を使う
         auto path = std::exchange(s_saveScenePath, {});
         if (path.empty())
             path = s_currentSceneGuid ? GetCurrentScenePath() : GetLastSavedScenePath();
@@ -199,6 +203,7 @@ namespace Hestia
             }
         }
 
+        // ルートごとに Entity 階層と Script を保存データへ変換する
         std::vector<SerializedEntity> snapshots;
         snapshots.reserve(roots.size());
         for (const auto root : roots)
@@ -215,6 +220,7 @@ namespace Hestia
     bool SceneSystem::CheckScene(const AssetDB& database, const GameRuntimeAPI& runtimeAPI, void* runtime,
         bool* reloaded, bool startScripts)
     {
+        // 切り替え要求を消費する。失敗しても同じ要求を再試行しない
         if (reloaded != nullptr)
             *reloaded = false;
         auto path = std::exchange(s_nextScenePath, {});
@@ -245,6 +251,7 @@ namespace Hestia
         if (!RestoreHierarchyScripts(scripts, runtimeAPI, runtime, "Scene '" + path + "'", startScripts))
             return false;
 
+        // 全 Entity と Script の復元が済んでから、現在の Scene と設定を切り替える
         s_currentSceneGuid = info->guid;
         s_settings = scene->settings;
         SetSkyTexture(s_settings.skyTexture);
@@ -262,6 +269,8 @@ namespace Hestia
         {
             const auto& data = *script.script;
             const auto result = runtimeAPI.AttachSceneScript(runtime, script.entity, data.guid);
+
+            // 未登録の型は保存データを失わないよう missing として残し、他の Script の復元を続ける
             if (result == SceneScriptResult::UnknownType)
             {
                 Logger::Error(std::string(scope) + ": Entity " + std::to_string(script.entity.index) +
@@ -289,6 +298,7 @@ namespace Hestia
             if (!unapplied.fields.empty())
                 s_unappliedScripts[script.entity].push_back({ std::move(unapplied), false });
         }
+        // 全 Script の追加を確定し、指定があれば開始コールバックを呼ぶ
         if (!runtimeAPI.FlushScripts(runtime, startScripts))
         {
             Logger::Error(std::string(scope) + ": Could not commit Script attachments");

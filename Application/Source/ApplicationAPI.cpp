@@ -15,7 +15,6 @@
 #include "ApplicationAPI.h"
 #include "Application.h"
 
-
 Hestia::ApplicationAPI Application::CreateApplicationAPI()
 {
     Hestia::ApplicationAPI api;
@@ -71,8 +70,3 @@ Hestia::ApplicationAPI Application::CreateApplicationAPI()
 
     return api;
 }
-
-
-
-
-

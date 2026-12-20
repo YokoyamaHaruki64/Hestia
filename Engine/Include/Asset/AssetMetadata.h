@@ -28,8 +28,8 @@ namespace Hestia
     {
         AssetGuid guid;
         AssetType type = AssetType::Mesh;
-        std::string path;
-        bool builtin = false;
+        std::string path;               // 所属する Asset ルートからの相対パス
+        bool builtin = false;           // true なら読み取り専用の SDK Asset ルートに属する
     };
 
     namespace AssetMetadata

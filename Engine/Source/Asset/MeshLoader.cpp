@@ -1,4 +1,16 @@
-﻿#include "pch.h"
+﻿/*=============================================================================
+
+ File   : MeshLoader.cpp
+ Desc   : Mesh Assetのバイナリ読み込みと書き出しを実装する。
+
+------------------------------------------------------------------------------
+
+ Date   : 2026/11/25
+ Author : Yokoyama Haruki
+
+=============================================================================*/
+
+#include "pch.h"
 #include "Asset/AssetLoader.h"
 
 #include "Asset/AssetSystem.h"
@@ -17,8 +29,8 @@ namespace Hestia
 {
     namespace
     {
-        constexpr std::array<char, 4> MESH_MAGIC{ 'H', 'M', 'S', 'H' };
-        constexpr uint32_t MESH_VERSION = 1;
+        constexpr std::array<char, 4> MESH_MAGIC{ 'H', 'M', 'S', 'H' };    // .mesh 先頭の識別子
+        constexpr uint32_t MESH_VERSION = 1;                                // 読み込みはこの版だけを受け付ける
 
         static_assert(std::endian::native == std::endian::little);                  // リトルエンディアンで扱う
         static_assert(std::numeric_limits<float>::is_iec559 && sizeof(float) == 4); // floatは IEEE 754 binary32
@@ -31,6 +43,7 @@ namespace Hestia
             sizeof(ColorVertex) == 16 &&
             sizeof(SubMesh) == 12);
 
+        // 配列の領域へバイト列をそのまま読み込む。空の配列は成功扱い
         template<class T>
         bool ReadBytes(std::istream& stream, std::span<T> values)
         {
@@ -39,6 +52,7 @@ namespace Hestia
                 stream.read(reinterpret_cast<char*>(values.data()), values.size_bytes()));
         }
 
+        // 配列のメモリ表現をそのままバイト列として書き出す
         template<class T>
         void WriteBytes(std::ostream& stream, std::span<const T> values)
         {
@@ -47,6 +61,7 @@ namespace Hestia
                 stream.write(reinterpret_cast<const char*>(values.data()), values.size_bytes());
         }
 
+        // WinFileSystem::WriteFile から呼ばれ、context の Mesh を .mesh 形式で書き出す
         bool WriteMesh(std::ostream& file, const void* context)
         {
             const auto& mesh = *static_cast<const Mesh*>(context);
@@ -117,6 +132,7 @@ namespace Hestia
 
     bool Serializer<Mesh>::Write(const Mesh& mesh, const std::filesystem::path& path)
     {
+        // IsValid が見ない SubMesh 配列のサイズも、Reader の上限に合わせて確認する
         if (!mesh.IsValid() || mesh.subMeshes.size() > UINT32_MAX / sizeof(SubMesh))
             return false;
 

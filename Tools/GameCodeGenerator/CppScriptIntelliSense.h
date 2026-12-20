@@ -1,5 +1,17 @@
-﻿#ifndef _HESTIA_GAME_CPP_SCRIPT_INTELLISENSE_H_
-#define _HESTIA_GAME_CPP_SCRIPT_INTELLISENSE_H_
+﻿/*=============================================================================
+
+ File   : CppScriptIntelliSense.h
+ Desc   : C++ Scriptの区切りディレクティブをIntelliSense向けに空定義する。
+
+------------------------------------------------------------------------------
+
+ Date   : 2026/11/26
+ Author : Yokoyama Haruki
+
+=============================================================================*/
+
+#ifndef _CPP_SCRIPT_INTELLI_SENSE_H_
+#define _CPP_SCRIPT_INTELLI_SENSE_H_
 
 // Scriptの区切りと型指定を、IntelliSenseがC++として解析する際に読み飛ばす。
 #define SCRIPT_TYPE(type)
@@ -9,4 +21,4 @@
 #define SOURCE_END
 #define SERIALIZE(...)
 
-#endif // _HESTIA_GAME_CPP_SCRIPT_INTELLISENSE_H_
+#endif // _CPP_SCRIPT_INTELLI_SENSE_H_

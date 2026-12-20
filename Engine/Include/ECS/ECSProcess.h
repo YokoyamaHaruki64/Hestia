@@ -32,8 +32,8 @@ namespace Hestia
     // @brief Archetypeと要求ComponentのArchetype内の列。要求順に格納される。
     struct ECSProcessArchetype
     {
-        Archetype* archetype = nullptr;
-        std::vector<size_t> columnIndices;
+        Archetype* archetype = nullptr;     // 非所有。Worldが所有する
+        std::vector<size_t> columnIndices;  // With・Withoutの引数は列を持たないため0で埋める
     };
 
     /// @brief ECSのSにおける処理単位。ArchetypeとChunkを横断してProcess関数を呼び出す。
@@ -119,6 +119,7 @@ namespace Hestia
         void Run();
 
     private:
+        // 明示指定された所属Componentを登録する。未登録・重複があればfalse
         template<class... Ts>
         bool SetComponents(const ComponentRegistry& registry, ComponentList<Ts...>)
         {
@@ -136,11 +137,11 @@ namespace Hestia
         }
 
 #if HESTIA_PROFILE_SCOPES
-        const char* m_name = nullptr;
+        const char* m_name = nullptr;   // Profilerが所有する登録名
 #endif
         ECSProcessPhase m_phase = ECSProcessPhase::Update;  // 実行タイミング
-        std::vector<ECSProcessComponent> m_requirements;
-        std::vector<ComponentTypeId> m_components;
+        std::vector<ECSProcessComponent> m_requirements;    // Run引数順の実行条件。CanExecuteで使う
+        std::vector<ComponentTypeId> m_components;          // AddProcess・RemoveProcessで着脱する所属Component
         std::vector<ECSProcessArchetype> m_archetypes;      // Processが実行対象とするArchetypeと列対応のキャッシュ
         ECSProcessInvoke m_invoke = nullptr;                // 実行関数の共通入口
     };

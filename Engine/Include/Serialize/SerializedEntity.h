@@ -29,7 +29,7 @@ namespace Hestia
     {
         using Array = std::vector<SerializedValue>;
 
-        std::variant<bool, int64_t, uint64_t, double, std::string, Array, AssetGuid> value;
+        std::variant<bool, int64_t, uint64_t, double, std::string, Array, AssetGuid> value;    // 空の AssetGuid は null 参照を表す
         bool operator==(const SerializedValue&) const = default;
     };
 

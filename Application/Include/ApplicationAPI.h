@@ -132,9 +132,10 @@ namespace Hestia
         void (*m_requestQuit)(void* context) = nullptr;
 
         HWND(*m_getWindowHandle)(void* context) = nullptr;
+        // application には m_context、context にはコールバックの借用先を渡す
         bool (*m_registerMenuItem)(void* application, std::string_view path, void (*execute)(void*), void* context) = nullptr;
 
-        void* m_context = nullptr;
+        void* m_context = nullptr;      // 各関数へ渡す Application。非所有
 
         friend class ::Application;
     };

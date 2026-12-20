@@ -1,4 +1,17 @@
-﻿#pragma once
+﻿/*=============================================================================
+
+ File   : Curve.h
+ Desc   : キーフレームを補間する曲線型を定義する。
+
+------------------------------------------------------------------------------
+
+ Date   : 2026/10/09
+ Author : Yokoyama Haruki
+
+=============================================================================*/
+
+#ifndef _CURVE_H_
+#define _CURVE_H_
 
 #include <vector>
 #include <algorithm>
@@ -288,7 +301,6 @@ private:
         );
     }
 
-
     std::size_t FindSegmentIndex(float t) const
     {
         for (std::size_t i = 0; i + 1 < m_keys.size(); ++i)
@@ -455,3 +467,5 @@ public:
         return true;
     }
 };
+
+#endif // _CURVE_H_

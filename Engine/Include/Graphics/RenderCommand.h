@@ -64,7 +64,7 @@ namespace Hestia
 
     private:
         AssetHandle<Mesh> m_handle;
-        const Mesh* m_mesh = nullptr;
+        const Mesh* m_mesh = nullptr;                   // AssetSystem から借用した CPU Mesh。消化まで有効である前提
     };
 
     /// @brief 画素バッファ所有権ごと Texture を GPU へ登録するコマンド
@@ -98,10 +98,10 @@ namespace Hestia
     private:
         AssetHandle<Texture> m_handle;
         TextureDesc m_desc;
-        const void* m_pixels = nullptr;
+        const void* m_pixels = nullptr;                 // m_pixelOwner が寿命を保証する画素
         std::size_t m_rowPitch = 0;
         std::size_t m_slicePitch = 0;
-        std::shared_ptr<const void> m_pixelOwner;
+        std::shared_ptr<const void> m_pixelOwner;       // 消化まで画素を保持する所有者
     };
 
     /// @brief Material の定数バッファと Texture 参照を DXMaterial へ同期するコマンド
@@ -175,7 +175,7 @@ namespace Hestia
         }
 
     private:
-        const RenderTarget* m_target = nullptr;
+        const RenderTarget* m_target = nullptr;         // メインスレッド所有の描画先。GPU 描画先の検索キー
         int m_width = 0;
         int m_height = 0;
     };
@@ -238,7 +238,7 @@ namespace Hestia
         }
 
     private:
-        const RenderTarget* m_target = nullptr;
+        const RenderTarget* m_target = nullptr;         // メインスレッド所有の描画先。null は BackBuffer へコピーしない
     };
 }
 

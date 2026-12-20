@@ -51,11 +51,17 @@ namespace Hestia
         static void UnlinkDestroyed(ECSWorld& world, std::span<const EntityHandle> entities);
 
     private:
+        // 対象と親の有効性・循環を検証し、確定時に確保が起きないよう子一覧の容量を準備する
         static bool PrepareParentChange(ECSWorld& world, EntityHandle entity, EntityHandle parent);
+        // 必要ならStaticTagを解除してからリンクを確定する。Prepare成功後に呼ぶ
         static bool CommitParentChange(ECSWorld& world, EntityHandle entity, EntityHandle parent);
+        // 旧親から外して新親の子一覧へ加え、子の親Handleを更新する
         static void LinkParent(ECSWorld& world, EntityHandle entity, EntityHandle parent);
+        // 指定World上でルートから生存中の子孫を幅優先に集める
         static std::vector<EntityHandle> GetAllHierarchy(ECSWorld& world, std::span<const EntityHandle> roots);
+        // 指定World上で生存中Entityの親を返す
         static EntityHandle GetParent(ECSWorld& world, EntityHandle entity);
+        // 親の子一覧からentityを取り除く。子側の親Handleは変更しない
         static void UnlinkFromParent(ECSWorld& world, EntityHandle entity, EntityHandle parent);
     };
 }

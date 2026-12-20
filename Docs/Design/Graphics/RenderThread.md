@@ -19,7 +19,7 @@
 | **レンダースレッド** | `DX12Backend`（Queue、SwapChain、Fence、`FrameContext`、`DX12Resources`、`DX12Pipelines`、`IRenderPass`群） | 常駐消化、Upload、GPUオブジェクト最終解決、描画記録、`Present` |
 
 - **起動と終了**：メインスレッドで`DX12Backend::Initialize`とMissingMaterialの事前設定を完了し、初期化中限定で`ID3D12Device*`・`ID3D12CommandQueue*`を外部初期化へ渡してから常駐レンダースレッドを起動する。終了時は`Flush(true)`→外部ツール終了→停止通知・`join()`→メインスレッドで`DX12Backend::Finalize`の順に閉じる。
-- **DX12公開境界**：`GraphicsSystem`に非スレッドセーフな生Getter（`GetCommandQueue()`、`GetCommandList()`等）は置かず、初期化中の限定貸与と`OverlayContext`での一時貸与に絞る（`DX12Backend`のテスト用Getterは維持）。
+- **DX12公開境界**：`GraphicsSystem`に非スレッドセーフな生Getter（`GetCommandQueue()`、`GetCommandList()`等）は置かず、初期化中の限定貸与と`OverlayContext`での一時貸与に絞る（`DX12Backend`が公開するのは初期化時の貸与に使う`GetDevice()`・`GetCommandQueue()`だけとする）。
 
 ## 入出力モデル（Editor依存の撤去）
 

@@ -54,16 +54,19 @@ namespace HestiaGame
     private:
         friend class Detail::GameRuntime;
 
+        // GameRuntime の生成時に Engine の API へ接続する
         static void Bind(const Hestia::TimeAPI* api) noexcept { s_api = api; }
+        // GameRuntime の終了時に接続を解除する
         static void Unbind() noexcept { s_api = nullptr; }
 
+        // 接続中の API を返す。未接続での呼び出しは前提違反
         static const Hestia::TimeAPI& GetAPI()
         {
             assert(s_api != nullptr);
             return *s_api;
         }
 
-        inline static const Hestia::TimeAPI* s_api = nullptr;
+        inline static const Hestia::TimeAPI* s_api = nullptr;    // Engine が所有する API テーブル。未接続なら null
     };
 }
 

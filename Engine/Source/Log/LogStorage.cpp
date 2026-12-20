@@ -26,7 +26,6 @@ namespace Hestia
         m_writeIndex = 0;
         m_readIndex = 1;
         m_bufferedCount.store(0);
-        m_droppedCount = 0;
         m_accepting = false;
         return true;
     }
@@ -52,7 +51,6 @@ namespace Hestia
 
         m_storageCapacity = 0;
         m_bufferedCount.store(0);
-        m_droppedCount = 0;
         m_writeIndex = 0;
         m_readIndex = 1;
     }
@@ -84,10 +82,7 @@ namespace Hestia
 
         // pending と queue の合計件数が上限を超える場合は破棄する
         if (m_bufferedCount.load() >= m_storageCapacity)
-        {
-            ++m_droppedCount;
             return false;
-        }
 
         m_pending[m_writeIndex].push(std::move(entry));
         // index の交換前に保持件数を反映し、処理側への公開と整合させる。
@@ -110,6 +105,7 @@ namespace Hestia
         if (maxCount == 0)
             return 0;
 
+        // 読み取り側とqueueは処理スレッドだけが触るため、入れ替え以外はロックしない
         // 読み取り側が空のとき、書き込み側と入れ替えを試みる。書き込み側が空なら何もしない。
         if (m_pending[m_readIndex].empty())
             SwitchPending();
@@ -138,6 +134,7 @@ namespace Hestia
             ++drained;
         }
 
+        // 取り出した分だけ容量を空け、記録元の受付を再開させる
         m_bufferedCount.fetch_sub(drained);
         return drained;
     }

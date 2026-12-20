@@ -40,6 +40,12 @@ namespace Hestia
         ReadOnly = 1,
     };
 
+    /// @brief 編集不可の指定を含むか返す
+    constexpr bool IsReadOnly(InspectorItemFlags flags) noexcept
+    {
+        return (std::to_underlying(flags) & std::to_underlying(InspectorItemFlags::ReadOnly)) != 0;
+    }
+
     /// @brief 描画中の値の変更と入力操作の継続を示す
     struct InspectorEditState
     {
@@ -108,8 +114,6 @@ namespace Hestia
         };
 
         /// @brief 名前欄を描画し、値欄の位置と幅を返す
-        PropertyRowLayout BeginPropertyRow(const char* name);
-        /// @brief 長さ付き文字列の名前欄を描画し、値欄の位置と幅を返す
         PropertyRowLayout BeginPropertyRow(std::string_view name);
         /// @brief BeginPropertyRow で開始した ImGui 行を閉じる
         void EndPropertyRow();

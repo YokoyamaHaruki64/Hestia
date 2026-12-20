@@ -115,13 +115,6 @@ namespace Hestia
             return *this;
         }
 
-        /// @brief 値型に対応する Drag を選ぶ
-        InspectorPropertyBuilder& Drag() requires IsDraggable
-        {
-            SelectWidget(true);
-            return *this;
-        }
-
         /// @brief Drag の速度を指定する。ほかの UI 種別では入力オプションとして無視する
         InspectorPropertyBuilder& DragSpeed(float speed)
         {

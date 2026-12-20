@@ -22,6 +22,7 @@ namespace Hestia
 {
     void WriteInstanceField(std::byte* out, const MaterialPropertyValue& value)
     {
+        // bool は HLSL の 4 バイトへ広げ、Texture はフィールドを持たないため書き込まない
         std::visit([out](const auto& field)
         {
             using T = std::decay_t<decltype(field)>;
@@ -61,6 +62,7 @@ namespace Hestia
             }
         }
 
+        // private コンストラクタのため make_unique は使えない
         auto shader = std::unique_ptr<MaterialShader>(new MaterialShader());
         shader->m_propertyIndices.reserve(properties.size());
         std::vector<std::pair<uint32_t, uint32_t>> constantRanges;
@@ -105,6 +107,7 @@ namespace Hestia
             }
         }
 
+        // 全検証を通過してから定義を格納する
         shader->m_name = std::move(name);
         shader->m_properties = std::move(properties);
         shader->m_constantBufferSize = constantBufferSize;

@@ -78,6 +78,8 @@ namespace Hestia
         };
         for (const auto root : roots)
             appendLive(root);
+
+        // 結果配列をqueueとして使い、追加された子を順に展開する
         for (std::size_t index = 0; index < entities.size(); ++index)
         {
             const auto* hierarchy = world.GetComponent<const TransformHierarchy>(entities[index]);
@@ -137,6 +139,7 @@ namespace Hestia
                 return false;
         }
 
+        // 親が変わらない場合は確定処理も不要
         if (childHierarchy->parent == parent)
             return true;
 
@@ -168,6 +171,7 @@ namespace Hestia
             !world.HasTag<StaticTag>(parent) && !ECSSystem::SetStatic(world, entity, false))
             return false;
 
+        // StaticTag解除で列が移動し得るため、LinkParentはHandleから引き直す
         LinkParent(world, entity, parent);
         return true;
     }

@@ -112,8 +112,8 @@ namespace Hestia
     {
         std::string name;
         RenderType renderType = RenderType::GBuffer;
-        std::uint16_t renderQueue = static_cast<std::uint16_t>(RenderQueue::Geometry);
-        uint8_t shadingModelID = 0;
+        std::uint16_t renderQueue = static_cast<std::uint16_t>(RenderQueue::Geometry);    // 0..RenderQueue::Max。名前付き Queue との差分も許す
+        uint8_t shadingModelID = 0;                     // GBuffer Pass の ShadingModel を描画側で識別する番号。Deferred 描画の導入まで未使用
     };
 
     struct MaterialShaderPass
@@ -128,16 +128,16 @@ namespace Hestia
         MaterialPropertyID id = 0;
         std::string name;
         MaterialPropertyValue defaultValue;
-        uint32_t offset = 0;
-        uint32_t size = 0;
+        uint32_t offset = 0;            // インスタンス要素先頭からのバイト位置。World 行列の後ろに続く
+        uint32_t size = 0;              // 密に詰めたバイト数
     };
 
     /// @brief 先頭64バイトの World 行列と、密に配置されたカスタムフィールド
     struct InstanceLayout
     {
-        uint32_t stride = 64;
+        uint32_t stride = 64;                       // 1 インスタンスのバイト数。既定は World 行列のみ
         std::vector<InstanceFieldDesc> fields;
-        std::vector<std::byte> defaultTemplate;
+        std::vector<std::byte> defaultTemplate;     // stride バイトの既定値。World は単位行列
     };
 
     /// @brief StructuredBuffer 用に数値を密に書き込む。行列は行優先
@@ -196,6 +196,7 @@ namespace Hestia
         AssetHandle<MaterialShader> GetHandle() const { return m_handle; }
 
     private:
+        // 検証済みの定義だけを持たせるため、生成を Create に限定する
         MaterialShader() = default;
 
         friend class Material;

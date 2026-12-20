@@ -16,7 +16,7 @@
 bool Application::Initialize(int nCmdShow)
 {
     // Windowの初期化
-    if (!m_window.Initialize(nCmdShow, WindowProc, this, L"Hestia Application", 1600, 900))
+    if (!m_window.Initialize(nCmdShow, WindowProc, L"Hestia Application", 1600, 900))
         return false;
 
     // Waitable Timer作成
@@ -33,6 +33,7 @@ bool Application::Initialize(int nCmdShow)
         return false;
     }
 
+    // 起動処理の時間を最初のフレームへ持ち込まないよう、計測をここから始める
     m_accumulatedTime = 0.0;
     m_lastFrameTime = Clock::now();
     m_running = true;
@@ -59,12 +60,11 @@ int Application::Run()
         m_accumulatedTime += deltaTime;
         m_lastFrameTime = currentTime;
 
+        // 蓄積した時間を固定刻みで消化する
         while (m_accumulatedTime >= m_fixedDeltaTime)
         {
             // Engineの固定更新処理
             m_engineAPI->FixedUpdate(m_engine, static_cast<float>(m_fixedDeltaTime));
-
-            // Editorの固定更新処理
 
             m_accumulatedTime -= m_fixedDeltaTime;
         }
@@ -104,6 +104,7 @@ void Application::ProcessMessages()
 {
     MSG msg;
 
+    // WM_QUIT を受けても、同じ呼び出しで取り出せる残りのメッセージは処理する
     while (PeekMessage(&msg, nullptr, 0, 0, PM_REMOVE))
     {
         if (msg.message == WM_QUIT)
@@ -127,51 +128,48 @@ void Application::WaitUntil(Clock::time_point target)
     if (now >= target)
         return;
 
-    if (now < spinTarget)
+    while (true)
     {
-        while (true)
-        {
-
-            // すでにspinTargetを過ぎている場合はSpinWaitに移行する
-            if (now >= spinTarget)
-                break;
-
-            LARGE_INTEGER dueTime;
-            // dueTimeは100ナノ秒単位で指定する必要があるため、std::chrono::nanosecondsに変換してから100ナノ秒単位に変換する
-            dueTime.QuadPart =
-                -std::chrono::duration_cast<std::chrono::microseconds>(spinTarget - now).count() * 10; // 100ナノ秒単位に変換するために10を掛ける
-
-            // WaitableTimerをセットする
-            SetWaitableTimer(
-                m_frameTimer,
-                &dueTime,
-                0,
-                nullptr,
-                nullptr,
-                FALSE
-            );
-
-            // targetまではWaitableTimer
-            // Timer または Window Message のどちらかで起床
-            DWORD result = MsgWaitForMultipleObjectsEx(
-                1,
-                &m_frameTimer,
-                INFINITE,
-                QS_ALLINPUT,
-                MWMO_INPUTAVAILABLE
-            );
-
-            // Timerが起床した場合はメッセージ処理してループ継続
-            if (result == WAIT_OBJECT_0 + 1)
-            {
-                ProcessMessages();
-                now = Clock::now();
-
-                continue;
-            }
-
+        // すでにspinTargetを過ぎている場合はSpinWaitに移行する
+        if (now >= spinTarget)
             break;
+
+        LARGE_INTEGER dueTime;
+        // dueTimeは100ナノ秒単位で指定する必要があるため、std::chrono::microsecondsに変換してから100ナノ秒単位に変換する
+        // 負値は相対時間を表す
+        dueTime.QuadPart =
+            -std::chrono::duration_cast<std::chrono::microseconds>(spinTarget - now).count() * 10; // 100ナノ秒単位に変換するために10を掛ける
+
+        // WaitableTimerをセットする
+        SetWaitableTimer(
+            m_frameTimer,
+            &dueTime,
+            0,
+            nullptr,
+            nullptr,
+            FALSE
+        );
+
+        // spinTargetまではWaitableTimer
+        // Timer または Window Message のどちらかで起床
+        DWORD result = MsgWaitForMultipleObjectsEx(
+            1,
+            &m_frameTimer,
+            INFINITE,
+            QS_ALLINPUT,
+            MWMO_INPUTAVAILABLE
+        );
+
+        // Window Messageで起床した場合はメッセージ処理してループ継続
+        if (result == WAIT_OBJECT_0 + 1)
+        {
+            ProcessMessages();
+            now = Clock::now();
+
+            continue;
         }
+
+        break;
     }
 
     // targetまでSpinWait
@@ -224,7 +222,6 @@ LRESULT Application::WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
     return DefWindowProc(hwnd, msg, wParam, lParam);
 }
 
-
 bool Application::LoadEngine()
 {
     // Dllロード
@@ -264,6 +261,7 @@ void Application::UnloadEngine()
         m_engine = nullptr;
     }
 
+    // Engine.dll 内のテーブルを参照しなくなってから解放する
     m_engineAPI = nullptr;
 
     if (m_engineModule)
@@ -272,4 +270,3 @@ void Application::UnloadEngine()
         m_engineModule = nullptr;
     }
 }
-

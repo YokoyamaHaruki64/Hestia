@@ -15,6 +15,17 @@
 
 namespace HestiaGame
 {
+    namespace
+    {
+        // 同じスレッドで借りた検索結果を Game 側の配列へ写し、Engine の作業配列を解放する
+        std::vector<Hestia::EntityHandle> TakeSearchResult(const Hestia::EntityAPI& api, Hestia::EntitySearchResult result)
+        {
+            std::vector<Hestia::EntityHandle> entities(result.data, result.data + result.size);
+            api.ClearEntitySearchResults();
+            return entities;
+        }
+    }
+
     const Hestia::EntityAPI* World::GetEntityAPI() noexcept
     {
         return s_runtime != nullptr ? s_runtime->GetEngineAPI().entity : nullptr;
@@ -79,15 +90,7 @@ namespace HestiaGame
         const auto* api = GetEntityAPI();
         if (api == nullptr)
             return {};
-
-        // 同じスレッドで検索結果を借り、結果を受け取る配列は Game 側で確保する
-        const auto result = api->FindEntitiesByTag(tag.data(), tag.size());
-        std::vector<Hestia::EntityHandle> entities;
-        if (result.size != 0)
-            entities.assign(result.data, result.data + result.size);
-
-        api->ClearEntitySearchResults();
-        return entities;
+        return TakeSearchResult(*api, api->FindEntitiesByTag(tag.data(), tag.size()));
     }
 
     std::vector<Hestia::EntityHandle> World::FindEntitiesWithProcess(
@@ -96,14 +99,6 @@ namespace HestiaGame
         const auto* api = GetEntityAPI();
         if (api == nullptr)
             return {};
-
-        // 同じスレッドで連続して照会し、結果を受け取る配列は Game 側で確保する
-        const auto result = api->FindEntitiesWithProcess(process);
-        std::vector<Hestia::EntityHandle> entities;
-        if (result.size != 0)
-            entities.assign(result.data, result.data + result.size);
-
-        api->ClearEntitySearchResults();
-        return entities;
+        return TakeSearchResult(*api, api->FindEntitiesWithProcess(process));
     }
 }

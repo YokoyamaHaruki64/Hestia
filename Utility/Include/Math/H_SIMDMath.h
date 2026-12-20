@@ -10,7 +10,8 @@
 
 ===============================================================================*/
 
-#pragma once
+#ifndef _H_SIMD_MATH_H_
+#define _H_SIMD_MATH_H_
 
 // 通常型と SIMD 型の明示的な変換を集約し、行優先格納を維持する
 #include <math.h>
@@ -103,3 +104,5 @@ inline void Quaternion_SIMD::Store(Quaternion& destination) const
     destination.z = m_storage.lanes[2];
     destination.w = m_storage.lanes[3];
 }
+
+#endif // _H_SIMD_MATH_H_

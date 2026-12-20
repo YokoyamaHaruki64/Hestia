@@ -46,18 +46,20 @@ namespace Hestia
         void Finalize();
 
     private:
+        // ../Logsに一意のログファイルを作り、既定の容量設定を返す
         bool CreateDefaultSettings(LogSettings& settings) const;
+        // 処理スレッドの本体。受付終了かつ残件なしまでDrainと出力を繰り返す
         void Run();
 
         LogStorage m_storage;
         Logger m_logger;
-        LogProcess m_process;
-        std::thread m_thread;
+        LogProcess m_process;               // 稼働中は処理スレッドだけが使う
+        std::thread m_thread;               // Runを実行する処理スレッド
         std::size_t m_drainCount = 0;
         // batch の容量確保も Initialize の失敗処理で扱う。
         std::vector<LogEntry> m_entries;
 
-        static LogSystem* s_instance;
+        static LogSystem* s_instance;       // 二重初期化を拒否するための非所有参照
     };
 }
 

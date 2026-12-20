@@ -26,8 +26,8 @@
 #include "Editor/InspectorBuilder.h"
 #include "Editor/InspectorUI.h"
 #include "Editor/Panel/AssetReferenceField.h"
-#include "Engine/Include/API/GameRuntimeAPI.h"
-#include "Engine/Include/API/ScriptFieldValue.h"
+#include "API/GameRuntimeAPI.h"
+#include "API/ScriptFieldValue.h"
 #include "ECS/Component.h"
 #include "ECS/ECSSystem.h"
 #include "Scene/SceneSystem.h"
@@ -380,10 +380,10 @@ namespace Hestia
         // 選択中の Entity だけを照会し、DLL が借用する値は変更コマンドにコピーする
         struct DrawContext
         {
-            Editor& m_editor;
-            EditorCommandHistory& m_commands;
-            const GameRuntimeAPI& m_api;
-            void* m_runtime;
+            Editor& editor;
+            EditorCommandHistory& commands;
+            const GameRuntimeAPI& api;
+            void* runtime;
             bool sceneEditing;
         } context{ editor, commands, api, runtime, sceneEditing };
         api.QueryAttachedScripts(runtime, &entity, 1, ScriptQueryMode::All, &context,
@@ -399,8 +399,8 @@ namespace Hestia
                 {
                     if (ImGui::MenuItem("Remove"))
                     {
-                        draw.m_commands.EnqueueSceneEdit(std::make_unique<RemoveScriptCmd>(
-                            draw.m_api, draw.m_runtime, entity, guid), "Remove Script");
+                        draw.commands.EnqueueSceneEdit(std::make_unique<RemoveScriptCmd>(
+                            draw.api, draw.runtime, entity, guid), "Remove Script");
                     }
                     ImGui::EndPopup();
                 }
@@ -423,11 +423,11 @@ namespace Hestia
                                 row.editable;
                             const bool changed = field.assetType == AssetType::None
                                 ? DrawEditableScriptField(field.kind, value, row)
-                                : DrawAssetValue(draw.m_editor, field.assetType, value, editable);
+                                : DrawAssetValue(draw.editor, field.assetType, value, editable);
                             if (changed)
                             {
-                                draw.m_commands.EnqueueSceneEdit(std::make_unique<SetScriptFieldCmd>(
-                                    draw.m_api, draw.m_runtime, entity, guid, std::string(name), std::move(value)));
+                                draw.commands.EnqueueSceneEdit(std::make_unique<SetScriptFieldCmd>(
+                                    draw.api, draw.runtime, entity, guid, std::string(name), std::move(value)));
                             }
                         }
                         else
@@ -488,15 +488,15 @@ namespace Hestia
         }
         DrawAddPopup("Add Script", m_addSearch, [&](const std::string& search)
         {
-            struct Selection { const std::string& m_search; AssetGuid& m_guid; } selection{ search, selectedScript };
+            struct Selection { const std::string& search; AssetGuid& guid; } selection{ search, selectedScript };
             api.QueryRegisteredScripts(runtime, &selection, [](void* context, AssetGuid guid, std::string_view name)
             {
                 auto& result = *static_cast<Selection*>(context);
-                if (name.empty() || !ToLowerAscii(name).contains(result.m_search))
+                if (name.empty() || !ToLowerAscii(name).contains(result.search))
                     return;
                 ImGui::PushID(AssetMetadata::FormatGuid(guid).c_str());
                 if (ImGui::Selectable(std::string(name).c_str()))
-                    result.m_guid = guid;
+                    result.guid = guid;
                 ImGui::PopID();
             });
             return static_cast<bool>(selectedScript);

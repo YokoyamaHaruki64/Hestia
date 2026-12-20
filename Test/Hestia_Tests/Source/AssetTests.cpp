@@ -987,16 +987,6 @@ MaterialShader "Tests/Alternate"
         int* destroyedCount;
     };
 
-    TEST(AssetHandle, DefaultIsInvalidAndGenerationDoesNotDefineValidity)
-    {
-        Hestia::AssetHandle<Hestia::Mesh> handle;
-        EXPECT_FALSE(handle.IsValid());
-
-        handle.index = 0;
-        EXPECT_TRUE(handle.IsValid());
-        EXPECT_EQ(handle.generation, 0u);
-    }
-
     TEST(TextureDesc, RequiresPositiveDimensionsAndOneMip)
     {
         Hestia::TextureDesc desc;

@@ -30,7 +30,6 @@
     <ClCompile Include="Source\API\EngineAPI.cpp" />
     <ClCompile Include="Source\API\EntityAPI.cpp" />
     <ClCompile Include="Source\ECS\ComponentRegistry.cpp" />
-    <ClCompile Include="Source\ECS\Entity.cpp" />
     <ClCompile Include="Source\ECS\Archetype.cpp" />
     <ClCompile Include="Source\ECS\Chunk.cpp" />
     <ClCompile Include="Source\ECS\ECSProcess.cpp" />

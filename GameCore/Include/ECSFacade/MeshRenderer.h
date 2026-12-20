@@ -99,10 +99,11 @@ namespace HestiaGame
     private:
         friend class World;
 
+        // World::GetProcess が対象 Entity と接続中の API から生成する
         MeshRenderer(Hestia::EntityHandle entity, const API* api) noexcept : m_entity(entity), m_api(api) {}
 
         Hestia::EntityHandle m_entity;
-        const API* m_api = nullptr;
+        const API* m_api = nullptr;     // Engine が所有する Process API の借用。未接続なら null
     };
 }
 

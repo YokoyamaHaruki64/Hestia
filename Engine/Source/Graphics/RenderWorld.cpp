@@ -112,6 +112,7 @@ namespace Hestia
 
     void BoundsSoA::SwapAndPop(std::size_t index)
     {
+        // 末尾レーンの値を index へ写して件数だけを減らし、ブロックは解放しない
         const auto last = --m_size;
         for (auto* column : { &m_centerX, &m_centerY, &m_centerZ, &m_extentX, &m_extentY, &m_extentZ })
             (*column)[index / 4].values[index % 4] = (*column)[last / 4].values[last % 4];
@@ -138,14 +139,16 @@ namespace Hestia
                 return Add(Add(Mul(ax, bx), Mul(ay, by)), Mul(az, bz));
             };
 
+        // 1 平面分の係数を 4 レーンへ複製したもの
         struct SIMDPlane
         {
             __m128 nx, ny, nz, d;
-            __m128 absNx, absNy, absNz;
+            __m128 absNx, absNy, absNz;     // AABB の半幅を法線へ投影するための絶対値
         };
 
         SIMDPlane planes[6];
 
+        // ループ内で作り直さないよう、6 平面分を先に用意する
         for (size_t i = 0; i < 6; ++i)
         {
             const float x = frustum.nx[i];
@@ -229,6 +232,7 @@ namespace Hestia
             m_staticSparse.resize(entity.index + 1, UINT32_MAX);
         auto& dense = m_staticSparse[entity.index];
 
+        // ワールド AABB を求め、未登録なら各密配列の末尾へ追加、登録済みなら同じ行を更新する
         Vector3 center, extents;
         BoundsSoA::TransformBounds(mesh->boundsCenter, mesh->boundsExtents, worldMatrix, center, extents);
         if (dense == UINT32_MAX)
@@ -253,6 +257,7 @@ namespace Hestia
 
         auto& stored = m_staticOverrides[dense];
         auto& caches = m_staticSubMeshCaches[dense];
+        // 上書きがなければ行列と既定値から作れるため、キャッシュを持たない
         if (overrides.empty())
         {
             stored = {};
@@ -284,6 +289,7 @@ namespace Hestia
     {
         if (entity.index >= m_staticSparse.size())
             return;
+        // 同じ index を再利用した別世代の登録は削除しない
         const auto dense = m_staticSparse[entity.index];
         if (dense == UINT32_MAX || m_staticEntities[dense] != entity)
             return;
@@ -339,6 +345,7 @@ namespace Hestia
         Vector3 center, extents;
         BoundsSoA::TransformBounds(mesh->boundsCenter, mesh->boundsExtents, worldMatrix, center, extents);
         m_dynamicBounds.PushBack(center, extents);
+        // overrides はコピーせず、フレームの提出列を借用したまま保持する
         m_dynamicEntries.push_back({ mesh, m_dynamicMaterials.size(), subMeshMaterials.size(), overrides });
         m_dynamicMaterials.insert(m_dynamicMaterials.end(), subMeshMaterials.begin(), subMeshMaterials.end());
         m_dynamicWorldMatrices.push_back(worldMatrix);
@@ -368,12 +375,14 @@ namespace Hestia
         outItems.clear();
         outCommands.clear();
 
+        // RenderItem へ渡すインスタンスデータの供給元。packed と overrides の一方だけを使う
         struct ResolvedInstance
         {
             const std::byte* packed = nullptr;
             std::span<const InstancePropertyOverride> overrides{};
         };
 
+        // 1 オブジェクトの SubMesh を対象 Pass ごとに展開し、描画があれば行列を 1 つ積む
         const auto append = [&](const DXMesh* mesh, std::span<const DXMaterial* const> materials,
             const Matrix4x4_SIMD& worldMatrix, const auto& resolveInstance)
         {
@@ -438,6 +447,7 @@ namespace Hestia
                 });
         }
 
+        // 同じ作業配列を Dynamic のカリングに再利用する
         m_dynamicBounds.CullFrustum(frustum, m_visibleIndices);
         for (const auto index : m_visibleIndices)
         {

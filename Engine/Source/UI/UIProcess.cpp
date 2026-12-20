@@ -33,6 +33,7 @@ namespace Hestia
 {
     namespace
     {
+        // 生存中EntityのComponentを返す。破棄予約済み・不在はnullptr
         template<class T>
         T* GetLiveComponent(EntityHandle entity)
         {
@@ -40,6 +41,7 @@ namespace Hestia
             return row != nullptr && !row->IsDestroy() ? ECSSystem::GetComponent<T>(entity) : nullptr;
         }
 
+        // 9点の配置を左上(0, 0)から右下(1, 1)までの正規化座標へ変換する
         Vector2 ToVector2(UIAlignment alignment)
         {
             const auto index = static_cast<int>(alignment);
@@ -59,7 +61,7 @@ namespace Hestia
             const float available = row.valueWidth - spacing * (columns - 1);
             const float width = std::clamp(available / columns, 1.0f, height * 2.0f);
             bool changed = false;
-            ImGui::BeginDisabled(InspectorDetail::IsReadOnly(flags) || !row.editable);
+            ImGui::BeginDisabled(IsReadOnly(flags) || !row.editable);
             for (std::int32_t index = 0; index < static_cast<std::int32_t>(labels.size()); ++index)
             {
                 const int rowIndex = index / columns;
@@ -167,7 +169,7 @@ namespace Hestia
                 .Custom(&DrawAlignmentGrid)
             .Property<std::int32_t>("Pivot")
                 .Getter(&UITransform::GetAlignment<&UITransform::pivot>)
-            .Setter(&UITransform::SetAlignment<&UITransform::pivot>)
+                .Setter(&UITransform::SetAlignment<&UITransform::pivot>)
                 .Custom(&DrawAlignmentGrid)
             .Property<&UITransform::position>("Position")
                 .Setter(&UITransform::SetValue<Vector2, &UITransform::position>)
@@ -209,6 +211,7 @@ namespace Hestia
             if (entities[index].IsDestroy())
                 continue;
 
+            // 基準解像度が画面に収まる倍率から論理解像度を求める。無効な基準解像度は飛ばす
             auto& canvas = canvases[index];
             const float scale = (std::min)(screen.x / canvas.referenceSize.x, screen.y / canvas.referenceSize.y);
             const Vector2 logical = screen / scale;
@@ -288,6 +291,7 @@ namespace Hestia
         if (!parentTransform->canvas.IsValid())
             return;
 
+        // 親がCanvasなら論理解像度、通常のUIならその矩形をAnchorの基準にする
         const auto* parentCanvas = GetLiveComponent<const Canvas>(parent);
         const Vector2 parentSize = parentCanvas != nullptr ? parentCanvas->canvasSize : parentTransform->size;
         const Vector2 pivot = transform.size * ToVector2(transform.pivot);
@@ -319,6 +323,7 @@ namespace Hestia
         if (count == 0)
             return;
 
+        // 共用Quadは呼び出しごとに一度だけ解決し、標準Materialは必要になった時点で読み込む
         const auto* quad = AssetSystem::Get(AssetSystem::Load<Mesh>("quad"));
         if (!quad)
             return;
@@ -326,6 +331,7 @@ namespace Hestia
 
         for (std::size_t index = 0; index < count; ++index)
         {
+            // 非アクティブな画像と、所属Canvasが未解決・非アクティブ・未計算のものは描かない
             const auto& transform = transforms[index];
             const auto& image = images[index];
             if (!entities[index].IsActive() || !transform.canvas.IsValid())

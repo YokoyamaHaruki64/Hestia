@@ -33,8 +33,10 @@ namespace Hestia
     namespace
     {
         // 描画と Inspector で有効区間の重みと無効値の扱いを揃える
+        // 戻り値は正規化前の合計。無効な重みを含み均等割りにした場合は 0
         float NormalizeCascadeWeights(std::span<float> weights)
         {
+            // 非有限・0 以下の重みが 1 つでもあれば全体を無効として扱う
             float total = 0.0f;
             for (const float weight : weights)
             {
@@ -46,6 +48,7 @@ namespace Hestia
                 total += weight;
             }
 
+            // 無効または合計が溢れた場合は均等割りへ戻す
             if (!std::isfinite(total) || total == 0.0f)
             {
                 std::ranges::fill(weights, 1.0f / static_cast<float>(weights.size()));

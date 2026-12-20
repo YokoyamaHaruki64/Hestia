@@ -72,24 +72,35 @@ namespace Hestia
         static bool SetParent(EntityHandle entity, EntityHandle parent, ParentMode mode);
 
     private:
+        // 初期化済みECSSystemで生存中のEntityなら、そのWorldを返す
         static ECSWorld* Resolve(EntityHandle handle) noexcept;
+        // 自身と生存中の3D子孫のWorld Cacheを無効にする
         static void MarkWorldDirty(ECSWorld& world, Transform& transform,
             const TransformHierarchy& hierarchy);
+        // dirtyなら親のWorldを先に確定し、Local行列と合成してCacheを更新する
         static void UpdateWorld(ECSWorld& world, EntityHandle handle, Transform& transform,
             TransformCache& cache, const TransformHierarchy& hierarchy);
+        // HandleのWorld行列を必要に応じて更新して返す。Transformがなければ単位行列
         static const Matrix4x4_SIMD& EnsureWorld(ECSWorld& world, EntityHandle handle);
+        // 拡縮の影響を受けないよう、Local回転を親まで合成したWorld回転を返す
         static Quaternion WorldRotation(ECSWorld& world, EntityHandle handle);
+        // Local拡縮に親の変換が各軸へ与える倍率を掛けたWorld拡縮を返す
         static Vector3 WorldScale(ECSWorld& world, EntityHandle handle);
+        // Local回転の基底へ親の変換を適用したときの各軸の符号付き倍率を返す
         static Vector3 ScaleFactors(ECSWorld& world, EntityHandle parent,
             const Quaternion& localRotation, const Quaternion& worldRotation);
+        // 親のWorld行列でWorld位置をLocal位置へ逆変換する。不安定・格納不能ならfalse
         static bool TryLocalPosition(const Matrix4x4_SIMD& parentWorld,
             const Vector3& worldPosition, Vector3& localPosition);
+        // TRS一式を検証してLocalの正本へ書き込み、子孫までdirtyにする
         static bool WriteLocal(ECSWorld& world, Transform& transform,
             const TransformHierarchy& hierarchy, const Vector3& position,
             const Quaternion& rotation, const Vector3& scale);
+        // 指定した親を基準にWorld TRSをLocal TRSへ変換して書き込む。変換不能なら何も変えない
         static bool WriteWorld(ECSWorld& world, EntityHandle parent, Transform& transform,
             const TransformHierarchy& hierarchy, const Vector3& position,
             const Quaternion& rotation, const Vector3& scale);
+        // アフィン行列をWorld TRSへ近似分解する。潰れた軸はfallbackの回転から補う
         static bool DecomposeWorld(const Matrix4x4_SIMD& matrix,
             const Quaternion& fallback, Vector3& position, Quaternion& rotation, Vector3& scale);
     };
@@ -98,6 +109,5 @@ namespace Hestia
     void MoveTransform(size_t count, const Entity* entities, Write<Transform> transforms);
 
 }
-
 
 #endif // _TRANSFORM_PROCESS_H_

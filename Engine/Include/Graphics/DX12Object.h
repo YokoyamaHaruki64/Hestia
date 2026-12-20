@@ -38,10 +38,10 @@
 #include "Utility/Include/Math/Vector3.h"
 #include "Utility/Include/Math/Vector4.h"
 
-using Microsoft::WRL::ComPtr;
-
 namespace Hestia
 {
+    using Microsoft::WRL::ComPtr;
+
     class Material;
     class MaterialShader;
     class RenderTarget;

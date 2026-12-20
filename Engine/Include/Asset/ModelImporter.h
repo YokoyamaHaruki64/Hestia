@@ -1,4 +1,17 @@
-﻿#pragma once
+﻿/*=============================================================================
+
+ File   : ModelImporter.h
+ Desc   : モデルファイルを分割インポートし、Mesh・Material・PrefabのAssetを生成する。
+
+------------------------------------------------------------------------------
+
+ Date   : 2026/12/03
+ Author : Yokoyama Haruki
+
+=============================================================================*/
+
+#ifndef _MODEL_IMPORTER_H_
+#define _MODEL_IMPORTER_H_
 
 #include <filesystem>
 #include <vector>
@@ -20,3 +33,5 @@ namespace Hestia
         static bool IsSource(const std::filesystem::path& path);
     };
 }
+
+#endif // _MODEL_IMPORTER_H_

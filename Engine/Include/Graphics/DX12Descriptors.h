@@ -15,7 +15,6 @@
 
 #include "Graphics/DX12Object.h"
 
-
 namespace Hestia
 {
     /// @brief Backend 全体で使う RTV・DSV と Shader-Visible SRV ヒープを所有する
@@ -28,51 +27,45 @@ namespace Hestia
         /// @pre resource が null の場合、desc に SRV の型を指定する
         bool CreateShaderResourceView(ID3D12Device* device, ID3D12Resource* resource, uint32_t& index,
             D3D12_SHADER_RESOURCE_VIEW_DESC* desc = nullptr);
-        bool CreateRenderTargetView(ID3D12Device* device, ID3D12Resource* resource, int& index,
-            D3D12_RENDER_TARGET_VIEW_DESC* desc = nullptr);
+        /// @brief RTV・DSV を作成する。index が -1 なら新しいスロットを割り当て、0 以上なら同じスロットへ作り直す
+        /// @return 成功: true / スロットの上限に達した: false
+        bool CreateRenderTargetView(ID3D12Device* device, ID3D12Resource* resource, int& index);
         bool CreateDepthStencilView(ID3D12Device* device, ID3D12Resource* resource, int& index,
             D3D12_DEPTH_STENCIL_VIEW_DESC* desc = nullptr);
 
-        D3D12_CPU_DESCRIPTOR_HANDLE GetRTVHandle(int rtvHeapIndex) const
-        {
-            D3D12_CPU_DESCRIPTOR_HANDLE handle = m_rtvHeapStart;
-            handle.ptr += m_rtvIncrementSize * rtvHeapIndex;
-            return handle;
-        }
-        D3D12_CPU_DESCRIPTOR_HANDLE GetDSVHandle(int dsvHeapIndex) const
-        {
-            D3D12_CPU_DESCRIPTOR_HANDLE handle = m_dsvHeapStart;
-            handle.ptr += m_dsvIncrementSize * dsvHeapIndex;
-            return handle;
-        }
+        D3D12_CPU_DESCRIPTOR_HANDLE GetRTVHandle(int index) const { return m_rtv.At(static_cast<uint32_t>(index)); }
+        D3D12_CPU_DESCRIPTOR_HANDLE GetDSVHandle(int index) const { return m_dsv.At(static_cast<uint32_t>(index)); }
         /// @brief フレームの記録時にバインドする共通ヒープを取得する
-        ID3D12DescriptorHeap* GetShaderVisibleHeap() const { return m_srvHeap.Get(); }
+        ID3D12DescriptorHeap* GetShaderVisibleHeap() const { return m_srv.heap.Get(); }
 
         /// @brief 影が無効なビューで使う共用 null SRV のインデックスを取得する
         uint32_t GetNullShadowMapIndex() const { return m_nullShadowMapIndex; }
 
     private:
-        static constexpr int MAX_RTV_COUNT = 64;
-        static constexpr int MAX_DSV_COUNT = 64;
+        // 作成順にスロットを割り当てる Descriptor ヒープ
+        struct Heap
+        {
+            ComPtr<ID3D12DescriptorHeap> heap;
+            D3D12_CPU_DESCRIPTOR_HANDLE start{};
+            UINT increment = 0;
+            uint32_t capacity = 0;
+            uint32_t next = 0;  // 次に割り当てる位置。GPU が参照中の位置を上書きしないよう解放はせず Finalize まで増え続ける
+
+            D3D12_CPU_DESCRIPTOR_HANDLE At(uint32_t index) const { return { start.ptr + static_cast<SIZE_T>(increment) * index }; }
+        };
+
+        // 種類と容量を指定してヒープを作成する
+        static bool CreateHeap(ID3D12Device* device, D3D12_DESCRIPTOR_HEAP_TYPE type, uint32_t capacity,
+            D3D12_DESCRIPTOR_HEAP_FLAGS flags, const wchar_t* error, Heap& heap);
+        // index が -1 のときだけ新しいスロットを割り当てる
+        static bool AcquireSlot(Heap& heap, int& index, const wchar_t* exceeded);
+
+        static constexpr uint32_t MAX_RTV_COUNT = 64;
+        static constexpr uint32_t MAX_DSV_COUNT = 64;
         static constexpr uint32_t MAX_SRV_COUNT = 65'536;
-        ComPtr<ID3D12DescriptorHeap> m_rtvHeap;
-        ComPtr<ID3D12DescriptorHeap> m_dsvHeap;
-        ComPtr<ID3D12DescriptorHeap> m_srvHeap;         // Bindless で Shader が直接参照する唯一の Shader-Visible ヒープ
-
-        // RTVヒープの管理
-        D3D12_CPU_DESCRIPTOR_HANDLE m_rtvHeapStart{};
-        UINT m_rtvIncrementSize = 0;
-        int m_rtvHeapIndex = 0;                         // 次に割り当てる位置。解放はせず Finalize まで増え続ける
-
-        // DSVヒープの管理
-        D3D12_CPU_DESCRIPTOR_HANDLE m_dsvHeapStart{};
-        UINT m_dsvIncrementSize = 0;
-        int m_dsvHeapIndex = 0;                         // 次に割り当てる位置。解放はしない
-
-        // SRVヒープの管理
-        D3D12_CPU_DESCRIPTOR_HANDLE m_srvHeapStart{};
-        UINT m_srvIncrementSize = 0;
-        uint32_t m_nextSrvIndex = 0;                    // 次に割り当てる位置。GPU が参照中の位置を上書きしないよう解放はしない
+        Heap m_rtv;
+        Heap m_dsv;
+        Heap m_srv;                                     // Bindless で Shader が直接参照する唯一の Shader-Visible ヒープ
         uint32_t m_nullShadowMapIndex = UINT32_MAX;     // 影なしビューで共有する null SRV。UINT32_MAX は未作成
     };
 }

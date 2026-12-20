@@ -31,7 +31,6 @@
 #include "Utility/Include/WindowsHeaders.h"
 #include "Utility/Include/Math/Vector2.h"
 
-
 namespace Hestia
 {
     class DX12Backend;
@@ -166,8 +165,7 @@ namespace Hestia
         std::uint64_t m_currentFrameNumber = 0;
         ProfileRecordMode m_currentProfileMode = ProfileRecordMode::Off;
         AssetHandle<Texture> m_lastSkyTexture;              // 変化時だけ SetSkyTextureCommand を積むための前回値
-        RenderTarget m_gameTarget;
-        Vector2 m_screenSize;                               // 再作成に成功したゲーム描画先の寸法（ピクセル）
+        RenderTarget m_gameTarget;                          // Backend にはアドレスを GPU 描画先の検索キーとして渡す
 
         std::unique_ptr<DX12Backend> m_dx12Backend;         // 起動後はレンダースレッド専有。メインは起動前と Flush 後だけ直接触れる
     };

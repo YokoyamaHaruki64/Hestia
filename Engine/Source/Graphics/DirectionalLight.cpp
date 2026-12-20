@@ -59,6 +59,7 @@ namespace Hestia
             const auto* name = ECSSystem::GetComponent<const Name>(entity.GetHandle());
             submission.name = name && !name->value.empty() ? name->value : "DirectionalLight";
 #endif
+            // 平行光は 1 つだけ扱うため、最初の有効な Entity で打ち切る
             GraphicsSystem::SubmitDirectionalLight(submission);
             return;
         }

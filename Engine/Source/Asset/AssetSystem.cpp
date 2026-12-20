@@ -35,6 +35,7 @@ namespace Hestia
 {
     namespace
     {
+        // 自動命名の基にできる Windows のファイル名か確認する
         bool CanUseFileName(std::string_view name)
         {
             if (name.empty() || name.back() == ' ' || name.back() == '.' ||
@@ -50,6 +51,7 @@ namespace Hestia
                 base.back() < '1' || base.back() > '9';
         }
 
+        // 一辺 1 の立方体 Mesh を作る
         std::unique_ptr<Mesh> CreateCubeMesh()
         {
             auto mesh = std::make_unique<Mesh>();
@@ -104,6 +106,7 @@ namespace Hestia
             return mesh;
         }
 
+        // XZ 平面上の 10 m 四方、10 分割の上向き平面 Mesh を作る
         std::unique_ptr<Mesh> CreatePlaneMesh()
         {
             auto mesh = std::make_unique<Mesh>();
@@ -148,6 +151,7 @@ namespace Hestia
             return mesh;
         }
 
+        // XY 平面上で -Z を向く一辺 1 の四角形 Mesh を作る
         std::unique_ptr<Mesh> CreateQuadMesh()
         {
             auto mesh = std::make_unique<Mesh>();
@@ -166,6 +170,7 @@ namespace Hestia
             return mesh;
         }
 
+        // 半径 1 の UV 球 Mesh を作る
         std::unique_ptr<Mesh> CreateSphereMesh()
         {
             auto mesh = std::make_unique<Mesh>();
@@ -216,13 +221,15 @@ namespace Hestia
             return mesh;
         }
 
+        // 組み込み Mesh の予約名、永続参照、生成関数の対応
         struct PrimitiveMeshDefinition
         {
-            std::string_view name;
+            std::string_view name;      // 小文字の予約名。手動登録には使えない
             AssetGuid ref;
             std::unique_ptr<Mesh> (*create)();
         };
 
+        // 組み込み Mesh の定義一覧を返す
         const auto& GetPrimitiveMeshes()
         {
             // SceneやPrefabが保持する永続IDなので、形状を修正しても変更しない
@@ -235,6 +242,7 @@ namespace Hestia
             return definitions;
         }
 
+        // 大小文字を区別せず予約名から組み込み Mesh を探す
         const PrimitiveMeshDefinition* FindPrimitiveMesh(std::string_view name)
         {
             const auto& definitions = GetPrimitiveMeshes();
@@ -242,6 +250,7 @@ namespace Hestia
             return found != definitions.end() ? &*found : nullptr;
         }
 
+        // 永続参照から組み込み Mesh を探す
         const PrimitiveMeshDefinition* FindPrimitiveMesh(const AssetGuid& ref)
         {
             const auto& definitions = GetPrimitiveMeshes();
@@ -316,6 +325,7 @@ namespace Hestia
                 return system->LoadReference<Mesh>(primitive->ref, nullptr);
         }
 
+        // それ以外は AssetDB の相対パス索引からファイル Asset を引く
         const auto* info = system->m_assetDB.FindByPath(path);
         if (info == nullptr)
         {
@@ -415,8 +425,7 @@ namespace Hestia
                 continue;
 
             const auto output = m_assetDB.SourcePath(candidate);
-            auto metadata = output;
-            metadata += L".meta";
+            const auto metadata = AssetMetadata::MetadataPath(output);
             std::error_code error;
             const bool exists = std::filesystem::exists(output, error);
             const bool hasMetadata = !error && std::filesystem::exists(metadata, error);
@@ -434,8 +443,7 @@ namespace Hestia
     std::optional<std::string> AssetSystem::SaveFile(const std::string& path, bool replaceExisting, Args&&... args)
     {
         const auto output = m_assetDB.SourcePath(path);
-        auto metadata = output;
-        metadata += L".meta";
+        const auto metadata = AssetMetadata::MetadataPath(output);
         std::error_code status;
         const bool hasMetadata = std::filesystem::exists(metadata, status);
         if (status || (!replaceExisting && hasMetadata))
@@ -536,6 +544,7 @@ namespace Hestia
         if (!target)
             return std::nullopt;
 
+        // 上書きは自身の元ファイルだけに限り、別 Asset の GUID を奪わない
         const auto* existing = system->m_assetDB.FindByPath(*target);
         const bool overwriteSource = hasSource && existing == source;
         if (existing && !overwriteSource)
@@ -590,6 +599,7 @@ namespace Hestia
     template<class T>
     AssetHandle<T> AssetSystem::Register(std::string_view name, T* asset)
     {
+        // 失敗時も受け取った Asset を破棄するため、最初に所有権を受け取る
         std::unique_ptr<T> owner(asset);
         if (FindPrimitiveMesh(name))
         {
@@ -609,6 +619,7 @@ namespace Hestia
             return {};
         }
 
+        // 型ごとの登録条件を検証する。Texture は GPU 用の画素を持たないため手動登録できない
         if constexpr (std::is_same_v<T, Texture>)
         {
             Logger::Error("Texture registration requires decoded loader pixels");
@@ -642,6 +653,7 @@ namespace Hestia
             return {};
         }
 
+        // 所有権を Storage へ移す前に、後処理用の参照を控える
         auto& storage = GetStorage<T>();
         T& registered = *asset;
         const auto handle = storage.Register(name, std::move(asset));
@@ -651,6 +663,7 @@ namespace Hestia
             return {};
         }
 
+        // Mesh は GPU へ Upload し、Material は描画側へ定数の再転送を要求する
         if constexpr (std::is_same_v<T, Mesh>)
             OnRegistered(handle, registered);
         else if constexpr (std::is_same_v<T, Material>)

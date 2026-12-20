@@ -28,7 +28,7 @@
 #include "ECS/ECSWorld.h"
 #include "Transform/TransformData.h"
 
-#include "Engine/Include/API/GameRuntimeAPI.h"
+#include "API/GameRuntimeAPI.h"
 
 namespace Hestia
 {
@@ -317,13 +317,11 @@ namespace Hestia
                 s_instance->EndFrameImpl();
         }
 
-        /// @brief 指定phaseのProcessを実行する。
+    private:
+        // Run・EndFrameの実体。static窓口がインスタンスの存在を確認してから呼ぶ
         void RunImpl(ECSProcessPhase phase);
-
-        /// @brief 破棄予約済みEntityを実際に破棄する。
         void EndFrameImpl();
 
-    private:
         static EntityHandle CreateUI(EntityHandle parent, bool withImage);
         EntityHandle InstantiateImpl(const Prefab& prefab,
             const Vector3* position, const Quaternion* rotation, const Vector3* scale);

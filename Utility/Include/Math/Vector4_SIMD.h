@@ -5,7 +5,8 @@
 
 ===============================================================================*/
 
-#pragma once
+#ifndef _VECTOR4_SIMD_H_
+#define _VECTOR4_SIMD_H_
 
 #include <cassert>
 #include <cmath>
@@ -284,3 +285,5 @@ public:
         result.m_storage.value = _mm_sub_ps(a.m_storage.value, b.m_storage.value);
     }
 };
+
+#endif // _VECTOR4_SIMD_H_

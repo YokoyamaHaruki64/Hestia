@@ -111,12 +111,14 @@ namespace Hestia
             commandList->SetGraphicsRootShaderResourceView(
                 static_cast<UINT>(DX12RootParameterIndex::InstancesSRV), address);
 
+            // Pass が要求する Stream を接続し、Color だけは UI の色を書いた領域へ差し替える
             std::array<D3D12_VERTEX_BUFFER_VIEW, static_cast<std::size_t>(VertexStream::Count)> views{};
             for (const auto stream : pass.pipeline.requiredVertexStreams)
                 views[static_cast<std::size_t>(stream)] = context.resources.GetVertexBuffer(*item.mesh, stream).view;
             views[static_cast<std::size_t>(VertexStream::Color)] = {
                 address + offsetof(ImageConstants, colors), sizeof(constants.colors), sizeof(ColorVertex) };
 
+            // SubMesh の範囲を 1 インスタンスで描画する
             const auto& subMesh = item.mesh->subMeshes[item.subMeshIndex];
             auto* pipeline = context.pipelines.GetMaterialPipeline(context.device, pass);
             if (pipeline == nullptr)

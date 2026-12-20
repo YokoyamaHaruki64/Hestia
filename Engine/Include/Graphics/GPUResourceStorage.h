@@ -67,14 +67,6 @@ namespace Hestia
 
         /// @brief Index と Generation が一致する GPU Resource を取得
         /// @return 登録済み Resource: 非 null / 無効または不一致: null
-        TGpuResource* Get(AssetHandle<TAsset> handle)
-        {
-            // 照合処理は const 版に一本化する
-            return const_cast<TGpuResource*>(std::as_const(*this).Get(handle));
-        }
-
-        /// @brief Index と Generation が一致する GPU Resource を取得
-        /// @return 登録済み Resource: 非 null / 無効または不一致: null
         const TGpuResource* Get(AssetHandle<TAsset> handle) const
         {
             if (!handle.IsValid())

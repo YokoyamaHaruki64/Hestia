@@ -12,8 +12,8 @@
 
 #include "ScriptGeneration.h"
 #include "Utility/Include/StringUtils.h"
+#include "Utility/Include/RapidYamlIO.h"
 #include "Utility/Include/WindowsHeaders.h"
-#include "RapidYaml/rapidyaml.hpp"
 
 #include <array>
 #include <atomic>
@@ -27,9 +27,10 @@ namespace
 {
     using Path = std::filesystem::path;
     using WinHandle = std::unique_ptr<void, decltype(&CloseHandle)>;
-    constexpr DWORD SAVE_DELAY_MS = 200;
-    std::atomic_bool s_stopRequested = false;
+    constexpr DWORD SAVE_DELAY_MS = 200;        // 保存に伴う連続した通知を 1 回の生成にまとめる待ち時間
+    std::atomic_bool s_stopRequested = false;   // Ctrl+C ハンドラのスレッドが書き込み、監視ループが読む
 
+    // Ctrl+C / Ctrl+Break で監視ループへ停止を要求する
     BOOL WINAPI RequestStop(DWORD control)
     {
         if (control != CTRL_C_EVENT && control != CTRL_BREAK_EVENT)
@@ -39,6 +40,7 @@ namespace
         return TRUE;
     }
 
+    // ReadDirectoryChangesW の非同期読み取りでフォルダの変更通知を受け取る
     class DirectoryWatch
     {
     public:
@@ -53,6 +55,7 @@ namespace
             }
         }
 
+        // フォルダを開いて最初の読み取りを開始する
         bool Start(const Path& path, bool recursive)
         {
             // 非同期読み取りで編集中の通知も保持する
@@ -69,11 +72,13 @@ namespace
             return m_event && Arm();
         }
 
+        // 通知の到着で signaled になるイベントを返す
         HANDLE Event() const
         {
             return m_event.get();
         }
 
+        // 届いた通知のパスを取り出して次の読み取りを再開する。バッファが溢れた場合は dropped を立てる
         bool Read(std::vector<Path>& paths, bool& dropped)
         {
             // 完了済み通知を取り出し、生成が始まる前に次の読み取りを受け付ける
@@ -96,6 +101,7 @@ namespace
         }
 
     private:
+        // 次の変更通知の非同期読み取りを開始する
         bool Arm()
         {
             ResetEvent(m_event.get());
@@ -109,12 +115,13 @@ namespace
 
         WinHandle m_directory{nullptr, CloseHandle};
         WinHandle m_event{nullptr, CloseHandle};
-        OVERLAPPED m_read{};
-        alignas(DWORD) std::array<std::byte, 32 * 1024> m_buffer{};
+        OVERLAPPED m_read{};                                            // 非同期読み取りの状態。完了を m_event で通知する
+        alignas(DWORD) std::array<std::byte, 32 * 1024> m_buffer{};     // FILE_NOTIFY_INFORMATION の受け取り先。DWORD 境界に合わせる
         bool m_recursive = false;
-        bool m_pending = false;
+        bool m_pending = false;                                         // OS が m_buffer を使用中。破棄時に完了を待つ
     };
 
+    // MSBuild で Game.vcxproj を評価し、登録順の Script 相対パスを得る
     bool ReadProjectInputs(std::vector<Path>& inputs)
     {
         // プロジェクトの評価結果を使い、ビルド時と同じ一覧と登録順を得る
@@ -139,20 +146,12 @@ namespace
         }
 
         // 評価中のプロジェクト保存などで取得に失敗した場合は以前の一覧を保持する
-        struct ParseError {};
-        auto callbacks = ryml::get_callbacks();
-        callbacks.set_error_parse([](ryml::csubstr, const ryml::ErrorDataParse&, void*) { throw ParseError{}; });
-        ryml::EventHandlerTree handler(callbacks);
-        ryml::Parser parser(&handler);
+        auto json = std::string_view(output);
+        if (json.starts_with("\xef\xbb\xbf"))
+            json.remove_prefix(3);
         ryml::Tree tree;
-        try
-        {
-            auto json = std::string_view(output);
-            if (json.starts_with("\xef\xbb\xbf"))
-                json.remove_prefix(3);
-            tree = ryml::parse_json_in_arena(&parser, ryml::csubstr(json.data(), json.size()));
-        }
-        catch (const ParseError&)
+        std::string parseError;
+        if (!Hestia::ParseYaml(json, tree, parseError, true))
         {
             std::cerr << "Game.vcxproj: error: Could not read MSBuild's Script list\n";
             return false;
@@ -183,12 +182,14 @@ namespace
         return true;
     }
 
+    // ScriptPathLess と同じ規則で同じパスか判定する
     bool SamePath(const Path& left, const Path& right)
     {
         const ScriptPathLess less;
         return !less(left, right) && !less(right, left);
     }
 
+    // 通知パスに関係する登録 Script を changed へ加える。該当があれば true
     bool CollectScriptChanges(Path path, const ScriptPaths& registered, ScriptPaths& changed)
     {
         // 隣接する.metaのイベントも元Scriptのパスにまとめる
@@ -249,11 +250,13 @@ int WatchScripts(const ScriptGenerationPaths& paths)
     {
         if (refreshProject)
         {
+            // 取得に失敗した場合は refreshProject を残し、次の生成で再取得する
             if (!ReadProjectInputs(inputs))
                 return;
             registered = ScriptPaths(inputs.begin(), inputs.end());
             refreshProject = false;
         }
+        // 失敗した場合は変更の記録を残し、次の生成でも読み直す
         if (GenerateScripts(paths, inputs, ScriptMetadataPreparation::Missing, inspectAll ? registered : changed))
         {
             inspectAll = false;
@@ -281,6 +284,7 @@ int WatchScripts(const ScriptGenerationPaths& paths)
         if (event == WAIT_TIMEOUT)
             continue;
 
+        // 通知が届いた監視対象から変更パスを読む
         const auto index = event - WAIT_OBJECT_0;
         std::vector<Path> notifications;
         bool dropped = false;
@@ -297,6 +301,7 @@ int WatchScripts(const ScriptGenerationPaths& paths)
             refreshProject = true;
             inspectAll = true;
         }
+        // Assets は登録 Script の変更、Game と Props はプロジェクト設定の変更として扱う
         for (auto& notification : notifications)
         {
             if (index == 0)
@@ -307,6 +312,7 @@ int WatchScripts(const ScriptGenerationPaths& paths)
                 relevant = true;
             }
         }
+        // 関係する通知が続く間は生成を先送りする
         if (relevant)
             deadline = GetTickCount64() + SAVE_DELAY_MS;
     }

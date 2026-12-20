@@ -18,7 +18,7 @@
 #include <string>
 #include <string_view>
 
-#include "Engine/Include/Serialize/SerializedEntity.h"
+#include "Serialize/SerializedEntity.h"
 #include "Scene/SceneSettings.h"
 
 namespace Hestia
@@ -83,27 +83,31 @@ namespace Hestia
 #endif
 
     private:
+        // 静的状態だけを持つため生成させない
         SceneSystem() = delete;
 
+        // Script の差分と未適用の入力を合わせ、ルートごとの保存データを作る。entities は roots 配下の全 Entity
         static std::optional<std::vector<SerializedEntity>> CaptureHierarchies(
             std::span<const EntityHandle> roots, std::span<const EntityHandle> entities);
+        // Script を付けて保存値を書き込み、復元できなかった入力を s_unappliedScripts に残す
         static bool RestoreHierarchyScripts(std::span<const SceneScriptAttachment> scripts,
             const GameRuntimeAPI& runtimeAPI, void* runtime, std::string_view scope, bool startScripts);
 
-        static AssetGuid s_currentSceneGuid;
-        static std::string s_nextScenePath;
-        static std::string s_saveScenePath;
-        static AssetGuid s_lastSavedSceneGuid;
+        static AssetGuid s_currentSceneGuid;    // 最後に復元まで完了した Scene。空なら未ロード
+        static std::string s_nextScenePath;     // CheckScene で読み込む正規化済みパス。空なら要求なし
+        static std::string s_saveScenePath;     // SerializeScene の保存先。空なら現在または直近に保存した Scene
+        static AssetGuid s_lastSavedSceneGuid;  // 未ロードのまま保存した場合も、次の空パス保存の対象にする
         static SceneSettings s_settings;
-        static bool s_saveRequested;
+        static bool s_saveRequested;            // SaveScene で立て、SerializeScene で消費する
 
+        // 復元できず、次回の保存へ引き継ぐ Script の入力
         struct UnappliedScript
         {
             SerializedScript data;
-            bool missing = false;
+            bool missing = false;               // true は Script 型が未登録。false は一部のフィールドだけが未適用
         };
 
-        static std::unordered_map<EntityHandle, std::vector<UnappliedScript>, EntityHandleHash> s_unappliedScripts;
+        static std::unordered_map<EntityHandle, std::vector<UnappliedScript>, EntityHandleHash> s_unappliedScripts;  // Scene の切り替えと保存時に整理する
     };
 }
 

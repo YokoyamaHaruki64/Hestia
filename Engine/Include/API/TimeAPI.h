@@ -108,9 +108,9 @@ namespace Hestia
         }
 
     private:
-        TimeSystem* m_system = nullptr;
-        const TimeData* m_data = nullptr;
-        void (*m_setTimeScale)(TimeSystem*, float) = nullptr;
+        TimeSystem* m_system = nullptr;     // 非所有
+        const TimeData* m_data = nullptr;   // 非所有。m_systemが所有するTimeData
+        void (*m_setTimeScale)(TimeSystem*, float) = nullptr;   // Game側がTimeSystemの定義を見ずに呼ぶためEngine側で設定する
     };
 }
 

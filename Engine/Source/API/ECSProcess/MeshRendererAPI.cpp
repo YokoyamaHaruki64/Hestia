@@ -25,6 +25,7 @@ namespace Hestia
 {
     namespace
     {
+        // 生存中EntityのMeshRendererを返す。破棄予約済み・Component不在はnullptr
         MeshRenderer* ResolveMeshRenderer(EntityHandle entity) noexcept
         {
             // ECS の実体は破棄予約後も残るため、公開 API では予約済みの対象を除く

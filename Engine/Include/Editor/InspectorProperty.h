@@ -24,14 +24,6 @@ namespace Hestia
     template<class T>
     class InspectorPropertyBuilder;
 
-    namespace InspectorDetail
-    {
-        constexpr bool IsReadOnly(InspectorItemFlags flags) noexcept
-        {
-            return (std::to_underlying(flags) & std::to_underlying(InspectorItemFlags::ReadOnly)) != 0;
-        }
-    }
-
     /// @brief 列から解決した型付きの値を描画し、値の変更を共通履歴に渡す
     template<class T>
     class Property final : public IInspectorItem
@@ -63,7 +55,7 @@ namespace Hestia
             m_dragId = edit.active ? dragId : 0;
             m_dragEntity = entity;
             m_drawFrame = frame;
-            if (edit.changed && !InspectorDetail::IsReadOnly(m_flags))
+            if (edit.changed && !IsReadOnly(m_flags))
                 commands.EnqueueSceneEdit(std::make_unique<SetComponentPropertyCmd<T>>(entity, m_access, std::move(*value)),
                     dragId, m_name);
             return edit;
@@ -75,7 +67,7 @@ namespace Hestia
         bool IsReady() const noexcept override
         {
             return m_draw && (m_access.resolveMember || m_access.getter) &&
-                (m_access.resolveMember || m_access.setter || InspectorDetail::IsReadOnly(m_flags));
+                (m_access.resolveMember || m_access.setter || IsReadOnly(m_flags));
         }
 
         std::string m_name;

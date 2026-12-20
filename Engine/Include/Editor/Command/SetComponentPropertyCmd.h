@@ -42,11 +42,6 @@ namespace Hestia
             return lhs.x == rhs.x && lhs.y == rhs.y;
         }
 
-        inline bool EqualValue(const Vector3& lhs, const Vector3& rhs)
-        {
-            return lhs.x == rhs.x && lhs.y == rhs.y && lhs.z == rhs.z;
-        }
-
         inline bool EqualValue(const Vector4& lhs, const Vector4& rhs)
         {
             return lhs.x == rhs.x && lhs.y == rhs.y && lhs.z == rhs.z && lhs.w == rhs.w;

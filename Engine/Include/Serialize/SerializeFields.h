@@ -32,12 +32,14 @@ namespace Hestia
 {
     namespace SerializeDetail
     {
+        // std::vector を要素ごとの配列として扱うための判定
         template<class T>
         inline constexpr bool IsVector = false;
 
         template<class Element, class Allocator>
         inline constexpr bool IsVector<std::vector<Element, Allocator>> = true;
 
+        // Registry が宣言した C++ 型の値を、YAML と共有する保存値へ変換する
         template<class T>
         SerializedValue ToSerializedValue(const T& value)
         {
@@ -101,6 +103,7 @@ namespace Hestia
             }
             else if constexpr (std::is_integral_v<T>)
             {
+                // 符号付き・符号なしのどちらで保存されていても、T の範囲内なら受け付ける
                 if (const auto* item = std::get_if<int64_t>(&value.value))
                 {
                     if constexpr (std::is_signed_v<T>)
@@ -117,6 +120,7 @@ namespace Hestia
             }
             else if constexpr (std::is_floating_point_v<T>)
             {
+                // 無限大と NaN はそのまま通し、有限値は T の範囲内だけ受け付ける。整数表記も許す
                 if (const auto* item = std::get_if<double>(&value.value))
                 {
                     if (*item == std::numeric_limits<double>::infinity() ||
@@ -183,7 +187,7 @@ namespace Hestia
 
         std::string_view name;
         Reader read;
-        bool (*accepts)(const SerializedValue&);
+        bool (*accepts)(const SerializedValue&);    // 書き込まずに値を型へ変換できるかだけを判定する
         Writer write;
     };
 
@@ -237,6 +241,7 @@ namespace Hestia
         }
 
     private:
+        // Getter の戻り値を保存値へ変換する Reader を作る
         template<class Value>
         static auto MakeReader(Value (*get)(EntityHandle))
         {
@@ -246,6 +251,7 @@ namespace Hestia
             };
         }
 
+        // 保存値を型変換してから Setter へ渡す Writer を作る
         template<class Value>
         static auto MakeWriter(bool (*set)(EntityHandle, const Value&))
         {
@@ -256,6 +262,7 @@ namespace Hestia
             };
         }
 
+        // Descriptor を作るラムダを 1 個追加したリストを返す
         template<class Field>
         constexpr auto Append(Field field) const
         {

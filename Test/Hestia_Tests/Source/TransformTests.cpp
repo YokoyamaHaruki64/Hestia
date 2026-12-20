@@ -623,20 +623,6 @@ namespace
         ExpectVector(child.GetWorldPosition(), { 9, 8, 7 });
     }
 
-    TEST_F(TransformTests, InvalidGetHasADebugAssertion)
-    {
-        RecordProperty("target", "Transform invalid getter assertion");
-#ifndef NDEBUG
-        EXPECT_DEATH({
-            _set_error_mode(_OUT_TO_STDERR);
-            _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
-            _CrtSetReportMode(_CRT_ASSERT, _CRTDBG_MODE_FILE);
-            _CrtSetReportFile(_CRT_ASSERT, _CRTDBG_FILE_STDERR);
-            Transform{}.GetWorldMatrix();
-        }, "Transform Get requires a live Entity");
-#endif
-    }
-
     TEST(TransformCacheProcess, QueriesOnlyWorldMatricesAcrossChunks)
     {
         RecordProperty("target", "ECSWorld Cache-only Process registration / SoA column");

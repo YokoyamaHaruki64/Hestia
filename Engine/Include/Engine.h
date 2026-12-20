@@ -118,21 +118,6 @@ namespace Hestia
 
         std::filesystem::path m_sdkRoot;
         std::filesystem::path m_gameProjectRoot;
-
-        /*
-        // System と Boundary API は各 System の設計・実装時に有効化する。
-        AssetSystem m_assets;
-        InputSystem m_input;
-        AudioSystem m_audio;
-        PhysicsSystem m_physics;
-
-        AssetAPI m_assetAPI;
-        GraphicsAPI m_graphicsAPI;
-        InputAPI m_inputAPI;
-        AudioAPI m_audioAPI;
-        PhysicsAPI m_physicsAPI;
-
-        */
     };
 }
 

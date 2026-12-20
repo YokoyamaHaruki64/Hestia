@@ -33,7 +33,7 @@ namespace Hestia
     struct PassTargets
     {
         DXRenderTarget* color = nullptr;
-        DXRenderTarget* shadowMap = nullptr;
+        DXRenderTarget* shadowMap = nullptr;            // 影を描かないビューでは null
     };
 
     using SortKey = std::uint64_t;
@@ -65,10 +65,15 @@ namespace Hestia
         const CameraConstants& camera;
         CameraClearMode cameraClearMode;
         const DXMaterial* skyMaterial = nullptr;
-        std::span<const Matrix4x4_SIMD> worldMatrices;
-        std::span<const RenderItem> renderItems;
-        std::array<D3D12_GPU_VIRTUAL_ADDRESS, 4> shadowLightAddresses;
+        std::span<const Matrix4x4_SIMD> worldMatrices;  // CollectVisible のたびに張り直す
+        std::span<const RenderItem> renderItems;        // CollectVisible のたびに張り直す
+        std::array<D3D12_GPU_VIRTUAL_ADDRESS, 4> shadowLightAddresses; // cascadeIndex だけ変えたカスケードごとのライト定数
     };
+
+    /// @brief 確定済みバッチごとに PSO・Material・インスタンスを設定して描画を記録する
+    /// @note PSO・Material・インスタンスのいずれかを設定できないバッチは記録しない
+    void RecordDrawBatches(std::span<const DrawCommand> commands, std::span<const DrawBatch> batches,
+        const RenderPassRecordContext& context);
 }
 
 #endif // _I_RENDER_PASS_H_

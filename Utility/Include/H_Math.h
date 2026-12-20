@@ -10,8 +10,8 @@
 
 ===============================================================================*/
 
-#ifndef _HMATH_H_
-#define _HMATH_H_
+#ifndef _H_MATH_H_
+#define _H_MATH_H_
 
 #include "Math/MathCommon.h"
 
@@ -22,4 +22,4 @@
 #include "Math/Matrix3x3.h"
 #include "Math/Matrix4x4.h"
 
-#endif // _HMATH_H_
+#endif // _H_MATH_H_

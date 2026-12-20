@@ -83,9 +83,9 @@ namespace Hestia
     private:
         Operations<Mesh> m_mesh;
         Operations<Texture> m_texture;
-        Operations<Prefab> m_prefab;
-        Operations<Material> m_material;
-        Operations<MaterialShader> m_shader;
+        Operations<Prefab> m_prefab;            // Registerはnullptr
+        Operations<Material> m_material;        // Registerはnullptr
+        Operations<MaterialShader> m_shader;    // Registerはnullptr
         MaterialOperations m_materialOperations;
     };
 }

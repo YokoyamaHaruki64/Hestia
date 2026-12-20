@@ -24,6 +24,7 @@ namespace Hestia
 #if !HESTIA_TEST
     namespace
     {
+        // Fatalダイアログに表示するUTF-16本文を作る
         std::wstring ToFatalDialogText(std::string_view message)
         {
             constexpr const wchar_t* fallback = L"A fatal error occurred.";

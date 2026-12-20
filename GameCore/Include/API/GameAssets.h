@@ -36,11 +36,11 @@ namespace HestiaGame
             bool IsValid() const noexcept { return m_asset != nullptr; }
 
         protected:
-            T* m_asset = nullptr;
+            T* m_asset = nullptr;               // Engine が所有する実体の借用。未解決なら null
 
         private:
             friend class AssetAccess;
-            Hestia::AssetHandle<T> m_handle;
+            Hestia::AssetHandle<T> m_handle;    // m_asset の解決元。解決成功時だけ設定する
         };
 
         /// @brief GameCore 内でだけ Handle と Facade を相互に解決する。
@@ -86,7 +86,7 @@ namespace HestiaGame
 
         private:
             friend class ::HestiaGame::Assets;
-            inline static const Hestia::AssetAPI* s_api = nullptr;
+            inline static const Hestia::AssetAPI* s_api = nullptr;     // Assets::Bind で設定する Engine の Asset 操作。非所有
         };
 
         /// @brief Script の Facade から Engine と共通の Asset 種別を得る。
@@ -158,12 +158,14 @@ namespace HestiaGame
         Matrix4x4 GetMatrix4x4(std::string_view name) const { return GetProperty<Matrix4x4>(name); }
 
     private:
+        // プロパティ名をハッシュ化し、Engine の Material へ値を設定する
         bool SetProperty(std::string_view name, const Hestia::MaterialPropertyValue& value) const
         {
             return IsValid() && Detail::AssetAccess::MaterialOperations().SetProperty(
                 m_asset, Hestia::StringToHash(name), value);
         }
 
+        // 保持する値の型が T と一致する場合だけ返す。未設定・型不一致は既定値
         template<class T>
         T GetProperty(std::string_view name) const
         {
@@ -200,7 +202,9 @@ namespace HestiaGame
 
     private:
         friend class Detail::GameRuntime;
+        // GameRuntime の生成時に Engine の Asset 操作へ接続する
         static void Bind(const Hestia::AssetAPI* api) noexcept { Detail::AssetAccess::s_api = api; }
+        // GameRuntime の終了時に接続を解除する
         static void Unbind() noexcept { Detail::AssetAccess::s_api = nullptr; }
     };
 }

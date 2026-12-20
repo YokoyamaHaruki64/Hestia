@@ -22,8 +22,6 @@
 #include <bit>
 #include <charconv>
 #include <format>
-#include <fstream>
-#include <iterator>
 #include <objbase.h>
 #include <optional>
 #include <unordered_map>
@@ -80,34 +78,11 @@ namespace Hestia
 
         bool ReadFile(const std::filesystem::path& path, AssetInfo& info, std::string& error)
         {
-            std::ifstream file(path, std::ios::binary);
-            if (!file)
-                return MetaError(error, path, "Could not open .meta");
-
-            const std::string source((std::istreambuf_iterator<char>(file)), {});
-            if (file.bad())
-                return MetaError(error, path, "Could not read .meta");
-
-            // RapidYAMLの構文エラーを初期化の失敗として返す
-            struct ParseError { std::string message; };
-            auto callbacks = ryml::get_callbacks();
-            callbacks.set_error_parse([](ryml::csubstr message, const ryml::ErrorDataParse& data, void*)
-            {
-                throw ParseError{ std::format("Line {}, column {}: {}",
-                    data.ymlloc.line, data.ymlloc.col, std::string_view(message.str, message.len)) };
-            });
-
-            ryml::EventHandlerTree handler(callbacks);
-            ryml::Parser parser(&handler);
+            // 読み込みと構文エラーを初期化の失敗として、.meta のパス付きで返す
             ryml::Tree tree;
-            try
-            {
-                tree = ryml::parse_in_arena(&parser, ryml::to_csubstr(source));
-            }
-            catch (const ParseError& failure)
-            {
-                return MetaError(error, path, failure.message);
-            }
+            std::string reason;
+            if (!ReadYamlFile(path, tree, reason))
+                return MetaError(error, path, reason);
 
             // ファイル形式、型、GUID を確認する
             const auto root = tree.crootref();

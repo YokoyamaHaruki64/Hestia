@@ -117,7 +117,7 @@ namespace Hestia
         // 今フレームの Dynamic 1 件。Material は m_dynamicMaterials の範囲で表す
         struct DynamicEntry
         {
-            const DXMesh* mesh;
+            const DXMesh* mesh;                         // DX12Resources から借用
             std::size_t materialOffset;
             std::size_t materialCount;
             std::span<const InstancePropertyOverride> overrides{}; // フレームの提出列を借用する
@@ -127,10 +127,10 @@ namespace Hestia
         BoundsSoA m_staticBounds;
         std::vector<uint32_t> m_staticSparse;           // Entity の index から密配列の添字への逆引き。UINT32_MAX は未登録
         std::vector<EntityHandle> m_staticEntities;     // 世代の照合と、末尾移動時の逆引き更新に使う
-        std::vector<const DXMesh*> m_staticMeshes;
+        std::vector<const DXMesh*> m_staticMeshes;      // DX12Resources から借用
         std::vector<std::vector<const DXMaterial*>> m_staticMaterials; // SubMesh 順
         std::vector<Matrix4x4_SIMD> m_staticWorldMatrices;
-        std::vector<std::vector<InstancePropertyOverride>> m_staticOverrides;
+        std::vector<std::vector<InstancePropertyOverride>> m_staticOverrides; // 上書き値のコピー。Shader 差し替え時の再パックに使う
         mutable std::vector<std::vector<StaticSubMeshCache>> m_staticSubMeshCaches; // 上書きがない個体は空。CollectVisible で再パックするため mutable
 
         // Dynamic は BeginDynamicFrame で毎フレーム作り直す

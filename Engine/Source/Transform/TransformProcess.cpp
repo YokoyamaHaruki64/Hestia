@@ -33,27 +33,32 @@ namespace Hestia
 {
     namespace
     {
+        // 行ベクトル形式の行列から指定行の基底ベクトルを取り出す
         Vector3 Basis(const Matrix4x4_SIMD& matrix, size_t row)
         {
             return { matrix[row][0], matrix[row][1], matrix[row][2] };
         }
 
+        // Quaternionを回転行列へ変換する
         Matrix4x4_SIMD RotationMatrix(const Quaternion& rotation)
         {
             return Quaternion_SIMD::Load(rotation).ToMatrix();
         }
 
+        // 全成分が有限値か
         bool IsFinite(const Vector3& value)
         {
             return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
         }
 
+        // 全成分が有限値か
         bool IsFinite(const Quaternion& value)
         {
             return std::isfinite(value.x) && std::isfinite(value.y) &&
                 std::isfinite(value.z) && std::isfinite(value.w);
         }
 
+        // 各基底の長さを、基準回転と逆向きなら負にして返す
         Vector3 SignedLengths(const Matrix4x4_SIMD& matrix, const Matrix4x4_SIMD& rotation)
         {
             // 基底の長さを拡縮とし、基準回転との内積から符号を決める
@@ -92,7 +97,7 @@ namespace Hestia
 
             // 4 枠目を Link のチェックボックスとして使い、値と同じ行に置く
             ImGui::SameLine();
-            ImGui::BeginDisabled(InspectorDetail::IsReadOnly(flags));
+            ImGui::BeginDisabled(IsReadOnly(flags));
             ImGui::Checkbox("##LinkXYZ", &context.linked);
             ImGui::SetItemTooltip("Link XYZ");
             ImGui::EndDisabled();
@@ -383,6 +388,7 @@ namespace Hestia
 
     Vector3 TransformProcess::WorldScale(ECSWorld& world, EntityHandle handle)
     {
+        // 親の変換が各軸へ与える倍率をLocal拡縮に掛ける
         const auto& transform = *world.GetComponent<Transform>(handle);
         const Vector3 factors = ScaleFactors(world,
             world.GetComponent<TransformHierarchy>(handle)->parent,
@@ -394,6 +400,7 @@ namespace Hestia
     bool TransformProcess::TryLocalPosition(const Matrix4x4_SIMD& parentWorld,
         const Vector3& worldPosition, Vector3& localPosition)
     {
+        // 桁落ちを抑えるため、逆算はdoubleの行ベクトルで行う
         using Row = std::array<double, 3>;
         const auto readRow = [&parentWorld](size_t index)
         {
@@ -452,6 +459,7 @@ namespace Hestia
             return false;
         };
 
+        // 入力を検証し、親なしならWorldをそのままLocalとして書き込む
         if (!IsFinite(position) || !IsFinite(rotation) || !IsFinite(scale))
             return warnAndFail();
 
@@ -471,6 +479,7 @@ namespace Hestia
         if (!IsFinite(factors) || factors.x == 0.0f || factors.y == 0.0f || factors.z == 0.0f)
             return warnAndFail();
 
+        // 除算結果まで有限な場合だけLocalへ書き込む
         const Vector3 localScale = scale / factors;
         if (!IsFinite(localRotation) || !IsFinite(localScale))
             return warnAndFail();

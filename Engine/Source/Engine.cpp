@@ -681,8 +681,6 @@ namespace Hestia
         }
     }
 
-
-
     void Engine::Finalize()
     {
 #if HESTIA_EDITOR

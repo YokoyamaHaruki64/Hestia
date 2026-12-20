@@ -13,71 +13,22 @@
 #include "pch.h"
 #include "Serialize/YamlFile.h"
 #include "Asset/AssetMetadata.h"
+#include "Utility/Include/RapidYamlIO.h"
 #include "Utility/Include/StringUtils.h"
-#include "Log/Logger.h"
 
 #include <charconv>
 #include <cmath>
-#include <fstream>
-#include <iterator>
 #include <limits>
-#include <type_traits>
 
 namespace Hestia
 {
-    namespace
-    {
-        std::string_view View(ryml::csubstr text)
-        {
-            return { text.str, text.len };
-        }
-
-        template<class T>
-        bool ReadNumber(std::string_view text, T& value)
-        {
-            if (text.empty())
-                return false;
-            const auto end = text.data() + text.size();
-            const auto result = std::from_chars(text.data(), end, value);
-            return result.ec == std::errc{} && result.ptr == end;
-        }
-
-    }
-
     std::optional<ryml::Tree> YamlReader::Read(const std::filesystem::path& path, std::string& error)
     {
-        // ファイルの本文をTreeのArenaへ取り込み、呼び出し元に所有権を渡す
-        std::ifstream file(path, std::ios::binary);
-        if (!file)
-        {
-            error = "could not open file";
+        // 構文エラーは Asset の読み込み失敗として呼び出し元へ返す
+        ryml::Tree tree;
+        if (!ReadYamlFile(path, tree, error))
             return std::nullopt;
-        }
-        const std::string source((std::istreambuf_iterator<char>(file)), {});
-        if (file.bad())
-        {
-            error = "could not read file";
-            return std::nullopt;
-        }
-
-        // RapidYAMLの構文エラーはAssetの読み込み失敗として扱う
-        struct ParseError { std::string message; };
-        auto callbacks = ryml::get_callbacks();
-        callbacks.set_error_parse([](ryml::csubstr message, const ryml::ErrorDataParse&, void*)
-        {
-            throw ParseError{ std::string(View(message)) };
-        });
-        ryml::EventHandlerTree handler(callbacks);
-        ryml::Parser parser(&handler);
-        try
-        {
-            return ryml::parse_in_arena(&parser, ryml::to_csubstr(source));
-        }
-        catch (const ParseError& failure)
-        {
-            error = failure.message;
-            return std::nullopt;
-        }
+        return tree;
     }
 
     std::optional<SerializedValue> ReadYamlValue(ryml::ConstNodeRef node)
@@ -99,22 +50,24 @@ namespace Hestia
             }
             return SerializedValue{ std::move(items) };
         }
+        // map は guid キーだけを持つ場合に限り GUID として受け付ける
         if (node.is_map())
         {
             const auto guid = node.find_child("guid");
             if (node.num_children() != 1 || !guid.readable() || !guid.has_val())
                 return std::nullopt;
 
-            const auto ref = AssetMetadata::ParseGuid(View(guid.val()));
+            const auto ref = AssetMetadata::ParseGuid(YamlView(guid.val()));
             return ref ? std::optional{ SerializedValue{ ref } } : std::nullopt;
         }
 
+        // スカラーは null を空 GUID、引用符付きを文字列とし、それ以外は bool・整数・浮動小数の順に試す
         if (!node.has_val())
             return std::nullopt;
         if (node.val_is_null())
             return SerializedValue{ AssetGuid{} };
 
-        const auto text = View(node.val());
+        const auto text = YamlView(node.val());
         if (node.is_val_quoted())
             return SerializedValue{ std::string(text) };
         if (text == "true" || text == "false")
@@ -123,12 +76,13 @@ namespace Hestia
         int64_t signedValue = 0;
         uint64_t unsignedValue = 0;
         double floatingValue = 0;
-        if (ReadNumber(text, signedValue))
+        if (ReadYamlNumber(text, signedValue))
             return SerializedValue{ signedValue };
-        if (ReadNumber(text, unsignedValue))
+        if (ReadYamlNumber(text, unsignedValue))
             return SerializedValue{ unsignedValue };
-        if (ReadNumber(text, floatingValue))
+        if (ReadYamlNumber(text, floatingValue))
             return SerializedValue{ floatingValue };
+        // from_chars が扱わない YAML の無限大と NaN 表記。どれにも当たらなければ文字列とする
         if (text == ".inf" || text == "-.inf")
             return SerializedValue{ text.front() == '-' ? -std::numeric_limits<double>::infinity() :
                 std::numeric_limits<double>::infinity() };
@@ -139,9 +93,10 @@ namespace Hestia
 
     namespace
     {
+        // 保存値の型ごとに、ReadYamlValue で読み戻せる表記で書き込む
         struct WriteYamlValueVisitor
         {
-            ryml::NodeRef node;
+            ryml::NodeRef node;     // 書き込み先。Tree が所有する
 
             void operator()(const SerializedValue::Array& items)
             {
@@ -159,6 +114,7 @@ namespace Hestia
 
             void operator()(const AssetGuid& item)
             {
+                // 空の GUID は null、それ以外は文字列と区別するため { guid: ... } の map で書く
                 if (!item)
                 {
                     node.set_val("null");

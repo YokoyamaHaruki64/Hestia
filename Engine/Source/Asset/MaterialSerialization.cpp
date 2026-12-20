@@ -27,8 +27,9 @@ namespace Hestia
 {
     namespace
     {
-        constexpr uint32_t MATERIAL_VERSION = 2;
+        constexpr uint32_t MATERIAL_VERSION = 2;    // 読み込みはこの版だけを受け付ける
 
+        // 有限な float 列を YAML 配列へ変換する。NaN と無限大は失敗
         std::optional<SerializedValue> EncodeFloats(std::span<const float> values)
         {
             SerializedValue::Array result;
@@ -42,12 +43,14 @@ namespace Hestia
             return SerializedValue{ std::move(result) };
         }
 
+        // Property 値を保存形式へ変換する。Texture は永続参照、ベクトルと行列は配列にする
         std::optional<SerializedValue> EncodeProperty(const MaterialPropertyValue& value)
         {
             return std::visit([]<class T>(const T& item) -> std::optional<SerializedValue>
             {
                 if constexpr (std::is_same_v<T, AssetHandle<Texture>>)
                 {
+                    // 永続参照を持たない有効な Texture は復元できないため保存しない
                     const auto ref = AssetSystem::GetReference(item);
                     if (item.IsValid() && !ref)
                         return std::nullopt;
@@ -86,6 +89,7 @@ namespace Hestia
             }, value);
         }
 
+        // 要素数が output と一致する有限な float 配列だけを読み込む
         bool DecodeFloats(const SerializedValue& value, std::span<float> output)
         {
             const auto* entries = std::get_if<SerializedValue::Array>(&value.value);
@@ -101,6 +105,7 @@ namespace Hestia
             return true;
         }
 
+        // 保存値を Shader 定義の型で解釈して Property 値へ戻す
         std::optional<MaterialPropertyValue> DecodeProperty(const SerializedValue& value,
             const MaterialPropertyDesc& property)
         {
@@ -112,6 +117,7 @@ namespace Hestia
                     const auto* ref = std::get_if<AssetGuid>(&value.value);
                     if (!ref)
                         return std::nullopt;
+                    // 空の参照は既定 Texture を表す
                     if (!*ref)
                         return T{};
 
@@ -159,6 +165,7 @@ namespace Hestia
 
     std::optional<ryml::Tree> Serializer<Material>::Serialize(const Material& material)
     {
+        // 読み込み時に Shader を解決できるよう、ファイル由来の Shader だけを受け付ける
         const auto* shader = material.GetShader();
         const auto shaderRef = shader ? AssetSystem::GetReference(shader->GetHandle()) : AssetGuid{};
         if (!shaderRef)
@@ -207,6 +214,7 @@ namespace Hestia
             node.save_key(ryml::to_csubstr(name), ryml::KEY_DQUO);
             WriteYamlValue(node, value);
         }
+        // 差分がない場合も properties キーを残し、{} として 1 行で書く
         if (overrides.empty())
             properties |= ryml::FLOW_SL;
         return tree;
@@ -214,6 +222,7 @@ namespace Hestia
 
     AssetHandle<Material> AssetLoader<Material>::Load(const AssetGuid& ref, std::string_view path)
     {
+        // ファイルパス付きでログを残し、無効 Handle を返す
         const auto fail = [&](std::string_view reason)
         {
             Logger::Error("Material [" + std::string(path) + "]: " + std::string(reason));
@@ -229,6 +238,7 @@ namespace Hestia
         if (!root.is_map())
             return fail("expected a YAML map");
 
+        // 版と、version・shader・任意の properties 以外のキーがないことを確認する
         const auto properties = root.find_child("properties");
         const auto versionValue = ReadYamlValue(root.find_child("version"));
         if (!versionValue || SerializeDetail::FromSerializedValue<uint32_t>(*versionValue) != MATERIAL_VERSION)
@@ -237,6 +247,7 @@ namespace Hestia
             (properties.readable() && !properties.is_map()))
             return fail("expected version, shader and optional properties");
 
+        // Property の型と既定値を得るため、先に MaterialShader をロードする
         const auto shaderValue = ReadYamlValue(root.find_child("shader"));
         const auto* shaderRef = shaderValue ? std::get_if<AssetGuid>(&shaderValue->value) : nullptr;
         if (!shaderRef || !*shaderRef)

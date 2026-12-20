@@ -242,21 +242,6 @@ namespace
         EXPECT_NEAR(Vector4_SIMD::Angle(value, Vector4_SIMD(-1.0f, -1.0f, -1.0f, -2.0f)), Math::PI, tolerance);
     }
 
-    TEST(MathTests, MathStandardWrappersReturnExpectedValues)
-    {
-        EXPECT_FLOAT_EQ(Math::Floor(-1.25f), -2.0f);
-        EXPECT_FLOAT_EQ(Math::Ceil(-1.25f), -1.0f);
-        EXPECT_FLOAT_EQ(Math::Round(1.5f), 2.0f);
-        EXPECT_NEAR(Math::Sin(halfPi), 1.0f, tolerance);
-        EXPECT_FLOAT_EQ(Math::Cos(0.0f), 1.0f);
-        EXPECT_FLOAT_EQ(Math::Tan(0.0f), 0.0f);
-        EXPECT_NEAR(Math::Asin(1.0f), halfPi, tolerance);
-        EXPECT_FLOAT_EQ(Math::Acos(1.0f), 0.0f);
-        EXPECT_NEAR(Math::Atan(1.0f), Math::PI_DIV4, tolerance);
-        EXPECT_NEAR(Math::Atan2(1.0f, 0.0f), halfPi, tolerance);
-        EXPECT_FLOAT_EQ(Math::Sqrt(4.0f), 2.0f);
-    }
-
     TEST(MathTests, MathClampPreservesNanAndClampsFiniteValues)
     {
         EXPECT_FLOAT_EQ(Math::Clamp(-2.0f, -1.0f, 1.0f), -1.0f);

@@ -78,9 +78,6 @@
     </ClInclude>
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="Source\LibMain.cpp">
-      <Filter>Source</Filter>
-    </ClCompile>
     <ClCompile Include="Source\WinFileSystem.cpp">
       <Filter>Source</Filter>
     </ClCompile>

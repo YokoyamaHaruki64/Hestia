@@ -36,7 +36,7 @@ namespace Hestia
         Matrix4x4_SIMD& viewProjection,
         float& worldTexelSize)
     {
-        constexpr float casterPadding = 50.0f;
+        constexpr float casterPadding = 50.0f;  // カメラ範囲の外から影を落とす遮蔽物も収めるため、光源側へ伸ばす距離
         const auto& frustum = camera.frustum;
 
         if (!std::isfinite(nearZ) || !std::isfinite(farZ) || farZ <= nearZ)
@@ -70,6 +70,7 @@ namespace Hestia
 
         // 原点から光の進行方向を向く View と、拡縮を含まないカメラ姿勢で8頂点を変換する
         const auto& direction = light.direction;
+        // 光がほぼ鉛直なときは、進行方向と平行にならない Z 軸を上方向にする
         const auto up = std::abs(direction.y) < 0.99f ? Vector3_SIMD::Up() : Vector3_SIMD(0.0f, 0.0f, 1.0f);
         const auto lightView = Matrix4x4_SIMD::LookToLH({}, Vector3_SIMD::Load(direction), up);
 
@@ -114,7 +115,7 @@ namespace Hestia
 
     void ShadowPass::Sort(std::span<DrawCommand> commands, std::span<const RenderItem> items)
     {
-        constexpr std::size_t maxInstancesPerDraw = 1024;
+        constexpr std::size_t maxInstancesPerDraw = 1024; // ForwardRenderPass と同じ 1 Draw あたりの上限
 
         // 描画順に意味がないため、Pass・Material・Mesh・SubMesh の順で状態をまとめる
         std::ranges::sort(commands, [&items](const DrawCommand& left, const DrawCommand& right)
@@ -186,38 +187,8 @@ namespace Hestia
         commandList->ClearDepthStencilView(dsv, D3D12_CLEAR_FLAG_DEPTH, 1.0f, 0, 0, nullptr);
         frames.BindLight(context.shadowLightAddresses[cascade]);
 
-#if HESTIA_PROFILE_COUNTERS
-        RenderCounters counters;
-        const bool countDraws = Profiler::IsRecordingRenderStats();
-#endif
-
-        for (std::size_t index = 0; index < m_batches.size(); ++index)
-        {
-            const auto& batch = m_batches[index];
-            const auto& draw = commands[batch.first];
-            const auto& item = context.renderItems[draw.renderItemIndex];
-            const auto& pass = *draw.shaderPass;
-            auto* pipeline = context.pipelines.GetMaterialPipeline(context.device, pass);
-            if (!pipeline || !frames.BindMaterial(context.device, *item.material))
-                continue;
-
-            // 影の各バッチも同じストライドで転送する
-            if (!frames.BindInstances(context.device, item.shader->GetInstanceLayout(),
-                commands.subspan(batch.first, batch.count), context.renderItems, context.worldMatrices))
-                continue;
-            commandList->SetPipelineState(pipeline);
-            const auto& subMesh = item.mesh->subMeshes[item.subMeshIndex];
-            frames.DrawMesh(context.resources, *item.mesh, subMesh, pass.pipeline.topology,
-                pass.pipeline.requiredVertexStreams, static_cast<UINT>(batch.count));
-#if HESTIA_PROFILE_COUNTERS
-            if (countDraws)
-                counters.AddIndexedDraw(item.mesh->subMeshUniqueVertexCounts[item.subMeshIndex],
-                    subMesh.indexCount, pass.pipeline.topology == PrimitiveTopologyType::Triangle,
-                    static_cast<std::uint32_t>(batch.count));
-#endif
-        }
-
-        HE_PROFILE_SUBMIT_RENDER(counters);
+        // 影の各バッチも Forward と同じストライドで転送して記録する
+        RecordDrawBatches(commands, m_batches, context);
     }
 
     void ShadowPass::EndView(const RenderPassRecordContext& context)

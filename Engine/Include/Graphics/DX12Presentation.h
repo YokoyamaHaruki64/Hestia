@@ -94,14 +94,17 @@ namespace Hestia
     private:
         // SwapChain から全 BackBuffer の参照を取得し直す
         bool GetBackBuffers();
+        // 現在の BackBuffer を指定した状態間で遷移する
+        void TransitionBackBuffer(ID3D12GraphicsCommandList* cmd, D3D12_RESOURCE_STATES before,
+            D3D12_RESOURCE_STATES after) const;
 
         static constexpr int MAX_BACKBUFFER_COUNT = 3;
         static constexpr float CLEAR_COLOR[4] = { 0.1f, 0.4f, 0.5f, 1.0f }; // 描画先の作成時の最適クリア値と一致させる
         ComPtr<IDXGISwapChain4> m_swapChain;
         ComPtr<ID3D12Resource> m_backBuffers[MAX_BACKBUFFER_COUNT];
         int m_backBufferRtvIndices[MAX_BACKBUFFER_COUNT] = { -1, -1, -1 }; // リサイズ後も同じ RTV 位置へ作り直す
-        bool m_allowTearing = false;
-        std::unordered_map<const RenderTarget*, std::unique_ptr<DXRenderTarget>> m_targets;    // キーはメインスレッド所有の RenderTarget。値は読まない
+        bool m_allowTearing = false;                    // CreateSwapChain で判定し、ResizeBuffers と Present のフラグにも使う
+        std::unordered_map<const RenderTarget*, std::unique_ptr<DXRenderTarget>> m_targets;    // キーはメインスレッド所有の RenderTarget。作成時に不変のフォーマットだけを読む
         std::unordered_map<const RenderTarget*, std::unique_ptr<DXRenderTarget>> m_shadowMaps; // 描画先ごとの影用深度配列
     };
 }

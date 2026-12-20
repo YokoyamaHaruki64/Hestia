@@ -55,12 +55,13 @@ namespace Hestia
         struct ChangeRequest
         {
             EntityHandle entity;
-            ECSProcessInvoke process = nullptr;
+            ECSProcessInvoke process = nullptr;             // AddProcess・RemoveProcessでのみ使用
             ChangeKind kind = ChangeKind::Create;
-            std::vector<ComponentTypeId> componentTypes;
-            ComponentTypeId tag = 0;
+            std::vector<ComponentTypeId> componentTypes;    // Createでのみ使用
+            ComponentTypeId tag = 0;                        // AddTag・RemoveTagでのみ使用
         };
 
+        // 座標系Componentと共用Cacheの型ID。生成と構成変更で排他・必須を検証する
         struct SpatialComponentTypes
         {
             ComponentTypeId transform;
@@ -69,7 +70,7 @@ namespace Hestia
         };
 
     public:
-        explicit ECSWorld(const ComponentRegistry& registry,size_t chunkByteSize = 16 * 1024);
+        explicit ECSWorld(const ComponentRegistry& registry);
         ~ECSWorld();
 
         ECSWorld(const ECSWorld&) = delete;
@@ -109,14 +110,10 @@ namespace Hestia
             }
         }
 
-        /// @brief 新しいHandleを予約してEntityを作成する。
-        /// @note Process実行中は生成を保留し、反映まではGetEntityとGetComponentがnullptrを返す
-        /// @return 成功時はEntityHandle、失敗時は無効Handle
-        EntityHandle CreateEntity();
-
         /// @brief 必須型を含む指定構成でEntityを生成する
         /// @param componentTypes 必須型を含むすべての登録済みComponent型ID
         /// @return 生成または予約したHandle。構成が無効な場合は無効Handle
+        /// @note Process実行中は生成を保留し、反映まではGetEntityとGetComponentがnullptrを返す
         EntityHandle CreateEntity(std::span<const ComponentTypeId> componentTypes);
 
         /// @brief Entityを生成取消、または破棄予約する。
@@ -228,41 +225,59 @@ namespace Hestia
         // 現在のECSSystemと、そのWorldを受け取ったWriterから呼び出す
         std::optional<SerializedEntity> SerializeEntity(EntityHandle handle) const;
 
-
+        // 登録受付中か、同じ関数が未登録かを確認する
         bool CanRegisterProcess(ECSProcessInvoke key) const;
+        // 既存Archetypeとの照合後にProcessを検索表へ登録する
         bool RegisterProcessImpl(ECSProcessInvoke key,
             std::unique_ptr<ECSProcess> process);
 
+        // Initialize前にだけChunkのバイトサイズを変更する
         bool ConfigureChunkSize(size_t chunkByteSize) noexcept;
         bool ReserveSlot(EntityHandle& handle);     // 新しいHandleを予約してSlotを確保する
         void ReleaseSlot(uint32_t index) noexcept;  // Slotを解放してHandleを無効化する
 
         EntitySlot* FindAliveSlot(EntityHandle handle) noexcept;                // AliveのSlotを返す。破棄予約済みも実体解放までは取得可能
         const EntitySlot* FindAliveSlot(EntityHandle handle) const noexcept;    // 無効Handle・生成待ちはnullptr
+        EntitySlot* FindLiveSlot(EntityHandle handle) noexcept;                 // FindAliveSlotから破棄予約済みも除く
+        const EntitySlot* FindLiveSlot(EntityHandle handle) const noexcept;
+        // Process実行・変更反映・フレーム終了のいずれかの最中で、構造変更を受け付けないか
+        bool IsStructureLocked() const noexcept { return m_isRunningProcess || m_isApplyingChanges || m_isEndingFrame; }
 
         EntitySlot* FindSlot(EntityHandle handle) noexcept;                // 指定Handleに対応するSlotを返す。無効Handleはnullptr
         const EntitySlot* FindSlot(EntityHandle handle) const noexcept;    // 指定Handleに対応するSlotを返す。無効Handleはnullptr
 
+        // 生存中EntityのName・Tag Componentの文字列を更新する
         bool SetName(EntityHandle handle, std::string_view name);
         bool SetTag(EntityHandle handle, std::string_view tag);
+        // 破棄予約済みを除き、Nameが一致する最初のEntityを返す
         EntityHandle FindFirstEntityByName(std::string_view name) const noexcept;
+        // 一致したHandleをm_searchResultsへ集め、次の検索まで貸し出す
         EntitySearchResult FindEntitiesByTag(std::string_view tag);
         EntitySearchResult FindEntitiesWithProcess(ECSProcessInvoke process);
+        // Gameへ貸し出した検索結果を無効にする
         void ClearEntitySearchResults() noexcept { m_searchResults.clear(); }
+        // 破棄予約列のindex番目をコピーで返す
         bool TryGetPendingDestroy(size_t index, EntityHandle& handle) const noexcept;
 
         Archetype* GetOrCreateArchetype(ArchetypeSignature signature);     // Component型IDの集合をキーにArchetypeを検索し、未登録なら新規作成する
 
+        // Handleを予約し、Process実行中なら生成を保留、それ以外は即時に反映する
         EntityHandle RequestCreate(std::span<const ComponentTypeId> componentTypes);
+        // 生成待ちSlotの構成からArchetypeを解決してEntityを構築する
         bool ApplyCreate(EntityHandle handle, std::vector<ComponentTypeId> componentTypes);
+        // Chunkへ行を構築し、全列の成功後にSlotをAliveとして公開する
         bool ConstructEntity(EntityHandle handle, EntitySlot& slot, Archetype& archetype);
 
         // 構造変更要求を反映し、生成時はComponent型ID列の所有権を引き取る
         bool ApplyChange(ChangeRequest request);
 
+        // 破棄予約済みを除く生存中Entityの署名にTagが含まれるか
         bool HasTag(EntityHandle handle, ComponentTypeId tag) const;
+        // 構造変更中でも使えるよう、Archetypeの署名から直接StaticTagを調べる
         bool HasStaticTag(const Archetype& archetype) const;
+        // Tag変更を検証し、Process実行中は予約、それ以外は即時に反映する
         bool ChangeTag(EntityHandle handle, ComponentTypeId tag, ChangeKind kind);
+        // Tagを加減した署名のArchetypeへEntityを移す
         bool ApplyTagChange(EntitySlot& slot, ComponentTypeId tag, bool add);
 
         // ApplyChangeのComponent追加・削除処理
@@ -271,7 +286,9 @@ namespace Hestia
             ECSProcess& process,
             bool add);
 
+        // 必須型・座標系・共用Cacheなど、生成から破棄まで外せない型か
         bool IsPermanentComponent(ComponentTypeId type) const;
+        // Process固有で、他の一致Processとも共有しない取り外し可能な型を返す
         std::vector<ComponentTypeId> GetRemovableProcessComponents(const Archetype& archetype,
             const ECSProcess& process) const;
 
@@ -279,26 +296,33 @@ namespace Hestia
         bool RemoveEditorComponents(EntityHandle entity, std::span<const ComponentTypeId> types);
         bool RestoreEditorComponents(EntityHandle entity, std::span<const ComponentSnapshot> snapshots);
 #endif
+        // 共通列を移し、不足列を既定構築または履歴から復元して移行先へ移す
         bool MoveEntity(EntitySlot& slot, Archetype& destination, std::span<const ComponentSnapshot> snapshots = {});
+        // 末尾行で穴を埋めて行を詰め、移動したEntityのSlotを更新する
         void RemoveRow(Archetype& archetype, Chunk& chunk, size_t row) noexcept;
+        // 保留中の構造変更を、生成取消を先に確定してから順に反映する
         void FlushChanges();
+        // 破棄予約済みEntityの実体を解放し、Slotを返却する
         void FlushDestroy();
+        // Process実行中の構造変更要求をqueueへ積む
         void AppendChange(ChangeRequest request);
 
-        const ComponentRegistry* m_registry = nullptr;
+        const ComponentRegistry* m_registry = nullptr;  // 非所有。Worldより長く存続する
 #if HESTIA_PROFILER_ENABLED
+        // 当フレームのECS統計をProfilerへ提出する
         void SubmitProfileStats() const;
 
+        // 以下3つは当フレーム内の件数。EndFrameで提出後にリセットする
         std::size_t m_profileCreatedCount = 0;
         std::size_t m_profileDestroyedCount = 0;
         std::size_t m_profileMoveCount = 0;
 #endif
-        size_t m_chunkByteSize = 16 * 1024;
-        std::optional<ComponentTypeId> m_nameType;
-        std::optional<ComponentTypeId> m_staticTagType;
+        size_t m_chunkByteSize = 16 * 1024;                 // Initialize前にだけConfigureChunkSizeで変更できる
+        std::optional<ComponentTypeId> m_nameType;          // Initializeで解決し、生成時の既定Name設定に使う
+        std::optional<ComponentTypeId> m_staticTagType;     // 未登録ならStatic判定を常にfalseにする
 
-        std::vector<ComponentTypeId> m_requiredTypes;
-        std::optional<SpatialComponentTypes> m_spatialTypes;
+        std::vector<ComponentTypeId> m_requiredTypes;           // 二分探索用にID昇順で保持する
+        std::optional<SpatialComponentTypes> m_spatialTypes;    // ECSSystemがInitialize前に設定する。未設定なら座標系を検証しない
 
         std::vector<EntitySlot> m_entitySlots;  // EntitySlot
         std::vector<uint32_t> m_freeIndices;    // 空きSlotのindex
@@ -313,16 +337,16 @@ namespace Hestia
         std::vector<EntityHandle> m_pendingDestroy;     // 保留中の破棄予約済みEntity
         std::vector<EntityHandle> m_searchResults;      // Game に一時貸し出しする検索結果
 
-        void* m_staticEntityChangedContext = nullptr;
+        void* m_staticEntityChangedContext = nullptr;   // 非所有。通知先が寿命を管理する
         void (*m_staticEntityChanged)(void*, EntityHandle) = nullptr;
-        void* m_entityActiveChangedContext = nullptr;
+        void* m_entityActiveChangedContext = nullptr;   // 非所有。ECSSystemが設定する
         void (*m_entityActiveChanged)(void*, EntityHandle, bool) = nullptr;
 
         bool m_isInitialized = false;
-        bool m_acceptsProcessRegistration = false;
-        bool m_isRunningProcess = false;
-        bool m_isApplyingChanges = false;
-        bool m_isEndingFrame = false;
+        bool m_acceptsProcessRegistration = false;  // 最初のEntity生成・Run・EndFrameで閉じる
+        bool m_isRunningProcess = false;            // trueの間は構造変更をm_pendingChangesへ保留する
+        bool m_isApplyingChanges = false;           // trueの間はGetEntity・GetComponentがnullptrを返す
+        bool m_isEndingFrame = false;               // trueの間は生成・破棄・構成変更を拒否する
     };
 }
 

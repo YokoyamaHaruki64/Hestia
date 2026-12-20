@@ -27,32 +27,10 @@ namespace Hestia
 {
     namespace
     {
-        std::string_view View(ryml::csubstr text)
-        {
-            return { text.str, text.len };
-        }
-
-        template<class T>
-        bool ReadNumber(std::string_view text, T& value)
-        {
-            if (text.empty())
-                return false;
-            const auto end = text.data() + text.size();
-            const auto result = std::from_chars(text.data(), end, value);
-            return result.ec == std::errc{} && result.ptr == end;
-        }
-
-        template<class T>
-        bool ReadNumber(ryml::ConstNodeRef node, T& value)
-        {
-            if (!node.readable() || !node.has_val())
-                return false;
-
-            return ReadNumber(View(node.val()), value);
-        }
-
+        // Scene の Entity 行だけが持つ active と Script 参照を読み込む
         bool ReadSceneFields(ryml::ConstNodeRef row, SerializedEntity& entity)
         {
+            // active は Scene の Entity 行で必須
             const auto active = row.find_child("active");
             if (!active.readable())
                 return false;
@@ -79,7 +57,7 @@ namespace Hestia
                 const auto guid = node.find_child("guid");
                 const auto fields = node.find_child("fields");
                 if (!guid.readable() || !guid.has_val() ||
-                    !(script.guid = AssetMetadata::ParseGuid(View(guid.val()))) ||
+                    !(script.guid = AssetMetadata::ParseGuid(YamlView(guid.val()))) ||
                     node.num_children() != (fields.readable() ? 2 : 1) ||
                     std::ranges::find(entity.scripts, script.guid, &SerializedScript::guid) != entity.scripts.end())
                     return false;
@@ -93,7 +71,7 @@ namespace Hestia
                     {
                         auto value = ReadYamlValue(field);
                         if (!field.has_key() || field.key().empty() || !value ||
-                            !script.fields.emplace(View(field.key()), std::move(*value)).second)
+                            !script.fields.emplace(YamlView(field.key()), std::move(*value)).second)
                             return false;
                     }
                 }
@@ -103,6 +81,7 @@ namespace Hestia
         }
     }
 
+    // Prefab と Scene で共通の Entity 階層を読み込む。prefabName を渡すと Prefab として解釈する
     static std::optional<SceneSnapshot> ReadEntities(const std::filesystem::path& path, std::string* prefabName)
     {
         const auto fail = [&](std::string_view message) -> std::optional<SceneSnapshot>
@@ -130,18 +109,19 @@ namespace Hestia
         if (!entities.readable() || !entities.is_seq())
             return fail("expected entities");
 
+        // Prefab は名前を、Scene は版と設定をファイル先頭の項目として読む
         if (prefabName)
         {
             const auto name = root.find_child("prefabName");
             if (!name.readable() || !name.has_val() || name.val_is_null() || name.val().empty())
                 return fail("expected prefabName");
 
-            *prefabName = View(name.val());
+            *prefabName = YamlView(name.val());
         }
         else
         {
             uint32_t version = 0;
-            if (!ReadNumber(root.find_child("version"), version) || version != 2)
+            if (!ReadYamlNumber(root.find_child("version"), version) || version != 2)
                 return fail("unsupported Scene version");
 
             // 設定は同じ構文木から直接読み、未解決AssetのGUIDも保存値として保持する
@@ -161,7 +141,7 @@ namespace Hestia
                     const auto guid = reference.find_child("guid");
                     if (!guid.readable() || !guid.has_val())
                         return false;
-                    value = AssetMetadata::ParseGuid(View(guid.val()));
+                    value = AssetMetadata::ParseGuid(YamlView(guid.val()));
                     return static_cast<bool>(value);
                 };
                 if (!readReference("skyMaterial", result.settings.skyMaterial))
@@ -178,17 +158,18 @@ namespace Hestia
         for (const auto row : entities.children())
         {
             uint64_t id = 0;
-            if (!row.is_map() || !ReadNumber(row.find_child("id"), id) || id == 0)
+            if (!row.is_map() || !ReadYamlNumber(row.find_child("id"), id) || id == 0)
                 return fail("expected a positive Entity id");
             const auto [entry, inserted] = byId.try_emplace(id);
             if (!inserted)
                 return fail("duplicate Entity id");
 
+            // 親の行が後に出てきてもよいよう、親子関係は ID だけを控えて後で組み立てる
             const auto parentNode = row.find_child("parent");
             if (parentNode.readable())
             {
                 uint64_t parent = 0;
-                if (!ReadNumber(parentNode, parent) || parent == 0)
+                if (!ReadYamlNumber(parentNode, parent) || parent == 0)
                     return fail("expected a positive parent id");
                 children[parent].push_back(id);
             }
@@ -198,13 +179,14 @@ namespace Hestia
             if (!prefabName && !ReadSceneFields(row, entry->second))
                 return fail("invalid active value or Script reference");
 
+            // 未登録の Component と、宣言にないか型が合わないフィールドを拒否する
             const auto components = row.find_child("components");
             if (!components.readable() || !components.is_map())
                 return fail("expected a Component map");
             auto& destination = entry->second.components;
             for (const auto component : components.children())
             {
-                const auto typeName = View(component.key());
+                const auto typeName = YamlView(component.key());
                 const auto* schema = registry->FindInfo(typeName);
                 if (!schema || !component.is_map() ||
                     std::ranges::find(destination, typeName, &SerializedComponent::typeName) != destination.end())
@@ -213,7 +195,7 @@ namespace Hestia
                 auto& fields = destination.emplace_back(schema->name).fields;
                 for (const auto fieldNode : component.children())
                 {
-                    const auto key = View(fieldNode.key());
+                    const auto key = YamlView(fieldNode.key());
                     const auto field = std::ranges::find(schema->serializeFields, key, &SerializeFieldDescriptor::name);
                     auto value = ReadYamlValue(fieldNode);
                     if (field == schema->serializeFields.end() || !value || !field->accepts(*value) ||
@@ -254,18 +236,11 @@ namespace Hestia
         if (!scene)
             return {};
 
+        // ReadEntities が Prefab のルートを 1 つに限定している
         auto prefab = std::make_unique<Prefab>();
         prefab->name = std::move(name);
         prefab->root = std::move(scene->roots.front());
         return AssetSystem::RegisterFromLoader(info.guid, std::move(prefab));
-    }
-
-    std::optional<std::vector<SerializedEntity>> EntityYamlReader::LoadScene(const std::filesystem::path& path)
-    {
-        auto scene = ReadEntities(path, nullptr);
-        if (!scene)
-            return std::nullopt;
-        return std::move(scene->roots);
     }
 
     std::optional<SceneSnapshot> EntityYamlReader::LoadSceneSnapshot(const std::filesystem::path& path)

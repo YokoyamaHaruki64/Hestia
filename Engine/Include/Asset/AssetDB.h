@@ -55,11 +55,11 @@ namespace Hestia
         void Unregister(const AssetGuid& guid);
 
     private:
-        size_t m_revision = 0;
-        std::filesystem::path m_root;
-        std::filesystem::path m_builtinRoot;
+        size_t m_revision = 0;                  // 索引を変更するたびに加算する
+        std::filesystem::path m_root;           // ゲーム Asset ルート。保存先と相対パスの基準
+        std::filesystem::path m_builtinRoot;    // SDK Asset ルート。空なら SDK 側を走査していない
         std::unordered_map<AssetGuid, AssetInfo, AssetGuid::Hash> m_entries;
-        std::unordered_map<std::string, AssetGuid> m_paths;
+        std::unordered_map<std::string, AssetGuid> m_paths;     // キーは ASCII 小文字化した相対パス。m_entries と同期する
 
     };
 }

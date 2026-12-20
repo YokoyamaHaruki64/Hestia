@@ -1,4 +1,16 @@
-﻿#include "pch.h"
+﻿/*=============================================================================
+
+ File   : ModelImporter.cpp
+ Desc   : ModelImporterの実装 - Assimpで読み込んだ階層を独立したAssetへ書き出す。
+
+------------------------------------------------------------------------------
+
+ Date   : 2026/12/03
+ Author : Yokoyama Haruki
+
+=============================================================================*/
+
+#include "pch.h"
 #include "Asset/ModelImporter.h"
 
 #include "Asset/AssetDB.h"
@@ -25,6 +37,7 @@ namespace Hestia
     namespace
     {
 
+        // ノードが持つ全 Mesh を 1 つの Mesh に統合し、使用 Material ごとに SubMesh を作る
         std::unique_ptr<Mesh> BuildMesh(const aiScene& scene, const aiNode& node,
             std::vector<uint32_t>& materialIndices, std::string_view& error)
         {
@@ -67,6 +80,7 @@ namespace Hestia
                 (hasColors && vertexCount > UINT32_MAX / sizeof(ColorVertex)))
                 return fail("Mesh exceeds the GPU vertex stream size limit");
 
+            // 使用中の Material だけに詰めた Slot 番号を振り、元の Material 添字を materialIndices に控える
             for (uint32_t index = 0; index < materialSlots.size(); ++index)
             {
                 auto& slot = materialSlots[index];
@@ -77,6 +91,7 @@ namespace Hestia
                 }
             }
 
+            // 一部の Mesh だけが持つ属性も全頂点分を既定値で確保し、頂点番号で書き込めるようにする
             auto mesh = std::make_unique<Mesh>();
             mesh->positions.reserve(static_cast<std::size_t>(vertexCount));
             if (hasNormalTangents)
@@ -133,6 +148,7 @@ namespace Hestia
                         const auto& n = mesh->normalTangents[dst].normal;
                         const auto& t = source.mTangents[vertex];
                         const auto& b = source.mBitangents[vertex];
+                        // 従法線が cross(N, T) と逆向きかを接線の w に符号で保持する
                         const float sign = ((aiVector3D(n[0], n[1], n[2]) ^ t) * b) < 0.0f ? -1.0f : 1.0f;
                         mesh->normalTangents[dst].tangent = { t.x, t.y, t.z, sign };
                     }
@@ -152,6 +168,7 @@ namespace Hestia
             return mesh;
         }
 
+        // モデル内の名前を Windows で使えるファイル名へ整える。空になれば fallback を使う
         std::string FileStem(std::string name, std::string_view fallback)
         {
             std::ranges::replace_if(name, [](unsigned char c)
@@ -172,8 +189,10 @@ namespace Hestia
             return name;
         }
 
+        // DefaultPBR の Property 名と保存値の組。名前は文字列リテラルを指す
         using MaterialProperties = std::vector<std::pair<std::string_view, SerializedValue>>;
 
+        // Assimp の Material から DefaultPBR へ写せる色・金属度・粗さだけを取り出す
         MaterialProperties ReadMaterialProperties(const aiMaterial& source)
         {
             using SerializeDetail::ToSerializedValue;
@@ -191,17 +210,19 @@ namespace Hestia
             return properties;
         }
 
+        // 書き出し予定の Mesh と、MeshRenderer を追加する Entity
         struct MeshOutput
         {
             AssetInfo info;
             std::unique_ptr<Mesh> mesh;
-            std::vector<uint32_t> materialIndices;
-            SerializedEntity* entity = nullptr;
+            std::vector<uint32_t> materialIndices;  // SubMesh の Slot 順に並べた aiScene の Material 添字
+            SerializedEntity* entity = nullptr;     // Prefab 階層内の Entity を指す非所有参照
         };
 
+        // 書き出し予定の Material。aiScene の Material 添字で引く
         struct MaterialOutput
         {
-            AssetInfo info;
+            AssetInfo info;                         // path が空なら未使用で書き出さない
             MaterialProperties properties;
         };
     }
@@ -215,6 +236,7 @@ namespace Hestia
     bool ModelImporter::Import(const std::filesystem::path& source, AssetDB& database,
         std::vector<AssetGuid>* registered)
     {
+        // 出力を作る前の失敗はログだけを残す
         const auto fail = [&source](std::string_view reason)
         {
             Logger::Error(std::format("Could not import Model '{}': {}", PathToUtf8(source), reason));
@@ -236,6 +258,7 @@ namespace Hestia
         if (relative.empty() || *relative.begin() == L"..")
             return fail("source must be inside Assets");
 
+        // 出力先はモデルと同名のフォルダ。既存フォルダへの上書きを避けるため新規作成できた場合だけ進む
         const auto extension = ToLowerAscii(PathToUtf8(input.extension()));
         if (!IsSource(input))
             return fail("unsupported model format");
@@ -266,6 +289,7 @@ namespace Hestia
         if ((scene->mFlags & AI_SCENE_FLAGS_INCOMPLETE) != 0 || !scene->mRootNode || !scene->HasMeshes())
             return abort("scene is incomplete or has no meshes");
 
+        // 生成する Material はすべて SDK の DefaultPBR を参照する
         const auto* shader = database.FindByPath("Shaders/MatShaders/DefaultPBR.matsh");
         if (!shader || shader->type != AssetType::MaterialShader)
             return abort("built-in DefaultPBR.matsh is unavailable");
@@ -278,6 +302,7 @@ namespace Hestia
             return CompareStringOrdinal(left.c_str(), -1, right.c_str(), -1, TRUE) == CSTR_LESS_THAN;
         };
         std::set<std::wstring, decltype(compareNames)> names(compareNames);
+        // 出力フォルダ内で大小文字を区別せず一意なファイル名を決め、GUID を発行する
         const auto makeInfo = [&](std::string name, std::string_view fallback, std::string_view suffix, AssetType type)
         {
             const auto stem = FileStem(std::move(name), fallback);
@@ -294,8 +319,10 @@ namespace Hestia
         std::string error;
         using SerializeDetail::ToSerializedValue;
 
+        // ノード階層を再帰的に辿り、Prefab の Entity と Mesh・Material の出力を作る
         const auto visit = [&](auto&& self, const aiNode& node, SerializedEntity& entity, bool isRoot) -> bool
         {
+            // 名前のないノードは最初の Mesh 名、それもなければ Node と呼ぶ
             std::string sourceName = extension == ".obj" && isRoot ? "Root" : node.mName.C_Str();
             if (sourceName.empty() && node.mNumMeshes != 0)
                 sourceName = scene->mMeshes[node.mMeshes[0]]->mName.C_Str();
@@ -319,6 +346,7 @@ namespace Hestia
                 { "Hestia::TransformHierarchy", {} },
             };
 
+            // Mesh を持つノードは 1 つの Mesh Asset にまとめ、参照する Material は初出時だけ命名する
             if (node.mNumMeshes != 0)
             {
                 auto& mesh = meshes.emplace_back();
@@ -355,6 +383,7 @@ namespace Hestia
             }
             return true;
         };
+        // 辿り終えた時点で必要なデータは複製済みのため、Assimp の Scene を解放する
         if (!visit(visit, *scene->mRootNode, prefab, true))
             return abort(error);
         scene.reset();
@@ -410,19 +439,20 @@ namespace Hestia
                 return abort("could not write " + material.info.path);
             written.push_back(path);
         }
+        // Mesh と Material を書いた後に、それらを GUID で参照する Prefab を書く
         const auto tree = Serializer<Prefab>::Serialize(prefab, prefabName);
         const auto prefabPath = destination(prefabInfo);
         if (!tree || !WinFileSystem::WriteFile(prefabPath, false, WriteYaml, &*tree))
             return abort("could not write " + prefabInfo.path);
         written.push_back(prefabPath);
 
+        // 本体がすべて揃ってから、発行済みの GUID で .meta を作る
         for (const auto* info : outputs)
         {
-            auto path = destination(*info);
+            const auto path = destination(*info);
             if (!AssetMetadata::Write(path, *info, error))
                 return abort(error);
-            path += L".meta";
-            written.push_back(std::move(path));
+            written.push_back(AssetMetadata::MetadataPath(path));
         }
 
         // 単独インポートでも、登録途中の失敗を含めて一式を取り消す

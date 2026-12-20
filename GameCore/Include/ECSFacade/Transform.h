@@ -195,11 +195,13 @@ namespace HestiaGame
     private:
         friend class World;
 
+        // World::GetProcess や GetParent が対象 Entity と接続中の API から生成する
         Transform(Hestia::EntityHandle entity, const API* api) noexcept
             : m_entity(entity), m_api(api)
         {
         }
 
+        // Get 系の前提として API の接続を確認する。未接続は Debug で assert
         bool HasAPIForGet() const noexcept
         {
             assert(m_api != nullptr && "Transform Get requires a live Entity");
@@ -207,7 +209,7 @@ namespace HestiaGame
         }
 
         Hestia::EntityHandle m_entity;
-        const API* m_api = nullptr;
+        const API* m_api = nullptr;     // Engine が所有する Process API の借用。未接続なら null
     };
 }
 

@@ -34,9 +34,9 @@ namespace Hestia
     struct Canvas
     {
         Vector2 referenceSize{ 1920.0f, 1080.0f };
-        Vector2 canvasSize{};
-        float canvasScale = 0.0f;
-        Matrix4x4_SIMD projection = Matrix4x4_SIMD::Identity();
+        Vector2 canvasSize{};                       // 基準解像度を画面に収めたときの論理解像度
+        float canvasScale = 0.0f;                   // 画面pixel / 論理単位。0は未計算
+        Matrix4x4_SIMD projection = Matrix4x4_SIMD::Identity();    // 左上原点・Y下向きの論理座標からクリップ空間への投影
 
         static Vector2 GetReferenceSize(EntityHandle entity);
         static bool SetReferenceSize(EntityHandle entity, const Vector2& size);
@@ -51,12 +51,12 @@ namespace Hestia
     {
         UIAlignment anchor = UIAlignment::TopLeft;
         UIAlignment pivot = UIAlignment::TopLeft;
-        Vector2 position{};
+        Vector2 position{};             // 親矩形上のAnchor点からのオフセット。論理座標
         Vector2 size{ 100.0f, 100.0f };
-        float rotation = 0.0f;
+        float rotation = 0.0f;          // ラジアン
         Vector2 scale{ 1.0f, 1.0f };
-        EntityHandle canvas;
-        bool dirty = true;
+        EntityHandle canvas;            // 再配置時に解決した所属Canvas。未接続なら空で描画しない
+        bool dirty = true;              // TransformCacheの再計算待ち。立てるときはUIの子孫へも伝播する
 
         SERIALIZE_FIELDS(
             ("anchor", &UITransform::GetAlignment<&UITransform::anchor>,
@@ -118,9 +118,12 @@ namespace Hestia
         }
 
     private:
+        // 生存中EntityのUITransformを返す。破棄予約済み・不在はnullptr
         static UITransform* Resolve(EntityHandle entity);
+        // 対象とUIの子孫を再配置対象にする
         static void Invalidate(EntityHandle entity);
 
+        // 生存中ならメンバ値を、それ以外は既定値を返す
         template<class T, T UITransform::*Member>
         static T GetValue(EntityHandle entity)
         {

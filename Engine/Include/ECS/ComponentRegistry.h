@@ -35,15 +35,15 @@ namespace Hestia
 
     struct ComponentInfo
     {
-        ComponentTypeId id = 0;
+        ComponentTypeId id = 0;                 // 登録名のハッシュ
         std::string name;
-        size_t size = 0;
+        size_t size = 0;                        // 0はTag。Chunkの列を持たない
         size_t alignment = 0;
-        void (*construct)(void*) = nullptr;
+        void (*construct)(void*) = nullptr;     // Tagでは以下の値操作をすべてnullptrのままにする
         void (*destroy)(void*) noexcept = nullptr;
         void (*moveConstruct)(void*, void*) noexcept = nullptr;
-        std::shared_ptr<const void> (*capture)(const void*) = nullptr;
-        void (*copyConstruct)(void*, const void*) = nullptr;
+        std::shared_ptr<const void> (*capture)(const void*) = nullptr;  // Editor・Test構成のコピー可能な型だけ設定する
+        void (*copyConstruct)(void*, const void*) = nullptr;            // captureと同じ条件で設定する
         std::vector<SerializeFieldDescriptor> serializeFields;
     };
 
@@ -187,8 +187,10 @@ namespace Hestia
         void Finalize();
 
     private:
+        // 登録名から決定的な型IDを作る
         static ComponentTypeId HashName(std::string_view name) noexcept;
 
+        // 型と名前・IDの衝突を確認し、両方の索引へ登録する
         template<class T>
         std::optional<ComponentTypeId> Store(ComponentInfo info)
         {
@@ -215,8 +217,8 @@ namespace Hestia
             return id;
         }
 
-        std::unordered_map<ComponentTypeId, ComponentInfo> m_components;
-        std::unordered_map<std::type_index, ComponentTypeId> m_typeIds;
+        std::unordered_map<ComponentTypeId, ComponentInfo> m_components;    // 型IDから登録情報を引く本体
+        std::unordered_map<std::type_index, ComponentTypeId> m_typeIds;     // C++型からm_componentsのキーを引く索引
     };
 }
 

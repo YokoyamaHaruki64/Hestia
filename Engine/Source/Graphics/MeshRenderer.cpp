@@ -65,11 +65,13 @@ namespace Hestia
 
     bool MeshRenderer::SetInstanceProperty(EntityHandle entity, MaterialPropertyID id, const MaterialPropertyValue& value)
     {
+        // 破棄予定の Entity は対象外にする
         const auto* owner = ECSSystem::GetEntity(entity);
         auto* renderer = owner && !owner->IsDestroy() ? ECSSystem::GetComponent<MeshRenderer>(entity) : nullptr;
         if (!renderer || !renderer->instanceProperties.SetProperty(id, value))
             return false;
 
+        // Static は提出し直さないため、変更を通知して次の PreRender で再登録させる
         if (ECSSystem::IsStatic(entity))
             StaticRenderSync::MarkDirty(entity);
         return true;
@@ -94,6 +96,7 @@ namespace Hestia
         if (!renderer)
             return false;
 
+        // 上書きがあった場合だけ Static へ変更を通知する
         if (!renderer->instanceProperties.IsEmpty())
         {
             renderer->instanceProperties.Clear();

@@ -30,15 +30,15 @@ struct ScriptGenerationPaths
 {
     std::filesystem::path assets;
     std::filesystem::path output;
-    std::filesystem::path cache;
+    std::filesystem::path cache;    // 空ならキャッシュと生成ロックを使わない
 };
 
 /// @brief 生成前に行うメタデータ処理
 enum class ScriptMetadataPreparation
 {
-    Existing,
-    Missing,
-    Scan
+    Existing,   // 既存の .meta だけを使う
+    Missing,    // 登録 Script に .meta の不足があるときだけ MetaTool を呼ぶ
+    Scan        // 常に MetaTool で Assets を走査する
 };
 
 /// @brief 登録順にScriptを検証し生成する。変更通知を受けたパスは時刻が同じでも読み直す

@@ -109,9 +109,12 @@ namespace Hestia
             settings.drainCount > settings.storageCapacity)
             return false;
 
+        // 受付を閉じたままStorageを準備する
         if (!m_storage.Initialize(settings.storageCapacity))
             return false;
 
+        // 出力先を開き、受付と処理スレッドを始めてからLoggerを接続する
+        // 以降の失敗はFinalizeで部分初期化した資源をまとめて解除する
         try
         {
             if (!m_process.Initialize(settings.filePath))
@@ -143,6 +146,7 @@ namespace Hestia
 
     void LogSystem::Finalize()
     {
+        // 記録元を切り離して受付を閉じ、処理スレッドが残件を出し切って終わるのを待つ
         m_logger.Finalize();
         m_storage.Close();
 
@@ -159,6 +163,7 @@ namespace Hestia
             m_process.Process(m_entries);
         }
 
+        // 出力先とStorageを閉じ、再初期化できる状態へ戻す
         m_process.Finalize();
         m_storage.Finalize();
         m_entries.clear();

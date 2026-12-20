@@ -53,7 +53,7 @@ namespace Hestia
         /// @brief LogEntry を書き込み側 pending に追加する。満杯なら破棄する。
         /// @param entry 書き込み側 pending に追加するLogEntry
         /// @return 追加成功時: true / 閉鎖中または満杯: false
-        /// @note 満杯では重要度に関係なく新着を破棄し、破棄件数を保持する。
+        /// @note 満杯では重要度に関係なく新着を破棄する。破棄件数は保持しない。
         bool Push(LogEntry entry);
 
         /// @brief 読み取り側 pending から出力待ち queue へ移送する。
@@ -76,16 +76,15 @@ namespace Hestia
         // 書き込みと読み取りを入れ替える
         bool SwitchPending();
 
-        std::array<std::queue<LogEntry>, 2> m_pending;
-        std::size_t m_writeIndex = 0;
-        std::size_t m_readIndex = 1;
-        std::queue<LogEntry> m_queue;
+        std::array<std::queue<LogEntry>, 2> m_pending;  // 書き込み側と読み取り側を入れ替えるダブルバッファ
+        std::size_t m_writeIndex = 0;                   // 記録元がm_pendingMutex下で追加する側
+        std::size_t m_readIndex = 1;                    // 処理スレッドだけが取り出す側。交換はロック下で行う
+        std::queue<LogEntry> m_queue;                   // 処理スレッドだけが触る出力待ち
         mutable std::mutex m_pendingMutex;  // pending の書き込みと読み取りの排他制御
 
-        std::size_t m_storageCapacity = 0;
-        std::atomic<std::size_t> m_bufferedCount = 0;
-        std::uint64_t m_droppedCount = 0;
-        bool m_accepting = false;
+        std::size_t m_storageCapacity = 0;              // 0は未初期化
+        std::atomic<std::size_t> m_bufferedCount = 0;   // pendingとqueueの合計件数。Pushで加算、Drainで減算する
+        bool m_accepting = false;                       // m_pendingMutex下で読み書きする
     };
 }
 

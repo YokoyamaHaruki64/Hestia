@@ -28,13 +28,8 @@
 #include "Graphics/OverlayHook.h"
 #include "Graphics/RenderTarget.h"
 #include <memory>
-#include <optional>
 #include <span>
 #include <vector>
-
-#pragma comment(lib, "d3d12.lib")
-#pragma comment(lib, "dxgi.lib")
-#pragma comment(lib, "dxguid.lib")
 
 namespace Hestia
 {
@@ -45,7 +40,7 @@ namespace Hestia
         struct FrameView
         {
             const RenderTarget* target = nullptr;       // 描画先の識別キー。メインスレッド所有のため値は読まない
-            DXRenderTarget* colorTarget = nullptr;      // m_presentation が所有する描画先
+            DXRenderTarget* colorTarget = nullptr;      // m_presentation が所有する描画先。確保できたビューだけを積むため非 null
             DXRenderTarget* shadowMap = nullptr;        // 影を描かないビューでは null
             CameraConstants camera;
             CameraClearMode clearMode;
@@ -60,14 +55,12 @@ namespace Hestia
         };
 
         bool m_isInitialized = false;                   // 初期化後、GPU 送信や Present の失敗で false に戻し以降の描画を止める
-        HWND m_window = nullptr;
         SIZE m_clientSize{};                            // BackBuffer の寸法。最小化中は {0, 0}
         bool m_presentMain = false;                     // 今フレームでメイン SwapChain へ出力するか
-        RenderTarget m_fallbackTarget{ 1600, 900 };     // SetGameTarget を呼ばずに単体で使う場合の既定描画先
-        const RenderTarget* m_gameTarget = &m_fallbackTarget;
-        const RenderTarget* m_presentTarget = &m_fallbackTarget; // BackBuffer へコピーする描画先。null はコピーなし
+        const RenderTarget* m_gameTarget = nullptr;     // メインスレッド所有のゲーム描画先。識別キーとして借用する
+        const RenderTarget* m_presentTarget = nullptr;  // BackBuffer へコピーする描画先。null はコピーなし
         const Material* m_missingMaterial = nullptr;    // 未指定 Slot の代替。AssetSystem から借用
-        AssetHandle<Texture> m_skyTexture;
+        AssetHandle<Texture> m_skyTexture;              // SetSkyTextureCommand で更新し、フレームごとに SRV へ解決する
         const DXMaterial* m_skyMaterial = nullptr;      // RenderFrame 先頭で解決し、全ビューで共有
         DX12Device m_device;
         DX12Descriptors m_descriptors;
@@ -75,8 +68,7 @@ namespace Hestia
         DX12Resources m_resources;
         DX12Pipelines m_pipelines;
         DX12Frames m_frames;
-        std::vector<std::unique_ptr<IOverlayHook>> m_overlayHooks;
-        std::vector<IOverlayHook*> m_rawOverlayHooks;   // m_overlayHooks と同順の非所有参照。span で EndDraw へ渡す
+        std::vector<std::unique_ptr<IOverlayHook>> m_overlayHooks; // 登録順に RecordMain・PostExecute を呼ぶ
         ShadowPass m_shadowPass;
         ForwardRenderPass m_forwardPass;
         UIRenderPass m_uiPass;
@@ -85,7 +77,7 @@ namespace Hestia
         std::vector<DrawCommand> m_commands;            // ビューやカスケードごとに CollectVisible で作り直す
         std::vector<FrameView> m_views;
         std::vector<Matrix4x4_SIMD> m_worldMatrices;    // m_renderItems の objectIndex が指す可視オブジェクトの行列
-        std::vector<RenderItem> m_renderItems;
+        std::vector<RenderItem> m_renderItems;          // m_commands の renderItemIndex が指す解決済み SubMesh
 
     public:
         static constexpr size_t MAX_DRAW_COUNT = 1000000;
@@ -96,10 +88,11 @@ namespace Hestia
             Finalize();
         };
 
+        /// @brief ゲーム描画先を設定し、BackBuffer へのコピー元も同じ描画先にする
         void SetGameTarget(const RenderTarget* target)
         {
-            m_gameTarget = target ? target : &m_fallbackTarget;
-            m_presentTarget = m_gameTarget;
+            m_gameTarget = target;
+            m_presentTarget = target;
         }
         void SetPresentTarget(const RenderTarget* target) { m_presentTarget = target; }
         void SetMissingMaterial(const Material* material) { m_missingMaterial = material; }
@@ -112,6 +105,7 @@ namespace Hestia
         void AddOverlayHook(std::unique_ptr<IOverlayHook> hook);
         void ClearOverlayHooks();
 
+        /// @pre SetGameTarget でゲーム描画先を設定済み
         bool Initialize(HWND hWnd, int width, int height, Vector2 initialGameSize = {});
 #if HESTIA_TEST
         /// @brief 初期化前にスモークテストのアダプタとTimestamp計測有無を指定する
@@ -131,15 +125,6 @@ namespace Hestia
         /// @brief カメラ提出一覧を受け取り、1フレーム分の描画・オーバーレイ・Presentを実行する
         void RenderFrame(RenderFramePacket& packet, std::size_t slotIndex);
 
-        /// @brief 描画先の表示状態とカメラ定数を確定してフレームの記録を開始する
-        /// @pre packet は EndDraw まで変更せず保持する
-        bool BeginDraw(const RenderFramePacket& packet, const CameraConstants& gameCamera,
-            CameraClearMode clearMode = CameraClearMode::ClearColor,
-            const std::optional<DirectionalLightData>& directionalLight = {});
-
-        void Draw();
-        void EndDraw();
-
         /// @brief CPU Mesh の Stream と Index を Default Heap Buffer へ登録
         bool UploadMesh(AssetHandle<Mesh> handle, const Mesh& mesh);
 
@@ -150,11 +135,6 @@ namespace Hestia
             const void* pixels,
             size_t rowPitch,
             size_t slicePitch);
-
-        ID3D12GraphicsCommandList* GetCommandList()
-        {
-            return m_frames.GetCommandList();
-        }
 
         ID3D12Device* GetDevice()
         {
@@ -178,11 +158,8 @@ namespace Hestia
         bool m_forceWarp = false;
         bool m_testTimestamps = false;
 #endif
-        // ビューと定数を確定し、提出の解決まで済ませる。RenderFrame と互換経路の BeginDraw で共有する
-        bool BeginFrameInternal(std::span<const CameraSubmission> cameras, const RenderFramePacket& packet,
-            const std::optional<DirectionalLightData>& directionalLight, float totalTime);
-        // 確定済みの全ビューを記録する
-        void RecordFrameInternal();
+        // ビューと定数を確定し、提出の解決まで済ませる
+        bool BeginFrameInternal(const RenderFramePacket& packet);
         // 作業列を空にし、オーバーレイ・送信・Present までを行う
         bool EndFrameInternal(std::size_t slotIndex);
         // SubMesh 順に Material を解決し、未指定の Slot には代替 Material を割り当てる

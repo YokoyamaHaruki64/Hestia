@@ -18,6 +18,7 @@
 
 int wmain(int argc, wchar_t* argv[])
 {
+    // ダイアログを使わないため親ウィンドウなしで、ファイル操作の失敗を標準エラーへ出す
     Hestia::WinFileSystem::Init(nullptr, [](std::string_view message)
     {
         std::cerr << "MetaTool: " << message << '\n';
@@ -35,6 +36,7 @@ int wmain(int argc, wchar_t* argv[])
         extensions.push_back(Hestia::PathToUtf8(argv[++index]));
     }
 
+    // カレントディレクトリの Assets を走査し、不足した .meta を作成する。拡張子の指定がなければ全対応拡張子
     std::vector<std::string_view> filter(extensions.begin(), extensions.end());
     std::vector<Hestia::AssetInfo> entries;
     std::vector<std::string> warnings;

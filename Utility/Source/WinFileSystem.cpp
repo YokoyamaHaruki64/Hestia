@@ -30,9 +30,10 @@ namespace Hestia
 {
     namespace
     {
-        HWND s_owner = nullptr;
-        WinFileSystem::ErrorReporter s_reportError = nullptr;
+        HWND s_owner = nullptr;                                     // ダイアログと Shell 操作の親ウィンドウ。非所有
+        WinFileSystem::ErrorReporter s_reportError = nullptr;       // null なら失敗を通知しない
 
+        // 操作名・パス・理由を UTF-8 で通知し、呼び出し元へ返す false を作る
         bool Report(std::string_view operation, const std::filesystem::path& path, std::string_view reason)
         {
             if (s_reportError)
@@ -40,6 +41,7 @@ namespace Hestia
             return false;
         }
 
+        // Win32 エラーコードや HRESULT を説明文に変換して通知する
         bool ReportWindows(std::string_view operation, const std::filesystem::path& path, DWORD code)
         {
             const std::error_code error(static_cast<int>(code), std::system_category());
@@ -170,6 +172,7 @@ namespace Hestia
 
     bool WinFileSystem::CopyItem(const std::filesystem::path& from, const std::filesystem::path& to)
     {
+        // ファイルとフォルダで、失敗時に片付ける範囲が異なるため処理を分ける
         std::error_code error;
         const bool directory = std::filesystem::is_directory(from, error);
         if (error)
@@ -249,6 +252,7 @@ namespace Hestia
             execute.nShow = SW_SHOWNORMAL;
             return ShellExecuteExW(&execute) || ReportWindows("Open folder", path, GetLastError());
         }
+        // ファイルは親フォルダを開いて選択する
         PIDLIST_ABSOLUTE item = nullptr;
         auto result = SHParseDisplayName(absolute.c_str(), nullptr, &item, 0, nullptr);
         const std::unique_ptr<ITEMIDLIST, decltype(&CoTaskMemFree)> ownedItem(static_cast<ITEMIDLIST*>(item), CoTaskMemFree);
@@ -260,11 +264,12 @@ namespace Hestia
     bool WinFileSystem::WriteFile(const std::filesystem::path& path, bool replaceExisting,
         FileWriter writer, const void* context)
     {
+        // 保存先の親フォルダを用意する
         if (path.has_parent_path() && !CreateFolder(path.parent_path()))
             return false;
 
         // 同じフォルダへの一時書き込みに失敗しても、既存の保存先を変更しない
-        static std::atomic_uint sequence{ 0 };
+        static std::atomic_uint sequence{ 0 };     // 同じプロセス内の並行書き込みでも一時ファイル名を分ける
         auto temporary = path;
         temporary += L"." + std::to_wstring(GetCurrentProcessId()) + L"." +
             std::to_wstring(sequence.fetch_add(1, std::memory_order_relaxed)) + L".tmp";
@@ -284,6 +289,7 @@ namespace Hestia
         else
             Report("Write temporary file", temporary, "stream write or close failed");
 
+        // 失敗した一時ファイルを片付ける
         std::error_code error;
         std::filesystem::remove(temporary, error);
         if (error)

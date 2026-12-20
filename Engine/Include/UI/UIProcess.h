@@ -62,6 +62,7 @@ namespace Hestia
         static void MarkDirty(EntityHandle entity);
 
     private:
+        // dirtyなら親を先に更新し、親矩形とCanvasを基準にWorld行列と所属Canvasを確定する
         static void UpdateWorld(EntityHandle entity, UITransform& transform, TransformCache& cache);
     };
 

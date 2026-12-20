@@ -18,8 +18,6 @@
 
 namespace Hestia
 {
-    class ProfilerDetailsBuilder;
-
     /// @brief 全CPUスレッドのHierarchyとTimelineを描画する
     class ProfilerCpuDetails
     {

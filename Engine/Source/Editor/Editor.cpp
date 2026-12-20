@@ -784,10 +784,10 @@ namespace Hestia
                 RequestAction(EditorState::Pause);
         }
         if (m_fileMenuDatabase)
-            {
-                HE_PROFILE_SCOPE("MaterialEditor");
-                m_materialEditor.Draw(*m_fileMenuDatabase, m_commands, CanEditScene());
-            }
+        {
+            HE_PROFILE_SCOPE("MaterialEditor");
+            m_materialEditor.Draw(*m_fileMenuDatabase, m_commands, CanEditScene());
+        }
         {
             HE_PROFILE_SCOPE("SettingsWindow");
             m_settingsWindow.Draw(*this, m_commands, CanEditScene());

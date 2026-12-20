@@ -73,8 +73,8 @@ namespace Hestia
         void Write(LogLevel level, std::string_view message,
             const std::source_location& source);
 
-        LogStorage* m_storage = nullptr;
-        static Logger* s_instance;
+        LogStorage* m_storage = nullptr;    // 非所有。LogSystemが所有する
+        static Logger* s_instance;          // static記録の転送先。未接続ならnullptr
     };
 }
 

@@ -18,7 +18,7 @@ Author : Yokoyama Haruki
 #include <limits>
 #include <utility>
 
-#include "math/Vector3.h"
+#include "Math/Vector3.h"
 #include "Math/MathCommon.h"
 
 /// @brief row-major

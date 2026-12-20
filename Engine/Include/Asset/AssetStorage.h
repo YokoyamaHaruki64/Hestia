@@ -19,6 +19,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "API/AssetTypes.h"
@@ -95,18 +96,8 @@ namespace Hestia
         /// @return Asset への非所有ポインタ。無効または不一致なら nullptr。
         T* Get(AssetHandle<T> handle)
         {
-            if (!handle.IsValid())
-                return nullptr;
-
-            const std::size_t index = static_cast<std::size_t>(handle.index);
-            if (index >= m_slots.size())
-                return nullptr;
-
-            Slot& slot = m_slots[index];
-            if (slot.generation != handle.generation)
-                return nullptr;
-
-            return slot.asset.get();
+            // 照合処理は const 版に一本化する
+            return const_cast<T*>(std::as_const(*this).Get(handle));
         }
 
         /// @brief Index と Generation が一致する Asset を読み取り専用で借用する。
@@ -137,19 +128,22 @@ namespace Hestia
         }
 
     private:
+        // Handle の Index が指す Asset 実体と照合情報
         struct Slot
         {
             std::unique_ptr<T> asset;
-            uint32_t generation = 1;
-            AssetGuid ref;
+            uint32_t generation = 1;    // 削除がないため現状は常に 1
+            AssetGuid ref;              // ファイル由来の永続参照。名前登録では空
         };
 
+        // 指定した索引へキーを登録し、成功時だけ Slot を追加して Handle を返す
         template<class Map, class Key>
         AssetHandle<T> RegisterSlot(Map& index, Key key, std::unique_ptr<T> asset, const AssetGuid& ref)
         {
             if (!asset || m_slots.size() >= static_cast<std::size_t>(UINT32_MAX))
                 return {};
 
+            // キー重複時は Slot を追加せず、受け取った Asset を破棄する
             const AssetHandle<T> handle{ static_cast<uint32_t>(m_slots.size()), 1 };
             if (!index.emplace(std::move(key), handle).second)
                 return {};
@@ -163,9 +157,9 @@ namespace Hestia
             return handle;
         }
 
-        std::vector<Slot> m_slots;
-        std::unordered_map<std::string, AssetHandle<T>> m_nameToHandle;
-        std::unordered_map<AssetGuid, AssetHandle<T>, AssetGuid::Hash> m_refToHandle;
+        std::vector<Slot> m_slots;                                          // 添字が Handle の Index に対応する
+        std::unordered_map<std::string, AssetHandle<T>> m_nameToHandle;    // キーは ASCII 小文字化した登録名
+        std::unordered_map<AssetGuid, AssetHandle<T>, AssetGuid::Hash> m_refToHandle;  // Loader 経由で登録した Asset だけを持つ
     };
 }
 

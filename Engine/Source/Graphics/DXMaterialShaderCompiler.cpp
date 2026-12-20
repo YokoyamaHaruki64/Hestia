@@ -187,7 +187,7 @@ namespace Hestia
             return false;
         }
 
-        constexpr std::string_view TEXTURE_INDEX_PREFIX = "__hestia_srv_";
+        constexpr std::string_view TEXTURE_INDEX_PREFIX = "__hestia_srv_"; // Texture の SRV インデックス変数名の接頭辞。Reflection で Property 名へ戻す
 
         // Property 宣言から PerMaterial CBuffer と Texture 取得関数の HLSL を生成する
         std::string GeneratePropertyDeclarations(std::span<const ParsedMaterialShaderProperty> properties)
@@ -342,9 +342,11 @@ namespace Hestia
         // Instances を参照する Stage について、t0 の StructuredBuffer とストライドが一致するか検証する
         bool VerifyInstanceBinding(ID3D12ShaderReflection& reflection, uint32_t stride, bool& usesInstances)
         {
+            // Instances を参照しない Stage は検証しない
             D3D12_SHADER_INPUT_BIND_DESC binding{};
             if (FAILED(reflection.GetResourceBindingDescByName("Instances", &binding)))
                 return true;
+            // StructuredBuffer では NumSamples にストライドが入る
             if (binding.Type != D3D_SIT_STRUCTURED || binding.BindPoint != 0 || binding.Space != 0 ||
                 binding.NumSamples != stride)
                 return FailMessage("Instances at t0 has an incompatible StructuredBuffer stride (expected " +
@@ -483,11 +485,13 @@ namespace Hestia
         for (const auto& field : layout.fields)
             WriteInstanceField(layout.defaultTemplate.data() + field.offset, field.defaultValue);
 
+        // 生成した宣言を共有 HLSL の前に置き、Property 定義を Reflection 統合の初期値にする
         const std::string sharedSource = declarations + parsed.sharedHlsl + "\n";
         compiled.properties.reserve(parsed.properties.size());
         for (const ParsedMaterialShaderProperty& property : parsed.properties)
             compiled.properties.push_back(property.desc);
 
+        // DXC のインスタンスは初回の呼び出しで作成し、以降の Compile で再利用する
         static DXCCompiler compiler;
         if (!compiler.Initialize())
             return fail("could not initialize DXC");
@@ -510,6 +514,7 @@ namespace Hestia
                     return fail("could not compile pixel entry '" + pass.pixelEntry + "'");
                 bool declared = false;
                 forwardToPixel = UsesInstanceId(*pixel.reflection.Get(), declared);
+                // 宣言だけで読まれない ID は VS から供給しないため、挿入なしで PS を作り直す
                 if (declared && !forwardToPixel)
                 {
                     pixel = {};
@@ -518,6 +523,7 @@ namespace Hestia
                 }
             }
 
+            // VS へ ID の受け取りを挿入し、PS が使う場合だけ出力へ渡す
             auto vsSource = passSource;
             if (!InsertInstanceId(vsSource, pass.vertexEntry, true, forwardToPixel))
                 return fail("vertex entry must be defined directly in the .matsh HLSL");
@@ -540,6 +546,7 @@ namespace Hestia
                     !MergeMaterialReflection(*pixel.reflection.Get(), compiled.properties, compiled.constantBufferSize)))
                 return fail("incompatible material bindings or constant buffer layout");
 
+            // 検証を通った Stage の DXIL を Pass 記述へコピーする
             CopyBytecode(*vertex.bytecode.Get(), pipeline.vertexShader);
             if (pixel.bytecode)
                 CopyBytecode(*pixel.bytecode.Get(), pipeline.pixelShader);

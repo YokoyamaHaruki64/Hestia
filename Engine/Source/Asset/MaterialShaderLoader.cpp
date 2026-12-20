@@ -63,6 +63,7 @@ namespace Hestia
         // 名前付きTextureはAssetDBで解決し、whiteは既定Texture用に空Handleを保持
         for (std::size_t index = 0; index < compiled.properties.size(); ++index)
         {
+            // Compiler は parsed.properties の宣言順を保つため、同じ添字で対応付ける
             const std::string& textureName = parsed.properties[index].textureName;
             if (textureName.empty() || textureName == "white")
                 continue;
@@ -74,6 +75,7 @@ namespace Hestia
             compiled.properties[index].defaultValue = texture;
         }
 
+        // Property ID と CBuffer 配置を検証して CPU Asset を構築し、永続参照で登録する
         auto shader = MaterialShader::Create(
             std::move(parsed.name), std::move(compiled.properties),
             compiled.constantBufferSize, std::move(compiled.passes),

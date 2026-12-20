@@ -102,7 +102,9 @@ namespace Hestia
         static std::vector<EntityHandle> GetChildren(EntityHandle entity);
 
     private:
+        // Getter用に生存中Entityの所属Worldを返す。不在時は記録してassertで止める
         static ECSWorld* ResolveForGet(EntityHandle entity);
+        // Setter用に生存中Entityの所属Worldを返す。不在時は記録してnullptrを返す
         static ECSWorld* ResolveForSet(EntityHandle entity);
     };
 }

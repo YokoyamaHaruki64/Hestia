@@ -52,6 +52,7 @@ namespace Hestia
             return {};
         }
 
+        // 元画像の sRGB 指定を保ったまま RGBA8 へ揃える
         const bool isSrgb = DirectX::IsSRGB(metadata.format);
         const DXGI_FORMAT targetFormat = isSrgb
             ? DXGI_FORMAT_R8G8B8A8_UNORM_SRGB
@@ -87,6 +88,7 @@ namespace Hestia
             }
         }
 
+        // CPU Asset を先に登録し、GPU Upload の成否によらず Handle を返せるようにする
         auto texture = std::make_unique<Texture>();
         texture->desc.width = static_cast<uint32_t>(metadata.width);
         texture->desc.height = static_cast<uint32_t>(metadata.height);
@@ -104,6 +106,7 @@ namespace Hestia
         if (!handle.IsValid())
             return {};
 
+        // レンダースレッドの Upload まで画素を保持させるため、複製せず所有権ごと渡す
         auto pixelOwner = std::make_shared<DirectX::ScratchImage>(
             uploadImage == sourceImage ? std::move(decodedImage) : std::move(convertedImage));
         const DirectX::Image* ownedImage = pixelOwner->GetImage(0, 0, 0);

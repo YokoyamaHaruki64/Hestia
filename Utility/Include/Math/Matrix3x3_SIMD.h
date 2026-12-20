@@ -1,4 +1,17 @@
-﻿#pragma once
+﻿/*=============================================================================
+
+ File   : Matrix3x3_SIMD.h
+ Desc   : SSEで演算する3x3行列型を定義する。
+
+------------------------------------------------------------------------------
+
+ Date   : 2026/10/09
+ Author : Yokoyama Haruki
+
+=============================================================================*/
+
+#ifndef _MATRIX3X3_SIMD_H_
+#define _MATRIX3X3_SIMD_H_
 
 #include <cassert>
 #include <cstddef>
@@ -318,3 +331,5 @@ public:
         result.m_rows[2].value = _mm_div_ps(value.m_rows[2].value, divisor);
     }
 };
+
+#endif // _MATRIX3X3_SIMD_H_

@@ -20,8 +20,8 @@ namespace Hestia
     /// @brief Sceneで使用する設定値。
     struct SceneSettings
     {
-        AssetGuid skyTexture;
-        AssetGuid skyMaterial;
+        AssetGuid skyTexture;       // 無効値は空テクスチャの未設定を表す
+        AssetGuid skyMaterial;      // 無効値なら SetSkyMaterial が組み込みの既定 Material を選ぶ
     };
 }
 

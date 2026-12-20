@@ -20,7 +20,7 @@ namespace Hestia
         // Shift / Control / Alt の左右を区別せず、共通の修飾キーとして扱うための構造体
         struct ModifierKeys
         {
-            UINT combined;
+            UINT combined;  // 左右どちらかが押されている間は保持する共通キー
             UINT left;
             UINT right;
         };
@@ -102,8 +102,11 @@ namespace Hestia
             Reset();
             return;
         }
+        // Editorがキーボードを使っている間はゲーム入力へ反映しない
         if (s_editorCapturesKeyboard)
             return;
+
+        // キー押下・解放以外のメッセージと範囲外のキーは無視する
         const bool held = message == WM_KEYDOWN || message == WM_SYSKEYDOWN;
         if ((!held && message != WM_KEYUP && message != WM_SYSKEYUP) || wParam >= s_keyboard.held.size())
             return;
@@ -190,6 +193,7 @@ namespace Hestia
 
     void InputSystem::ReadRawMouse(HRAWINPUT handle) noexcept
     {
+        // マウス分の固定サイズで読み取り、それ以外のデバイスは捨てる
         RAWINPUT input{};
         UINT size = sizeof(input);
         const UINT read = GetRawInputData(handle, RID_INPUT, &input, &size, sizeof(RAWINPUTHEADER));
