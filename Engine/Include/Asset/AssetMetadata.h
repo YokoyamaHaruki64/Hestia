@@ -30,6 +30,7 @@ namespace Hestia
         AssetType type = AssetType::Mesh;
         std::string path;               // 所属する Asset ルートからの相対パス
         bool builtin = false;           // true なら読み取り専用の SDK Asset ルートに属する
+        bool isVirtual = false;         // true なら物理ファイルを持たない仮想項目（組み込み Mesh。path は名前）
     };
 
     namespace AssetMetadata

@@ -11,6 +11,7 @@
 =============================================================================*/
 
 #include "pch.h"
+#include "Asset/AssetTraits.h"
 #include "Utility/Include/StringUtils.h"
 #include "Asset/AssetSystem.h"
 #include "Asset/AssetMetadata.h"
@@ -229,18 +230,18 @@ namespace Hestia
         return result;
     }
 
-    AssetHandle<Prefab> AssetLoader<Prefab>::Load(const AssetInfo& info, const AssetDB& database)
+    std::unique_ptr<Prefab> AssetTraits<Prefab>::Load(const AssetSource& source)
     {
         std::string name;
-        auto scene = ReadEntities(PathFromUtf8(database.SourcePath(info)), &name);
+        auto scene = ReadEntities(PathFromUtf8(source.path), &name);
         if (!scene)
-            return {};
+            return nullptr;
 
         // ReadEntities が Prefab のルートを 1 つに限定している
         auto prefab = std::make_unique<Prefab>();
         prefab->name = std::move(name);
         prefab->root = std::move(scene->roots.front());
-        return AssetSystem::RegisterFromLoader(info.guid, std::move(prefab));
+        return prefab;
     }
 
     std::optional<SceneSnapshot> EntityYamlReader::LoadSceneSnapshot(const std::filesystem::path& path)

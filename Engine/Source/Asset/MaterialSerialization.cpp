@@ -11,6 +11,7 @@
 =============================================================================*/
 
 #include "pch.h"
+#include "Asset/AssetTraits.h"
 #include "Asset/AssetMetadata.h"
 #include "Asset/AssetSystem.h"
 #include "Utility/Include/StringUtils.h"
@@ -220,13 +221,14 @@ namespace Hestia
         return tree;
     }
 
-    AssetHandle<Material> AssetLoader<Material>::Load(const AssetGuid& ref, std::string_view path)
+    std::unique_ptr<Material> AssetTraits<Material>::Load(const AssetSource& source)
     {
-        // ファイルパス付きでログを残し、無効 Handle を返す
+        // ファイルパス付きでログを残し、nullptr を返す
+        const auto& path = source.path;
         const auto fail = [&](std::string_view reason)
         {
-            Logger::Error("Material [" + std::string(path) + "]: " + std::string(reason));
-            return AssetHandle<Material>{};
+            Logger::Error("Material [" + path + "]: " + std::string(reason));
+            return std::unique_ptr<Material>{};
         };
 
         // ファイル形式とShader参照を確認してからPropertyの型を決める
@@ -276,6 +278,12 @@ namespace Hestia
                     return fail("invalid value or reference for Property '" + std::string(name) + "'");
             }
         }
-        return AssetSystem::RegisterFromLoader(ref, std::move(material));
+        return material;
+    }
+
+    void AssetTraits<Material>::OnRegistered(AssetHandle<Material>, Material& material)
+    {
+        // 登録した Material の定数を、既存の dirty 同期でレンダー側へ送る
+        material.MarkDirty();
     }
 }

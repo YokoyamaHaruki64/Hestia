@@ -22,7 +22,7 @@
 
 namespace Hestia
 {
-    /// @brief .metaから作るGUIDとAssetルート相対パスの索引
+    /// @brief .metaから作るGUIDとAssetルート相対パスの索引。組み込み Mesh は名前をパスとする仮想項目として持つ
     class AssetDB
     {
     public:
@@ -37,7 +37,7 @@ namespace Hestia
         const AssetInfo* FindByGuid(const AssetGuid& guid) const;
         /// @brief Assetルート相対パスから元ファイルの情報を取得する。未登録ならnullptr
         const AssetInfo* FindByPath(std::string_view path) const;
-        /// @brief Loaderへ渡す元ファイルのUTF-8パスを組み立てる
+        /// @brief 読み込みに渡す元ファイルのUTF-8パスを組み立てる。仮想項目（組み込み Mesh）では空
         std::string SourcePath(const AssetInfo& info) const;
         /// @brief ゲーム Asset ルート相対の保存先を物理パスへ解決する
         std::filesystem::path SourcePath(std::string_view relativePath) const;

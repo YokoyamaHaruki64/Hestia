@@ -15,6 +15,7 @@
 
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -131,8 +132,18 @@ namespace Hestia
     /// @brief GPU Texture の参照情報だけを持つ CPU Asset。
     struct Texture
     {
+        /// @brief 登録後の GPU 転送まで持つデコード済みの画素。転送の依頼で手放す
+        struct PendingPixels
+        {
+            const void* data = nullptr;
+            size_t rowPitch = 0;
+            size_t slicePitch = 0;
+            std::shared_ptr<const void> owner;  // data を所有する。転送コマンドの消化まで生かす
+        };
+
         AssetHandle<Texture> handle;
         TextureDesc desc;
+        PendingPixels pendingPixels;
     };
 
     inline bool TextureDesc::IsValid() const

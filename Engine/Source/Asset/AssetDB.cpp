@@ -13,6 +13,7 @@
 #include "pch.h"
 #include "Utility/Include/StringUtils.h"
 #include "Asset/AssetDB.h"
+#include "Asset/AssetTraits.h"
 #include "Log/Logger.h"
 
 #include <format>
@@ -46,6 +47,10 @@ namespace Hestia
         if (!builtinRoot.empty())
             scanRoot(builtinRoot, true);
         scanRoot(assetsRoot, false);
+
+        // 組み込み Mesh は物理ファイルを持たない仮想項目として、ファイルと同じ索引に入れる。名前とGUIDの重複も同じ検査で除く
+        for (const auto& mesh : GetBuiltinMeshes())
+            scanned.push_back({ mesh.guid, AssetType::Mesh, std::string(mesh.name), true, true });
 
         // SDK とゲームは同じ相対パス・GUID 空間を共有する。重なった項目はどれが正しいか決められないためすべて除く
         std::unordered_map<std::string, std::size_t> pathCounts;
@@ -91,6 +96,9 @@ namespace Hestia
 
     std::string AssetDB::SourcePath(const AssetInfo& info) const
     {
+        if (info.isVirtual)
+            return {};
+
         const auto& root = info.builtin ? m_builtinRoot : m_root;
         return PathToUtf8(root / PathFromUtf8(info.path));
     }

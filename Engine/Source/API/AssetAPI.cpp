@@ -19,18 +19,13 @@ namespace Hestia
 {
     AssetAPI CreateAssetAPI() noexcept
     {
-        // 共有ヘッダーから Engine 内の AssetSystem を呼ぶための入口を設定する
+        // 型の一覧から、AssetSystem の static 窓口に結び付けた型ごとの表を作る
         AssetAPI api;
-        api.mesh = { &AssetSystem::Load<Mesh>, &AssetSystem::Get<Mesh>,
-            &AssetSystem::Register<Mesh>, &AssetSystem::Load<Mesh>, &AssetSystem::GetReference<Mesh> };
-        api.texture = { &AssetSystem::Load<Texture>, &AssetSystem::Get<Texture>,
-            &AssetSystem::Register<Texture>, &AssetSystem::Load<Texture>, &AssetSystem::GetReference<Texture> };
-        api.prefab = { &AssetSystem::Load<Prefab>, &AssetSystem::Get<Prefab>,
-            nullptr, &AssetSystem::Load<Prefab>, &AssetSystem::GetReference<Prefab> };
-        api.material = { &AssetSystem::Load<Material>, &AssetSystem::Get<Material>,
-            nullptr, &AssetSystem::Load<Material>, &AssetSystem::GetReference<Material> };
-        api.shader = { &AssetSystem::Load<MaterialShader>, &AssetSystem::Get<MaterialShader>,
-            nullptr, &AssetSystem::Load<MaterialShader>, &AssetSystem::GetReference<MaterialShader> };
+        [&api]<class... Types>(TypeList<Types...>)
+        {
+            ((api.GetOperations<Types>() = { &AssetSystem::Load<Types>, &AssetSystem::Get<Types>,
+                &AssetSystem::Load<Types>, &AssetSystem::GetReference<Types> }), ...);
+        }(AssetTypeList{});
 
         // Facade で解決済みの実体を受け、既存の型検証と Shader 更新処理を使う
         api.materialOperations = {

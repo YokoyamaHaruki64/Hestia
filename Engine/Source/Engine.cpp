@@ -245,7 +245,7 @@ namespace Hestia
         m_editor.SetCanBuildGame(m_canBuildGame);
 #endif
 
-        m_assets.Initialize(&m_graphics, m_gameProjectRoot / "Assets", m_sdkRoot / "BuiltinAssets");
+        m_assets.Initialize(m_gameProjectRoot / "Assets", m_sdkRoot / "BuiltinAssets");
 
         if (const auto* missing = AssetSystem::Get(AssetSystem::Load<Material>("Materials/MissingMaterial.material")))
             m_graphics.SetMissingMaterial(missing);

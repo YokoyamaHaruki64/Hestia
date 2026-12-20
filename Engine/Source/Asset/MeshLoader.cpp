@@ -11,9 +11,9 @@
 =============================================================================*/
 
 #include "pch.h"
-#include "Asset/AssetLoader.h"
+#include "Asset/AssetTraits.h"
 
-#include "Asset/AssetSystem.h"
+#include "Graphics/GraphicsSystem.h"
 #include "Log/Logger.h"
 #include "Serialize/Serializer.h"
 #include "Utility/Include/StringUtils.h"
@@ -21,14 +21,186 @@
 
 #include <array>
 #include <bit>
+#include <cmath>
 #include <fstream>
 #include <limits>
+#include <numbers>
 #include <type_traits>
 
 namespace Hestia
 {
     namespace
     {
+        // 一辺 1 の立方体 Mesh を作る
+        std::unique_ptr<Mesh> CreateCubeMesh()
+        {
+            auto mesh = std::make_unique<Mesh>();
+            constexpr float halfSize = 0.5f;
+            constexpr std::array<std::array<std::array<float, 3>, 4>, 6> faces = {{
+                {{{-halfSize, -halfSize, -halfSize}, {-halfSize, halfSize, -halfSize},
+                  {halfSize, halfSize, -halfSize}, {halfSize, -halfSize, -halfSize}}},
+                {{{-halfSize, -halfSize, halfSize}, {halfSize, -halfSize, halfSize},
+                  {halfSize, halfSize, halfSize}, {-halfSize, halfSize, halfSize}}},
+                {{{-halfSize, -halfSize, halfSize}, {-halfSize, halfSize, halfSize},
+                  {-halfSize, halfSize, -halfSize}, {-halfSize, -halfSize, -halfSize}}},
+                {{{halfSize, -halfSize, -halfSize}, {halfSize, halfSize, -halfSize},
+                  {halfSize, halfSize, halfSize}, {halfSize, -halfSize, halfSize}}},
+                {{{-halfSize, -halfSize, halfSize}, {-halfSize, -halfSize, -halfSize},
+                  {halfSize, -halfSize, -halfSize}, {halfSize, -halfSize, halfSize}}},
+                {{{-halfSize, halfSize, -halfSize}, {-halfSize, halfSize, halfSize},
+                  {halfSize, halfSize, halfSize}, {halfSize, halfSize, -halfSize}}}
+            }};
+            constexpr std::array<std::array<float, 3>, 6> normals = {{
+                {0.0f, 0.0f, -1.0f}, {0.0f, 0.0f, 1.0f},
+                {-1.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f},
+                {0.0f, -1.0f, 0.0f}, {0.0f, 1.0f, 0.0f}
+            }};
+            constexpr std::array<std::array<float, 3>, 6> tangents = {{
+                {1.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f},
+                {0.0f, 0.0f, -1.0f}, {0.0f, 0.0f, 1.0f},
+                {1.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f}
+            }};
+            constexpr std::array<std::array<float, 2>, 4> uvs = {{
+                {0.0f, 0.0f}, {0.0f, 1.0f}, {1.0f, 1.0f}, {1.0f, 0.0f}
+            }};
+
+            // 面ごとに頂点を分け、法線と UV の継ぎ目を保つ
+            for (std::size_t face = 0; face < faces.size(); ++face)
+            {
+                const uint32_t firstVertex = static_cast<uint32_t>(mesh->positions.size());
+                for (std::size_t vertex = 0; vertex < 4; ++vertex)
+                {
+                    mesh->positions.push_back({ faces[face][vertex] });
+                    mesh->normalTangents.push_back({ normals[face], {
+                        tangents[face][0], tangents[face][1], tangents[face][2], 1.0f
+                    } });
+                    mesh->primaryTexCoords.push_back({ uvs[vertex] });
+                }
+
+                mesh->indices.insert(mesh->indices.end(), {
+                    firstVertex, firstVertex + 1, firstVertex + 2,
+                    firstVertex, firstVertex + 2, firstVertex + 3
+                });
+            }
+
+            return mesh;
+        }
+
+        // XZ 平面上の 10 m 四方、10 分割の上向き平面 Mesh を作る
+        std::unique_ptr<Mesh> CreatePlaneMesh()
+        {
+            auto mesh = std::make_unique<Mesh>();
+            constexpr uint32_t divisions = 10;
+            constexpr uint32_t verticesPerSide = divisions + 1;
+            constexpr float spacing = 1.0f;
+            constexpr float halfSize = divisions * spacing * 0.5f;
+
+            // 1 m 間隔で頂点 Stream を作成
+            for (uint32_t z = 0; z < verticesPerSide; ++z)
+            {
+                for (uint32_t x = 0; x < verticesPerSide; ++x)
+                {
+                    mesh->positions.push_back({ {
+                        -halfSize + x * spacing, 0.0f, -halfSize + z * spacing
+                    } });
+                    mesh->normalTangents.push_back({
+                        { 0.0f, 1.0f, 0.0f }, { 1.0f, 0.0f, 0.0f, 1.0f }
+                    });
+                    mesh->primaryTexCoords.push_back({ {
+                        static_cast<float>(x), static_cast<float>(z)
+                    } });
+                }
+            }
+
+            // 隣接頂点を二つの三角形で接続
+            for (uint32_t z = 0; z < divisions; ++z)
+            {
+                for (uint32_t x = 0; x < divisions; ++x)
+                {
+                    const uint32_t topLeft = z * verticesPerSide + x;
+                    const uint32_t bottomLeft = topLeft + verticesPerSide;
+                    const uint32_t topRight = topLeft + 1;
+                    const uint32_t bottomRight = bottomLeft + 1;
+                    mesh->indices.insert(mesh->indices.end(), {
+                        topLeft, bottomLeft, topRight,
+                        topRight, bottomLeft, bottomRight
+                    });
+                }
+            }
+
+            return mesh;
+        }
+
+        // XY 平面上で -Z を向く一辺 1 の四角形 Mesh を作る
+        std::unique_ptr<Mesh> CreateQuadMesh()
+        {
+            auto mesh = std::make_unique<Mesh>();
+            mesh->positions = {
+                { { -0.5f, 0.5f, 0.0f } }, { { 0.5f, 0.5f, 0.0f } },
+                { { -0.5f, -0.5f, 0.0f } }, { { 0.5f, -0.5f, 0.0f } }
+            };
+            mesh->normalTangents.resize(4, {
+                { 0.0f, 0.0f, -1.0f }, { 1.0f, 0.0f, 0.0f, 1.0f }
+            });
+            mesh->primaryTexCoords = {
+                { { 0.0f, 0.0f } }, { { 1.0f, 0.0f } },
+                { { 0.0f, 1.0f } }, { { 1.0f, 1.0f } }
+            };
+            mesh->indices = { 0, 1, 2, 2, 1, 3 };
+            return mesh;
+        }
+
+        // 半径 1 の UV 球 Mesh を作る
+        std::unique_ptr<Mesh> CreateSphereMesh()
+        {
+            auto mesh = std::make_unique<Mesh>();
+            constexpr uint32_t longitudeSegments = 16;
+            constexpr uint32_t latitudeSegments = 8;
+            constexpr float pi = std::numbers::pi_v<float>;
+
+            // 緯度・経度から位置、法線、接線、UV を作成
+            for (uint32_t latitude = 0; latitude <= latitudeSegments; ++latitude)
+            {
+                const float v = static_cast<float>(latitude) / latitudeSegments;
+                const float angle = -pi * 0.5f + pi * v;
+                const float ringRadius = std::cos(angle);
+                const float y = std::sin(angle);
+
+                for (uint32_t longitude = 0; longitude <= longitudeSegments; ++longitude)
+                {
+                    const float u = static_cast<float>(longitude) / longitudeSegments;
+                    const float theta = 2.0f * pi * u;
+                    const std::array<float, 3> normal = {
+                        ringRadius * std::cos(theta), y, ringRadius * std::sin(theta)
+                    };
+                    mesh->positions.push_back({ normal });
+                    mesh->normalTangents.push_back({
+                        normal, { -std::sin(theta), 0.0f, std::cos(theta), 1.0f }
+                    });
+                    mesh->primaryTexCoords.push_back({ { u, 1.0f - v } });
+                }
+            }
+
+            const uint32_t verticesPerRing = longitudeSegments + 1;
+            // 隣り合う緯度・経度の頂点を三角形で接続
+            for (uint32_t latitude = 0; latitude < latitudeSegments; ++latitude)
+            {
+                for (uint32_t longitude = 0; longitude < longitudeSegments; ++longitude)
+                {
+                    const uint32_t lowerLeft = latitude * verticesPerRing + longitude;
+                    const uint32_t upperLeft = lowerLeft + verticesPerRing;
+                    const uint32_t lowerRight = lowerLeft + 1;
+                    const uint32_t upperRight = upperLeft + 1;
+                    mesh->indices.insert(mesh->indices.end(), {
+                        lowerLeft, upperLeft, lowerRight,
+                        lowerRight, upperLeft, upperRight
+                    });
+                }
+            }
+
+            return mesh;
+        }
+
         constexpr std::array<char, 4> MESH_MAGIC{ 'H', 'M', 'S', 'H' };    // .mesh 先頭の識別子
         constexpr uint32_t MESH_VERSION = 1;                                // 読み込みはこの版だけを受け付ける
 
@@ -139,15 +311,42 @@ namespace Hestia
         return WinFileSystem::WriteFile(path, false, WriteMesh, &mesh);
     }
 
-    AssetHandle<Mesh> AssetLoader<Mesh>::Load(const AssetGuid& guid, const std::filesystem::path& path)
+    std::span<const BuiltinMesh> GetBuiltinMeshes()
     {
-        auto mesh = Serializer<Mesh>::Read(path);
-        if (!mesh)
-        {
-            Logger::Error("Could not load Mesh: " + PathToUtf8(path));
-            return {};
-        }
+        // SceneやPrefabが保持する永続IDなので、形状を修正しても変更しない
+        static const std::array definitions{
+            BuiltinMesh{ "Cube", AssetMetadata::ParseGuid("e9bba8da-8941-4ec8-9b7a-90ff8eee3708"), &CreateCubeMesh },
+            BuiltinMesh{ "Plane", AssetMetadata::ParseGuid("52454a7c-e91c-44c5-87b9-54f088acd1af"), &CreatePlaneMesh },
+            BuiltinMesh{ "Quad", AssetMetadata::ParseGuid("90dabd42-8892-454e-8ba3-8f69759f873e"), &CreateQuadMesh },
+            BuiltinMesh{ "Sphere", AssetMetadata::ParseGuid("d1e730d4-44f4-4897-bca2-8901c97c2684"), &CreateSphereMesh }
+        };
+        return definitions;
+    }
 
-        return AssetSystem::RegisterFromLoader(guid, std::move(mesh));
+    std::unique_ptr<Mesh> AssetTraits<Mesh>::Load(const AssetSource& source)
+    {
+        // 組み込み Mesh は物理ファイルを持たない仮想項目のため、表の生成関数で形状を作る
+        std::unique_ptr<Mesh> mesh;
+        const auto builtin = GetBuiltinMeshes();
+        if (const auto found = std::ranges::find(builtin, source.info.guid, &BuiltinMesh::guid); found != builtin.end())
+            mesh = found->create();
+        else
+            mesh = Serializer<Mesh>::Read(PathFromUtf8(source.path));
+
+        // ファイル由来と組み込みのどちらも、登録前に同じ検証を通す
+        if (!mesh || !mesh->IsValid())
+        {
+            Logger::Error("Could not load Mesh: " + source.info.path);
+            return nullptr;
+        }
+        return mesh;
+    }
+
+    void AssetTraits<Mesh>::OnRegistered(AssetHandle<Mesh> handle, Mesh& mesh)
+    {
+        // 転送の予約前に境界を確定する。GPU 転送だけの失敗では CPU Asset と Handle を残す
+        mesh.ComputeBounds();
+        if (!GraphicsSystem::UploadMesh(handle, mesh))
+            Logger::Error("Mesh was cached on CPU but GPU upload failed");
     }
 }

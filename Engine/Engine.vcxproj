@@ -61,7 +61,7 @@
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <ExceptionHandling>Sync</ExceptionHandling>
     </ClCompile>
-    <ClCompile Include="Source\Asset\AssetLoader.cpp" />
+    <ClCompile Include="Source\Asset\TextureLoader.cpp" />
     <ClCompile Include="Source\Asset\MeshLoader.cpp" />
     <ClInclude Include="Include\Editor\Command\EntityEditCommands.h" />
     <ClInclude Include="Include\Editor\Command\SetComponentPropertyCmd.h" />
@@ -174,7 +174,7 @@
     <ClInclude Include="Include\Asset\MaterialShaderParser.h" />
     <ClInclude Include="Include\Asset\AssetDB.h" />
     <ClInclude Include="Include\Asset\AssetStorage.h" />
-    <ClInclude Include="Include\Asset\AssetLoader.h" />
+    <ClInclude Include="Include\Asset\AssetTraits.h" />
     <ClInclude Include="Include\Asset\ModelImporter.h" />
     <ClInclude Include="Include\Asset\AssetSystem.h" />
     <ClInclude Include="Include\API\AssetAPI.h" />

@@ -17,7 +17,6 @@
   <ItemGroup>
     <ClInclude Include="Include\Color.h" />
     <ClInclude Include="Include\H_Math.h" />
-    <ClInclude Include="Include\Math\Curve.h" />
     <ClInclude Include="Include\Math\MathCommon.h" />
     <ClInclude Include="Include\Math\Matrix3x3.h" />
     <ClInclude Include="Include\Math\Matrix3x3_SIMD.h" />

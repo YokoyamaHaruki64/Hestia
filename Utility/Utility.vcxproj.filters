@@ -13,9 +13,6 @@
     <ClInclude Include="Include\Color.h">
       <Filter>Include</Filter>
     </ClInclude>
-    <ClInclude Include="Include\Math\Curve.h">
-      <Filter>Include</Filter>
-    </ClInclude>
     <ClInclude Include="Include\Math\MathCommon.h">
       <Filter>Include</Filter>
     </ClInclude>

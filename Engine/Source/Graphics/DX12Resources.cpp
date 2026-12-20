@@ -82,7 +82,8 @@ namespace Hestia
             {
                 if (property.offset != UINT32_MAX &&
                     std::holds_alternative<AssetHandle<Texture>>(property.defaultValue))
-                    data.textures.push_back({ property.offset, material.GetTexture(property.name) });
+                    data.textures.push_back({ property.offset,
+                        material.GetPropertyOr<AssetHandle<Texture>>(Material::MakePropertyID(property.name)) });
             }
         }
         return data;

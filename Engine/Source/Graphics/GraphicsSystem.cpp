@@ -326,16 +326,17 @@ namespace Hestia
 
     bool GraphicsSystem::UploadMesh(AssetHandle<Mesh> handle, const Mesh& mesh)
     {
-        assert(m_dx12Backend);
+        assert(s_instance && s_instance->m_dx12Backend);
+        auto& self = *s_instance;
         if (!handle.IsValid() || !mesh.IsValid() ||
             mesh.handle.index != handle.index || mesh.handle.generation != handle.generation)
             return false;
 
-        if (!m_renderThread.joinable())
-            return m_dx12Backend->UploadMesh(handle, mesh);
+        if (!self.m_renderThread.joinable())
+            return self.m_dx12Backend->UploadMesh(handle, mesh);
 
         // 起動後は CPU Mesh を借用したままコマンドで渡し、レンダースレッドで転送する
-        EnqueueCommand(std::make_unique<UploadMeshCommand>(handle, &mesh));
+        self.EnqueueCommand(std::make_unique<UploadMeshCommand>(handle, &mesh));
         return true;
     }
 
@@ -347,13 +348,14 @@ namespace Hestia
         size_t slicePitch,
         std::shared_ptr<const void> pixelOwner)
     {
-        assert(m_dx12Backend);
+        assert(s_instance && s_instance->m_dx12Backend);
+        auto& self = *s_instance;
         if (!handle.IsValid() || !desc.IsValid() || !pixels ||
             rowPitch == 0 || slicePitch == 0)
             return false;
 
-        if (!m_renderThread.joinable())
-            return m_dx12Backend->UploadTexture(handle, desc, pixels, rowPitch, slicePitch);
+        if (!self.m_renderThread.joinable())
+            return self.m_dx12Backend->UploadTexture(handle, desc, pixels, rowPitch, slicePitch);
 
         // 所有者がない画素はコマンドの消化まで有効とは限らないため、コピーして所有させる
         if (!pixelOwner)
@@ -365,7 +367,7 @@ namespace Hestia
             pixelOwner = std::move(copy);
         }
 
-        EnqueueCommand(std::make_unique<UploadTextureCommand>(
+        self.EnqueueCommand(std::make_unique<UploadTextureCommand>(
             handle, desc, pixels, rowPitch, slicePitch, std::move(pixelOwner)));
         return true;
     }

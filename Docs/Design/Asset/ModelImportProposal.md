@@ -94,7 +94,7 @@ Asset Browser は AssetDB のパス・型・GUID を読み取り専用で列挙�
 
 ## 現行から削除する処理と既存データへの影響
 
-現行の `AssetLoader<Prefab>::Load` は外部モデルを読み、Prefab・Mesh・Material をまとめて Storage に登録して元モデルの .meta を更新する。切り替え後は Model の拡張子を AssetDB・MetaTool の管理から外し、`SaveModelMeta`、`subAssets`、モデル用 `materials`、`nextLocalId` を削除する。元モデルの .meta も索引と孤立ファイル警告の対象から外す。 [現行の AssetDB 設計](AssetDB.md) ・ [MetaTool](MetaTool.md)
+分割インポート前の Prefab の Loader は外部モデルを読み、Prefab・Mesh・Material をまとめて Storage に登録して元モデルの .meta を更新する。切り替え後は Model の拡張子を AssetDB・MetaTool の管理から外し、`SaveModelMeta`、`subAssets`、モデル用 `materials`、`nextLocalId` を削除する。元モデルの .meta も索引と孤立ファイル警告の対象から外す。 [現行の AssetDB 設計](AssetDB.md) ・ [MetaTool](MetaTool.md)
 
 開発ブランチは新形式のみで動作させる。Engine と Game の共有型が変わるため、Game.dll は対応する SDK で再ビルドする。LEIR の調査時点の `Glassland.scene` では、27モデルに対する旧参照30種類を18,828箇所で使用していた。旧形式の Scene・Prefab・Material、起動 Scene、Script のモデルパス指定は、採用先が `dev` の新方式を使う前に影響を確認する。既存データ変換は別作業とする。
 

@@ -1,7 +1,7 @@
 ﻿/*=============================================================================
 
  File   : AssetSystem.h
- Desc   : Asset参照を解決し、ロードとCPU・GPUへの登録をつなぐ。
+ Desc   : Asset参照を解決し、型ごとの読み込みと登録をつなぐ。
 
 ------------------------------------------------------------------------------
 
@@ -13,24 +13,20 @@
 #ifndef _ASSET_SYSTEM_H_
 #define _ASSET_SYSTEM_H_
 
-#include <memory>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
-#include <tuple>
 
 #include "Asset/AssetDB.h"
-#include "Asset/AssetLoader.h"
 #include "Asset/AssetStorage.h"
 #include "Asset/Material.h"
 #include "Asset/MaterialShader.h"
 
 namespace Hestia
 {
-    class GraphicsSystem;
-
     /// @brief Asset のロードと寿命を管理する。
+    /// @note 型による分岐を持たない。型ごとの読み込みと登録後の処理は AssetTraits<T> に置く
     class AssetSystem
     {
     public:
@@ -43,26 +39,25 @@ namespace Hestia
         /// @brief 未初期化の AssetSystem を生成する。
         AssetSystem() = default;
 
-        /// @brief 初期化済みなら所有 Asset と接続を解放する。
+        /// @brief 初期化済みなら所有 Asset を解放する。
         ~AssetSystem();
 
         AssetSystem(const AssetSystem&) = delete;
         AssetSystem& operator=(const AssetSystem&) = delete;
 
-        /// @brief GraphicsSystem を借用して Asset 管理を開始する。
-        /// @param graphics 本 System より長く生存する非所有 GraphicsSystem。未初期化でも受理する。
+        /// @brief Asset ルートを索引化して Asset 管理を開始する。
         /// @param assetsRoot 保存先を兼ねるゲーム側のアセットディレクトリ
         /// @param builtinRoot SDK の読み取り専用アセットディレクトリ。空なら SDK 側の走査を省略
-        /// @pre graphics は null でなく、別の instance が稼働していない
+        /// @pre 別の instance が稼働していない。GPU 転送のため Graphics を先に初期化している
         /// @note Asset ルートを走査できない場合は Fatal で終了する
-        void Initialize(GraphicsSystem* graphics, const std::filesystem::path& assetsRoot,
-            const std::filesystem::path& builtinRoot = {});
+        void Initialize(const std::filesystem::path& assetsRoot, const std::filesystem::path& builtinRoot = {});
 
         /// @brief Asset を破棄して singleton 接続を解除する。
+        /// @pre Graphics を先に終了し、レンダースレッドが CPU Asset を借用していない
         void Finalize();
 
         /// @brief Assetルート相対パスから主Assetをロードする
-        /// @param path 拡張子付きの相対パス。組み込み・手動登録には登録名を使用
+        /// @param path 拡張子付きの相対パス。組み込み Mesh は名前（`Cube` など）
         /// @return ロード済み Handle。未登録・型不一致・ロード失敗時は無効 Handle。
         template<class T>
         static AssetHandle<T> Load(std::string_view path);
@@ -97,13 +92,13 @@ namespace Hestia
         static std::optional<std::string> Save(const SerializedEntity& root, std::string_view prefabName,
             std::string_view path = {});
 
-        /// @brief 保存に使う永続参照を取得する。参照がないAssetは空
+        /// @brief 保存に使う永続参照を取得する。無効な Handle では空
         template<class T>
         static AssetGuid GetReference(AssetHandle<T> handle);
 
         /// @brief Handle に対応する Asset を借用する。
         /// @param handle 取得する Asset の Handle。
-        /// @return Asset への非所有ポインタ。初期化前後や不一致時は nullptr。
+        /// @return Asset への非所有ポインタ。不一致時は nullptr。
         /// @note 返されたポインタは Finalize まで有効。
         template<class T>
         static T* Get(AssetHandle<T> handle);
@@ -117,19 +112,9 @@ namespace Hestia
             if (!guid)
                 return nullptr;
 
-            const auto& storage = std::get<AssetStorage<T>>(s_instance->m_storages);
+            const auto& storage = s_instance->GetStorage<T>();
             return storage.Get(storage.Find(guid));
         }
-
-        /// @brief CPU Asset の所有権を受け取り、名前 Cache に登録する。
-        /// @param name ASCII 英字の大小を区別しない一意な Asset 名。
-        /// @param asset 登録する Asset。呼び出し時点で所有権が移る。
-        /// @return 登録成功時の Handle。失敗時は無効 Handle。
-        /// @note Mesh は無効なデータを拒否する。GPU Upload 失敗後も CPU Asset と Handle を保持する。
-        /// @note Texture の手動登録は拒否する。受け取った Asset の所有権は失敗時も消費する。
-        /// @note Material は Shader を設定してから登録する。
-        template<class T>
-        static AssetHandle<T> Register(std::string_view name, T* asset);
 
     private:
         // 明示パスを検証するか、既存ファイル・.meta・索引と衝突しない新規の相対パスを決める
@@ -140,51 +125,18 @@ namespace Hestia
         template<class T, class... Args>
         std::optional<std::string> SaveFile(const std::string& path, bool replaceExisting, Args&&... args);
 
-        // 永続参照のキャッシュを確認し、未ロードなら組み込み Mesh の生成か型別 Loader で読み込む
+        // キャッシュを確認し、未ロードなら AssetTraits<T> で読み込んで登録する
         template<class T>
-        AssetHandle<T> LoadReference(const AssetGuid& ref, const AssetInfo* info);
+        AssetHandle<T> LoadEntry(const AssetInfo& info);
 
-        // 型ごとの事前条件と名前の衝突を検証してから名前索引へ登録する
+        // 型に対応する Storage を取り出す
         template<class T>
-        AssetHandle<T> RegisterNamed(std::string_view name, std::unique_ptr<T> asset);
-
-        // Loader が生成・検証した CPU Asset を永続参照で登録する
+        AssetStorage<T>& GetStorage() { return *m_storages; }
         template<class T>
-        static AssetHandle<T> RegisterFromLoader(
-            const AssetGuid& ref, std::unique_ptr<T> asset);
-
-        // 型に対応する Loader を m_loaders から取り出す
-        template<class T>
-        AssetLoader<T>& GetLoader();
-
-        // 型に対応する Storage を m_storages から取り出す
-        template<class T>
-        AssetStorage<T>& GetStorage();
-
-        // 登録経路によらず Mesh の境界を確定し、GPU へ Upload する
-        void OnRegistered(AssetHandle<Mesh> handle, Mesh& mesh);
-
-        template<class T>
-        friend class AssetLoader;
+        const AssetStorage<T>& GetStorage() const { return *m_storages; }
 
         AssetDB m_assetDB;
-        std::tuple<
-            AssetLoader<Mesh>,
-            AssetLoader<Prefab>,
-            AssetLoader<Texture>,
-            AssetLoader<MaterialShader>,
-            AssetLoader<Material>
-        > m_loaders;
-
-        std::tuple<
-            AssetStorage<Mesh>,
-            AssetStorage<Texture>,
-            AssetStorage<MaterialShader>,
-            AssetStorage<Material>,
-            AssetStorage<Prefab>
-        > m_storages;
-
-        GraphicsSystem* m_graphics = nullptr;   // 本 System より長く生存する非所有参照
+        std::optional<AssetStorageSet<AssetTypeList>> m_storages;   // Initialize で作り、Finalize で一覧の逆順に破棄する
 
         static AssetSystem* s_instance;         // 静的 API が参照する稼働中の instance。Initialize 成功から Finalize まで有効
     };

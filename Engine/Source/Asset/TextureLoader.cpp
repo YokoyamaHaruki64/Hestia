@@ -1,7 +1,7 @@
 ﻿/*=============================================================================
 
- File   : AssetLoader.cpp
- Desc   : Texture Loader の初期化とロード境界を定義する。
+ File   : TextureLoader.cpp
+ Desc   : 画像ファイルを Texture へデコードし、登録後に GPU へ転送する。
 
 ------------------------------------------------------------------------------
 
@@ -12,30 +12,22 @@
 
 #include "pch.h"
 #include "Utility/Include/StringUtils.h"
-#include "Asset/AssetLoader.h"
+#include "Asset/AssetTraits.h"
 
 #include <filesystem>
 #include <memory>
 #include <string>
 
-#include "Asset/AssetSystem.h"
 #include "DirectXTex/DirectXTex.h"
 #include "Graphics/GraphicsSystem.h"
 #include "Log/Logger.h"
 
 namespace Hestia
 {
-    void AssetLoader<Texture>::Initialize(GraphicsSystem* graphics)
-    {
-        assert(graphics != nullptr);
-        m_graphics = graphics;
-    }
-
-    AssetHandle<Texture> AssetLoader<Texture>::Load(
-        const AssetGuid& ref, std::string_view path)
+    std::unique_ptr<Texture> AssetTraits<Texture>::Load(const AssetSource& source)
     {
         // 画像を CPU 上でデコード
-        const auto filePath = PathFromUtf8(path);
+        const auto filePath = PathFromUtf8(source.path);
         DirectX::TexMetadata metadata = {};
         DirectX::ScratchImage decodedImage;
         const HRESULT loadResult = DirectX::LoadFromWICFile(
@@ -46,7 +38,7 @@ namespace Hestia
             metadata.height > std::numeric_limits<uint32_t>::max())
         {
             Logger::Error("Texture file could not be decoded as a single 2D image");
-            return {};
+            return nullptr;
         }
 
         // 元画像の sRGB 指定を保ったまま RGBA8 へ揃える
@@ -58,7 +50,7 @@ namespace Hestia
         if (sourceImage == nullptr)
         {
             Logger::Error("Texture decoder returned no image data");
-            return {};
+            return nullptr;
         }
 
         DirectX::ScratchImage convertedImage;
@@ -74,18 +66,18 @@ namespace Hestia
             if (FAILED(convertResult))
             {
                 Logger::Error("Texture pixels could not be converted to RGBA8");
-                return {};
+                return nullptr;
             }
 
             uploadImage = convertedImage.GetImage(0, 0, 0);
             if (uploadImage == nullptr)
             {
                 Logger::Error("Texture conversion returned no image data");
-                return {};
+                return nullptr;
             }
         }
 
-        // CPU Asset を先に登録し、GPU Upload の成否によらず Handle を返せるようにする
+        // 登録後の転送まで画素を持たせ、GPU 転送の成否によらず CPU Asset を残す
         auto texture = std::make_unique<Texture>();
         texture->desc.width = static_cast<uint32_t>(metadata.width);
         texture->desc.height = static_cast<uint32_t>(metadata.height);
@@ -94,28 +86,28 @@ namespace Hestia
         if (!texture->desc.IsValid())
         {
             Logger::Error("Texture description is invalid");
-            return {};
+            return nullptr;
         }
 
-        const TextureDesc textureDesc = texture->desc;
-        const AssetHandle<Texture> handle = AssetSystem::RegisterFromLoader(
-            ref, std::move(texture));
-        if (!handle.IsValid())
-            return {};
-
-        // レンダースレッドの Upload まで画素を保持させるため、複製せず所有権ごと渡す
+        // レンダースレッドの転送まで画素を保持させるため、複製せず所有権ごと渡す
         auto pixelOwner = std::make_shared<DirectX::ScratchImage>(
             uploadImage == sourceImage ? std::move(decodedImage) : std::move(convertedImage));
         const DirectX::Image* ownedImage = pixelOwner->GetImage(0, 0, 0);
-        if (ownedImage == nullptr || !m_graphics->UploadTexture(
-            handle,
-            textureDesc,
-            ownedImage->pixels,
-            ownedImage->rowPitch,
-            ownedImage->slicePitch,
-            std::move(pixelOwner)))
-            Logger::Error("Texture was cached on CPU but GPU upload failed");
+        if (ownedImage == nullptr)
+        {
+            Logger::Error("Texture conversion returned no image data");
+            return nullptr;
+        }
+        texture->pendingPixels = { ownedImage->pixels, ownedImage->rowPitch, ownedImage->slicePitch, std::move(pixelOwner) };
+        return texture;
+    }
 
-        return handle;
+    void AssetTraits<Texture>::OnRegistered(AssetHandle<Texture> handle, Texture& texture)
+    {
+        // 転送の依頼で画素の所有をコマンドへ移し、CPU Asset には持ち続けない
+        auto pixels = std::exchange(texture.pendingPixels, {});
+        if (!GraphicsSystem::UploadTexture(handle, texture.desc, pixels.data, pixels.rowPitch, pixels.slicePitch,
+            std::move(pixels.owner)))
+            Logger::Error("Texture was cached on CPU but GPU upload failed");
     }
 }

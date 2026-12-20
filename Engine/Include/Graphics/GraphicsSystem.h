@@ -86,10 +86,12 @@ namespace Hestia
 #endif
 
         /// @brief Mesh の頂点 Stream と Index を GPU へ登録
-        bool UploadMesh(AssetHandle<Mesh> handle, const Mesh& mesh);
+        /// @pre Graphics の初期化から終了までの間に呼ぶ（Asset の登録後処理が使う）
+        static bool UploadMesh(AssetHandle<Mesh> handle, const Mesh& mesh);
 
         /// @brief Texture 画素を GPU へ登録
-        bool UploadTexture(
+        /// @pre Graphics の初期化から終了までの間に呼ぶ（Asset の登録後処理が使う）
+        static bool UploadTexture(
             AssetHandle<Texture> handle,
             const TextureDesc& desc,
             const void* pixels,

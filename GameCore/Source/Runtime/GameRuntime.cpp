@@ -35,7 +35,11 @@ namespace HestiaGame::Detail
             const auto& entity = *api.entity;
             const auto& input = *api.input;
             const auto& asset = *api.asset;
-            const auto operations = [&](const auto& table) { return set(table.Load, table.Get, table.LoadByReference, table.GetGuid); };
+            const auto operations = [&]<class... Types>(Hestia::TypeList<Types...>)
+            {
+                return (set(asset.GetOperations<Types>().Load, asset.GetOperations<Types>().Get,
+                    asset.GetOperations<Types>().LoadByReference, asset.GetOperations<Types>().GetGuid) && ...);
+            };
             return set(api.time->data, api.time->SetTimeScale) &&
                 set(entity.CreateEntity, entity.DestroyEntity, entity.Exists, entity.IsActive, entity.SetActive,
                     entity.SetName, entity.SetTag, entity.FindFirstEntityByName, entity.FindEntitiesByTag,
@@ -46,8 +50,7 @@ namespace HestiaGame::Detail
                 set(input.KeyHold, input.KeyDown, input.KeyRelease, input.MouseHold, input.MouseDown, input.MouseRelease,
                     input.MousePosition, input.DeltaPosition, input.DeltaScroll, input.SetCursorLockMode,
                     input.GetCursorLockMode, input.SetCursorVisible, input.GetCursorVisible) &&
-                operations(asset.mesh) && operations(asset.texture) && operations(asset.prefab) &&
-                operations(asset.material) && operations(asset.shader) &&
+                operations(Hestia::AssetTypeList{}) &&
                 set(asset.materialOperations.GetProperty, asset.materialOperations.SetProperty,
                     asset.materialOperations.GetShader, asset.materialOperations.SetShader);
         }

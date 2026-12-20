@@ -26,6 +26,16 @@ namespace Hestia
     struct Prefab;
     class MaterialShader;
 
+    /// @brief 型の並びを値を持たずに表す
+    template<class... Types>
+    struct TypeList
+    {
+    };
+
+    /// @brief Asset の型の一覧。Storage の集合と AssetAPI の型ごとの表をここから作る
+    /// @note 参照される側を先に並べる。Storage は一覧の逆順に破棄する（Material を MaterialShader より先に破棄する）
+    using AssetTypeList = TypeList<Texture, MaterialShader, Material, Mesh, Prefab>;
+
     /// @brief メタデータと Inspector が共有する Asset 種別。
     enum class AssetType { Mesh, Texture, MaterialShader, Prefab, Scene, Script, Material, None };
 
