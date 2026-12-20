@@ -80,7 +80,7 @@ namespace Hestia
 
         ID3D12GraphicsCommandList* GetCommandList() { return Current().commandList.Get(); }
 
-#if HESTIA_PROFILE_GPU || HESTIA_TEST
+#if HESTIA_PROFILE_GPU
         /// @brief 現在のDirect CommandListに入れ子のTimestamp区間を記録する
         class GpuScope
         {
@@ -97,7 +97,7 @@ namespace Hestia
 #endif
 
     private:
-#if HESTIA_PROFILE_GPU || HESTIA_TEST
+#if HESTIA_PROFILE_GPU
         static constexpr UINT TIMESTAMP_QUERY_COUNT = 128;
 #endif
 
@@ -120,7 +120,7 @@ namespace Hestia
             // この番号が完了するまで Allocator と定数を上書きしない。
             UINT64 fenceValue = 0;
 
-#if HESTIA_PROFILE_GPU || HESTIA_TEST
+#if HESTIA_PROFILE_GPU
             ComPtr<ID3D12QueryHeap> timestampHeap;      // 0・1 はフレーム全体、2 以降は区間ごとの開始・終了
             ComPtr<ID3D12Resource> timestampReadback;
             std::array<GpuScopeEvent, TIMESTAMP_QUERY_COUNT / 2 - 1> gpuScopes{};
@@ -141,7 +141,7 @@ namespace Hestia
         // 現在フレームの Upload ページから 256 バイト境界の領域を確保する
         DrawDataAllocation AllocateDrawData(ID3D12Device* device, std::size_t byteSize);
 
-#if HESTIA_PROFILE_GPU || HESTIA_TEST
+#if HESTIA_PROFILE_GPU
         // Fence 完了済みのフレームから Timestamp を読み出して Profiler へ提出する
         void CollectGpuTimestamps(FrameContext& frame);
         UINT64 m_timestampFrequency = 0;                // Timestamp の Tick 毎秒。0 は計測なし

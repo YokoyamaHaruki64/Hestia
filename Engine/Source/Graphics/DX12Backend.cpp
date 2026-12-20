@@ -69,9 +69,6 @@ namespace Hestia
         UINT64 timestampFrequency = 0;
 #if HESTIA_PROFILER_ENABLED && HESTIA_PROFILE_GPU
         timestampFrequency = m_device.GetTimestampFrequency();
-#elif HESTIA_TEST
-        if (m_testTimestamps)
-            timestampFrequency = m_device.GetTimestampFrequency();
 #endif
         m_frames.CreateCommandLists(m_device.GetDevice(), timestampFrequency);
         m_resources.Initialize(m_device.GetDevice());
@@ -224,9 +221,6 @@ namespace Hestia
         std::uint64_t gpuFrameId = 0;
 #if HESTIA_PROFILER_ENABLED && HESTIA_PROFILE_GPU
         gpuFrameId = packet.frameNumber;
-#elif HESTIA_TEST
-        if (m_testTimestamps)
-            gpuFrameId = packet.frameNumber;
 #endif
         m_frames.BeginDraw(m_device, m_pipelines, m_descriptors, !m_views.empty(), frameConstants,
             gpuFrameId, packet.profileMode);

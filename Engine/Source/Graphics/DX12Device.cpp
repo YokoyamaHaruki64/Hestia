@@ -123,7 +123,7 @@ namespace Hestia
         CheckDX12Result(m_device->CreateCommandQueue(&queueDesc, IID_PPV_ARGS(m_commandQueue.GetAddressOf())),
             "Failed to create command queue.");
 
-#if HESTIA_PROFILE_GPU || HESTIA_TEST
+#if HESTIA_PROFILE_GPU
         // Timestamp非対応でもQueueは描画に使用する
         if (FAILED(m_commandQueue->GetTimestampFrequency(&m_timestampFrequency)))
             m_timestampFrequency = 0;

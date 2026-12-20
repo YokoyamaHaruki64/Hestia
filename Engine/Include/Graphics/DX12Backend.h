@@ -105,11 +105,10 @@ namespace Hestia
         /// @note D3D12／DXGI の失敗やクライアント領域が空の場合は Fatal で終了する
         void Initialize(HWND hWnd, int width, int height, Vector2 initialGameSize = {});
 #if HESTIA_TEST
-        /// @brief 初期化前にスモークテストのアダプタとTimestamp計測有無を指定する
-        void ConfigureTimestampSmokeTest(bool forceWarp, bool enableTimestamps)
+        /// @brief 初期化前に、GPU 計測のスモークテストで使うアダプタを WARP に固定するかを指定する
+        void ForceWarpAdapterForTest(bool forceWarp)
         {
             m_forceWarp = forceWarp;
-            m_testTimestamps = enableTimestamps;
         }
 #endif
         void Finalize();
@@ -156,7 +155,6 @@ namespace Hestia
 #endif
 #if HESTIA_TEST
         bool m_forceWarp = false;
-        bool m_testTimestamps = false;
 #endif
         // ビューと定数を確定し、提出の解決まで済ませる
         bool BeginFrameInternal(const RenderFramePacket& packet);

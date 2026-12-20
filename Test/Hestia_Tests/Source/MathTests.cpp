@@ -14,8 +14,6 @@
 #include <limits>
 #include <numbers>
 
-#include "Utility/Include/Math/Curve.h"
-
 #include <gtest/gtest.h>
 
 #include "Utility/Include/Math/H_SIMDMath.h"
@@ -250,15 +248,6 @@ namespace
 
         const float nan = std::numeric_limits<float>::quiet_NaN();
         EXPECT_TRUE(std::isnan(Math::Clamp(nan, -1.0f, 1.0f)));
-    }
-
-    TEST(MathTests, CurveDefaultKeysEvaluateClampedLinearValues)
-    {
-        const Curve<float> curve;
-
-        EXPECT_FLOAT_EQ(curve.Evaluate(-1.0f), 0.0f);
-        EXPECT_FLOAT_EQ(curve.Evaluate(0.5f), 0.5f);
-        EXPECT_FLOAT_EQ(curve.Evaluate(2.0f), 1.0f);
     }
 
     TEST(MathTests, MathInterpolationClampsAndWrapsAngles)

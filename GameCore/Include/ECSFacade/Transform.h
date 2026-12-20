@@ -16,6 +16,8 @@
 #include <cassert>
 
 #include "Engine/Include/API/ECSProcess/TransformAPI.h"
+// Matrix4x4 との変換に使う Matrix4x4_SIMD::Load／Store の inline 定義
+#include "Utility/Include/Math/H_SIMDMath.h"
 
 namespace HestiaGame
 {

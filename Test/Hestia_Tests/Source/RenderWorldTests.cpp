@@ -18,11 +18,11 @@
 #include <cstring>
 #include <numbers>
 
-#include "API/ECSProcess/TransformAPI.h"
 #include "Asset/Material.h"
 #include "Asset/MaterialShader.h"
 #include "ECS/ECSSystem.h"
-#include "Graphics/MeshRenderer.h"
+#include "ECSProcess/Rendering/MeshRendererProcess.h"
+#include "ECSProcess/Transform/TransformProcess.h"
 #include "Graphics/RenderCommand.h"
 #include "Graphics/RenderWorld.h"
 
@@ -229,18 +229,18 @@ namespace
     {
         std::vector<EntityHandle> changes;
         ECSSystem ecs;
-        ASSERT_TRUE(ecs.Initialize());
+        ecs.Initialize();
         ECSSystem::SetStaticEntityChangedCallback(&changes, [](void* context, EntityHandle entity)
         {
             static_cast<std::vector<EntityHandle>*>(context)->push_back(entity);
         });
         const auto entity = ECSSystem::CreateEntity();
-        ASSERT_TRUE(TransformAPIImpl::SetLocalPosition(entity, { 3, 4, 5 }));
+        ASSERT_TRUE(TransformProcess::SetLocalPosition(entity, { 3, 4, 5 }));
         ECSSystem::Run(ECSProcessPhase::PreRender);
         EXPECT_TRUE(changes.empty());
 
         // 構造変更中も Static の付け外しと Component の着脱を欠落させない
-        ASSERT_TRUE(ECSSystem::SetStatic(entity, true));
+        ASSERT_TRUE(TransformProcess::SetStatic(entity, true).has_value());
         ECSSystem::AddProcess<&MeshRendererProcess::Run>(entity);
         ECSSystem::RemoveProcess<&MeshRendererProcess::Run>(entity);
         ASSERT_TRUE(ECSSystem::SetActive(entity, false));
@@ -248,17 +248,17 @@ namespace
         changes.clear();
 
         // 非 Active でも実際の再計算だけが通知を発生させる
-        ASSERT_TRUE(TransformAPIImpl::SetLocalPosition(entity, { 1, 0, 0 }));
+        ASSERT_TRUE(TransformProcess::SetLocalPosition(entity, { 1, 0, 0 }));
         ECSSystem::Run(ECSProcessPhase::PreRender);
         ECSSystem::Run(ECSProcessPhase::PreRender);
         EXPECT_EQ(changes, (std::vector<EntityHandle>{ entity }));
         changes.clear();
-        ASSERT_TRUE(ECSSystem::SetStatic(entity, false));
+        ASSERT_TRUE(TransformProcess::SetStatic(entity, false).has_value());
         ASSERT_TRUE(ECSSystem::SetActive(entity, true));
         EXPECT_EQ(changes, (std::vector<EntityHandle>{ entity }));
 
         // 破棄予約は対象世代を、一括クリアは空 Handle を通知する
-        ASSERT_TRUE(ECSSystem::SetStatic(entity, true));
+        ASSERT_TRUE(TransformProcess::SetStatic(entity, true).has_value());
         changes.clear();
         ECSSystem::DestroyEntity(entity);
         ASSERT_TRUE(ECSSystem::ClearSceneEntities(nullptr, nullptr));
@@ -270,14 +270,19 @@ namespace
     {
         InstancePropertyBlock properties;
         EXPECT_TRUE(properties.IsEmpty());
-        EXPECT_TRUE(properties.SetFloat("dissolve", 0.25f));
-        EXPECT_TRUE(properties.SetFloat(Material::MakePropertyID("dissolve"), 0.75f));
-        EXPECT_TRUE(properties.SetColor("color", Color::Red()));
+
+        // 同じ ID への再設定は件数を増やさず値を置き換え、Texture は受け付けない
+        const auto dissolveId = Material::MakePropertyID("dissolve");
+        EXPECT_TRUE(properties.SetProperty(dissolveId, 0.25f));
+        EXPECT_TRUE(properties.SetProperty(dissolveId, 0.75f));
+        EXPECT_TRUE(properties.SetProperty(Material::MakePropertyID("color"), Color::Red()));
         ASSERT_EQ(properties.GetOverrides().size(), 2u);
         EXPECT_EQ(std::get<float>(properties.GetOverrides()[0].value), 0.75f);
         EXPECT_FALSE(properties.SetProperty(Material::MakePropertyID("texture"), AssetHandle<Texture>{}));
-        EXPECT_TRUE(properties.Remove("dissolve"));
-        EXPECT_FALSE(properties.Remove("dissolve"));
+
+        // 解除は登録済みの ID だけが成功し、残りの値は保たれる
+        EXPECT_TRUE(properties.Remove(dissolveId));
+        EXPECT_FALSE(properties.Remove(dissolveId));
         ASSERT_EQ(properties.GetOverrides().size(), 1u);
         const Color color = std::get<Color>(properties.GetOverrides()[0].value);
         EXPECT_EQ(color.r, 1.0f);
@@ -319,7 +324,7 @@ namespace
         mesh.subMeshes.resize(2);
         RenderWorld world;
         InstancePropertyBlock properties;
-        ASSERT_TRUE(properties.SetColor("color", { 0.25f, 0.5f, 0.75f, 1 }));
+        ASSERT_TRUE(properties.SetProperty(colorId, Color{ 0.25f, 0.5f, 0.75f, 1 }));
         const auto staticMatrix = Matrix4x4_SIMD::Translation(0.5f, 0, 0);
         const auto dynamicMatrix = Matrix4x4_SIMD::Translation(0, 0.5f, 0);
 
@@ -376,17 +381,15 @@ namespace
         EXPECT_EQ(items[2].packedInstance, nullptr);
     }
 
-    TEST(RenderCommandOrderTests, KeepsClearUpsertRemoveBetweenMaterialAndPresentation)
+    TEST(RenderCommandOrderTests, SyncsStaticBetweenMaterialAndPresentation)
     {
-        const EntityHandle entity{ 4, 1 };
-        ClearStaticRenderablesCommand clear;
-        UpsertStaticRenderableCommand upsert({ .entity = entity });
-        RemoveStaticRenderableCommand remove(entity);
-        SetSkyTextureCommand sky({});
+        // レンダースレッドと同じ並べ替えで、Static の同期が Material の確定後かつ出力設定の前になる
+        SyncMaterialCommand material(MaterialSyncData{});
+        SyncStaticRenderablesCommand sync(StaticRenderableChanges{ .clear = true });
         SetPresentTargetCommand present(nullptr);
-        std::array<IRenderCommand*, 5> commands{ &present, &clear, &upsert, &sky, &remove };
+        std::array<IRenderCommand*, 3> commands{ &present, &sync, &material };
         std::ranges::stable_sort(commands, {}, &IRenderCommand::GetOrder);
-        const std::array<IRenderCommand*, 5> expected{ &sky, &clear, &upsert, &remove, &present };
+        const std::array<IRenderCommand*, 3> expected{ &material, &sync, &present };
         EXPECT_EQ(commands, expected);
     }
 }

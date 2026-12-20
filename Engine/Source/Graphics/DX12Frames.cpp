@@ -56,7 +56,7 @@ namespace Hestia
             // CommandListを閉じる
             m_frameContexts[i].commandList->Close();
 
-#if HESTIA_PROFILE_GPU || HESTIA_TEST
+#if HESTIA_PROFILE_GPU
             m_timestampFrequency = timestampFrequency;
             if (m_timestampFrequency != 0)
             {
@@ -93,7 +93,7 @@ namespace Hestia
                 Logger::Fatal("Failed to wait for the frame fence (Win32 " + std::to_string(GetLastError()) + ")");
         }
 
-#if HESTIA_PROFILE_GPU || HESTIA_TEST
+#if HESTIA_PROFILE_GPU
         // Fence 完了を確認した後なので、前回この枠で計測した Timestamp を回収できる
         CollectGpuTimestamps(frame);
 #endif
@@ -103,7 +103,7 @@ namespace Hestia
         CheckDX12Result(frame.commandList->Reset(frame.commandAllocator.Get(), nullptr),
             "Failed to reset the frame command list.");
 
-#if HESTIA_PROFILE_GPU || HESTIA_TEST
+#if HESTIA_PROFILE_GPU
         // 計測するフレームだけ、Query 0 にフレーム全体の開始 Timestamp を記録する
         frame.gpuFrameId = frame.timestampHeap && profileMode != ProfileRecordMode::Off ? profileFrameId : 0;
         frame.gpuMode = profileMode;
@@ -286,7 +286,7 @@ namespace Hestia
         {
             HE_PROFILE_BREAKDOWN(RenderBreakdownCategory::RecordSubmit);
 
-#if HESTIA_PROFILE_GPU || HESTIA_TEST
+#if HESTIA_PROFILE_GPU
             // 全区間の末尾を記録し、書き込み済みのQueryだけを回収対象にする
             auto& frame = Current();
             if (frame.gpuFrameId != 0)
@@ -327,12 +327,12 @@ namespace Hestia
         // この値の完了まで、次の BeginDraw はこの FrameContext を再利用しない
         m_frameContexts[m_frameIndex].fenceValue = device.LastFenceValue();
 
-#if HESTIA_PROFILE_GPU || HESTIA_TEST
+#if HESTIA_PROFILE_GPU
         Current().gpuPending = Current().gpuFrameId != 0;
 #endif
     }
 
-#if HESTIA_PROFILE_GPU || HESTIA_TEST
+#if HESTIA_PROFILE_GPU
     DX12Frames::GpuScope::GpuScope(DX12Frames& frames, const char* name, GpuBreakdownCategory category)
         : m_frames(frames)
     {
@@ -471,7 +471,7 @@ namespace Hestia
         {
             frame.commandList.Reset();
             frame.commandAllocator.Reset();
-#if HESTIA_PROFILE_GPU || HESTIA_TEST
+#if HESTIA_PROFILE_GPU
             frame.timestampHeap.Reset();
             frame.timestampReadback.Reset();
             frame.gpuPending = false;

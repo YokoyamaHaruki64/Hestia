@@ -14,7 +14,7 @@ $resultRoot = Join-Path $repositoryRoot "Test\Results\GameDll-$runId"
 [System.IO.Directory]::CreateDirectory($resultRoot) | Out-Null
 Write-Output "Logs: $resultRoot"
 
-# 非表示で起動した App のウィンドウを PID とクラス名で特定して閉じる。
+# 非表示で起動した App のウィンドウと Fatal のダイアログを、PID・クラス名・タイトルで特定して閉じる。
 Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
@@ -30,10 +30,10 @@ public static class HestiaGameDllSmokeWindow
     [DllImport("user32.dll", ExactSpelling = true)]
     private static extern bool PostMessageW(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
 
-    public static bool TryClose(uint processId)
+    public static bool TryClose(uint processId, string className, string windowName)
     {
         IntPtr window = IntPtr.Zero;
-        while ((window = FindWindowExW(IntPtr.Zero, window, "Hestia Application", null)) != IntPtr.Zero)
+        while ((window = FindWindowExW(IntPtr.Zero, window, className, windowName)) != IntPtr.Zero)
         {
             uint owner;
             GetWindowThreadProcessId(window, out owner);
@@ -44,6 +44,11 @@ public static class HestiaGameDllSmokeWindow
     }
 }
 '@
+
+# Logger::Fatal が出す MessageBox のクラスとタイトル。閉じると App は終了コード 1 で終わる
+$fatalDialogClass = '#32770'
+$fatalDialogTitle = 'Fatal Error'
+$fatalExitCode = 1
 
 function Read-EngineLog {
     param([string]$Directory)
@@ -158,6 +163,10 @@ function Invoke-AppCase {
         $builtinAssets = Join-Path $repositoryRoot 'BuiltinAssets'
         New-Item -ItemType Junction -Path (Join-Path $bin 'Assets') -Value $sandboxAssets | Out-Null
         New-Item -ItemType Junction -Path (Join-Path $bin 'BuiltinAssets') -Value $builtinAssets | Out-Null
+        if ($BuildConfiguration -eq 'Editor') {
+            # Editor は SDK ルートの EditorIcon からアイコンを読み込めないと Fatal で終了する
+            New-Item -ItemType Junction -Path (Join-Path $bin 'EditorIcon') -Value (Join-Path $repositoryRoot 'EditorIcon') | Out-Null
+        }
         @('.', '.') | Set-Content -LiteralPath (Join-Path $bin 'HestiaPaths.txt') -Encoding UTF8
         $runtimeFiles = @('App.exe', 'Engine.dll', 'dxcompiler.dll', 'dxil.dll')
         if ($BuildConfiguration -eq 'Editor') {
@@ -176,7 +185,8 @@ function Invoke-AppCase {
             Copy-Item -LiteralPath (Join-Path $BinaryDirectory 'Engine.dll') -Destination (Join-Path $bin 'Game.dll')
         }
 
-        # Editor は Edit として起動する。実行用構成ではゲーム側の更新を待ってから閉じる。
+        # Editor は Edit として起動し、Script は動かない。Window ができたら閉じる要求を積み、初期化後のメッセージループで処理させる。
+        # 実行用構成ではゲーム側の更新を待ってから閉じる。
         $launch = @{
             FilePath = Join-Path $bin 'App.exe'
             WorkingDirectory = $workingDirectory
@@ -196,12 +206,12 @@ function Invoke-AppCase {
                 $frameReady = if ($usesProbe) {
                     (Get-Content -LiteralPath $probeLog -ErrorAction SilentlyContinue) -contains 'Frame probe passed'
                 } elseif ($BuildConfiguration -eq 'Editor') {
-                    $logText.Contains('GameRuntime initialized')
+                    $true
                 } else {
                     -not $usesFileLog -or $logText.Contains('cubes pending rotation')
                 }
                 if ($frameReady -and
-                    [HestiaGameDllSmokeWindow]::TryClose([uint32]$process.Id)) {
+                    [HestiaGameDllSmokeWindow]::TryClose([uint32]$process.Id, 'Hestia Application', [NullString]::Value)) {
                     $closePosted = $true
                     break
                 }
@@ -209,13 +219,28 @@ function Invoke-AppCase {
             }
             if (-not $closePosted) {
                 $waitTarget = if ($usesProbe) { "the EndFrame marker in $probeLog" } elseif ($BuildConfiguration -eq 'Editor') {
-                    'Runtime initialization in Edit'
+                    'the Editor window'
                 } elseif ($usesFileLog) {
                     'a Sandbox update'
                 } else {
                     'the App window'
                 }
                 throw "App exited or timed out while waiting for $waitTarget before WM_CLOSE"
+            }
+        }
+        else {
+            # Game.dll を読めない場合は Fatal のダイアログで止まる。閉じると後始末なしで終了する
+            $timer = [Diagnostics.Stopwatch]::StartNew()
+            $dialogClosed = $false
+            while (-not $process.HasExited -and $timer.Elapsed.TotalSeconds -lt $TimeoutSeconds) {
+                if ([HestiaGameDllSmokeWindow]::TryClose([uint32]$process.Id, $fatalDialogClass, $fatalDialogTitle)) {
+                    $dialogClosed = $true
+                    break
+                }
+                Start-Sleep -Milliseconds 50
+            }
+            if (-not $dialogClosed) {
+                throw 'App exited or timed out without showing the Fatal dialog'
             }
         }
 
@@ -232,6 +257,11 @@ function Invoke-AppCase {
             if ($usesFileLog -and -not $logText.Contains($message)) {
                 throw "Missing Engine log message: $message"
             }
+        }
+
+        # 正常に終わる場合は、起動から終了までに Error と Fatal を記録していない
+        if ($ExpectedExitCode -eq 0 -and ($logText.Contains('[Error]') -or $logText.Contains('[Fatal]'))) {
+            throw "Engine log contains Error or Fatal records: $logDirectory"
         }
 
         if (-not $usesFileLog -and (Test-Path -LiteralPath $logDirectory)) {
@@ -283,13 +313,14 @@ foreach ($buildConfiguration in $Configuration) {
     $binaryDirectory = Join-Path $repositoryRoot "Build\bin\x64\$buildConfiguration"
     Invoke-BinaryCheck -BinaryDirectory $binaryDirectory -OutputDirectory $outputDirectory
 
+    # Engine は起動と終了の定型ログを出さない。正常系は終了コードと Error・Fatal がないこと、異常系は Fatal の本文で判定する
     $cases = @(
-        @{ name = 'normal'; exitCode = 0; messages = @('GameRuntime initialized', 'GameRuntime finalized') }
-        @{ name = 'missing-dll'; exitCode = -1; messages = @('Game.dll: load failed') }
-        @{ name = 'missing-export'; exitCode = -1; messages = @('Game.dll: GetGameRuntimeAPI export is missing') }
+        @{ name = 'normal'; exitCode = 0; messages = @() }
+        @{ name = 'missing-dll'; exitCode = $fatalExitCode; messages = @('Game.dll: load failed') }
+        @{ name = 'missing-export'; exitCode = $fatalExitCode; messages = @('Game.dll: GetGameRuntimeAPI export is missing') }
     )
     if ($buildConfiguration -eq 'Development') {
-        $cases += @{ name = 'core-probe'; exitCode = 0; messages = @('GameRuntime initialized', 'GameRuntime finalized') }
+        $cases += @{ name = 'core-probe'; exitCode = 0; messages = @() }
     }
     foreach ($case in $cases) {
         $parameters = @{

@@ -4,7 +4,7 @@
 
 ## Test構成と確認範囲
 
-Test構成は「Editorの機能＋テスト」の構成で、`HESTIA_TEST`に加えて`HESTIA_EDITOR`も有効にします。Editorのコマンド、Inspector、Profilerの詳細表示も、Editor構成と同じソースをビルドしてテストします。Test構成のために個別の.cppを拾う特別扱いや、`HESTIA_EDITOR || HESTIA_TEST`の条件は置きません。Engineを生成するテストが実行時のパスを読めるよう、Test構成でも出力先に`HestiaPaths.txt`を生成します。
+Test構成は「Editorの機能＋テスト」の構成で、`HESTIA_TEST`に加えて`HESTIA_EDITOR`も有効にします。Editorのコマンド、Inspector、Profilerの詳細表示も、Editor構成と同じソースをビルドしてテストします。Test構成のために個別の.cppを拾う特別扱いや、`HESTIA_EDITOR || HESTIA_TEST`の条件は置きません。Engineの生成にはAppのWindowが要り、Windowを渡す`ApplicationAPI`はAppだけが組み立てるため、Engineを丸ごと生成するテストは置きません。Engineの生成から終了までは`Smoke/`のsmokeで確かめます。
 
 | 構成 | 確認方法 |
 |---|---|
@@ -15,7 +15,9 @@ Test構成は「Editorの機能＋テスト」の構成で、`HESTIA_TEST`に加
 ## テストを書くときの方針
 
 - テストのために仕様を変えません。Test構成専用の分岐は`Logger::Fatal`のダイアログの抑止のような表示の抑止に限り、終了などの挙動は他の構成と同じにします。
-- `Fatal`で終了する経路は、GoogleTestのdeath test（`EXPECT_DEATH`）で確かめます。
+- `Fatal`で終了する経路は、GoogleTestのdeath test（`EXPECT_EXIT`）で確かめます。
+- `assert`で止める前提違反（null引数、二重初期化、未初期化での呼び出しなど）はテストしません。`assert`は開発中に誤用を見つけるための検査で、守るべき振る舞いではないためです。
+- Textureの読み込みが使うCOMは、テストプロセスで1回だけ初期化します（`EngineTests.cpp`の`ComEnvironment`）。Fixtureごとに初期化と解除を繰り返しません。
 - ファイルを書き出すテストはテスト用の一時フォルダーを使い、終了時に削除します。`Results/`などに生成物を残しません。
 
 ## ディレクトリ
@@ -35,7 +37,7 @@ Test構成は「Editorの機能＋テスト」の構成で、`HESTIA_TEST`に加
 
 ## smoke
 
-`Smoke/RunGameDllSmoke.ps1`はEditor、Development、Shippingの各構成でAppを起動し、終了コードとログを確かめます。Editor構成では実行フォルダーへ`EditorIcon/`を配置してから起動します。判定に使うログは、Engineが実際に出力する内容に合わせます。結果は`Results/GameDll-<実行ID>/`に保存します。
+`Smoke/RunGameDllSmoke.ps1`はEditor、Development、Shippingの各構成でAppを起動し、終了コードとログを確かめます。Editor構成では実行フォルダーへ`EditorIcon/`を配置してから起動します。正常に起動する場合は、終了コード0と、ログにErrorとFatalの記録がないことを確かめます。Game.dllを読めない場合は、`Logger::Fatal`のダイアログを閉じた後の終了コード1と、ログに残るFatalの本文を確かめます。結果は`Results/GameDll-<実行ID>/`に保存します。
 
 ## 実行結果
 

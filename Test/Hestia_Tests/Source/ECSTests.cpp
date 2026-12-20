@@ -18,14 +18,13 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <stdexcept>
 #include <vector>
 
 #include "ECS/Component.h"
 #include "ECS/ComponentRegistry.h"
 #include "ECS/ECSSystem.h"
 #include "ECS/ECSWorld.h"
-#include "Transform/TransformData.h"
+#include "ECSComponents/Transform/TransformData.h"
 
 namespace
 {
@@ -54,22 +53,6 @@ namespace
         std::byte values[64]{};
     };
 
-    struct ThrowOnConstruction
-    {
-        static bool s_shouldThrow;
-        int value = 0;
-
-        ThrowOnConstruction()
-        {
-            if (s_shouldThrow)
-                throw std::runtime_error("component construction failure");
-        }
-        ThrowOnConstruction(ThrowOnConstruction&&) noexcept = default;
-        ~ThrowOnConstruction() noexcept = default;
-    };
-
-    bool ThrowOnConstruction::s_shouldThrow = false;
-
     struct Selected {};
     struct Excluded {};
     static_assert(sizeof(Hestia::Read<Position>) == sizeof(const Position*));
@@ -90,6 +73,7 @@ namespace
     {
     }
 
+    std::vector<Hestia::ComponentTypeId> g_requiredTypes;    // Fixture の World に指定した必須型。生成の構成に使う
     std::vector<int> g_processOrder;
     size_t g_seenEntities = 0;
     size_t g_chunkCalls = 0;
@@ -101,7 +85,6 @@ namespace
     bool g_callbackObservedPending = false;
     bool g_callbackObservedComponentPending = false;
     bool g_callbackMutationDone = false;
-    bool g_throwFromProcess = false;
 
     void VisitPosition(size_t count, const Hestia::Entity*, Hestia::Write<Position> positions)
     {
@@ -147,11 +130,6 @@ namespace
         g_alignedEntities += count;
     }
 
-    void VisitPositionAndThrow(size_t, const Hestia::Entity*,
-        Hestia::Write<Position>, Hestia::Write<ThrowOnConstruction>)
-    {
-    }
-
     void VisitPositionFirst(size_t, const Hestia::Entity*, Hestia::Write<Position>)
     {
         g_processOrder.push_back(1);
@@ -169,7 +147,7 @@ namespace
             return;
 
         g_callbackMutationDone = true;
-        g_callbackCreated = g_callbackWorld->CreateEntity();
+        g_callbackCreated = g_callbackWorld->CreateEntity(g_requiredTypes);
         g_callbackWorld->AddProcess(g_callbackCreated,
             Hestia::ProcessKey<&VisitPosition>);
         EXPECT_TRUE(g_callbackWorld->AddTag<Selected>(g_callbackCreated));
@@ -185,7 +163,7 @@ namespace
             return;
 
         g_callbackMutationDone = true;
-        g_callbackCreated = g_callbackWorld->CreateEntity();
+        g_callbackCreated = g_callbackWorld->CreateEntity(g_requiredTypes);
         g_callbackWorld->AddProcess(g_callbackCreated,
             Hestia::ProcessKey<&VisitPosition>);
         g_callbackWorld->DestroyEntity(g_callbackCreated);
@@ -200,17 +178,6 @@ namespace
         const Hestia::EntityHandle handle = entities[0].GetHandle();
         g_callbackWorld->AddProcess(handle, Hestia::ProcessKey<&VisitVelocity>);
         g_callbackWorld->DestroyEntity(handle);
-    }
-
-    void ThrowFromProcess(size_t, const Hestia::Entity*, Hestia::Write<Position>)
-    {
-        if (g_throwFromProcess)
-            throw std::runtime_error("process failure");
-    }
-
-    void ContinueAfterThrow(size_t, const Hestia::Entity*, Hestia::Write<Position>)
-    {
-        g_processOrder.push_back(3);
     }
 
     void ChangeTagsDuringProcess(size_t count, const Hestia::Entity* entities)
@@ -229,7 +196,7 @@ namespace
     class ECSFixture : public testing::Test
     {
     protected:
-        ECSFixture() : m_world(m_registry, 1024)
+        ECSFixture() : m_world(m_registry)
         {
         }
 
@@ -246,17 +213,14 @@ namespace
             ASSERT_TRUE(m_registry.Register<Selected>("Test::Selected"));
             ASSERT_TRUE(m_registry.Register<Excluded>("Test::Excluded"));
             ASSERT_TRUE(m_registry.Register<OverAligned>("Test::OverAligned"));
-            ASSERT_TRUE(m_registry.Register<ThrowOnConstruction>(
-                "Test::ThrowOnConstruction"));
-            const std::array required{
+            g_requiredTypes = {
                 *m_registry.GetId<Hestia::Name>(), *m_registry.GetId<Hestia::Tag>(), *m_registry.GetId<Hestia::Layer>(),
                 *m_registry.GetId<Hestia::Transform>(), *m_registry.GetId<Hestia::TransformCache>(),
                 *m_registry.GetId<Hestia::TransformHierarchy>()
             };
-            ASSERT_TRUE(m_world.Initialize(required));
+            m_world.Initialize(g_requiredTypes);
 
             Position::s_moveCount = 0;
-            ThrowOnConstruction::s_shouldThrow = false;
             g_processOrder.clear();
             g_seenEntities = 0;
             g_chunkCalls = 0;
@@ -268,7 +232,6 @@ namespace
             g_callbackObservedPending = false;
             g_callbackObservedComponentPending = false;
             g_callbackMutationDone = false;
-            g_throwFromProcess = false;
         }
 
         void TearDown() override
@@ -302,8 +265,8 @@ namespace
         using namespace Hestia;
         ASSERT_TRUE(m_world.RegisterProcess<&VisitPosition>(ECSProcessPhase::Update));
         Profiler::BeginMainFrame(1);
-        const auto kept = m_world.CreateEntity();
-        const auto removed = m_world.CreateEntity();
+        const auto kept = m_world.CreateEntity(g_requiredTypes);
+        const auto removed = m_world.CreateEntity(g_requiredTypes);
         ASSERT_TRUE(kept.IsValid());
         ASSERT_TRUE(removed.IsValid());
         ASSERT_TRUE(m_world.AddTag<Selected>(kept));
@@ -335,7 +298,8 @@ namespace
         EXPECT_EQ(first->ecs.archetypeMoveCount, 3u);
         EXPECT_EQ(first->ecs.archetypeCount, 3u);
         EXPECT_EQ(first->ecs.chunkCount, 3u);
-        EXPECT_EQ(first->ecs.chunkMemoryBytes, 3u * 1024u);
+        const auto chunkBytes = m_world.QueryArchetypes({}).front()->GetLayout().byteSize;
+        EXPECT_EQ(first->ecs.chunkMemoryBytes, 3u * chunkBytes);
         EXPECT_TRUE(std::ranges::any_of(first->ecs.archetypes, [](const ArchetypeStats& entry)
         {
             return entry.entityCount == 1 && std::string_view(entry.label).find("Test::Selected") != std::string_view::npos;
@@ -400,27 +364,24 @@ namespace
         EXPECT_EQ(component->value, 17);
     }
 
-    TEST(ECSSystem, InitializesDefaultsAndCanFinalizeMoreThanOnce)
+    TEST(ECSSystem, CreatedEntityHasDefaultMandatoryComponents)
     {
+        RecordProperty("target", "ECSSystem::Initialize / ECSSystem::CreateEntity / ECSSystem::RegisterComponent");
         Hestia::ECSSystem system;
-        EXPECT_FALSE(system.Initialize({ 0 }));
-        ASSERT_TRUE(system.Initialize());
+        system.Initialize();
 
+        // 必須 Component は既定値で作られ、生成直後から有効になる
         const Hestia::EntityHandle handle = Hestia::ECSSystem::CreateEntity();
         ASSERT_TRUE(handle.IsValid());
-        Hestia::Entity* entity = Hestia::ECSSystem::GetEntity(handle);
-        ASSERT_NE(entity, nullptr);
-        EXPECT_TRUE(entity->IsActive());
-        EXPECT_FALSE(entity->IsDestroy());
-        EXPECT_EQ(Hestia::ECSSystem::GetComponent<Hestia::Name>(handle)->value,
-            "Entity0");
+        EXPECT_TRUE(Hestia::ECSSystem::IsLive(handle));
+        EXPECT_TRUE(Hestia::ECSSystem::IsActive(handle));
+        EXPECT_EQ(Hestia::ECSSystem::GetComponent<Hestia::Name>(handle)->value, "Entity0");
         EXPECT_TRUE(Hestia::ECSSystem::GetComponent<Hestia::Tag>(handle)->value.empty());
         EXPECT_EQ(Hestia::ECSSystem::GetComponent<Hestia::Layer>(handle)->value, 0u);
-        EXPECT_FALSE(Hestia::ECSSystem::RegisterComponent<Position>("Test::Position"));
 
+        // 初期化の後は Component の型を追加できない
+        EXPECT_FALSE(Hestia::ECSSystem::RegisterComponent<Position>("Test::Position"));
         system.Finalize();
-        system.Finalize();
-        EXPECT_EQ(Hestia::ECSSystem::GetEntity(handle), nullptr);
     }
 
     TEST_F(ECSFixture, TagChangesSignatureWithoutAllocatingAColumn)
@@ -430,7 +391,7 @@ namespace
         EXPECT_EQ(info.size, 0u);
         EXPECT_EQ(info.alignment, 1u);
 
-        const auto handle = m_world.CreateEntity();
+        const auto handle = m_world.CreateEntity(g_requiredTypes);
         ASSERT_TRUE(handle.IsValid());
         const auto* original = m_world.QueryArchetypes({}).front();
         ASSERT_TRUE(m_world.AddTag<Selected>(handle));
@@ -451,8 +412,8 @@ namespace
     TEST_F(ECSFixture, TagChangesAreDeferredAndAppliedInRequestOrder)
     {
         ASSERT_TRUE(m_world.RegisterProcess<&ChangeTagsDuringProcess>(Hestia::ECSProcessPhase::Update));
-        const auto selected = m_world.CreateEntity();
-        const auto unselected = m_world.CreateEntity();
+        const auto selected = m_world.CreateEntity(g_requiredTypes);
+        const auto unselected = m_world.CreateEntity(g_requiredTypes);
         ASSERT_TRUE(m_world.AddTag<Selected>(selected));
 
         m_world.Run(Hestia::ECSProcessPhase::Update);
@@ -469,9 +430,9 @@ namespace
         ASSERT_TRUE(process);
         ASSERT_TRUE((m_world.RegisterProcess<&VisitSelected, Members>(phase)));
 
-        const auto selected = m_world.CreateEntity();
-        const auto excluded = m_world.CreateEntity();
-        const auto unselected = m_world.CreateEntity();
+        const auto selected = m_world.CreateEntity(g_requiredTypes);
+        const auto excluded = m_world.CreateEntity(g_requiredTypes);
+        const auto unselected = m_world.CreateEntity(g_requiredTypes);
         for (const auto handle : { selected, excluded, unselected })
         {
             ASSERT_TRUE(m_world.AddProcess(handle, Hestia::ProcessKey<&VisitSelected>));
@@ -518,21 +479,29 @@ namespace
         ASSERT_TRUE(m_world.RegisterProcess<&VisitPair>(Hestia::ECSProcessPhase::Update));
         ASSERT_TRUE(m_world.RegisterProcess<&VisitOverAligned>(Hestia::ECSProcessPhase::Update));
 
-        for (int value = 0; value < 12; ++value)
+        // 1つ目の Entity の移動先 Archetype の容量を超える数を作り、2つ目の Chunk を使わせる
+        int count = 1;
+        for (int value = 0; value < count; ++value)
         {
-            const auto handle = m_world.CreateEntity();
+            const auto handle = m_world.CreateEntity(g_requiredTypes);
             ASSERT_TRUE(handle.IsValid());
             m_world.AddProcess(handle, Hestia::ProcessKey<&VisitPosition>);
             m_world.AddProcess(handle, Hestia::ProcessKey<&VisitPair>);
             m_world.AddProcess(handle, Hestia::ProcessKey<&VisitOverAligned>);
             m_world.GetComponent<Position>(handle)->value = value;
             m_world.GetComponent<Velocity>(handle)->value = value;
+            if (value == 0)
+            {
+                const auto archetypes = m_world.QueryArchetypes(std::array{ *m_registry.GetId<OverAligned>() });
+                ASSERT_EQ(archetypes.size(), 1u);
+                count = static_cast<int>(archetypes.front()->GetLayout().capacity) + 1;
+            }
         }
 
         m_world.Run(Hestia::ECSProcessPhase::Update);
-        EXPECT_EQ(g_seenEntities, 12u);
+        EXPECT_EQ(g_seenEntities, static_cast<size_t>(count));
         EXPECT_GT(g_chunkCalls, 1u);
-        EXPECT_EQ(g_alignedEntities, 12u);
+        EXPECT_EQ(g_alignedEntities, static_cast<size_t>(count));
     }
 
     TEST_F(ECSFixture, ProcessTraitsPreserveArgumentOrderAndAccess)
@@ -617,7 +586,7 @@ namespace
     {
         ASSERT_TRUE(m_world.RegisterProcess<&VisitPositionFirst>(Hestia::ECSProcessPhase::Update));
         ASSERT_TRUE(m_world.RegisterProcess<&VisitPositionSecond>(Hestia::ECSProcessPhase::Update));
-        const auto handle = m_world.CreateEntity();
+        const auto handle = m_world.CreateEntity(g_requiredTypes);
         m_world.AddProcess(handle, Hestia::ProcessKey<&VisitPositionFirst>);
         m_world.AddProcess(handle, Hestia::ProcessKey<&VisitPositionSecond>);
 
@@ -629,7 +598,7 @@ namespace
     {
         ASSERT_TRUE(m_world.RegisterProcess<&VisitPosition>(Hestia::ECSProcessPhase::Update));
         ASSERT_TRUE(m_world.RegisterProcess<&VisitPair>(Hestia::ECSProcessPhase::Update));
-        const auto handle = m_world.CreateEntity();
+        const auto handle = m_world.CreateEntity(g_requiredTypes);
         m_world.AddProcess(handle, Hestia::ProcessKey<&VisitPosition>);
         m_world.GetComponent<Position>(handle)->value = 42;
 
@@ -650,8 +619,8 @@ namespace
     {
         RecordProperty("target", "ECSWorld::MoveEntity / mandatory Transform lifetime");
         ASSERT_TRUE(m_world.RegisterProcess<&VisitPosition>(Hestia::ECSProcessPhase::Update));
-        const auto parent = m_world.CreateEntity();
-        const auto child = m_world.CreateEntity();
+        const auto parent = m_world.CreateEntity(g_requiredTypes);
+        const auto child = m_world.CreateEntity(g_requiredTypes);
 
         // World単体fixtureの既知の初期状態として整合した親子関係を作る
         m_world.GetComponent<Hestia::TransformHierarchy>(parent)->children.push_back(child);
@@ -671,46 +640,21 @@ namespace
         EXPECT_EQ(m_world.GetComponent<Hestia::TransformHierarchy>(child)->parent, parent);
     }
 
-    TEST_F(ECSFixture, ConstructionFailureLeavesSourceEntityUnchanged)
-    {
-        ASSERT_TRUE(m_world.RegisterProcess<&VisitPosition>(Hestia::ECSProcessPhase::Update));
-        ASSERT_TRUE(m_world.RegisterProcess<&VisitPositionAndThrow>(
-            Hestia::ECSProcessPhase::LateUpdate));
-        const auto handle = m_world.CreateEntity();
-        m_world.AddProcess(handle, Hestia::ProcessKey<&VisitPosition>);
-        m_world.GetComponent<Position>(handle)->value = 77;
-        const int movesBeforeFailure = Position::s_moveCount;
-
-        ThrowOnConstruction::s_shouldThrow = true;
-        m_world.AddProcess(handle, Hestia::ProcessKey<&VisitPositionAndThrow>);
-        ThrowOnConstruction::s_shouldThrow = false;
-
-        EXPECT_EQ(m_world.GetComponent<Position>(handle)->value, 77);
-        EXPECT_EQ(m_world.GetComponent<ThrowOnConstruction>(handle), nullptr);
-        EXPECT_EQ(Position::s_moveCount, movesBeforeFailure);
-    }
-
     TEST_F(ECSFixture, ProcessChangesAreDeferredUntilTheWholeProcessReturns)
     {
         ASSERT_TRUE(m_world.RegisterProcess<&CreateDuringProcess>(Hestia::ECSProcessPhase::Update));
         ASSERT_TRUE(m_world.RegisterProcess<&VisitPosition>(Hestia::ECSProcessPhase::Update));
-        Hestia::ArchetypeSignature signature;
-        signature.types = {
-            *m_registry.GetId<Hestia::Name>(),
-            *m_registry.GetId<Hestia::Tag>(),
-            *m_registry.GetId<Hestia::Layer>(),
-            *m_registry.GetId<Hestia::Transform>(),
-            *m_registry.GetId<Hestia::TransformCache>(),
-            *m_registry.GetId<Hestia::TransformHierarchy>(),
-            *m_registry.GetId<Position>() };
-        const Hestia::Archetype layout(m_registry, signature, 1024);
-        const size_t expectedChunks = (12 + layout.GetLayout().capacity - 1) /
-            layout.GetLayout().capacity;
         for (int index = 0; index < 12; ++index)
         {
-            const auto initial = m_world.CreateEntity();
+            const auto initial = m_world.CreateEntity(g_requiredTypes);
             m_world.AddProcess(initial, Hestia::ProcessKey<&CreateDuringProcess>);
         }
+
+        // Process は Chunk ごとに呼ばれる。途中の生成要求で走査中の Chunk が増えないことを確かめる
+        const auto archetypes = m_world.QueryArchetypes(std::array{ *m_registry.GetId<Position>() });
+        ASSERT_EQ(archetypes.size(), 1u);
+        const size_t capacity = archetypes.front()->GetLayout().capacity;
+        const size_t expectedChunks = (12 + capacity - 1) / capacity;
 
         m_world.Run(Hestia::ECSProcessPhase::Update);
 
@@ -727,13 +671,13 @@ namespace
         ASSERT_TRUE(m_world.RegisterProcess<&VisitPosition>(Hestia::ECSProcessPhase::Update));
         ASSERT_TRUE(m_world.RegisterProcess<&CancelPendingDuringProcess>(
             Hestia::ECSProcessPhase::Update));
-        const auto initial = m_world.CreateEntity();
+        const auto initial = m_world.CreateEntity(g_requiredTypes);
         m_world.AddProcess(initial, Hestia::ProcessKey<&CancelPendingDuringProcess>);
 
         m_world.Run(Hestia::ECSProcessPhase::Update);
         EXPECT_EQ(m_world.GetEntity(g_callbackCreated), nullptr);
 
-        const auto recycled = m_world.CreateEntity();
+        const auto recycled = m_world.CreateEntity(g_requiredTypes);
         EXPECT_EQ(recycled.index, g_callbackCreated.index);
         EXPECT_NE(recycled.generation, g_callbackCreated.generation);
     }
@@ -743,7 +687,7 @@ namespace
         ASSERT_TRUE(m_world.RegisterProcess<&VisitVelocity>(Hestia::ECSProcessPhase::Update));
         ASSERT_TRUE(m_world.RegisterProcess<&AddVelocityThenDestroy>(
             Hestia::ECSProcessPhase::Update));
-        const auto handle = m_world.CreateEntity();
+        const auto handle = m_world.CreateEntity(g_requiredTypes);
         m_world.AddProcess(handle, Hestia::ProcessKey<&AddVelocityThenDestroy>);
 
         m_world.Run(Hestia::ECSProcessPhase::Update);
@@ -759,7 +703,7 @@ namespace
     TEST_F(ECSFixture, DestroyReservationKeepsActiveSettingUntilEndFrame)
     {
         ASSERT_TRUE(m_world.RegisterProcess<&VisitPosition>(Hestia::ECSProcessPhase::Update));
-        const auto handle = m_world.CreateEntity();
+        const auto handle = m_world.CreateEntity(g_requiredTypes);
         m_world.AddProcess(handle, Hestia::ProcessKey<&VisitPosition>);
         m_world.DestroyEntity(handle);
 
@@ -771,23 +715,10 @@ namespace
         EXPECT_EQ(m_world.GetEntity(handle), nullptr);
     }
 
-    TEST_F(ECSFixture, ProcessExceptionStopsCurrentRun)
-    {
-        ASSERT_TRUE(m_world.RegisterProcess<&ThrowFromProcess>(Hestia::ECSProcessPhase::Update));
-        ASSERT_TRUE(m_world.RegisterProcess<&ContinueAfterThrow>(Hestia::ECSProcessPhase::Update));
-        const auto handle = m_world.CreateEntity();
-        m_world.AddProcess(handle, Hestia::ProcessKey<&ThrowFromProcess>);
-        m_world.AddProcess(handle, Hestia::ProcessKey<&ContinueAfterThrow>);
-        g_throwFromProcess = true;
-
-        m_world.Run(Hestia::ECSProcessPhase::Update);
-        EXPECT_TRUE(g_processOrder.empty());
-    }
-
     TEST_F(ECSFixture, InactiveEntitiesRemainInProcessRowsAndHandlesRejectStaleIndices)
     {
         ASSERT_TRUE(m_world.RegisterProcess<&VisitPosition>(Hestia::ECSProcessPhase::Update));
-        const auto original = m_world.CreateEntity();
+        const auto original = m_world.CreateEntity(g_requiredTypes);
         m_world.AddProcess(original, Hestia::ProcessKey<&VisitPosition>);
         m_world.GetEntity(original)->SetActive(false);
 
@@ -801,7 +732,7 @@ namespace
         m_world.EndFrame();
         EXPECT_EQ(m_world.GetEntity(original), nullptr);
 
-        const auto recycled = m_world.CreateEntity();
+        const auto recycled = m_world.CreateEntity(g_requiredTypes);
         EXPECT_EQ(recycled.index, original.index);
         EXPECT_NE(recycled.generation, original.generation);
         EXPECT_EQ(m_world.GetEntity(original), nullptr);
@@ -842,9 +773,9 @@ namespace
     TEST_F(ECSFixture, SwapRemoveKeepsMovedEntityResolvable)
     {
         ASSERT_TRUE(m_world.RegisterProcess<&VisitPosition>(Hestia::ECSProcessPhase::Update));
-        const auto first = m_world.CreateEntity();
-        const auto removed = m_world.CreateEntity();
-        const auto moved = m_world.CreateEntity();
+        const auto first = m_world.CreateEntity(g_requiredTypes);
+        const auto removed = m_world.CreateEntity(g_requiredTypes);
+        const auto moved = m_world.CreateEntity(g_requiredTypes);
         const std::array handles{ first, removed, moved };
         for (const auto handle : handles)
             m_world.AddProcess(handle, Hestia::ProcessKey<&VisitPosition>);

@@ -28,7 +28,7 @@
     <ClCompile>
       <WarningLevel>Level3</WarningLevel>
       <SDLCheck>true</SDLCheck>
-      <PreprocessorDefinitions>_DEBUG;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>_DEBUG;_CONSOLE;HESTIA_ENGINE_INTERNAL;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <AdditionalIncludeDirectories>$(ProjectDir)..\ThirdParty\GoogleTest\googletest\include;$(ProjectDir)..\ThirdParty\GoogleTest\googletest;$(ProjectDir)..\..\Engine\Include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
@@ -44,6 +44,7 @@
     <ClCompile Include="Source\AssetTests.cpp" />
     <ClCompile Include="Source\AssetGraphicsTests.cpp" />
     <ClCompile Include="Source\RenderWorldTests.cpp" />
+    <ClCompile Include="Source\ShadowPassTests.cpp" />
     <ClCompile Include="Source\ProfilerCoreTests.cpp" />
     <ClCompile Include="Source\ProfilerDetailsBuilderTests.cpp" />
     <ClCompile Include="Source\TimeTests.cpp" />

@@ -34,7 +34,7 @@ int main(int count, char** arguments)
         return 1;
 
     // API 未接続の Facade では Set は false になる
-    if (transform.SetWorldMatrix(Matrix4x4_SIMD::Identity()) ||
+    if (transform.SetWorldMatrix(Matrix4x4::Identity()) ||
         transform.SetLocalPosition(Vector3::Zero()) ||
         transform.SetLocalRotation(Quaternion::Identity()) ||
         transform.SetLocalScale(Vector3::One()) ||
@@ -53,11 +53,11 @@ int main(int count, char** arguments)
         transform.GetParent().IsValid())
         return 3;
 
-    // 未接続時の SIMD 戻り値を consumer 側の数学型で読み取る
-    const Matrix4x4_SIMD matrix = transform.GetWorldMatrix();
+    // 未接続時の戻り値を、Script と同じ SIMD でない数学型で読み取る
+    const Matrix4x4 matrix = transform.GetWorldMatrix();
     for (size_t row = 0; row < 4; ++row)
         for (size_t column = 0; column < 4; ++column)
-            if (matrix[row][column] != (row == column ? 1.0f : 0.0f))
+            if (matrix.m[row][column] != (row == column ? 1.0f : 0.0f))
                 return 4;
 #endif
 

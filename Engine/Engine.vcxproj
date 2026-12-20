@@ -72,52 +72,52 @@
     <ClInclude Include="Include\Editor\Command\LambdaEditorCommand.h" />
     <ClInclude Include="Include\Editor\Command\MaterialCommands.h" />
     <ClCompile Include="Source\Editor\Command\EntityEditCommands.cpp">
-      <ExcludedFromBuild Condition="'$(Configuration)'!='Editor' and '$(Configuration)'!='Test'">true</ExcludedFromBuild>
+      <ExcludedFromBuild Condition="'$(HestiaEditor)'!='1'">true</ExcludedFromBuild>
     </ClCompile>
     <ClCompile Include="Source\Editor\Command\EntityHierarchyCommands.cpp">
-      <ExcludedFromBuild Condition="'$(Configuration)'!='Editor' and '$(Configuration)'!='Test'">true</ExcludedFromBuild>
+      <ExcludedFromBuild Condition="'$(HestiaEditor)'!='1'">true</ExcludedFromBuild>
     </ClCompile>
     <ClCompile Include="Source\Editor\Command\AssetBrowserCommands.cpp">
-      <ExcludedFromBuild Condition="'$(Configuration)'!='Editor' and '$(Configuration)'!='Test'">true</ExcludedFromBuild>
+      <ExcludedFromBuild Condition="'$(HestiaEditor)'!='1'">true</ExcludedFromBuild>
     </ClCompile>
     <ClCompile Include="Source\Editor\Command\EditorCommandHistory.cpp">
-      <ExcludedFromBuild Condition="'$(Configuration)'!='Editor' and '$(Configuration)'!='Test'">true</ExcludedFromBuild>
+      <ExcludedFromBuild Condition="'$(HestiaEditor)'!='1'">true</ExcludedFromBuild>
     </ClCompile>
     <ClCompile Include="Source\Editor\Inspectors\CameraInspector.cpp">
-      <ExcludedFromBuild Condition="'$(Configuration)'!='Editor'">true</ExcludedFromBuild>
+      <ExcludedFromBuild Condition="'$(HestiaEditor)'!='1'">true</ExcludedFromBuild>
     </ClCompile>
     <ClCompile Include="Source\Editor\Inspectors\DirectionalLightInspector.cpp">
-      <ExcludedFromBuild Condition="'$(Configuration)'!='Editor'">true</ExcludedFromBuild>
+      <ExcludedFromBuild Condition="'$(HestiaEditor)'!='1'">true</ExcludedFromBuild>
     </ClCompile>
     <ClCompile Include="Source\Editor\Inspectors\MeshRendererInspector.cpp">
-      <ExcludedFromBuild Condition="'$(Configuration)'!='Editor'">true</ExcludedFromBuild>
+      <ExcludedFromBuild Condition="'$(HestiaEditor)'!='1'">true</ExcludedFromBuild>
     </ClCompile>
     <ClCompile Include="Source\Editor\Inspectors\TransformInspector.cpp">
-      <ExcludedFromBuild Condition="'$(Configuration)'!='Editor'">true</ExcludedFromBuild>
+      <ExcludedFromBuild Condition="'$(HestiaEditor)'!='1'">true</ExcludedFromBuild>
     </ClCompile>
     <ClCompile Include="Source\Editor\Inspectors\UIInspector.cpp">
-      <ExcludedFromBuild Condition="'$(Configuration)'!='Editor'">true</ExcludedFromBuild>
+      <ExcludedFromBuild Condition="'$(HestiaEditor)'!='1'">true</ExcludedFromBuild>
     </ClCompile>
     <ClCompile Include="Source\Editor\EditorFileActions.cpp">
-      <ExcludedFromBuild Condition="'$(Configuration)'!='Editor' and '$(Configuration)'!='Test'">true</ExcludedFromBuild>
+      <ExcludedFromBuild Condition="'$(HestiaEditor)'!='1'">true</ExcludedFromBuild>
     </ClCompile>
     <ClCompile Include="Source\Editor\EditorImGuiBackend.cpp">
-      <ExcludedFromBuild Condition="'$(Configuration)'!='Editor' and '$(Configuration)'!='Test'">true</ExcludedFromBuild>
+      <ExcludedFromBuild Condition="'$(HestiaEditor)'!='1'">true</ExcludedFromBuild>
     </ClCompile>
     <ClCompile Include="Source\Editor\EditorSession.cpp">
-      <ExcludedFromBuild Condition="'$(Configuration)'!='Editor' and '$(Configuration)'!='Test'">true</ExcludedFromBuild>
+      <ExcludedFromBuild Condition="'$(HestiaEditor)'!='1'">true</ExcludedFromBuild>
     </ClCompile>
     <ClCompile Include="Source\Editor\GameBuildController.cpp">
-      <ExcludedFromBuild Condition="'$(Configuration)'!='Editor' and '$(Configuration)'!='Test'">true</ExcludedFromBuild>
+      <ExcludedFromBuild Condition="'$(HestiaEditor)'!='1'">true</ExcludedFromBuild>
     </ClCompile>
     <ClCompile Include="Source\Editor\Command\LambdaEditorCommand.cpp">
-      <ExcludedFromBuild Condition="'$(Configuration)'!='Editor' and '$(Configuration)'!='Test'">true</ExcludedFromBuild>
+      <ExcludedFromBuild Condition="'$(HestiaEditor)'!='1'">true</ExcludedFromBuild>
     </ClCompile>
     <ClCompile Include="Source\Editor\Command\MaterialCommands.cpp">
-      <ExcludedFromBuild Condition="'$(Configuration)'!='Editor' and '$(Configuration)'!='Test'">true</ExcludedFromBuild>
+      <ExcludedFromBuild Condition="'$(HestiaEditor)'!='1'">true</ExcludedFromBuild>
     </ClCompile>
     <ClCompile Include="Source\Asset\ModelImporter.cpp">
-      <ExcludedFromBuild Condition="'$(Configuration)'!='Editor' and '$(Configuration)'!='Test'">true</ExcludedFromBuild>
+      <ExcludedFromBuild Condition="'$(HestiaEditor)'!='1'">true</ExcludedFromBuild>
     </ClCompile>
     <ClCompile Include="Source\Asset\AssetSystem.cpp" />
     <ClCompile Include="Source\API\AssetAPI.cpp" />
@@ -285,7 +285,7 @@
     <Import Project="$(HestiaRoot)Props\Hestia_Internal.props" />
   </ImportGroup>
   <PropertyGroup Label="UserMacros" />
-  <ItemGroup Condition="'$(Configuration)'=='Editor'">
+  <ItemGroup Condition="'$(HestiaEditor)'=='1'">
     <ClInclude Include="Include\Editor\ImGuiUtil.h" />
     <ClInclude Include="Include\Editor\InspectorBuilder.h" />
     <ClInclude Include="Include\Editor\InspectorLayout.h" />
@@ -334,7 +334,7 @@
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
   </ItemGroup>
-  <ItemDefinitionGroup Condition="'$(Configuration)'=='Editor'">
+  <ItemDefinitionGroup Condition="'$(HestiaEditor)'=='1'">
     <ClCompile>
       <AdditionalIncludeDirectories>$(HestiaThirdPartyDir)Include\ImGui;$(HestiaThirdPartyDir)Include\ImGui\backends;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
@@ -383,7 +383,7 @@
   </Target>
   <ImportGroup Label="ExtensionTargets">
   </ImportGroup>
-  <ItemGroup Condition="'$(Configuration)'=='Editor' Or '$(Configuration)'=='Test'">
+  <ItemGroup Condition="'$(HestiaEditor)'=='1'">
     <ClCompile Include="Source\Editor\Profiler\ProfilerDetailsBuilder.cpp" />
   </ItemGroup>
 </Project>

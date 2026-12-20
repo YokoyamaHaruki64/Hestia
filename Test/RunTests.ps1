@@ -161,12 +161,13 @@ try {
             }
         }
 
-        if ($summary.testExitCode -ne 0) {
-            $summary.result = 'TestFailed'
+        # XMLがないのは途中で落ちた場合なので、終了コードより先に判定し、件数0の成功や失敗に見せない
+        if (-not (Test-Path -LiteralPath $testXml)) {
+            $summary.result = 'MissingXml'
             $status = 1
         }
-        elseif (-not (Test-Path -LiteralPath $testXml)) {
-            $summary.result = 'MissingXml'
+        elseif ($summary.testExitCode -ne 0) {
+            $summary.result = 'TestFailed'
             $status = 1
         }
         elseif (($summary.testsRun - $summary.testsSkipped) -eq 0) {
@@ -192,7 +193,7 @@ finally {
         'BuildSucceeded' { 'ビルド成功（テスト未実行）' }
         'BuildFailed' { 'ビルド失敗' }
         'TestFailed' { 'テスト失敗' }
-        'MissingXml' { 'テスト結果 XML がありません' }
+        'MissingXml' { 'テストプロセスが結果 XML を残さずに終了（クラッシュの可能性）' }
         'NoTests' { 'テスト0件' }
         'RunnerError' { '実行処理エラー' }
         default { $summary.result }
@@ -202,7 +203,7 @@ finally {
         'Passed' { '成功' }
         'TestFailed' { '失敗' }
         'NoTests' { 'テスト0件' }
-        'MissingXml' { '結果 XML なし' }
+        'MissingXml' { '異常終了（結果 XML なし。件数は不明）' }
         'BuildSucceeded' { '未実行（BuildOnly）' }
         'BuildFailed' { '未実行（ビルド失敗）' }
         'RunnerError' {
@@ -284,6 +285,9 @@ $($failureLines -join "`n")
     elseif ($summary.result -eq 'TestFailed') {
         $failuresContent = "# 失敗テスト`n`nテストプロセスは終了コード $($summary.testExitCode) で終了しましたが、XML から失敗したテストを特定できませんでした。`n"
     }
+    elseif ($summary.result -eq 'MissingXml') {
+        $failuresContent = "# 失敗テスト`n`nテストプロセスは終了コード $($summary.testExitCode) で、結果 XML を残さずに終了しました。クラッシュした可能性があります。最後に実行していたテストは gtest-console.log の末尾で確認してください。`n"
+    }
     elseif ($summary.result -eq 'RunnerError') {
         $failuresContent = "# 失敗テスト`n`nテスト結果を生成できませんでした。`n`n$($summary.error)`n"
     }
@@ -344,7 +348,8 @@ $(if ($summary.error) { "## エラー`n`n$($summary.error)`n" })
     [System.IO.File]::WriteAllText($summaryMarkdownPath, $markdown, [System.Text.UTF8Encoding]::new($true))
     [System.IO.File]::WriteAllText($failuresMarkdownPath, $failuresContent, [System.Text.UTF8Encoding]::new($true))
     $summary | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $summaryPath -Encoding UTF8
-    Write-Host "結果: $($summary.result) / ビルド終了コード: $($summary.buildExitCode) / テスト終了コード: $($summary.testExitCode) / 実行件数: $($summary.testsRun)"
+    $runCountText = if ($summary.result -eq 'MissingXml') { '不明' } else { $summary.testsRun }
+    Write-Host "結果: $($summary.result) / ビルド終了コード: $($summary.buildExitCode) / テスト終了コード: $($summary.testExitCode) / 実行件数: $runCountText"
     Write-Host "ログ: $resultDirectory"
     if ($summary.error) { Write-Error $summary.error -ErrorAction Continue }
 }
