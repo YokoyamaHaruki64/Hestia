@@ -49,6 +49,10 @@ namespace Hestia
         EditorCommandResult Execute() override;
         EditorCommandResult Undo() override;
         EditorCommandResult Redo() override;
+        /// @brief 同じ欄の続くドラッグの値を、この履歴にまとめる
+        EditorCommandResult Continue(const SetScriptFieldCmd& next);
+        /// @brief 最初の値から変わったか
+        bool HasChange() const { return m_before && *m_before != m_after; }
 
     private:
         EditorCommandResult Apply(const SerializedValue& value, const SerializedValue* expected);

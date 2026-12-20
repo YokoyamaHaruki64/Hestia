@@ -83,6 +83,33 @@
     <ClCompile Include="Source\Editor\Command\EditorCommandHistory.cpp">
       <ExcludedFromBuild Condition="'$(Configuration)'!='Editor' and '$(Configuration)'!='Test'">true</ExcludedFromBuild>
     </ClCompile>
+    <ClCompile Include="Source\Editor\Inspectors\CameraInspector.cpp">
+      <ExcludedFromBuild Condition="'$(Configuration)'!='Editor'">true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="Source\Editor\Inspectors\DirectionalLightInspector.cpp">
+      <ExcludedFromBuild Condition="'$(Configuration)'!='Editor'">true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="Source\Editor\Inspectors\MeshRendererInspector.cpp">
+      <ExcludedFromBuild Condition="'$(Configuration)'!='Editor'">true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="Source\Editor\Inspectors\TransformInspector.cpp">
+      <ExcludedFromBuild Condition="'$(Configuration)'!='Editor'">true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="Source\Editor\Inspectors\UIInspector.cpp">
+      <ExcludedFromBuild Condition="'$(Configuration)'!='Editor'">true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="Source\Editor\EditorFileActions.cpp">
+      <ExcludedFromBuild Condition="'$(Configuration)'!='Editor' and '$(Configuration)'!='Test'">true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="Source\Editor\EditorImGuiBackend.cpp">
+      <ExcludedFromBuild Condition="'$(Configuration)'!='Editor' and '$(Configuration)'!='Test'">true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="Source\Editor\EditorSession.cpp">
+      <ExcludedFromBuild Condition="'$(Configuration)'!='Editor' and '$(Configuration)'!='Test'">true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="Source\Editor\GameBuildController.cpp">
+      <ExcludedFromBuild Condition="'$(Configuration)'!='Editor' and '$(Configuration)'!='Test'">true</ExcludedFromBuild>
+    </ClCompile>
     <ClCompile Include="Source\Editor\Command\LambdaEditorCommand.cpp">
       <ExcludedFromBuild Condition="'$(Configuration)'!='Editor' and '$(Configuration)'!='Test'">true</ExcludedFromBuild>
     </ClCompile>
@@ -285,7 +312,10 @@
     <ClCompile Include="Source\Editor\Panel\MaterialEditor.cpp" />
     <ClCompile Include="Source\Editor\Panel\SceneWindow.cpp" />
     <ClInclude Include="Include\Editor\Editor.h" />
-    <ClInclude Include="Include\Editor\Profiler\IProfilerModule.h" />
+    <ClInclude Include="Include\Editor\EditorFileActions.h" />
+    <ClInclude Include="Include\Editor\EditorImGuiBackend.h" />
+    <ClInclude Include="Include\Editor\EditorSession.h" />
+    <ClInclude Include="Include\Editor\GameBuildController.h" />
     <ClInclude Include="Include\Editor\Profiler\ProfilerDetailsBuilder.h" />
     <ClInclude Include="Include\Editor\Profiler\ProfilerGraphHelper.h" />
     <ClInclude Include="Include\Editor\Profiler\ProfilerModules.h" />
@@ -303,13 +333,10 @@
     <ClCompile Include="..\ThirdParty\Source\ImGui\backends\imgui_impl_win32.cpp;..\ThirdParty\Source\ImGui\backends\imgui_impl_dx12.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
-    <ClCompile Include="..\ThirdParty\Source\ImPlot\implot.cpp;..\ThirdParty\Source\ImPlot\implot_items.cpp">
-      <PrecompiledHeader>NotUsing</PrecompiledHeader>
-    </ClCompile>
   </ItemGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)'=='Editor'">
     <ClCompile>
-      <AdditionalIncludeDirectories>$(HestiaThirdPartyDir)Include\ImGui;$(HestiaThirdPartyDir)Include\ImGui\backends;$(HestiaThirdPartyDir)Include\ImPlot;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(HestiaThirdPartyDir)Include\ImGui;$(HestiaThirdPartyDir)Include\ImGui\backends;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup>

@@ -73,12 +73,10 @@ namespace Hestia
         void ReadRootPaths(const std::filesystem::path& executableDirectory);
 
 #if HESTIA_EDITOR
-        bool ProcessEditorRequests();
-        bool PrepareEditorSession(EditorState target);
-        void PollGameBuild();
-        void CompleteGameBuild(EditorState target);
-        void ReloadEditorGame(EditorState target, bool replaceDll);
-        bool RestoreEditorScene(EditorState state);
+        // Editor の要求で Game.dll を読み直す。差し替え指定時は Game_raw.dll を Game.dll へ写す。成功: 空 / 失敗: 理由
+        std::string ReloadGameForEditor(bool replaceDll);
+        // Editor の要求で保存した Scene を復元する。Play なら時刻を初期化して Script を開始する
+        bool RestoreSceneForEditor(const AssetGuid& sceneGuid, bool play);
 #endif
 
         ApplicationAPI m_applicationAPI;
@@ -90,17 +88,12 @@ namespace Hestia
         TimeAPI m_timeAPI;
 #if HESTIA_EDITOR
         Editor m_editor;
-        EditorFrameStep m_editorStep;
         std::uint64_t m_nextProfileFrameId = 0;
         std::uint64_t m_nextLiveProfileFrameId = 0;
         std::uint64_t m_profileFrameId = 0;
         std::uint64_t m_previousProfileFrameId = 0;
         ProfileRecordMode m_previousProfileMode = ProfileRecordMode::Off;
-        HANDLE m_gameBuildProcess = nullptr;
-        EditorState m_gameBuildTarget = EditorState::Edit;
-        AssetGuid m_editSceneGuid;
-        std::filesystem::path m_editorExecutableDirectory;
-        bool m_canBuildGame = false;
+        std::filesystem::path m_editorExecutableDirectory; // Game.dll と Game_raw.dll の場所
 #endif
         GraphicsSystem m_graphics;
         AssetSystem m_assets;

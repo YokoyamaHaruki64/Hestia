@@ -43,7 +43,7 @@ namespace Hestia
         void (*construct)(void*) = nullptr;     // Tagでは以下の値操作をすべてnullptrのままにする
         void (*destroy)(void*) noexcept = nullptr;
         void (*moveConstruct)(void*, void*) noexcept = nullptr;
-        std::shared_ptr<const void> (*capture)(const void*) = nullptr;  // Editor・Test構成のコピー可能な型だけ設定する
+        std::shared_ptr<const void> (*capture)(const void*) = nullptr;  // コピー可能な型だけ設定する
         void (*copyConstruct)(void*, const void*) = nullptr;            // captureと同じ条件で設定する
         std::vector<SerializeFieldDescriptor> serializeFields;
     };
@@ -128,8 +128,7 @@ namespace Hestia
                         ::new (destination) Component(std::move(*static_cast<Component*>(source)));
                     };
 
-#if HESTIA_EDITOR || HESTIA_TEST
-                    // Inspector 専用の値も含め、コピー可能な型を削除履歴に保持する
+                    // コピー可能な型は、削除の履歴と複製のために退避と複製の操作を登録する
                     if constexpr (std::is_copy_constructible_v<Component>)
                     {
                         info.capture = [](const void* source) -> std::shared_ptr<const void>
@@ -141,7 +140,6 @@ namespace Hestia
                             ::new (destination) Component(*static_cast<const Component*>(source));
                         };
                     }
-#endif
 
                     if constexpr (requires { Component::SerializeFields(); })
                         info.serializeFields = Component::SerializeFields().fields;

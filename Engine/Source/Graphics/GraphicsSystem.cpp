@@ -259,6 +259,25 @@ namespace Hestia
         }
     }
 
+    CameraSubmission GraphicsSystem::GetGameCameraSubmission() const
+    {
+        // ゲーム描画先の現在の寸法でアスペクト比と投影を作り直す
+        auto camera = m_gameCamera;
+        const int width = m_gameTarget.GetWidth();
+        const int height = m_gameTarget.GetHeight();
+        if (width > 0 && height > 0)
+        {
+            camera.frustum.aspect = static_cast<float>(width) / static_cast<float>(height);
+            camera.projection = camera.frustum.ToMatrix();
+        }
+
+        CameraSubmission submission{ &m_gameTarget, camera, m_cameraClearMode, m_gameBackgroundMaterial, true, width, height };
+#if HESTIA_PROFILE_COUNTERS
+        submission.name = m_gameCameraName;
+#endif
+        return submission;
+    }
+
     void GraphicsSystem::SubmitDirectionalLight(const DirectionalLightData& light)
     {
         assert(s_instance);
@@ -360,23 +379,11 @@ namespace Hestia
         writeSlot.packet.totalTime = TimeSystem::TotalTime();
         writeSlot.packet.light = std::exchange(m_directionalLight, std::nullopt);
 
-        // 背景モードと背景 Material は今回の Render だけに使い、ClearColor と null へ戻す
-        const auto clearMode = std::exchange(m_cameraClearMode, CameraClearMode::ClearColor);
-        const auto* backgroundMaterial = std::exchange(m_gameBackgroundMaterial, nullptr);
+        // 背景モードと背景 Material は今回の Render だけに使い、提出の後に ClearColor と null へ戻す
         if (m_autoSubmitGameCamera)
-        {
-            // ゲーム描画先の現在の寸法でアスペクト比と投影を作り直して提出する
-            auto camera = m_gameCamera;
-            camera.frustum.aspect = static_cast<float>(m_gameTarget.GetWidth()) / static_cast<float>(m_gameTarget.GetHeight());
-            camera.projection = camera.frustum.ToMatrix();
-            auto& submission = writeSlot.packet.cameras.emplace_back(&m_gameTarget, camera, clearMode, backgroundMaterial,
-                true, m_gameTarget.GetWidth(), m_gameTarget.GetHeight());
-#if HESTIA_PROFILE_COUNTERS
-            submission.name = m_gameCameraName;
-#else
-            (void)submission;
-#endif
-        }
+            writeSlot.packet.cameras.push_back(GetGameCameraSubmission());
+        m_cameraClearMode = CameraClearMode::ClearColor;
+        m_gameBackgroundMaterial = nullptr;
 
         // 現在枠を引き渡し、2枠とも満杯のときだけ空き枠ができるまで待機する
         std::unique_lock lock(m_mutex);

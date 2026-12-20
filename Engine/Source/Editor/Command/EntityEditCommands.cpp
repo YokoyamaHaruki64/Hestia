@@ -53,6 +53,17 @@ namespace Hestia
         return m_before ? Apply(m_after, &*m_before) : EditorCommandResult::Rejected;
     }
 
+    EditorCommandResult SetScriptFieldCmd::Continue(const SetScriptFieldCmd& next)
+    {
+        // 同じ Entity・Script・欄の続きだけをまとめ、ゲーム側の変更があれば失効させる
+        if (m_entity != next.m_entity || m_script != next.m_script || m_name != next.m_name)
+            return EditorCommandResult::Expired;
+        const auto result = Apply(next.m_after, &m_after);
+        if (result == EditorCommandResult::Applied)
+            m_after = next.m_after;
+        return result;
+    }
+
     EditorCommandResult SetScriptFieldCmd::Apply(const SerializedValue& value, const SerializedValue* expected)
     {
         if (!ECSSystem::GetLiveEntitySlot(m_entity))

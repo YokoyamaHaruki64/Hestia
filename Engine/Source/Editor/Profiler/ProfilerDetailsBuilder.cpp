@@ -59,7 +59,7 @@ namespace Hestia
 
     void ProfilerDetailsBuilder::BuildHierarchy(const FrameRecord& frame)
     {
-        for (auto& thread : threads)
+        for (auto& thread : m_result.threads)
         {
             thread.nodes.clear();
             thread.roots.clear();
@@ -69,7 +69,7 @@ namespace Hestia
         // 親子関係と件数は選択ID内のScopeだけで集約する
         const auto build = [this](ProfileThreadKind thread, const auto& source)
         {
-            auto& details = threads[static_cast<std::size_t>(thread)];
+            auto& details = m_result.threads[static_cast<std::size_t>(thread)];
             details.totalMs = Milliseconds(source.end - source.start);
             BuildHierarchyScopes(details, source.scopes,
                 [](const ScopeEvent& event) { return Milliseconds(event.end - event.start); });
@@ -78,39 +78,39 @@ namespace Hestia
         build(ProfileThreadKind::Render, frame.render);
 
         // ルートを1つの表に並べられるよう、各スレッドへの参照をまとめる
-        hierarchyRoots.clear();
+        m_result.hierarchyRoots.clear();
         for (const auto thread : { ProfileThreadKind::Main, ProfileThreadKind::Render })
         {
-            for (const auto root : threads[static_cast<std::size_t>(thread)].roots)
-                hierarchyRoots.push_back({ thread, root });
+            for (const auto root : m_result.threads[static_cast<std::size_t>(thread)].roots)
+                m_result.hierarchyRoots.push_back({ thread, root });
         }
     }
 
     void ProfilerDetailsBuilder::BuildGpuDetails(const FrameRecord& frame)
     {
         constexpr auto gpuIndex = static_cast<std::size_t>(ProfileThreadKind::Gpu);
-        auto& details = threads[gpuIndex];
+        auto& details = m_result.threads[gpuIndex];
         details.nodes.clear();
         details.roots.clear();
-        hierarchyRoots.clear();
-        timeline.clear();
-        timelineLaneCounts.fill(0);
-        durationMs = details.totalMs = 0.0;
+        m_result.hierarchyRoots.clear();
+        m_result.timeline.clear();
+        m_result.timelineLaneCounts.fill(0);
+        m_result.durationMs = details.totalMs = 0.0;
         ++m_revision;
         if (!frame.HasGpu())
             return;
 
         // 選択フレームのGPU時刻を使い、CPUクロックとは独立した軸に配置する
-        durationMs = details.totalMs = frame.gpu.totalMs;
+        m_result.durationMs = details.totalMs = frame.gpu.totalMs;
         BuildHierarchyScopes(details, frame.gpu.scopes,
             [](const GpuScopeEvent& event) { return event.endMs - event.startMs; });
         for (const auto root : details.roots)
-            hierarchyRoots.push_back({ ProfileThreadKind::Gpu, root });
+            m_result.hierarchyRoots.push_back({ ProfileThreadKind::Gpu, root });
         for (const auto& event : frame.gpu.scopes)
         {
-            auto& lanes = timelineLaneCounts[gpuIndex];
+            auto& lanes = m_result.timelineLaneCounts[gpuIndex];
             lanes = std::max(lanes, static_cast<std::uint32_t>(event.depth) + 1);
-            timeline.push_back({ event.name, event.startMs, event.endMs, event.depth,
+            m_result.timeline.push_back({ event.name, event.startMs, event.endMs, event.depth,
                 event.section, ProfileThreadKind::Gpu, frame.frameId });
         }
     }
@@ -121,13 +121,13 @@ namespace Hestia
         m_timelineFrameId = selectedFrame.frameId;
         m_timelineOrigin = std::min(selectedFrame.main.start, selectedFrame.render.start);
         const auto end = std::max(selectedFrame.main.end, selectedFrame.render.end);
-        durationMs = Milliseconds(end - m_timelineOrigin);
-        m_timelineViewStartMs = historyStartMs = 0.0;
-        m_timelineViewEndMs = historyEndMs = durationMs;
+        m_result.durationMs = Milliseconds(end - m_timelineOrigin);
+        m_timelineViewStartMs = m_result.historyStartMs = 0.0;
+        m_timelineViewEndMs = m_result.historyEndMs = m_result.durationMs;
         m_historyScopeRevision = 0;
         m_timelineViewCached = false;
-        timeline.clear();
-        timelineLaneCounts.fill(0);
+        m_result.timeline.clear();
+        m_result.timelineLaneCounts.fill(0);
     }
 
     void ProfilerDetailsBuilder::PrepareTimeline(const FrameRecord& selectedFrame, const Profiler::ReadHistory& history)
@@ -141,14 +141,14 @@ namespace Hestia
             ResetTimeline(selectedFrame);
 
         // 記録終了済みの各スレッドの端点で、移動できる範囲を決める
-        historyStartMs = 0.0;
-        historyEndMs = durationMs;
+        m_result.historyStartMs = 0.0;
+        m_result.historyEndMs = m_result.durationMs;
         history.ForEachSubmittedFrame([this](const FrameRecord& frame)
         {
             const auto include = [this](const auto& thread)
             {
-                historyStartMs = std::min(historyStartMs, Milliseconds(thread.start - m_timelineOrigin));
-                historyEndMs = std::max(historyEndMs, Milliseconds(thread.end - m_timelineOrigin));
+                m_result.historyStartMs = std::min(m_result.historyStartMs, Milliseconds(thread.start - m_timelineOrigin));
+                m_result.historyEndMs = std::max(m_result.historyEndMs, Milliseconds(thread.end - m_timelineOrigin));
             };
             if (frame.validFlags & static_cast<std::uint8_t>(FrameValidFlags::Main))
                 include(frame.main);
@@ -167,8 +167,8 @@ namespace Hestia
         // 保持履歴全体から、実際に表示する時間窓のScopeだけを取り出す
         m_timelineViewStartMs = startMs;
         m_timelineViewEndMs = endMs;
-        timeline.clear();
-        timelineLaneCounts.fill(0);
+        m_result.timeline.clear();
+        m_result.timelineLaneCounts.fill(0);
         history.ForEachSubmittedFrame([this](const FrameRecord& frame) { AppendTimelineFrame(frame); });
         m_timelineViewCached = true;
     }
@@ -184,7 +184,7 @@ namespace Hestia
 
     void ProfilerDetailsBuilder::Sort(ProfileThreadKind thread, SortColumn column, bool ascending)
     {
-        auto& details = threads[static_cast<std::size_t>(thread)];
+        auto& details = m_result.threads[static_cast<std::size_t>(thread)];
         const auto compare = [&](std::size_t left, std::size_t right)
         {
             return CompareHierarchyNodes(details, left, details, right, column, ascending);
@@ -201,10 +201,10 @@ namespace Hestia
         Sort(ProfileThreadKind::Gpu, column, ascending);
 
         // 各ルートの親子関係は維持し、ルート同士をスレッド横断で並べる
-        std::ranges::stable_sort(hierarchyRoots, [&](const HierarchyRoot& left, const HierarchyRoot& right)
+        std::ranges::stable_sort(m_result.hierarchyRoots, [&](const HierarchyRoot& left, const HierarchyRoot& right)
         {
-            return CompareHierarchyNodes(threads[static_cast<std::size_t>(left.thread)], left.nodeIndex,
-                threads[static_cast<std::size_t>(right.thread)], right.nodeIndex, column, ascending);
+            return CompareHierarchyNodes(m_result.threads[static_cast<std::size_t>(left.thread)], left.nodeIndex,
+                m_result.threads[static_cast<std::size_t>(right.thread)], right.nodeIndex, column, ascending);
         });
     }
 
@@ -251,7 +251,7 @@ namespace Hestia
             Milliseconds(frame.start - m_timelineOrigin) >= m_timelineViewEndMs)
             return;
 
-        auto& lanes = timelineLaneCounts[static_cast<std::size_t>(thread)];
+        auto& lanes = m_result.timelineLaneCounts[static_cast<std::size_t>(thread)];
         for (const auto& event : frame.scopes)
         {
             const double start = Milliseconds(event.start - m_timelineOrigin);
@@ -261,7 +261,7 @@ namespace Hestia
 
             // 端をまたぐ区間の実際の時刻を保持し、描画時に表示範囲で切り取る
             lanes = std::max(lanes, static_cast<std::uint32_t>(event.depth) + 1);
-            timeline.push_back({ event.name, start, end, event.depth, event.section, thread, frameId });
+            m_result.timeline.push_back({ event.name, start, end, event.depth, event.section, thread, frameId });
         }
     }
 }

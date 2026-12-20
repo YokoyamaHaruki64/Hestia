@@ -14,9 +14,11 @@
 #define _INSPECTOR_WINDOW_H_
 
 #include "Editor/Panel/EditorWindow.h"
+#include "Editor/InspectorUI.h"
 #include <array>
 #include "API/EntityHandle.h"
 #include "Editor/InspectorLayout.h"
+#include "Editor/InspectorUI.h"
 
 namespace Hestia
 {
@@ -44,6 +46,10 @@ namespace Hestia
         InspectorLayout m_commonLayout;
         EntityHandle m_entity;
         std::array<char, 128> m_addSearch{};
+        InspectorUI::InputTextState m_scriptText;       // Script の文字列の欄の確定前の値
+        InspectorUI::DragRotationState m_scriptRotation; // Script の回転の欄の操作中の Euler 角
+        std::string m_scriptDragField;                  // ドラッグ中の Script の欄（Script の GUID と欄の名前）
+        std::size_t m_scriptDragId = 0;                 // ドラッグ中の欄の変更をまとめる履歴の番号
     };
 }
 

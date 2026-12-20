@@ -85,6 +85,12 @@ namespace Hestia
         /// @brief 描画同期対象として自身を dirty 集合へ登録する
         void MarkDirty();
 
+        /// @brief Property 値の配列を借用する。現在の Shader の Property の宣言順に並び、Shader の変更まで有効
+        std::span<const MaterialPropertyValue> GetPropertyValues() const { return m_values; }
+
+        /// @brief 2 つの Property 値が同じ型で等しいか。同じ値の再設定で世代と dirty を進めないために使う
+        static bool PropertyValuesEqual(const MaterialPropertyValue& left, const MaterialPropertyValue& right);
+
         /// @brief 前回回収以降の dirty Material 一覧を取り出し、dirty フラグを解除する
         static std::vector<Material*> ConsumeDirtyMaterials();
 
@@ -94,13 +100,6 @@ namespace Hestia
         friend class AssetStorage<Material>;
         friend struct AssetTraits<Material>;
         friend struct Serializer<Material>;
-        friend class MaterialEditor;
-        friend class SetMaterialPropertyCmd;
-        friend class SetMaterialShaderCmd;
-
-
-        // 同じ値の再設定で世代と dirty を進めないための比較
-        static bool PropertyValuesEqual(const MaterialPropertyValue& left, const MaterialPropertyValue& right);
 
         // Shader のレイアウト検証に実際のパックサイズを使う
         static std::size_t GetPackedConstantSize(const MaterialPropertyDesc& property);

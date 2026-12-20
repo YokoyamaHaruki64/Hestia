@@ -32,8 +32,7 @@ namespace Hestia
         /// @brief 現在の Entity を対象に表示し、変更された値の編集を予約する
         virtual InspectorEditState DrawUI(EntityHandle entity, EditorCommandHistory& commands) = 0;
 
-    protected:
-        /// @brief 各項目のドラッグを同じ Editor 履歴内で区別する番号を発行する
+        /// @brief 各項目のドラッグを同じ Editor 履歴内で区別する番号を発行する。Script と Material の欄も使う
         static std::size_t NextDragId() noexcept;
 
     private:

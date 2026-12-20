@@ -77,12 +77,10 @@ namespace Hestia
         static bool NotifyRenderTargetResized(const RenderTarget* target, int width, int height);
 
         const RenderTarget* GetGameRenderTarget() const { return &m_gameTarget; }
-        const CameraConstants& GetGameCamera() const { return m_gameCamera; }
-        CameraClearMode GetGameClearMode() const { return m_cameraClearMode; }
-        const Material* GetGameBackgroundMaterial() const { return m_gameBackgroundMaterial; }
-#if HESTIA_PROFILE_COUNTERS
-        std::string_view GetGameCameraName() const { return m_gameCameraName; }
-#endif
+        /// @brief ゲームカメラを、ゲーム描画先の現在の寸法に合わせた提出の形で返す
+        /// @note ゲーム描画先への自動提出と、自動提出を止めて自分で提出する Editor の両方が使う。有効なカメラは 1 台とし、
+        /// 複数ある場合は最後に SetGameCamera したものになる
+        CameraSubmission GetGameCameraSubmission() const;
 
         /// @brief Mesh の頂点 Stream と Index を GPU へ登録
         /// @pre Graphics の初期化から終了までの間に呼ぶ（Asset の登録後処理が使う）
@@ -134,6 +132,7 @@ namespace Hestia
             m_currentFrameNumber = frameNumber;
             m_currentProfileMode = mode;
         }
+        /// @brief メインスレッドがレンダースレッドへ渡すデータを書く、今フレームの枠の番号
         std::size_t GetWriteSlotIndex() const { return m_writeIndex; }
 
     private:

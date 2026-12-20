@@ -74,17 +74,25 @@ namespace Hestia
         /// @brief 両スレッドのルートを同じ列で並べ、子は親の配下で並べ替える
         void Sort(SortColumn column, bool ascending);
 
-        std::array<ThreadDetails, 3> threads;
-        std::vector<HierarchyRoot> hierarchyRoots;
-        std::vector<TimelineItem> timeline;
-        std::array<std::uint32_t, 3> timelineLaneCounts{};
-        double durationMs = 0.0;
-        double historyStartMs = 0.0;
-        double historyEndMs = 0.0;
+        /// @brief 構築した表示データ。描画側は読むだけ
+        struct Result
+        {
+            std::array<ThreadDetails, 3> threads;
+            std::vector<HierarchyRoot> hierarchyRoots;
+            std::vector<TimelineItem> timeline;
+            std::array<std::uint32_t, 3> timelineLaneCounts{};
+            double durationMs = 0.0;
+            double historyStartMs = 0.0;
+            double historyEndMs = 0.0;
+        };
+
+        /// @brief 構築した表示データを、次の構築か並べ替えまで借用する
+        const Result& GetResult() const noexcept { return m_result; }
 
         std::uint64_t GetRevision() const { return m_revision; }
 
     private:
+        Result m_result;
         std::uint64_t m_revision = 0;
         ProfileClock::time_point m_timelineOrigin{};
         std::uint64_t m_timelineFrameId = 0;

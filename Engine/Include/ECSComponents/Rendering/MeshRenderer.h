@@ -24,11 +24,6 @@ namespace Hestia
     class Material;
     struct Mesh;
     struct TransformCache;
-#if HESTIA_EDITOR
-    class InspectorBuilder;
-    class InspectorLayout;
-#endif
-
 
     /// @brief EntityのMesh描画に必要な設定とAssetへの非所有参照を保持する
     /// @note MeshとMaterialはAssetSystemの寿命内で使用する

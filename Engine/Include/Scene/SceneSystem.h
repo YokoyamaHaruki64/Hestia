@@ -56,18 +56,14 @@ namespace Hestia
         /// @brief 最後に保存した Scene の永続 ID を返す。
         static AssetGuid GetLastSavedSceneGuid() noexcept { return s_lastSavedSceneGuid; }
 
-#if HESTIA_EDITOR
         /// @brief 対象 Entity に保存されている未登録 Script の GUID を返す。
         static std::vector<AssetGuid> GetMissingScriptGuids(EntityHandle entity);
-#endif
-#if HESTIA_EDITOR || HESTIA_TEST
         /// @brief 選択ルートの階層を Scene 保存と同じ形式で取得する
         static std::optional<std::vector<SerializedEntity>> CaptureEntityHierarchies(std::span<const EntityHandle> roots);
         /// @brief Edit 中の階層を指定した親の下に構築し、生成した Handle を返す
         static std::optional<InstantiatedEntityHierarchies> InstantiateEntityHierarchies(
             std::span<const SerializedEntity> roots, std::span<const EntityHandle> parents,
             const GameRuntimeAPI& runtimeAPI, void* runtime);
-#endif
 
     private:
         // 静的状態だけを持つため生成させない

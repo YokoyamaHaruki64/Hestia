@@ -13,7 +13,9 @@
 #include "pch.h"
 #include "Editor/Panel/MaterialEditor.h"
 
+#include <type_traits>
 #include <utility>
+#include <variant>
 
 #include "Asset/AssetDB.h"
 #include "Asset/AssetSystem.h"
@@ -21,6 +23,8 @@
 #include "Asset/MaterialShader.h"
 #include "Editor/Command/EditorCommandHistory.h"
 #include "Editor/Command/MaterialCommands.h"
+#include "Editor/InspectorLayout.h"
+#include "Editor/InspectorUI.h"
 #include "Editor/Panel/AssetReferenceField.h"
 #include "Utility/Include/StringUtils.h"
 
@@ -28,76 +32,51 @@ namespace Hestia
 {
     namespace
     {
-        struct DrawMaterialProperty
+        // Material の Property 値を、型に合う InspectorUI の欄で編集する
+        InspectorEditState DrawMaterialValue(const char* name, const MaterialPropertyDesc& property,
+            MaterialPropertyValue& value, InspectorItemFlags flags)
         {
-            const MaterialPropertyDesc& property;
-            std::size_t& serial;
-            std::size_t drag = 0;
-            bool editable;
-
-            bool TrackDrag(bool changed)
+            return std::visit([&](auto& item) -> InspectorEditState
             {
-                if (ImGui::IsItemActivated())
-                    ++serial;
-                if (changed)
-                    drag = serial;
-                return changed;
-            }
-
-            bool operator()(bool& value) { return ImGui::Checkbox("##Value", &value); }
-            bool operator()(int32_t& value) { return TrackDrag(ImGui::DragInt("##Value", &value)); }
-            bool operator()(float& value)
-            {
-                if (property.range)
+                using Value = std::decay_t<decltype(item)>;
+                using namespace InspectorUI;
+                if constexpr (std::same_as<Value, bool>)
+                    return Checkbox(name, item, flags);
+                else if constexpr (std::same_as<Value, std::int32_t>)
+                    return DragInt32(name, item, flags);
+                else if constexpr (std::same_as<Value, float>)
                 {
+                    if (!property.range)
+                        return DragFloat(name, item, 0.01f, flags);
+                    // 範囲の幅がない Property は値を表示するだけにする
                     const auto [minimum, maximum] = *property.range;
-                    if (minimum == maximum)
-                    {
-                        ImGui::Text("%.3f", value);
-                        return false;
-                    }
-                    return TrackDrag(ImGui::SliderFloat("##Value", &value, minimum, maximum, "%.3f",
-                        ImGuiSliderFlags_AlwaysClamp));
+                    return SliderFloat(name, item, minimum, maximum, minimum == maximum ? InspectorItemFlags::ReadOnly : flags);
                 }
-                return TrackDrag(ImGui::DragFloat("##Value", &value, 0.01f));
-            }
-            bool operator()(Vector2& value) { return TrackDrag(ImGui::DragFloat2("##Value", &value.x, 0.01f)); }
-            bool operator()(Vector3& value) { return TrackDrag(ImGui::DragFloat3("##Value", &value.x, 0.01f)); }
-            bool operator()(Vector4& value) { return TrackDrag(ImGui::DragFloat4("##Value", &value.x, 0.01f)); }
-            bool operator()(Color& value) { return TrackDrag(ImGui::ColorEdit4("##Value", &value.r)); }
-
-            bool operator()(Matrix3x3& value) { return DrawRows(value.m); }
-            bool operator()(Matrix4x4& value) { return DrawRows(value.m); }
-
-            template<std::size_t Size>
-            bool DrawRows(float (&rows)[Size][Size])
-            {
-                // 行ごとに ID を分け、変更した行のドラッグをコマンドへ渡す
-                bool changed = false;
-                for (std::size_t row = 0; row < Size; ++row)
+                else if constexpr (std::same_as<Value, Vector2>)
+                    return DragVector2(name, item, 0.01f, flags);
+                else if constexpr (std::same_as<Value, Vector3>)
+                    return DragVector3(name, item, 0.01f, flags);
+                else if constexpr (std::same_as<Value, Vector4>)
+                    return DragVector4(name, item, 0.01f, flags);
+                else if constexpr (std::same_as<Value, Color>)
+                    return ColorRGBA(name, item, flags);
+                else if constexpr (std::same_as<Value, Matrix3x3> || std::same_as<Value, Matrix4x4>)
+                    return DragMatrix(name, item, 0.01f, flags);
+                else
                 {
-                    ImGui::PushID(static_cast<int>(row));
-                    ImGui::SetNextItemWidth(-1.0f);
-                    changed |= TrackDrag(ImGui::DragScalarN("##Row", ImGuiDataType_Float, rows[row],
-                        static_cast<int>(Size), 0.01f));
-                    ImGui::PopID();
+                    // Texture は参照欄で選び、読み込めた場合だけ値を差し替える
+                    auto guid = AssetSystem::GetReference(item);
+                    const auto edit = DropAsset(name, guid, AssetType::Texture, nullptr, flags);
+                    if (!edit.changed)
+                        return edit;
+                    const auto texture = guid ? AssetSystem::Load<Texture>(guid) : AssetHandle<Texture>{};
+                    if (guid && !texture.IsValid())
+                        return {};
+                    item = texture;
+                    return edit;
                 }
-                return changed;
-            }
-
-            bool operator()(AssetHandle<Texture>& value)
-            {
-                auto guid = AssetSystem::GetReference(value);
-                if (!DrawAssetReference(guid, AssetType::Texture, editable, true))
-                    return false;
-                const auto texture = guid ? AssetSystem::Load<Texture>(guid) : AssetHandle<Texture>{};
-                if (guid && !texture.IsValid())
-                    return false;
-                value = texture;
-                return true;
-            }
-        };
-    }
+            }, value);
+        }    }
 
     void MaterialEditor::Draw(const AssetDB& database, EditorCommandHistory& commands, bool editing)
     {
@@ -162,31 +141,26 @@ namespace Hestia
             return;
 
         ImGui::SeparatorText("Properties");
-        if (!ImGui::BeginTable("Properties", 2, ImGuiTableFlags_SizingStretchProp))
-            return;
-        ImGui::TableSetupColumn("Property", ImGuiTableColumnFlags_WidthStretch, 0.35f);
-        ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthStretch, 0.65f);
+        const auto flags = editable ? InspectorItemFlags::None : InspectorItemFlags::ReadOnly;
         for (const auto& property : shader->GetProperties())
         {
             const auto id = Material::MakePropertyID(property.name);
             auto value = *material.FindPropertyValue(id);
             ImGui::PushID(property.name.c_str());
-            ImGui::TableNextRow();
-            ImGui::TableSetColumnIndex(0);
-            ImGui::AlignTextToFramePadding();
-            ImGui::TextUnformatted(property.displayName.empty() ? property.name.c_str() : property.displayName.c_str());
-            ImGui::TableSetColumnIndex(1);
-            ImGui::SetNextItemWidth(-1.0f);
+            const auto& label = property.displayName.empty() ? property.name : property.displayName;
+            const auto edit = DrawMaterialValue(label.c_str(), property, value, flags);
 
-            // 参照パスのツールチップは閲覧時も使い、他の入力欄は編集状態に従う
-            ImGui::BeginDisabled(!editable && !std::holds_alternative<AssetHandle<Texture>>(value));
-            DrawMaterialProperty draw{ property, m_dragSerial, 0, editable };
-            if (std::visit(draw, value))
+            // 同じ Property の操作が続く間は同じ番号を使い、ドラッグ中の変更を 1 件の履歴にまとめる
+            if (edit.active && (m_dragId == 0 || m_dragProperty != id))
+            {
+                m_dragProperty = id;
+                m_dragId = IInspectorItem::NextDragId();
+            }
+            else if (!edit.active && m_dragProperty == id)
+                m_dragId = 0;
+            if (edit.changed)
                 commands.EnqueueMaterialEdit(std::make_unique<SetMaterialPropertyCmd>(m_material, id, std::move(value)),
-                    draw.drag);
-            ImGui::EndDisabled();
+                    edit.active ? m_dragId : 0);
             ImGui::PopID();
-        }
-        ImGui::EndTable();
-    }
+        }    }
 }

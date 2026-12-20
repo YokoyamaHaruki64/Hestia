@@ -283,7 +283,6 @@ namespace Hestia
         return true;
     }
 
-#if HESTIA_EDITOR || HESTIA_TEST
     std::optional<std::vector<SerializedEntity>> SceneSystem::CaptureEntityHierarchies(std::span<const EntityHandle> roots)
     {
         // 親も選択されている Entity は親の階層に含め、入力順でルートを確定する
@@ -325,9 +324,7 @@ namespace Hestia
             s_unappliedScripts.erase(entity);
         return std::nullopt;
     }
-#endif
 
-#if HESTIA_EDITOR
     std::vector<AssetGuid> SceneSystem::GetMissingScriptGuids(EntityHandle entity)
     {
         std::vector<AssetGuid> guids;
@@ -342,5 +339,4 @@ namespace Hestia
         }
         return guids;
     }
-#endif
 }

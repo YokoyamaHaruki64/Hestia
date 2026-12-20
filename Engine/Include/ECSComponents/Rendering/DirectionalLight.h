@@ -20,11 +20,6 @@ namespace Hestia
 {
     class Entity;
     struct TransformCache;
-#if HESTIA_EDITOR
-    class InspectorBuilder;
-    class InspectorLayout;
-#endif
-
     /// @brief World Rotation のローカル +Z へ光を当てる平行光
     struct DirectionalLight
     {

@@ -24,21 +24,8 @@
 
 #include <algorithm>
 
-#if HESTIA_EDITOR
-#include "Editor/InspectorBuilder.h"
-#endif
-
 namespace Hestia
 {
-#if HESTIA_EDITOR
-    InspectorLayout DirectionalLightProcess::BuildInspector(InspectorBuilder builder)
-    {
-        builder
-            .Property<&DirectionalLight::color>("Color").ColorRGB()
-            .Property<&DirectionalLight::intensity>("Intensity");
-        return builder.Build();
-    }
-#endif
 
     void DirectionalLightProcess::Run(std::size_t count, const Entity* entities,
         Read<TransformCache>, Read<DirectionalLight> lights)
