@@ -53,7 +53,7 @@ namespace Hestia
     enum class EditorEntityKind;
 
     struct ApplicationAPI;
-    struct EditorProcess;
+    struct RegisteredProcess;
     struct ImGuiSnapshotStorage;
     struct ProcessHandle;
     struct WindowMessageResult;
@@ -88,7 +88,7 @@ namespace Hestia
         void SetLayoutPath(const std::filesystem::path& path);
         /// @brief Inspector の定義を持つ Process の Layout を登録する
         /// @pre ECS 初期化の成功後、初回 Render の前に一度呼ぶ
-        void InitializeProcessInspectors(std::span<const EditorProcess> processes);
+        void InitializeProcessInspectors(std::span<const RegisteredProcess> processes);
         /// @brief Process の表示名と Layout を借用する。定義がなければ nullptr
         ProcessInspector* FindProcessInspector(ProcessHandle process) noexcept;
         /// @brief ECS の Process 登録を破棄する前に Layout を解放する

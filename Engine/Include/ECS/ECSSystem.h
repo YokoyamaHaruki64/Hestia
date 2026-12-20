@@ -26,7 +26,7 @@
 #include "ECS/ComponentRegistry.h"
 #include "ECS/Component.h"
 #include "ECS/ECSWorld.h"
-#include "Transform/TransformData.h"
+#include "ECSComponents/Transform/TransformData.h"
 
 #include "GameCore/Include/API/GameRuntimeAPI.h"
 
@@ -37,9 +37,8 @@ namespace Hestia
     class InspectorBuilder;
     class InspectorLayout;
 #endif
-#if HESTIA_EDITOR || HESTIA_TEST
-    /// @brief Editor の候補と Inspector の構築に使う登録済み Process
-    struct EditorProcess
+    /// @brief Process の一覧と Inspector の構築に使う登録済み Process
+    struct RegisteredProcess
     {
         ProcessHandle handle;
         std::string_view name;
@@ -49,19 +48,13 @@ namespace Hestia
     };
 
     /// @brief Process の要求を外すために削除できる Component と、削除できない理由
-    struct EditorProcessRemoval
+    struct ProcessRemoval
     {
         enum class Status { Available, Unavailable, RequiredOrShared, CannotCapture };
         Status status = Status::Unavailable;
         std::vector<ComponentTypeId> types;
     };
-#endif
-    /// @brief Scene の Entity 展開後に復元する Script。保存データは Scene から借用する。
-    struct SceneScriptAttachment
-    {
-        EntityHandle entity;
-        const SerializedScript* script;
-    };
+
     struct ECSSettings
     {
         size_t chunkByteSize = 16 * 1024; // 16KB
@@ -70,12 +63,6 @@ namespace Hestia
     /// @brief Engineが所有するComponentRegistryと単一ECSWorldの入口。
     class ECSSystem
     {
-        friend class TransformProcess;
-        friend class EntityHierarchy;
-        friend class UITransformProcess;
-        friend class SetEntityStaticCmd;
-        friend class ReparentEntityCmd;
-
     public:
         ECSSystem();
         ~ECSSystem();
@@ -134,8 +121,6 @@ namespace Hestia
         static EntityHandle CreateEntity()
         {
             const auto* registry = GetRegistry();
-            if (registry == nullptr)
-                return {};
 
             // 型を生成入口で解決し、既存の型ID指定による生成と検証へ渡す
             const std::array ids{ registry->GetId<Name>(), registry->GetId<Tag>(), registry->GetId<Layer>(),
@@ -151,94 +136,53 @@ namespace Hestia
             return CreateEntity(types);
         }
 
-        /// @brief スクリーンスペースUIのルートCanvasを生成
-        static EntityHandle CreateCanvas();
-
-        /// @brief UI親の下に表示要素を持たないUI Entityを即時生成
-        static EntityHandle CreateUI(EntityHandle parent);
-
-        /// @brief UI親の下にUIImage付きのUI Entityを即時生成
-        static EntityHandle CreateUIImage(EntityHandle parent);
 
         /// @brief Entityを生成取消または破棄予約する。
         /// @param handle 対象EntityのHandle
         /// @note Transformの子孫も同時に破棄予約する。実体の解放はEndFrame
         static void DestroyEntity(EntityHandle handle);
 
-        /// @brief Handleに対応するEntityを借用する。
-        /// @param handle 対象EntityのHandle
-        /// @return 生存中Entityへの非所有ポインタ。無効Handle・生成待ちではnullptr
-        /// @note 構造変更でポインタは無効になるため、長期保持にはHandleを使う
-        static Entity* GetEntity(EntityHandle handle) noexcept;
+        /// @brief 生存中で破棄予約されていない Entity なら true
+        static bool IsLive(EntityHandle handle) noexcept;
+        /// @brief 生存中の Entity が Active なら true
+        static bool IsActive(EntityHandle handle) noexcept;
+        /// @brief Process の実行中や変更の反映中など、構造変更を即時に反映できない間は true
+        static bool IsStructureLocked() noexcept;
 
-#if HESTIA_EDITOR || HESTIA_TEST
-        /// @brief 生存 Entity の現在行を Editor の走査・フィールド操作中だけ借用する
+        /// @brief 生存 Entity の現在行を走査・フィールド操作中だけ借用する
         /// @param handle 対象 Entity
         /// @return 破棄予約済み、生成待ち、無効 Handle の場合は nullptr
         static const EntitySlot* GetLiveEntitySlot(EntityHandle handle) noexcept;
-#endif
-#if HESTIA_EDITOR || HESTIA_TEST
-        /// @brief Inspector で追加できる Process の登録一覧を借用する
-        static std::span<const EditorProcess> GetEditorProcesses() noexcept;
-        /// @brief 既存の Process 追加経路を使い、追加した Component の型だけを返す
+        /// @brief 登録済みの Process の一覧を借用する
+        static std::span<const RegisteredProcess> GetProcesses() noexcept;
+        /// @brief Process の要求する Component を追加し、増えた型だけを返す
         /// @return 追加不要は空の配列、操作失敗は nullopt
-        static std::optional<std::vector<ComponentTypeId>> AddEditorProcess(EntityHandle entity, ProcessHandle process);
+        static std::optional<std::vector<ComponentTypeId>> AddProcess(EntityHandle entity, ProcessHandle process);
         /// @brief 現在の構成から Process の削除可否と、削除対象の型を取得する
-        static EditorProcessRemoval GetEditorProcessRemoval(EntityHandle entity, ProcessHandle process);
-        /// @brief 指定した Component の値を履歴へコピーする。取得不能なら nullopt
-        static std::optional<std::vector<ComponentSnapshot>> CaptureEditorComponents(EntityHandle entity,
+        static ProcessRemoval GetProcessRemoval(EntityHandle entity, ProcessHandle process);
+        /// @brief 指定した Component の値を退避する。取得不能なら nullopt
+        static std::optional<std::vector<ComponentSnapshot>> CaptureComponents(EntityHandle entity,
             std::span<const ComponentTypeId> types);
         /// @brief 指定した Component だけを取り除く
-        static bool RemoveEditorComponents(EntityHandle entity, std::span<const ComponentTypeId> types);
-        /// @brief 記録した値で不足している Component を復元する。すでに存在する型があれば失敗する
-        static bool RestoreEditorComponents(EntityHandle entity, std::span<const ComponentSnapshot> snapshots);
-#endif
+        static bool RemoveComponents(EntityHandle entity, std::span<const ComponentTypeId> types);
+        /// @brief 退避した値で不足している Component を復元する。すでに存在する型があれば失敗する
+        static bool RestoreComponents(EntityHandle entity, std::span<const ComponentSnapshot> snapshots);
 
-        /// @brief 生存中のEntityからComponent構成と保存フィールドを取得する
-        /// @param handle 現在のWorld内の対象Entity
-        /// @return 取得したスナップショット。対象が無効か参照できない場合は空
-        static std::optional<SerializedEntity> SerializeEntity(EntityHandle handle);
-
-        /// @brief ルートと子孫のスナップショットを取得する。失敗時は空
-        static std::optional<SerializedEntity> SaveEntity(EntityHandle root);
-        /// @brief 取得済みのScript型参照を使って階層を保存する。
-        static std::optional<SerializedEntity> SaveEntity(EntityHandle root, const SerializedScriptsByEntity& scripts);
-        /// @brief Engineが所有するGameRuntimeの照会を、利用期間だけ借用する。
-        static void BindScriptAttachmentQuery(void* runtime, ScriptAttachmentQuery query) noexcept;
-        /// @brief 対象 Entity の型参照と、必要なら保存用のフィールド差分を取得する。
-        static std::optional<SerializedScriptsByEntity> QueryScriptAttachments(std::span<const EntityHandle> entities,
-            ScriptQueryMode mode = ScriptQueryMode::AttachmentsOnly);
         /// @brief 指定された全Componentを持つArchetypeを構造変更まで借用する。
         static std::vector<const Archetype*> QueryArchetypes(std::span<const ComponentTypeId> required);
         /// @brief Script終了処理を済ませ、登録を残したままWorldを空にする。
         static bool ClearSceneEntities(void* context, void (*clearScripts)(void*));
-        /// @brief 全ルートを展開し、新しいHandleとScript型の対応を返す。
-        static bool InstantiateScene(std::span<const SerializedEntity> roots,
-            std::vector<SceneScriptAttachment>& scripts, std::span<const EntityHandle> parents = {},
-            InstantiatedEntityHierarchies* result = nullptr);
+
 
         /// @brief YAML入出力で参照する登録情報を借用する。ECS未初期化時はnullptr
         static const ComponentRegistry* GetRegistry() noexcept;
-
-        /// @brief Prefabを即時展開し、ルートHandleを返す。失敗時は無効Handle
-        static EntityHandle Instantiate(const Prefab& prefab);
-        static EntityHandle Instantiate(AssetHandle<Prefab> handle);
-        /// @brief 展開するルートのLocal TRSを指定する
-        static EntityHandle Instantiate(const Prefab& prefab,
-            const Vector3& position, const Quaternion& rotation, const Vector3& scale);
-        static EntityHandle Instantiate(AssetHandle<Prefab> handle,
-            const Vector3& position, const Quaternion& rotation, const Vector3& scale);
 
         /// @brief EntityのActive設定を変更し、変更した場合だけ通知する。
         /// @return 設定を受理した場合はtrue、操作できないEntityはfalse
         static bool SetActive(EntityHandle handle, bool active);
 
-        /// @brief ONは対象・祖先・子孫をStaticに、OFFは対象・子孫をDynamicにする
-        /// @return 反映成功または変更なし: true / 無効な対象や即時変更できない状態: false
-        static bool SetStatic(EntityHandle handle, bool isStatic);
-
-        /// @brief 生存中のEntityがStaticTagを持つ場合にtrue
-        static bool IsStatic(EntityHandle handle);
+        /// @brief Static の付け外しを通知する。親子の不変条件の処理は TransformProcess::SetStatic が持つ
+        static void NotifyStaticEntityChanged(EntityHandle handle);
 
         /// @brief Handleに対応するComponentを借用する。
         /// @param handle 対象EntityのHandle
@@ -247,95 +191,82 @@ namespace Hestia
         template<class T>
         static T* GetComponent(EntityHandle handle) noexcept
         {
-            return s_instance == nullptr ? nullptr : s_instance->m_world.GetComponent<T>(handle);
+            assert(s_instance);
+            return s_instance->m_world.GetComponent<T>(handle);
         }
 
-        /// @brief 生存中のEntityに指定Tagがあればtrue
+        /// @brief 生存中の Entity が指定 Component（0バイトの Tag を含む）を持てば true
+        /// @note Tag は列を持たないため GetComponent では判定できない
         template<class T>
-        static bool HasTag(EntityHandle handle)
+        static bool HasComponent(EntityHandle handle)
         {
-            return s_instance && s_instance->m_world.HasTag<T>(handle);
-        }
-
-        /// @brief Tagを追加する。Process内では反映を予約する
-        /// @note StaticTagの変更は階層を即時に更新できるときにSetStaticで行う
-        template<class T>
-        static bool AddTag(EntityHandle handle)
-        {
-            if constexpr (std::is_same_v<std::remove_cv_t<T>, StaticTag>)
-                return SetStatic(handle, true);
+            assert(s_instance);
+            if constexpr (std::is_empty_v<T>)
+                return s_instance->m_world.HasTag<T>(handle);
             else
-                return s_instance && s_instance->m_world.AddTag<T>(handle);
+                return s_instance->m_world.GetComponent<const T>(handle) != nullptr;
         }
 
-        /// @brief Tagを取り除く。Process内では反映を予約する
-        /// @note StaticTagの変更は階層を即時に更新できるときにSetStaticで行う
+        /// @brief 0バイトの Tag を追加する。Process 内では反映を予約する
+        /// @note StaticTag の付け外しは親子の不変条件を保つ TransformProcess::SetStatic で行う。
+        /// 直接使ってよいのは不変条件を満たすと保証できる経路（保存データの展開と Undo の復元）だけ
         template<class T>
-        static bool RemoveTag(EntityHandle handle)
+        static bool AddComponent(EntityHandle handle)
         {
-            if constexpr (std::is_same_v<std::remove_cv_t<T>, StaticTag>)
-                return SetStatic(handle, false);
-            else
-                return s_instance && s_instance->m_world.RemoveTag<T>(handle);
+            static_assert(std::is_empty_v<T>, "Data Components are added through CreateEntity or AddProcess");
+            assert(s_instance);
+            return s_instance->m_world.AddTag<T>(handle);
+        }
+
+        /// @brief 0バイトの Tag を取り除く。Process 内では反映を予約する
+        template<class T>
+        static bool RemoveComponent(EntityHandle handle)
+        {
+            static_assert(std::is_empty_v<T>, "Data Components are removed through RemoveProcess");
+            assert(s_instance);
+            return s_instance->m_world.RemoveTag<T>(handle);
         }
 
         /// @brief EntityにProcess要求Componentを追加する。
         template<auto Function>
         static void AddProcess(EntityHandle handle)
         {
-            if (s_instance == nullptr)
-                Logger::Error("ECSSystem::AddProcess called while ECS is unavailable");
-            else
-                s_instance->m_world.AddProcess(handle, ProcessKey<Function>);
+            assert(s_instance);
+            s_instance->m_world.AddProcess(handle, ProcessKey<Function>);
         }
 
         /// @brief Entityから他Processに不要なProcess要求Componentを削除する。
         template<auto Function>
         static void RemoveProcess(EntityHandle handle)
         {
-            s_instance == nullptr ?
-                Logger::Error("ECSSystem::RemoveProcess called while ECS is unavailable") :
-                s_instance->m_world.RemoveProcess(handle, ProcessKey<Function>);
+            assert(s_instance);
+            s_instance->m_world.RemoveProcess(handle, ProcessKey<Function>);
         }
 
         /// @brief 指定phaseのProcessを実行する。
         /// @param phase 実行するProcessのphase
         static void Run(ECSProcessPhase phase)
         {
-            if (s_instance == nullptr)
-                Logger::Error("ECSSystem::Run called while ECS is unavailable");
-            else
-                s_instance->RunImpl(phase);
+            assert(s_instance);
+            s_instance->RunImpl(phase);
         }
 
         /// @brief 破棄予約済みEntityを実際に破棄する。
         static void EndFrame()
         {
-            if (s_instance == nullptr)
-                Logger::Error("ECSSystem::EndFrame called while ECS is unavailable");
-            else
-                s_instance->EndFrameImpl();
+            assert(s_instance);
+            s_instance->EndFrameImpl();
         }
 
     private:
-        // Run・EndFrameの実体。static窓口がインスタンスの存在を確認してから呼ぶ
+        // Run・EndFrameの実体。static窓口から呼ぶ
         void RunImpl(ECSProcessPhase phase);
         void EndFrameImpl();
 
-        static EntityHandle CreateUI(EntityHandle parent, bool withImage);
-        EntityHandle InstantiateImpl(const Prefab& prefab,
-            const Vector3* position, const Quaternion* rotation, const Vector3* scale);
-        EntityHandle InstantiateNode(const SerializedEntity& source, EntityHandle parent,
-            const Vector3* position = nullptr, const Quaternion* rotation = nullptr, const Vector3* scale = nullptr,
-            std::vector<SceneScriptAttachment>* sceneScripts = nullptr,
-            std::vector<EntityHandle>* entities = nullptr);
-        static bool SetStatic(ECSWorld& world, EntityHandle handle, bool isStatic,
-            std::vector<EntityHandle>* changed = nullptr);
-        static std::vector<EntityHandle> CollectStaticChanges(ECSWorld& world, EntityHandle handle, bool isStatic);
-        static bool ApplyStaticChanges(ECSWorld& world, std::span<const EntityHandle> entities, bool isStatic);
-        bool NormalizeStaticHierarchy(EntityHandle root);
+        // 生の Entity は ECS の中だけで使う。外は IsLive・IsActive で確かめる
+        static Entity* GetEntity(EntityHandle handle) noexcept;
 
-        EntityHandle FailPrefabNode(EntityHandle handle, std::string_view reason);
+
         /// @brief Initialize中に標準ComponentとProcessを登録する
         void RegisterECS();
 
@@ -350,15 +281,13 @@ namespace Hestia
             if (!m_world.RegisterProcess<&Process::Run, typename ECSDetail::ProcessComponents<Process>::Type>(phase, name))
                 return false;
 
-#if HESTIA_EDITOR || HESTIA_TEST
-            // Layout の構築は Editor 初期化に任せ、登録済み Handle と任意の関数を渡す
-            EditorProcess registered{ { m_world.m_processes.size() - 1 }, name };
+            // 一覧には全構成で登録する。Inspector の構築関数だけは Editor 構成で渡す
+            RegisteredProcess registered{ { m_world.m_processes.size() - 1 }, name };
 #if HESTIA_EDITOR
             if constexpr (requires { &Process::BuildInspector; })
                 registered.buildInspector = &Process::BuildInspector;
 #endif
-            m_editorProcesses.push_back(registered);
-#endif
+            m_processes.push_back(registered);
             return true;
         }
 
@@ -378,12 +307,8 @@ namespace Hestia
 
         ComponentRegistry m_registry;
         ECSWorld m_world;
-        void* m_scriptRuntime = nullptr;
-        ScriptAttachmentQuery m_scriptQuery = nullptr;
         ECSProcessAPI m_processAPI;
-#if HESTIA_EDITOR || HESTIA_TEST
-        std::vector<EditorProcess> m_editorProcesses;
-#endif
+        std::vector<RegisteredProcess> m_processes;
         bool m_isInitializing = false;
         bool m_isInitialized = false;
 

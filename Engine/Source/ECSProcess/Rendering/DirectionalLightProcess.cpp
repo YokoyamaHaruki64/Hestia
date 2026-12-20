@@ -11,12 +11,12 @@
 =============================================================================*/
 
 #include "pch.h"
-#include "Graphics/DirectionalLight.h"
+#include "ECSProcess/Rendering/DirectionalLightProcess.h"
 
 #include "API/ECSProcess/TransformAPI.h"
 #include "ECS/Entity.h"
 #include "Graphics/GraphicsSystem.h"
-#include "Transform/TransformData.h"
+#include "ECSComponents/Transform/TransformData.h"
 #if HESTIA_PROFILE_COUNTERS
 #include "ECS/Component.h"
 #include "ECS/ECSSystem.h"

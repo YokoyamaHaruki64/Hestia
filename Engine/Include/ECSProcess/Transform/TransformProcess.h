@@ -15,13 +15,13 @@
 
 #include "ECS/ECSProcessExecution.h"
 #include <cstddef>
+#include <optional>
 #include <span>
 
 #include "API/ECSProcess/TransformAPI.h"
 
 namespace Hestia
 {
-    class ECSWorld;
     class ECSSystem;
     struct Transform;
     struct TransformCache;
@@ -34,7 +34,6 @@ namespace Hestia
     /// @brief 単一ECSSystemのTransformを処理する非所有の操作群
     class TransformProcess
     {
-        friend class ECSSystem;
 
     public:
         /// @brief PreRenderでdirtyな行を更新する。inactiveも対象
@@ -85,47 +84,48 @@ namespace Hestia
         static EntityHandle GetParent(EntityHandle entity);
         /// @brief 生存中の直属の子を返す。破棄予約済みの子は含めない
         static std::vector<EntityHandle> GetChildren(EntityHandle entity);
-        /// @brief ルート自身と生存中の子孫を幅優先で返す。無効なルートは空
-        static std::vector<EntityHandle> GetAllHierarchy(EntityHandle root);
-        /// @brief 生存中のルートを入力順に起点として、階層全体を幅優先で返す
-        /// @pre 入力のルートに重複や祖先と子孫の組を含めない
-        static std::vector<EntityHandle> GetAllHierarchy(std::span<const EntityHandle> roots);
-        /// @brief Chunk順で生存中のルートを集める。entities指定時は全生存Handleも集める
-        static void CollectRoots(std::vector<EntityHandle>& roots, std::vector<EntityHandle>* entities = nullptr);
+        /// @brief Staticの付け外しを、親子の不変条件（Staticの親は必ずStatic）を保つよう波及させる
+        /// @details ONは対象・祖先・子孫をStaticに、OFFは対象・子孫をDynamicにする
+        /// @return 変更したEntityの一覧（変更なしは空）。無効な対象・構造変更中・不変条件を保てない場合はnullopt
+        static std::optional<std::vector<EntityHandle>> SetStatic(EntityHandle entity, bool isStatic);
+        /// @brief SetStaticが変えるEntityを集める。Editorの履歴が適用前に記録する
+        static std::vector<EntityHandle> CollectStaticChanges(EntityHandle entity, bool isStatic);
+        /// @brief 集めた一覧どおりにStaticを付け外す。記録外の親子へ波及させずに不変条件を保てる場合だけ適用する
+        static bool ApplyStaticChanges(std::span<const EntityHandle> entities, bool isStatic);
         /// @brief 親を更新し、指定されたモードでLocal TRSとWorld Cacheを更新する
         static bool SetParent(EntityHandle entity, EntityHandle parent, ParentMode mode);
 
     private:
-        // 初期化済みECSSystemで生存中のEntityなら、そのWorldを返す
-        static ECSWorld* Resolve(EntityHandle handle) noexcept;
-        // Getter用に生存中Entityの所属Worldを返す。不在時は記録してassertで止める
-        static ECSWorld* ResolveForGet(EntityHandle entity);
-        // Setter用に生存中Entityの所属Worldを返す。不在時は記録してnullptrを返す
-        static ECSWorld* ResolveForSet(EntityHandle entity);
+        // 生存中で破棄予約されていないEntityならtrue
+        static bool Resolve(EntityHandle handle) noexcept;
+        // Getter用に生存を確かめる。不在時は記録してassertで止める
+        static bool ResolveForGet(EntityHandle entity);
+        // Setter用に生存を確かめる。不在時は記録してfalseを返す
+        static bool ResolveForSet(EntityHandle entity);
         // 自身と生存中の3D子孫のWorld Cacheを無効にする
-        static void MarkWorldDirty(ECSWorld& world, Transform& transform,
+        static void MarkWorldDirty(Transform& transform,
             const TransformHierarchy& hierarchy);
         // dirtyなら親のWorldを先に確定し、Local行列と合成してCacheを更新する
-        static void UpdateWorld(ECSWorld& world, EntityHandle handle, Transform& transform,
+        static void UpdateWorld(EntityHandle handle, Transform& transform,
             TransformCache& cache, const TransformHierarchy& hierarchy);
         // HandleのWorld行列を必要に応じて更新して返す。Transformがなければ単位行列
-        static const Matrix4x4_SIMD& EnsureWorld(ECSWorld& world, EntityHandle handle);
+        static const Matrix4x4_SIMD& EnsureWorld(EntityHandle handle);
         // 拡縮の影響を受けないよう、Local回転を親まで合成したWorld回転を返す
-        static Quaternion WorldRotation(ECSWorld& world, EntityHandle handle);
+        static Quaternion WorldRotation(EntityHandle handle);
         // Local拡縮に親の変換が各軸へ与える倍率を掛けたWorld拡縮を返す
-        static Vector3 WorldScale(ECSWorld& world, EntityHandle handle);
+        static Vector3 WorldScale(EntityHandle handle);
         // Local回転の基底へ親の変換を適用したときの各軸の符号付き倍率を返す
-        static Vector3 ScaleFactors(ECSWorld& world, EntityHandle parent,
+        static Vector3 ScaleFactors(EntityHandle parent,
             const Quaternion& localRotation, const Quaternion& worldRotation);
         // 親のWorld行列でWorld位置をLocal位置へ逆変換する。不安定・格納不能ならfalse
         static bool TryLocalPosition(const Matrix4x4_SIMD& parentWorld,
             const Vector3& worldPosition, Vector3& localPosition);
         // TRS一式を検証してLocalの正本へ書き込み、子孫までdirtyにする
-        static bool WriteLocal(ECSWorld& world, Transform& transform,
+        static bool WriteLocal(Transform& transform,
             const TransformHierarchy& hierarchy, const Vector3& position,
             const Quaternion& rotation, const Vector3& scale);
         // 指定した親を基準にWorld TRSをLocal TRSへ変換して書き込む。変換不能なら何も変えない
-        static bool WriteWorld(ECSWorld& world, EntityHandle parent, Transform& transform,
+        static bool WriteWorld(EntityHandle parent, Transform& transform,
             const TransformHierarchy& hierarchy, const Vector3& position,
             const Quaternion& rotation, const Vector3& scale);
         // アフィン行列をWorld TRSへ近似分解する。潰れた軸はfallbackの回転から補う

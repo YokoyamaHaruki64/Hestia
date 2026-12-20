@@ -45,8 +45,8 @@ Engine 内の `ShowFileDialog` は App の HWND を親にし、指定された�
 
 1. 保存要求があれば、`TransformHierarchy` を持つ Archetype の Chunk からルートと照会用 Handle を集める。GameRuntime に Script の型参照を一括照会し、各ルートの `SerializedEntity` を作る。
 2. `AssetSystem::Save` が YAML の書き出しと AssetDB 登録を行う。保存成功時は確定したパスを `GetLastSavedScenePath()` で取得できる。保存失敗時はログを残し、保留中の切り替え処理は続ける。 [Asset の保存](../Asset/README.md#yaml-asset-の保存)
-3. 切り替え要求があれば、AssetDB の索引を引いて `.scene` を読み直す。読み込みと構造検証の後、旧 Entity が有効な間に Script の `OnDestroy` を呼び、旧 Entity を破棄する。型・Component・Process の登録は維持する。
-4. 新しい Entity を展開し、親子関係と Active を適用した後、型 GUID から Script を追加する。未登録 GUID はログに出して該当 Script を省く。読み込み・展開・追加反映の失敗は Engine に返し、実行中の切り替えでは `RequestQuit()` を呼ぶ。復元と Script の反映が成功してから現在のパスを更新する。 [SceneSystem.cpp](../../../Engine/Source/Scene/SceneSystem.cpp) ・ [Scene の保存形式](../../Design/Serialize/SceneSerialization.md)
+3. 切り替え要求があれば、AssetDB の索引を引いて `.scene` を読み直す。読み込みと構造検証の後、`EntitySnapshot::Validate` がComponent名とフィールドの値をRegistryと照合する。ここまでに失敗した場合は `Error` を記録し、今の Scene と現在のパスを残して続ける。照合の後、旧 Entity が有効な間に Script の `OnDestroy` を呼び、旧 Entity を破棄する。型・Component・Process の登録は維持する。
+4. 新しい Entity を展開し、親子関係と Active を適用した後、型 GUID から Script を追加する。未登録の GUID と付与に失敗した Script は、保存データごと「付けられなかったScript」として残し、残りの復元を続ける。照合済みのデータの展開と Script の追加の確定に失敗した場合は Engine の不具合として `Logger::Fatal` で終了する。復元と Script の反映が成功してから現在のパスを更新する。 [SceneSystem.cpp](../../../Engine/Source/Scene/SceneSystem.cpp) ・ [Scene の保存形式](../../Design/Serialize/SceneSerialization.md)
 
 保存後の再読込、Script の復元、Game 側からの切り替えは GameRuntime テストで扱う。 [GameRuntimeTests.cpp](../../../Test/Hestia_Tests/Source/GameRuntimeTests.cpp)
 

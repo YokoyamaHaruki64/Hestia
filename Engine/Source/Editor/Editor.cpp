@@ -500,7 +500,7 @@ namespace Hestia
         return SceneSystem::LoadScene(open);
     }
 
-    void Editor::InitializeProcessInspectors(std::span<const EditorProcess> processes)
+    void Editor::InitializeProcessInspectors(std::span<const RegisteredProcess> processes)
     {
         // ECS が発行した Handle を使い、定義がある Process の Layout を一度構築する
         for (const auto& process : processes)

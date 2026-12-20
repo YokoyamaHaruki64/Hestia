@@ -11,13 +11,13 @@
 =============================================================================*/
 
 #include "pch.h"
-#include "Graphics/MeshRenderer.h"
+#include "ECSProcess/Rendering/MeshRendererProcess.h"
 
 #include "Asset/AssetData.h"
 #include "Graphics/GraphicsSystem.h"
 #include "ECS/ECSSystem.h"
-#include "Graphics/StaticRenderSync.h"
-#include "Transform/TransformData.h"
+#include "ECSProcess/Rendering/StaticRenderSync.h"
+#include "ECSComponents/Transform/TransformData.h"
 #include "Asset/AssetSystem.h"
 #include "Log/Logger.h"
 
@@ -36,8 +36,7 @@ namespace Hestia
         MeshRenderer* ResolveMeshRenderer(EntityHandle entity) noexcept
         {
             // ECS の実体は破棄予約後も残るため、公開 API では予約済みの対象を除く
-            const auto* owner = ECSSystem::GetEntity(entity);
-            if (owner == nullptr || owner->IsDestroy())
+            if (!ECSSystem::IsLive(entity))
                 return nullptr;
 
             return ECSSystem::GetComponent<MeshRenderer>(entity);
@@ -62,7 +61,7 @@ namespace Hestia
         if (ref && !mesh)
             Logger::Error(std::format("Missing Mesh '{}' on Entity {}", AssetMetadata::FormatGuid(ref), entity.index));
         renderer->mesh = mesh;
-        if (ECSSystem::IsStatic(entity))
+        if (ECSSystem::HasComponent<StaticTag>(entity))
             StaticRenderSync::MarkDirty(entity);
         return true;
     }
@@ -99,7 +98,7 @@ namespace Hestia
             materials.push_back(material);
         }
         renderer->materials = std::move(materials);
-        if (ECSSystem::IsStatic(entity))
+        if (ECSSystem::HasComponent<StaticTag>(entity))
             StaticRenderSync::MarkDirty(entity);
         return true;
     }
@@ -160,7 +159,7 @@ namespace Hestia
 
         // Static は提出し直さないため、変更を通知して次の PreRender で再登録させる
         renderer->active = active;
-        if (ECSSystem::IsStatic(entity))
+        if (ECSSystem::HasComponent<StaticTag>(entity))
             StaticRenderSync::MarkDirty(entity);
         return true;
     }
@@ -183,7 +182,7 @@ namespace Hestia
             return false;
 
         renderer->mesh = asset;
-        if (ECSSystem::IsStatic(entity))
+        if (ECSSystem::HasComponent<StaticTag>(entity))
             StaticRenderSync::MarkDirty(entity);
         return true;
     }
@@ -226,7 +225,7 @@ namespace Hestia
         }
 
         materials[index] = asset;
-        if (ECSSystem::IsStatic(entity))
+        if (ECSSystem::HasComponent<StaticTag>(entity))
             StaticRenderSync::MarkDirty(entity);
         return true;
     }
@@ -237,7 +236,7 @@ namespace Hestia
         if (!renderer || !renderer->instanceProperties.SetProperty(id, value))
             return false;
 
-        if (ECSSystem::IsStatic(entity))
+        if (ECSSystem::HasComponent<StaticTag>(entity))
             StaticRenderSync::MarkDirty(entity);
         return true;
     }
@@ -248,7 +247,7 @@ namespace Hestia
         if (!renderer || !renderer->instanceProperties.Remove(id))
             return false;
 
-        if (ECSSystem::IsStatic(entity))
+        if (ECSSystem::HasComponent<StaticTag>(entity))
             StaticRenderSync::MarkDirty(entity);
         return true;
     }
@@ -263,7 +262,7 @@ namespace Hestia
         if (!renderer->instanceProperties.IsEmpty())
         {
             renderer->instanceProperties.Clear();
-            if (ECSSystem::IsStatic(entity))
+            if (ECSSystem::HasComponent<StaticTag>(entity))
                 StaticRenderSync::MarkDirty(entity);
         }
         return true;

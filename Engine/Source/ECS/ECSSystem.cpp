@@ -18,31 +18,19 @@
 #include <unordered_set>
 
 #include "API/ECSProcess/TransformAPI.h"
-#include "API/ScriptFieldValue.h"
-#include "Asset/AssetSystem.h"
 #include "ECS/Component.h"
-#include "Graphics/Camera.h"
-#include "Graphics/DirectionalLight.h"
-#include "Graphics/MeshRenderer.h"
+#include "ECSProcess/Rendering/CameraProcess.h"
+#include "ECSProcess/Rendering/DirectionalLightProcess.h"
+#include "ECSProcess/Rendering/MeshRendererProcess.h"
 #include "Log/Logger.h"
-#include "Transform/TransformData.h"
-#include "Transform/TransformProcess.h"
-#include "UI/UIData.h"
-#include "UI/UIProcess.h"
-#include "Transform/EntityHierarchy.h"
+#include "ECSComponents/Transform/TransformData.h"
+#include "ECSProcess/Transform/TransformProcess.h"
+#include "ECSComponents/UI/UIData.h"
+#include "ECSProcess/UI/UIProcess.h"
+#include "ECSProcess/Transform/EntityHierarchy.h"
 
 namespace Hestia
 {
-    namespace
-    {
-        void SaveScripts(SerializedEntity& entity, const SerializedScriptsByEntity& scripts)
-        {
-            const auto found = scripts.find(entity.source);
-            if (found != scripts.end())
-                entity.scripts = found->second;
-        }
-    }
-
     ECSSystem* ECSSystem::s_instance = nullptr;
 
     ECSSystem::ECSSystem()
@@ -88,8 +76,9 @@ namespace Hestia
         // 簡略化用マクロとusing宣言。登録の失敗は名前の重複などEngineの不具合のため終了する
         using enum ECSProcessPhase;
 
-#define REGISTER_COMPONENT(Type, TypeName) \
-    if (!RegisterComponent<Type>(TypeName).has_value()) \
+        // 保存名は名前空間なしの型名。Componentを登録できるのはEngineだけで、型はすべてHestia内のため衝突しない
+#define REGISTER_COMPONENT(Type) \
+    if (!RegisterComponent<Type>(#Type).has_value()) \
         Logger::Fatal("ECS: Failed to register the Component " #Type);
 
 #define REGISTER_PROCESS(Type, Phase, Name) \
@@ -101,19 +90,19 @@ namespace Hestia
         Logger::Fatal("ECS: Failed to register the Game Process " #Type);
 
         // Component登録
-        REGISTER_COMPONENT(Name, "Hestia::Name");
-        REGISTER_COMPONENT(Tag, "Hestia::Tag");
-        REGISTER_COMPONENT(StaticTag, "Hestia::StaticTag");
-        REGISTER_COMPONENT(Layer, "Hestia::Layer");
-        REGISTER_COMPONENT(Transform, "Hestia::Transform");
-        REGISTER_COMPONENT(TransformCache, "Hestia::TransformCache");
-        REGISTER_COMPONENT(TransformHierarchy, "Hestia::TransformHierarchy");
-        REGISTER_COMPONENT(CameraComponent, "Hestia::CameraComponent");
-        REGISTER_COMPONENT(DirectionalLight, "Hestia::DirectionalLight");
-        REGISTER_COMPONENT(MeshRenderer, "Hestia::MeshRenderer");
-        REGISTER_COMPONENT(Canvas, "Hestia::Canvas");
-        REGISTER_COMPONENT(UITransform, "Hestia::UITransform");
-        REGISTER_COMPONENT(UIImage, "Hestia::UIImage");
+        REGISTER_COMPONENT(Name);
+        REGISTER_COMPONENT(Tag);
+        REGISTER_COMPONENT(StaticTag);
+        REGISTER_COMPONENT(Layer);
+        REGISTER_COMPONENT(Transform);
+        REGISTER_COMPONENT(TransformCache);
+        REGISTER_COMPONENT(TransformHierarchy);
+        REGISTER_COMPONENT(Camera);
+        REGISTER_COMPONENT(DirectionalLight);
+        REGISTER_COMPONENT(MeshRenderer);
+        REGISTER_COMPONENT(Canvas);
+        REGISTER_COMPONENT(UITransform);
+        REGISTER_COMPONENT(UIImage);
 
         // World 行列を確定し、視点を更新してから描画を収集する
         REGISTER_GAME_PROCESS(TransformAPI, TransformProcess, PreRender, "Transform");
@@ -143,9 +132,7 @@ namespace Hestia
         m_isInitializing = false;
         m_isInitialized = false;
         m_processAPI = {};
-#if HESTIA_EDITOR || HESTIA_TEST
-        m_editorProcesses.clear();
-#endif
+        m_processes.clear();
         // ArchetypeのLayoutがRegistry情報を参照するためWorldを先に解放する
         m_world.Finalize();
         m_registry.Finalize();
@@ -157,217 +144,81 @@ namespace Hestia
     void ECSSystem::SetEntityActiveChangedCallback(void* context,
         void (*callback)(void*, EntityHandle, bool)) noexcept
     {
-        if (s_instance == nullptr)
-            return;
-
+        assert(s_instance);
         s_instance->m_world.m_entityActiveChangedContext = context;
         s_instance->m_world.m_entityActiveChanged = callback;
     }
 
     void ECSSystem::SetStaticEntityChangedCallback(void* context, void (*callback)(void*, EntityHandle)) noexcept
     {
-        if (s_instance)
-            s_instance->m_world.SetStaticEntityChangedCallback(context, callback);
+        assert(s_instance);
+        s_instance->m_world.SetStaticEntityChangedCallback(context, callback);
     }
 
     EntityHandle ECSSystem::CreateEntity()
     {
-        if (s_instance == nullptr)
-        {
-            Logger::Error("ECSSystem::CreateEntity called while ECS is unavailable");
-            return {};
-        }
-
         return CreateEntity<Transform, TransformCache>();
     }
 
     EntityHandle ECSSystem::CreateEntity(std::span<const ComponentTypeId> componentTypes)
     {
-        if (s_instance == nullptr)
-        {
-            Logger::Error("ECSSystem::CreateEntity called while ECS is unavailable");
-            return {};
-        }
-
+        assert(s_instance);
         return s_instance->m_world.CreateEntity(componentTypes);
-    }
-
-    EntityHandle ECSSystem::CreateCanvas()
-    {
-        return CreateEntity<Canvas, UITransform, TransformCache>();
-    }
-
-    EntityHandle ECSSystem::CreateUI(EntityHandle parent)
-    {
-        return CreateUI(parent, false);
-    }
-
-    EntityHandle ECSSystem::CreateUIImage(EntityHandle parent)
-    {
-        return CreateUI(parent, true);
-    }
-
-    EntityHandle ECSSystem::CreateUI(EntityHandle parent, bool withImage)
-    {
-        // 親子リンクまで同じ操作内で確定するため、生存中のUI親と即時生成を要求する
-        const auto* parentEntity = GetEntity(parent);
-        if (parentEntity == nullptr || parentEntity->IsDestroy() || GetComponent<UITransform>(parent) == nullptr ||
-            s_instance->m_world.m_isRunningProcess)
-            return {};
-
-        const auto entity = withImage ? CreateEntity<UITransform, TransformCache, UIImage>() :
-            CreateEntity<UITransform, TransformCache>();
-        if (!entity.IsValid() || UITransformProcess::SetParent(entity, parent))
-            return entity;
-
-        DestroyEntity(entity);
-        return {};
     }
 
     void ECSSystem::DestroyEntity(EntityHandle handle)
     {
-        if (s_instance == nullptr)
-        {
-            Logger::Error("ECSSystem::DestroyEntity called while ECS is unavailable");
-            return;
-        }
+        assert(s_instance);
 
         // 生存中の子孫はTransformから取得し、生成待ちの取消しも含めてWorldに任せる
-        const auto hierarchy = TransformProcess::GetAllHierarchy(handle);
+        const auto hierarchy = EntityHierarchy::GetAllHierarchy(handle);
         const auto additional = std::span{ hierarchy }.subspan(hierarchy.empty() ? 0 : 1);
         s_instance->m_world.DestroyEntity(handle, additional);
     }
 
     Entity* ECSSystem::GetEntity(EntityHandle handle) noexcept
     {
-        if (s_instance == nullptr)
-        {
-            Logger::Error("ECSSystem::GetEntity called while ECS is unavailable");
-            return nullptr;
-        }
+        assert(s_instance);
         return s_instance->m_world.GetEntity(handle);
     }
 
-    std::optional<SerializedEntity> ECSSystem::SerializeEntity(EntityHandle handle)
+    bool ECSSystem::IsLive(EntityHandle handle) noexcept
     {
-        // HandleベースのフィールドGetterと同じWorldから取得する
-        if (s_instance == nullptr || !s_instance->m_isInitialized)
-            return std::nullopt;
-
-        return s_instance->m_world.SerializeEntity(handle);
+        const Entity* entity = GetEntity(handle);
+        return entity != nullptr && !entity->IsDestroy();
     }
 
-    std::optional<SerializedEntity> ECSSystem::SaveEntity(EntityHandle root)
+    bool ECSSystem::IsActive(EntityHandle handle) noexcept
     {
-        auto snapshot = SaveEntity(root, {});
-        if (!snapshot || !s_instance->m_scriptQuery)
-            return snapshot;
-
-        // 保存できた全ノードのHandleだけを一度にGameRuntimeへ渡す
-        std::vector<EntityHandle> handles;
-        std::vector<SerializedEntity*> nodes;
-        const auto collect = [&](this const auto& self, SerializedEntity& node) -> void
-        {
-            handles.push_back(node.source);
-            nodes.push_back(&node);
-            for (auto& child : node.children)
-                self(child);
-        };
-        collect(*snapshot);
-
-        const auto scripts = QueryScriptAttachments(handles);
-        if (!scripts)
-        {
-            Logger::Error("Could not query Script attachments for Entity " + std::to_string(root.index));
-            return std::nullopt;
-        }
-        for (auto* node : nodes)
-            SaveScripts(*node, *scripts);
-        return snapshot;
+        const Entity* entity = GetEntity(handle);
+        return entity != nullptr && entity->IsActive();
     }
 
-    std::optional<SerializedEntity> ECSSystem::SaveEntity(EntityHandle root, const SerializedScriptsByEntity& scripts)
+    bool ECSSystem::IsStructureLocked() noexcept
     {
-        if (s_instance == nullptr || !s_instance->m_isInitialized)
-        {
-            Logger::Error("ECSSystem::SaveEntity requires an initialized ECS");
-            return std::nullopt;
-        }
-
-        auto& world = s_instance->m_world;
-        // Worldの親子関係を、独立した保存用のツリーへ移す
-        const auto capture = [&](this const auto& self, EntityHandle handle) -> std::optional<SerializedEntity>
-        {
-            auto snapshot = world.SerializeEntity(handle);
-            if (!snapshot)
-            {
-                Logger::Error("Could not serialize Entity " + std::to_string(handle.index));
-                return std::nullopt;
-            }
-
-            SaveScripts(*snapshot, scripts);
-            const auto children = EntityHierarchy::GetChildren(handle);
-            snapshot->children.reserve(children.size());
-            for (const auto child : children)
-            {
-                const auto* entity = world.GetEntity(child);
-                if (entity != nullptr && entity->IsDestroy())
-                    continue;
-
-                auto childSnapshot = self(child);
-                if (!childSnapshot)
-                    return std::nullopt;
-                snapshot->children.push_back(std::move(*childSnapshot));
-            }
-            return snapshot;
-        };
-        return capture(root);
+        assert(s_instance);
+        return s_instance->m_world.IsStructureLocked();
     }
 
-    void ECSSystem::BindScriptAttachmentQuery(void* runtime, ScriptAttachmentQuery query) noexcept
+    void ECSSystem::NotifyStaticEntityChanged(EntityHandle handle)
     {
-        if (s_instance)
-        {
-            s_instance->m_scriptRuntime = runtime;
-            s_instance->m_scriptQuery = query;
-        }
+        assert(s_instance);
+        s_instance->m_world.NotifyStaticEntityChanged(handle);
     }
 
-    std::optional<SerializedScriptsByEntity> ECSSystem::QueryScriptAttachments(std::span<const EntityHandle> entities,
-        ScriptQueryMode mode)
-    {
-        SerializedScriptsByEntity scripts;
-        if (s_instance && s_instance->m_scriptQuery)
-        {
-            // visitor が借用する名前と値を、Engine 所有の保存データへコピーする
-            const auto collect = [](void* context, EntityHandle entity, AssetGuid guid, std::string_view,
-                const ScriptFieldValue* fields, std::size_t count)
-            {
-                auto& script = (*static_cast<SerializedScriptsByEntity*>(context))[entity].emplace_back(guid);
-                for (std::size_t index = 0; index < count; ++index)
-                    script.fields.emplace(fields[index].name, fields[index].value);
-            };
-            if (!s_instance->m_scriptQuery(s_instance->m_scriptRuntime, entities.data(), entities.size(),
-                mode, &scripts, collect))
-                return std::nullopt;
-        }
-        return scripts;
-    }
-
-#if HESTIA_EDITOR || HESTIA_TEST
     const EntitySlot* ECSSystem::GetLiveEntitySlot(EntityHandle handle) noexcept
     {
-        return s_instance == nullptr ? nullptr : s_instance->m_world.FindLiveSlot(handle);
+        assert(s_instance);
+        return s_instance->m_world.FindLiveSlot(handle);
     }
-#endif
 
-#if HESTIA_EDITOR || HESTIA_TEST
-    std::span<const EditorProcess> ECSSystem::GetEditorProcesses() noexcept
+    std::span<const RegisteredProcess> ECSSystem::GetProcesses() noexcept
     {
-        return s_instance ? std::span<const EditorProcess>{ s_instance->m_editorProcesses } : std::span<const EditorProcess>{};
+        assert(s_instance);
+        return s_instance->m_processes;
     }
 
-    std::optional<std::vector<ComponentTypeId>> ECSSystem::AddEditorProcess(EntityHandle entity, ProcessHandle process)
+    std::optional<std::vector<ComponentTypeId>> ECSSystem::AddProcess(EntityHandle entity, ProcessHandle process)
     {
         const auto* slot = GetLiveEntitySlot(entity);
         if (!slot || process.index >= s_instance->m_world.m_processes.size())
@@ -392,9 +243,9 @@ namespace Hestia
         return added;
     }
 
-    EditorProcessRemoval ECSSystem::GetEditorProcessRemoval(EntityHandle entity, ProcessHandle process)
+    ProcessRemoval ECSSystem::GetProcessRemoval(EntityHandle entity, ProcessHandle process)
     {
-        using Status = EditorProcessRemoval::Status;
+        using Status = ProcessRemoval::Status;
         const auto* slot = GetLiveEntitySlot(entity);
         if (!slot || process.index >= s_instance->m_world.m_processes.size())
             return {};
@@ -417,7 +268,7 @@ namespace Hestia
         return { Status::Available, std::move(types) };
     }
 
-    std::optional<std::vector<ComponentSnapshot>> ECSSystem::CaptureEditorComponents(EntityHandle entity,
+    std::optional<std::vector<ComponentSnapshot>> ECSSystem::CaptureComponents(EntityHandle entity,
         std::span<const ComponentTypeId> types)
     {
         const auto* slot = GetLiveEntitySlot(entity);
@@ -448,20 +299,22 @@ namespace Hestia
         return snapshots;
     }
 
-    bool ECSSystem::RemoveEditorComponents(EntityHandle entity, std::span<const ComponentTypeId> types)
+    bool ECSSystem::RemoveComponents(EntityHandle entity, std::span<const ComponentTypeId> types)
     {
-        return s_instance && s_instance->m_world.RemoveEditorComponents(entity, types);
+        assert(s_instance);
+        return s_instance->m_world.RemoveComponents(entity, types);
     }
 
-    bool ECSSystem::RestoreEditorComponents(EntityHandle entity, std::span<const ComponentSnapshot> snapshots)
+    bool ECSSystem::RestoreComponents(EntityHandle entity, std::span<const ComponentSnapshot> snapshots)
     {
-        return s_instance && s_instance->m_world.RestoreEditorComponents(entity, snapshots);
+        assert(s_instance);
+        return s_instance->m_world.RestoreComponents(entity, snapshots);
     }
-#endif
 
     std::vector<const Archetype*> ECSSystem::QueryArchetypes(std::span<const ComponentTypeId> required)
     {
-        return s_instance ? s_instance->m_world.QueryArchetypes(required) : std::vector<const Archetype*>{};
+        assert(s_instance);
+        return s_instance->m_world.QueryArchetypes(required);
     }
 
     bool ECSSystem::ClearSceneEntities(void* context, void (*clearScripts)(void*))
@@ -469,316 +322,16 @@ namespace Hestia
         return s_instance && s_instance->m_world.ClearSceneEntities(context, clearScripts);
     }
 
-    bool ECSSystem::InstantiateScene(std::span<const SerializedEntity> roots, std::vector<SceneScriptAttachment>& scripts,
-        std::span<const EntityHandle> parents, InstantiatedEntityHierarchies* result)
-    {
-        if (!s_instance || !s_instance->m_isInitialized || s_instance->m_world.IsStructureLocked())
-            return false;
-
-        if (!parents.empty() && parents.size() != roots.size())
-            return false;
-        for (const auto parent : parents)
-        {
-            if (parent.IsValid())
-            {
-                const auto* entity = s_instance->m_world.GetEntity(parent);
-                if (!entity || entity->IsDestroy())
-                    return false;
-            }
-        }
-
-        // 全 Entity を先に展開し、Script の生成は SceneSystem へ返す
-        InstantiatedEntityHierarchies created;
-        const auto firstScript = scripts.size();
-        for (std::size_t index = 0; index < roots.size(); ++index)
-        {
-            const EntityHandle parent = parents.empty() ? EntityHandle{} : parents[index];
-            const auto root = s_instance->InstantiateNode(roots[index], parent, nullptr, nullptr, nullptr, &scripts,
-                result ? &created.entities : nullptr);
-            if (root.IsValid())
-            {
-                created.roots.push_back(root);
-                if (s_instance->NormalizeStaticHierarchy(root))
-                    continue;
-            }
-
-            // InstantiateNodeが失敗したルートは破棄予約済み。構築済みのルートとScript対応を戻す
-            for (const auto completed : created.roots)
-                DestroyEntity(completed);
-            scripts.resize(firstScript);
-            return false;
-        }
-        if (result)
-            *result = std::move(created);
-        return true;
-    }
-
     const ComponentRegistry* ECSSystem::GetRegistry() noexcept
     {
-        return s_instance && s_instance->m_isInitialized ? &s_instance->m_registry : nullptr;
-    }
-
-    EntityHandle ECSSystem::Instantiate(const Prefab& prefab)
-    {
-        return s_instance ? s_instance->InstantiateImpl(prefab, nullptr, nullptr, nullptr) : EntityHandle{};
-    }
-
-    EntityHandle ECSSystem::Instantiate(AssetHandle<Prefab> handle)
-    {
-        const auto* prefab = AssetSystem::Get(handle);
-        return prefab ? Instantiate(*prefab) : EntityHandle{};
-    }
-
-    EntityHandle ECSSystem::Instantiate(const Prefab& prefab,
-        const Vector3& position, const Quaternion& rotation, const Vector3& scale)
-    {
-        return s_instance ? s_instance->InstantiateImpl(prefab, &position, &rotation, &scale) : EntityHandle{};
-    }
-
-    EntityHandle ECSSystem::Instantiate(AssetHandle<Prefab> handle,
-        const Vector3& position, const Quaternion& rotation, const Vector3& scale)
-    {
-        const auto* prefab = AssetSystem::Get(handle);
-        return prefab ? Instantiate(*prefab, position, rotation, scale) : EntityHandle{};
-    }
-
-    EntityHandle ECSSystem::InstantiateImpl(const Prefab& prefab,
-        const Vector3* position, const Quaternion* rotation, const Vector3* scale)
-    {
-        if (!m_isInitialized || m_world.IsStructureLocked())
-        {
-            Logger::Error("Prefab instantiation requires immediate Entity creation");
-            return {};
-        }
-
-        const auto root = InstantiateNode(prefab.root, {}, position, rotation, scale);
-        if (root.IsValid() && NormalizeStaticHierarchy(root))
-            return root;
-
-        if (root.IsValid())
-            DestroyEntity(root);
-        Logger::Error("Could not instantiate Prefab: " + prefab.name);
-        return {};
-    }
-
-    EntityHandle ECSSystem::InstantiateNode(const SerializedEntity& source, EntityHandle parent,
-        const Vector3* position, const Quaternion* rotation, const Vector3* scale,
-        std::vector<SceneScriptAttachment>* sceneScripts, std::vector<EntityHandle>* entities)
-    {
-        // 保存した構成のArchetypeへ直接生成する
-        std::vector<ComponentTypeId> types;
-        std::vector<const ComponentInfo*> infos;
-        for (const auto& component : source.components)
-        {
-            const auto* info = m_registry.FindInfo(component.typeName);
-            if (info == nullptr)
-            {
-                Logger::Error("Unknown serialized Component: " + component.typeName);
-                return {};
-            }
-            types.push_back(info->id);
-            infos.push_back(info);
-        }
-
-        // Entityを生成
-        const auto handle = m_world.CreateEntity(types);
-        if (!handle.IsValid())
-            return {};
-
-        // 保存済みリンクとLocal設定を復元する。3DのWorldは新しい親で再計算する
-        if (parent.IsValid())
-        {
-            // 保存されたStatic構成は階層の全リンクを構築してから正規化する
-            if (!EntityHierarchy::PrepareParentChange(m_world, handle, parent))
-                return FailPrefabNode(handle, "could not attach child");
-            EntityHierarchy::LinkParent(m_world, handle, parent);
-            if (auto* transform = m_world.GetComponent<Transform>(handle))
-                transform->worldDirty = true;
-        }
-
-        // コンポーネントのフィールドを保存値で上書きする
-        auto* slot = m_world.FindAliveSlot(handle);
-        for (size_t index = 0; index < infos.size(); ++index)
-        {
-            const auto& info = *infos[index];
-            const auto& fields = source.components[index].fields;
-            if (info.size == 0)
-            {
-                if (!fields.empty())
-                    return FailPrefabNode(handle, "unregistered fields in " + info.name);
-                continue;
-            }
-
-            const auto column = slot->archetype->FindColumn(info.id);
-            auto* destination = slot->chunk->GetElement(column, slot->row);
-
-            size_t applied = 0;
-            for (const auto& field : info.serializeFields)
-            {
-                const auto value = fields.find(std::string(field.name));
-                if (value == fields.end())
-                    continue;
-
-                // Setterの呼出
-                if (!field.write(destination, handle, value->second))
-                    return FailPrefabNode(handle, "could not apply " + info.name + "." + value->first);
-
-                ++applied;
-            }
-            if (applied != fields.size())
-                return FailPrefabNode(handle, "unregistered fields in " + info.name);
-        }
-
-        // PrefabのルートにLocal TRSが保存されていれば、Transformを上書きする
-        if (position)
-        {
-            auto* transform = m_world.GetComponent<Transform>(handle);
-            if (transform == nullptr || !TransformProcess::SetLocalTRS(*transform,
-                *m_world.GetComponent<TransformHierarchy>(handle), *position, *rotation, *scale))
-                return FailPrefabNode(handle, "invalid root Local TRS");
-        }
-
-        // SceneのActiveを適用してから、後で追加するScriptの対応を記録する
-        if (sceneScripts)
-        {
-            if (!m_world.SetActive(handle, source.active))
-                return FailPrefabNode(handle, "could not restore Entity Active state");
-            for (const auto& script : source.scripts)
-                sceneScripts->push_back({ handle, &script });
-        }
-
-        // 保存データと同じ順で Handle を返し、再展開後の対応付けに使う
-        if (entities)
-            entities->push_back(handle);
-        for (const auto& child : source.children)
-        {
-            if (!InstantiateNode(child, handle, nullptr, nullptr, nullptr, sceneScripts, entities).IsValid())
-            {
-                DestroyEntity(handle);
-                return {};
-            }
-        }
-        return handle;
-    }
-
-    EntityHandle ECSSystem::FailPrefabNode(EntityHandle handle, std::string_view reason)
-    {
-        Logger::Error(reason);
-        // 接続済みの子孫も破棄予約する
-        DestroyEntity(handle);
-        return {};
+        assert(s_instance);
+        return &s_instance->m_registry;
     }
 
     bool ECSSystem::SetActive(EntityHandle handle, bool active)
     {
-        return s_instance != nullptr && s_instance->m_world.SetActive(handle, active);
-    }
-
-    bool ECSSystem::NormalizeStaticHierarchy(EntityHandle root)
-    {
-        // 親から順に確認し、Dynamicな祖先の下に残ったStaticTagを取り除く
-        for (const auto entity : EntityHierarchy::GetAllHierarchy(root))
-        {
-            const auto parent = EntityHierarchy::GetParent(m_world, entity);
-            if (parent.IsValid() && !m_world.HasTag<StaticTag>(parent) &&
-                m_world.HasTag<StaticTag>(entity) && !m_world.RemoveTag<StaticTag>(entity))
-                return false;
-        }
-        return true;
-    }
-
-    bool ECSSystem::SetStatic(EntityHandle handle, bool isStatic)
-    {
-        return s_instance && SetStatic(s_instance->m_world, handle, isStatic);
-    }
-
-    bool ECSSystem::IsStatic(EntityHandle handle)
-    {
-        return HasTag<StaticTag>(handle);
-    }
-
-    bool ECSSystem::SetStatic(ECSWorld& world, EntityHandle handle, bool isStatic,
-        std::vector<EntityHandle>* changed)
-    {
-        const Entity* entity = world.GetEntity(handle);
-        if (!entity || entity->IsDestroy())
-            return false;
-
-        auto changes = CollectStaticChanges(world, handle, isStatic);
-        if (!ApplyStaticChanges(world, changes, isStatic))
-            return false;
-
-        if (changed)
-            *changed = std::move(changes);
-        return true;
-    }
-
-    std::vector<EntityHandle> ECSSystem::CollectStaticChanges(ECSWorld& world, EntityHandle handle, bool isStatic)
-    {
-        // 対象と子孫を集め、ONなら祖先も対象に含める
-        auto entities = EntityHierarchy::GetAllHierarchy(world, std::span{ &handle, 1 });
-        if (isStatic)
-        {
-            for (auto parent = EntityHierarchy::GetParent(world, handle); parent.IsValid();
-                parent = EntityHierarchy::GetParent(world, parent))
-                entities.push_back(parent);
-        }
-
-        std::erase_if(entities, [&](EntityHandle target) { return world.HasTag<StaticTag>(target) == isStatic; });
-        return entities;
-    }
-
-    bool ECSSystem::ApplyStaticChanges(ECSWorld& world, std::span<const EntityHandle> entities, bool isStatic)
-    {
-        // 一括変更はChunk走査と同時に行わない
-        if (world.IsStructureLocked())
-            return false;
-        if (entities.empty())
-            return true;
-
-        // 履歴の適用時も、記録外の親子に波及せず不変条件を保てるか先に検証する
-        const std::unordered_set<EntityHandle, EntityHandleHash> changed(entities.begin(), entities.end());
-        std::vector<Archetype*> previous;
-        previous.reserve(entities.size());
-        for (const auto entity : entities)
-        {
-            const auto* slot = world.FindLiveSlot(entity);
-            if (!slot || world.HasTag<StaticTag>(entity) == isStatic)
-                return false;
-
-            const auto& hierarchy = *world.GetComponent<TransformHierarchy>(entity);
-            if (isStatic)
-            {
-                const auto parent = hierarchy.parent;
-                if (parent.IsValid() && !changed.contains(parent) && !world.HasTag<StaticTag>(parent))
-                    return false;
-            }
-            else if (std::ranges::any_of(hierarchy.children, [&](EntityHandle child)
-            {
-                return !changed.contains(child) && world.HasTag<StaticTag>(child);
-            }))
-                return false;
-
-            previous.push_back(slot->archetype);
-        }
-
-        // 移行できなければ、空き行が残る元のArchetypeへ変更済みEntityを戻す
-        for (size_t index = 0; index < entities.size(); ++index)
-        {
-            const bool applied = isStatic ? world.AddTag<StaticTag>(entities[index]) :
-                world.RemoveTag<StaticTag>(entities[index]);
-            if (applied)
-                continue;
-
-            while (index > 0)
-            {
-                --index;
-                world.MoveEntity(*world.FindAliveSlot(entities[index]), *previous[index]);
-            }
-            return false;
-        }
-
-        return true;
+        assert(s_instance);
+        return s_instance->m_world.SetActive(handle, active);
     }
 
     void ECSSystem::RunImpl(ECSProcessPhase phase)

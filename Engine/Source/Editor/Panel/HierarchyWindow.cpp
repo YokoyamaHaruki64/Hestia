@@ -27,8 +27,8 @@
 #include "ECS/Component.h"
 #include "ECS/ECSSystem.h"
 #include "Scene/SceneSystem.h"
-#include "Transform/EntityHierarchy.h"
-#include "UI/UIData.h"
+#include "ECSProcess/Transform/EntityHierarchy.h"
+#include "ECSComponents/UI/UIData.h"
 #include "imgui_internal.h"
 
 namespace Hestia
@@ -156,8 +156,7 @@ namespace Hestia
 
     void HierarchyWindow::AppendRows(EntityHandle handle, int depth)
     {
-        const auto* entity = ECSSystem::GetEntity(handle);
-        if (entity == nullptr || entity->IsDestroy())
+        if (!ECSSystem::IsLive(handle))
             return;
 
         m_rows.push_back({ handle, depth });
@@ -171,8 +170,6 @@ namespace Hestia
     void HierarchyWindow::DrawRow(Editor& editor, const Row& row, EditorCommandHistory& commands, bool sceneEditing)
     {
         const auto handle = row.entity;
-        const auto& entity = *ECSSystem::GetEntity(handle);
-
         // クリップ範囲を行番号で求められるよう、名前は一行に収める
         const std::string_view fullName = ECSSystem::GetComponent<const Name>(handle)->value;
         auto name = fullName.substr(0, fullName.find_first_of("\r\n"));
@@ -202,7 +199,7 @@ namespace Hestia
                 ImGui::Unindent(indent);
             return;
         }
-        const bool inactive = !entity.IsActive();
+        const bool inactive = !ECSSystem::IsActive(handle);
         if (inactive)
             ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
         if (semiSelected)

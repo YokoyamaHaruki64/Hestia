@@ -15,6 +15,10 @@
 
 #include "Asset/AssetDB.h"
 #include "Asset/AssetData.h"
+#include "ECS/Component.h"
+#include "ECS/ECSSystem.h"
+#include "ECSComponents/Rendering/MeshRenderer.h"
+#include "ECSComponents/Transform/TransformData.h"
 #include "Log/Logger.h"
 #include "Engine/Include/API/SerializeFields.h"
 #include "Serialize/Serializer.h"
@@ -320,6 +324,8 @@ namespace Hestia
         using SerializeDetail::ToSerializedValue;
 
         // ノード階層を再帰的に辿り、Prefab の Entity と Mesh・Material の出力を作る
+        // 保存名は登録の情報から引く（ModelImporter は ECS の初期化後に Editor から呼ばれる）
+        const auto& registry = *ECSSystem::GetRegistry();
         const auto visit = [&](auto&& self, const aiNode& node, SerializedEntity& entity, bool isRoot) -> bool
         {
             // 名前のないノードは最初の Mesh 名、それもなければ Node と呼ぶ
@@ -334,16 +340,16 @@ namespace Hestia
             aiQuaternion rotation;
             aiDecomposeMatrix(&node.mTransformation, &scale, &rotation, &position);
             entity.components = {
-                { "Hestia::Name", { { "value", ToSerializedValue(name) } } },
-                { "Hestia::Tag", {} },
-                { "Hestia::Layer", {} },
-                { "Hestia::Transform", {
+                { registry.NameOf<Name>(), { { "value", ToSerializedValue(name) } } },
+                { registry.NameOf<Tag>(), {} },
+                { registry.NameOf<Layer>(), {} },
+                { registry.NameOf<Transform>(), {
                     { "position", ToSerializedValue(Vector3(position.x, position.y, position.z)) },
                     { "rotation", ToSerializedValue(Quaternion(rotation.x, rotation.y, rotation.z, rotation.w)) },
                     { "scale", ToSerializedValue(Vector3(scale.x, scale.y, scale.z)) },
                 } },
-                { "Hestia::TransformCache", {} },
-                { "Hestia::TransformHierarchy", {} },
+                { registry.NameOf<TransformCache>(), {} },
+                { registry.NameOf<TransformHierarchy>(), {} },
             };
 
             // Mesh を持つノードは 1 つの Mesh Asset にまとめ、参照する Material は初出時だけ命名する
@@ -412,7 +418,7 @@ namespace Hestia
             for (const auto index : mesh.materialIndices)
                 references.push_back(materials[index].info.guid);
 
-            auto& renderer = mesh.entity->components.emplace_back("Hestia::MeshRenderer");
+            auto& renderer = mesh.entity->components.emplace_back(registry.NameOf<MeshRenderer>());
             renderer.fields.emplace("mesh", ToSerializedValue(mesh.info.guid));
             renderer.fields.emplace("materials", ToSerializedValue(references));
         }

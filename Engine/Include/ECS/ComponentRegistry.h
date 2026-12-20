@@ -13,6 +13,7 @@
 #ifndef _COMPONENT_REGISTRY_H_
 #define _COMPONENT_REGISTRY_H_
 
+#include <cassert>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -142,20 +143,8 @@ namespace Hestia
                     }
 #endif
 
-                    // コンパイル時に組み立てた最終リストから、登録時に各フィールドの記述子を構築する
                     if constexpr (requires { Component::SerializeFields(); })
-                    {
-                        constexpr auto fields = Component::SerializeFields();
-                        // std::applyはtuple内の構築ラムダをmakeField...に展開し、この処理を1回呼ぶ
-                        std::apply([&info](const auto&... makeField)
-                        {
-                            // sizeof...は構築ラムダの個数。先にvectorの容量を確保する
-                            info.serializeFields.reserve(sizeof...(makeField));
-
-                            // カンマの畳み込みで、各makeField()の結果を宣言順に追加する
-                            (info.serializeFields.push_back(makeField()), ...);
-                        }, fields.fields);
-                    }
+                        info.serializeFields = Component::SerializeFields().fields;
                 }
 
                 return Store<Component>(std::move(info));
@@ -172,6 +161,16 @@ namespace Hestia
                 return std::nullopt;
 
             return it->second;
+        }
+
+        /// @brief 登録済みの型の保存名を取得する
+        /// @pre Tは登録済み
+        template<class T>
+        const std::string& NameOf() const
+        {
+            const auto id = GetId<T>();
+            assert(id.has_value());
+            return GetInfo(*id)->name;
         }
 
         /// @brief 型IDに対応する登録情報を取得する。

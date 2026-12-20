@@ -11,12 +11,12 @@
 =============================================================================*/
 
 #include "pch.h"
-#include "Graphics/StaticRenderSync.h"
+#include "ECSProcess/Rendering/StaticRenderSync.h"
 
 #include "ECS/ECSSystem.h"
 #include "Graphics/GraphicsSystem.h"
-#include "Graphics/MeshRenderer.h"
-#include "Transform/TransformData.h"
+#include "ECSProcess/Rendering/MeshRendererProcess.h"
+#include "ECSComponents/Transform/TransformData.h"
 
 namespace Hestia
 {
@@ -43,8 +43,7 @@ namespace Hestia
         for (const auto entity : s_dirty)
         {
             // 破棄済み・Dynamic 移行済み・非表示の対象は旧世代の登録だけを解除する
-            const auto* owner = ECSSystem::GetEntity(entity);
-            const auto* renderer = owner && owner->IsActive() && ECSSystem::IsStatic(entity)
+            const auto* renderer = ECSSystem::IsActive(entity) && ECSSystem::HasComponent<StaticTag>(entity)
                 ? ECSSystem::GetComponent<MeshRenderer>(entity) : nullptr;
             const auto* cache = renderer ? ECSSystem::GetComponent<TransformCache>(entity) : nullptr;
             if (!cache || !renderer->active || !renderer->mesh)

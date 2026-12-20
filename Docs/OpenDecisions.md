@@ -19,4 +19,4 @@
 
 ## 将来案：ECS 初期構成と Prefab
 
-Prefabの初版は、Entityの親子関係、Component構成、選択したフィールドの初期値をYAMLに保存する。スナップショットの取得、YAML入出力、`ECSSystem::Instantiate` によるWorldへの展開は[Componentのシリアライズ](Design/Serialize/ComponentSerialization.md)に定める。Process実行中に展開を要求した場合の扱い、PrefabでのScript型の保存・復元、展開元を追跡する `PrefabInstance` は今後決める。
+Prefabの初版は、Entityの親子関係、Component構成、選択したフィールドの初期値をYAMLに保存する。スナップショットの取得、YAML入出力、`EntitySnapshot::Instantiate` によるWorldへの展開は[Componentのシリアライズ](Design/Serialize/ComponentSerialization.md)に定める。Process実行中に展開を要求した場合の扱い、PrefabでのScript型の保存・復元、展開元を追跡する `PrefabInstance` は今後決める。

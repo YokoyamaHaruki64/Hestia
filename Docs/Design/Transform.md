@@ -34,7 +34,8 @@ namespace Hestia
 
         // 3D空間の親子とStaticの変更
         static bool SetParent(EntityHandle entity, EntityHandle parent, ParentMode mode);
-        static std::vector<EntityHandle> SetStatic(EntityHandle entity, bool isStatic);
+        // 変更したEntityの一覧を返す。構造変更中や無効なEntityでは拒否して空
+        static std::optional<std::vector<EntityHandle>> SetStatic(EntityHandle entity, bool isStatic);
     };
 }
 ```

@@ -13,6 +13,7 @@
 #include "pch.h"
 #include "API/EntityAPI.h"
 #include "ECS/ECSSystem.h"
+#include "Serialize/EntitySnapshot.h"
 
 namespace Hestia
 {
@@ -85,7 +86,7 @@ namespace Hestia
                     s_instance->m_world.TryGetPendingDestroy(index, *handle);
             },
             .SetActiveChangedCallback = &ECSSystem::SetEntityActiveChangedCallback,
-            .Instantiate = &ECSSystem::Instantiate,
+            .Instantiate = &EntitySnapshot::Instantiate,
         };
     }
 

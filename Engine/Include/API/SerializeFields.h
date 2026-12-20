@@ -17,9 +17,9 @@
 #include <limits>
 #include <optional>
 #include <string_view>
-#include <tuple>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 #include "Utility/Include/Math/Quaternion.h"
 #include "Utility/Include/Math/Vector2.h"
@@ -192,91 +192,59 @@ namespace Hestia
         Writer write;
     };
 
-    /// @brief SerializeFieldDescriptorを1個作るラムダをフィールドごとに保持する
-    /// @note Fields...は各ラムダの型の並び。異なる型も同じtupleに格納できる
-    template<class... Fields>
+    /// @brief Componentの保存フィールドの記述子を宣言順に集める
     class SerializeFieldList
     {
     public:
-        std::tuple<Fields...> fields;
+        std::vector<SerializeFieldDescriptor> fields;
 
         /// @brief メンバポインタから読み書き操作を作る
         template<class Component, class Value>
-        constexpr auto operator()(std::string_view name, Value Component::* member) const
+        SerializeFieldList&& operator()(std::string_view name, Value Component::* member) &&
         {
-            return Append([name, member]
-            {
-                return SerializeFieldDescriptor{
-                    name,
-                    [member](const void* component, EntityHandle)
-                    {
-                        return SerializeDetail::ToSerializedValue(static_cast<const Component*>(component)->*member);
-                    },
-                    [](const SerializedValue& value) { return SerializeDetail::FromSerializedValue<Value>(value).has_value(); },
-                    [member](void* component, EntityHandle, const SerializedValue& value)
-                    {
-                        auto typed = SerializeDetail::FromSerializedValue<Value>(value);
-                        if (!typed)
-                            return false;
+            fields.push_back(SerializeFieldDescriptor{
+                name,
+                [member](const void* component, EntityHandle)
+                {
+                    return SerializeDetail::ToSerializedValue(static_cast<const Component*>(component)->*member);
+                },
+                [](const SerializedValue& value) { return SerializeDetail::FromSerializedValue<Value>(value).has_value(); },
+                [member](void* component, EntityHandle, const SerializedValue& value)
+                {
+                    auto typed = SerializeDetail::FromSerializedValue<Value>(value);
+                    if (!typed)
+                        return false;
 
-                        static_cast<Component*>(component)->*member = std::move(*typed);
-                        return true;
-                    }
-                };
+                    static_cast<Component*>(component)->*member = std::move(*typed);
+                    return true;
+                }
             });
+            return std::move(*this);
         }
 
         /// @brief EntityHandleを取る既存のGetterとSetterを読み書きに使う
         template<class Value>
-        constexpr auto operator()(std::string_view name, Value (*get)(EntityHandle),
-            bool (*set)(EntityHandle, const Value&)) const
+        SerializeFieldList&& operator()(std::string_view name, Value (*get)(EntityHandle),
+            bool (*set)(EntityHandle, const Value&)) &&
         {
-            return Append([name, get, set]
-            {
-                return SerializeFieldDescriptor{
-                    name, MakeReader(get),
-                    [](const SerializedValue& value) { return SerializeDetail::FromSerializedValue<Value>(value).has_value(); },
-                    MakeWriter(set)
-                };
+            fields.push_back(SerializeFieldDescriptor{
+                name,
+                [get](const void*, EntityHandle entity) { return SerializeDetail::ToSerializedValue(get(entity)); },
+                [](const SerializedValue& value) { return SerializeDetail::FromSerializedValue<Value>(value).has_value(); },
+                [set](void*, EntityHandle entity, const SerializedValue& value)
+                {
+                    const auto typed = SerializeDetail::FromSerializedValue<Value>(value);
+                    return typed && set(entity, *typed);
+                }
             });
-        }
-
-    private:
-        // Getter の戻り値を保存値へ変換する Reader を作る
-        template<class Value>
-        static auto MakeReader(Value (*get)(EntityHandle))
-        {
-            return [get](const void*, EntityHandle entity)
-            {
-                return SerializeDetail::ToSerializedValue(get(entity));
-            };
-        }
-
-        // 保存値を型変換してから Setter へ渡す Writer を作る
-        template<class Value>
-        static auto MakeWriter(bool (*set)(EntityHandle, const Value&))
-        {
-            return [set](void*, EntityHandle entity, const SerializedValue& value)
-            {
-                const auto typed = SerializeDetail::FromSerializedValue<Value>(value);
-                return typed && set(entity, *typed);
-            };
-        }
-
-        // Descriptor を作るラムダを 1 個追加したリストを返す
-        template<class Field>
-        constexpr auto Append(Field field) const
-        {
-            // 既存のラムダと今回のラムダを連結し、1項目増えた型のリストを返す
-            // 次のoperator()はこの戻り値を使ってさらに1項目を追加する
-            return SerializeFieldList<Fields..., Field>{ std::tuple_cat(fields, std::tuple{ field }) };
+            return std::move(*this);
         }
     };
 }
 
 // 各 (キー, ...) は直前の戻り値に対するoperator()呼び出しになる
-// 例: SerializeFieldList<>{}("a", &T::a)("b", &T::b)
+// 例: SerializeFieldList{}("a", &T::a)("b", &T::b)
 #define SERIALIZE_FIELDS(...) \
-    static constexpr auto SerializeFields() { return ::Hestia::SerializeFieldList<>{} __VA_ARGS__; }
+    static ::Hestia::SerializeFieldList SerializeFields() { return ::Hestia::SerializeFieldList{} __VA_ARGS__; }
 
 #endif // _SERIALIZE_FIELDS_H_

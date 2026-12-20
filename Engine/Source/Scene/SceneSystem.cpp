@@ -18,9 +18,10 @@
 #include "GameCore/Include/API/GameRuntimeAPI.h"
 #include "Utility/Include/StringUtils.h"
 #include "ECS/ECSSystem.h"
+#include "Serialize/EntitySnapshot.h"
 #include "Log/Logger.h"
 #include "Serialize/EntityYamlReader.h"
-#include "Transform/EntityHierarchy.h"
+#include "ECSProcess/Transform/EntityHierarchy.h"
 
 #include <algorithm>
 #include <unordered_set>
@@ -138,7 +139,7 @@ namespace Hestia
         EntityHierarchy::CollectRoots(roots, &entities);
 
         // すでに破棄された Entity の未適用データを、Scene 保存時に整理する
-        std::erase_if(s_unappliedScripts, [](const auto& entry) { return !ECSSystem::GetEntity(entry.first); });
+        std::erase_if(s_unappliedScripts, [](const auto& entry) { return !ECSSystem::IsLive(entry.first); });
         auto snapshots = CaptureHierarchies(roots, entities);
         if (!snapshots)
             return fail("Could not capture Entity hierarchies");
@@ -178,7 +179,7 @@ namespace Hestia
         std::span<const EntityHandle> roots, std::span<const EntityHandle> entities)
     {
         // 対象の Script を一度照会し、各ルートの保存へ同じ結果を渡す
-        auto scripts = ECSSystem::QueryScriptAttachments(entities, ScriptQueryMode::Overrides);
+        auto scripts = EntitySnapshot::QueryScriptAttachments(entities, ScriptQueryMode::Overrides);
         if (!scripts)
             return std::nullopt;
 
@@ -208,7 +209,7 @@ namespace Hestia
         snapshots.reserve(roots.size());
         for (const auto root : roots)
         {
-            auto snapshot = ECSSystem::SaveEntity(root, *scripts);
+            auto snapshot = EntitySnapshot::Capture(root, *scripts);
             if (!snapshot)
                 return std::nullopt;
             snapshots.push_back(std::move(*snapshot));
@@ -241,15 +242,21 @@ namespace Hestia
         if (!scene)
             return fail("Invalid Scene data");
 
+        // 準備：旧Sceneを消す前に保存データをRegistryと照合する。失敗したら今のSceneとGUIDを残す
+        if (!EntitySnapshot::Validate(scene->roots))
+            return fail("Entity data does not match the registered Components");
+
         // 旧Scriptを終了する間は旧Entityを保持し、その後に全Entityを入れ替える
         if (!ECSSystem::ClearSceneEntities(runtime, runtimeAPI.ClearSceneScripts))
             return fail("Could not clear the previous Scene");
         s_unappliedScripts.clear();
+
+        // 適用：検証済みのデータを作るだけにする。ここでの失敗はEngineの不具合のため、途中のWorldで続けずに終了する
         std::vector<SceneScriptAttachment> scripts;
-        if (!ECSSystem::InstantiateScene(scene->roots, scripts))
-            return fail("Could not instantiate Entities");
+        if (!EntitySnapshot::Instantiate(scene->roots, scripts))
+            Logger::Fatal("Could not instantiate the validated Scene '" + path + "'");
         if (!RestoreHierarchyScripts(scripts, runtimeAPI, runtime, "Scene '" + path + "'", startScripts))
-            return false;
+            Logger::Fatal("Could not commit the Scripts of Scene '" + path + "'");
 
         // 全 Entity と Script の復元が済んでから、現在の Scene と設定を切り替える
         s_currentSceneGuid = info->guid;
@@ -270,18 +277,14 @@ namespace Hestia
             const auto& data = *script.script;
             const auto result = runtimeAPI.AttachSceneScript(runtime, script.entity, data.guid);
 
-            // 未登録の型は保存データを失わないよう missing として残し、他の Script の復元を続ける
-            if (result == SceneScriptResult::UnknownType)
+            // 未登録の型と付与に失敗した Script は、保存データを失わないよう missing として残し、他の Script の復元を続ける
+            if (result == SceneScriptResult::UnknownType || result == SceneScriptResult::Failed)
             {
                 Logger::Error(std::string(scope) + ": Entity " + std::to_string(script.entity.index) +
-                    " references unregistered Script " + AssetMetadata::FormatGuid(data.guid));
+                    (result == SceneScriptResult::UnknownType ? " references unregistered Script " : " could not attach Script ") +
+                    AssetMetadata::FormatGuid(data.guid));
                 s_unappliedScripts[script.entity].push_back({ data, true });
                 continue;
-            }
-            if (result == SceneScriptResult::Failed)
-            {
-                Logger::Error(std::string(scope) + ": Could not attach Script " + AssetMetadata::FormatGuid(data.guid));
-                return false;
             }
 
             // 追加予約中の実体へ名前で書き込み、開始後に上書きすることを防ぐ
@@ -337,7 +340,7 @@ namespace Hestia
     {
         InstantiatedEntityHierarchies result;
         std::vector<SceneScriptAttachment> scripts;
-        if (!ECSSystem::InstantiateScene(roots, scripts, parents, &result))
+        if (!EntitySnapshot::Instantiate(roots, scripts, parents, &result))
             return std::nullopt;
         if (RestoreHierarchyScripts(scripts, runtimeAPI, runtime, "Entity hierarchy", false))
             return result;

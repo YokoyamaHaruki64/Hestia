@@ -434,39 +434,6 @@ namespace Hestia
         return slot == nullptr ? nullptr : slot->chunk->GetEntity(slot->row);
     }
 
-    std::optional<SerializedEntity> ECSWorld::SerializeEntity(EntityHandle handle) const
-    {
-        // Getterが参照できる状態でだけChunkから値を取得する
-        if (m_isApplyingChanges)
-            return std::nullopt;
-
-        const EntitySlot* slot = FindLiveSlot(handle);
-        if (slot == nullptr)
-            return std::nullopt;
-
-        // 列を持たないTagも保存構成に含める
-        const auto& types = slot->archetype->GetSignature().types;
-        const Chunk& chunk = *slot->chunk;
-        SerializedEntity result{ handle, {} };
-        result.active = chunk.GetEntity(slot->row)->IsActive();
-        result.components.reserve(types.size());
-        size_t column = 0;
-        for (const auto type : types)
-        {
-            const ComponentInfo& info = *m_registry->GetInfo(type);
-            auto& component = result.components.emplace_back(info.name);
-            if (info.size == 0)
-                continue;
-
-            component.fields.reserve(info.serializeFields.size());
-            const void* source = chunk.GetElement(column++, slot->row);
-            for (const auto& field : info.serializeFields)
-                component.fields.emplace(field.name, field.read(source, handle));
-        }
-
-        return result;
-    }
-
     void ECSWorld::SetStaticEntityChangedCallback(void* context, void (*callback)(void*, EntityHandle)) noexcept
     {
         m_staticEntityChangedContext = context;
@@ -971,8 +938,7 @@ namespace Hestia
         return removable;
     }
 
-#if HESTIA_EDITOR || HESTIA_TEST
-    bool ECSWorld::RemoveEditorComponents(EntityHandle entity, std::span<const ComponentTypeId> types)
+    bool ECSWorld::RemoveComponents(EntityHandle entity, std::span<const ComponentTypeId> types)
     {
         if (!m_isInitialized || IsStructureLocked())
             return false;
@@ -995,7 +961,7 @@ namespace Hestia
         return destination && MoveEntity(*slot, *destination);
     }
 
-    bool ECSWorld::RestoreEditorComponents(EntityHandle entity, std::span<const ComponentSnapshot> snapshots)
+    bool ECSWorld::RestoreComponents(EntityHandle entity, std::span<const ComponentSnapshot> snapshots)
     {
         if (!m_isInitialized || IsStructureLocked() || snapshots.empty())
             return false;
@@ -1017,7 +983,6 @@ namespace Hestia
         auto* destination = GetOrCreateArchetype(std::move(signature));
         return destination && MoveEntity(*slot, *destination, snapshots);
     }
-#endif
 
     bool ECSWorld::MoveEntity(EntitySlot& slot, Archetype& destination, std::span<const ComponentSnapshot> snapshots)
     {
@@ -1282,7 +1247,7 @@ namespace Hestia
     }
 #endif
 
-    void ECSWorld::EndFrame(void (*beforeDestroy)(ECSWorld&, std::span<const EntityHandle>))
+    void ECSWorld::EndFrame(void (*beforeDestroy)(std::span<const EntityHandle>))
     {
         if (!m_isInitialized || IsStructureLocked())
         {
@@ -1297,7 +1262,7 @@ namespace Hestia
         m_isEndingFrame = true;
         FlushChanges();
         if (beforeDestroy != nullptr && !m_pendingDestroy.empty())
-            beforeDestroy(*this, m_pendingDestroy);
+            beforeDestroy(m_pendingDestroy);
         FlushDestroy();
         m_isEndingFrame = false;
 

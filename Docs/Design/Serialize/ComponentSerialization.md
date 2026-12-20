@@ -9,8 +9,8 @@ ECSは保存形式（`SerializedEntity`・YAML）、Prefab、Scriptを知らな�
 | Serializeが外へ出す操作 | 内容 |
 | --- | --- |
 | フィールドの入出力 | `SERIALIZE_FIELDS`、`ReadYamlValue`／`WriteYamlValue` |
-| Entity階層のスナップショット | `Capture`・`Instantiate`。Scriptの照会と付与は呼び出し側から関数で渡す |
-| Prefab展開 | `Instantiate`（DLL境界の`EntityAPI.Instantiate`の差し先） |
+| Entity階層のスナップショット | `EntitySnapshot`（`Serialize/EntitySnapshot.h`）の`Capture`・`Validate`・`Instantiate`。Scriptの照会はEngineが関数を接続し、付与は呼び出し側が行う |
+| Prefab展開 | `EntitySnapshot::Instantiate`（DLL境界の`EntityAPI.Instantiate`の差し先） |
 | ファイル形式 | `Serializer<T>`・`YamlReader` |
 
 Sceneの切り替えと保存の手順は、SceneSystemがこれらの操作で組み立てる。 [SceneSystemの設計](../SceneSystem.md)

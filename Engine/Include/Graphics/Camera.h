@@ -1,7 +1,7 @@
 ﻿/*=============================================================================
 
  File   : Camera.h
- Desc   : 描画用カメラの Component と更新 Process を定義する。
+ Desc   : 描画が使うカメラの投影設定と定数の型を定義する。
 
 ------------------------------------------------------------------------------
 
@@ -13,12 +13,11 @@
 #ifndef _CAMERA_H_
 #define _CAMERA_H_
 
-#include "ECS/ECSProcessExecution.h"
 #include <cstddef>
 #include <cstdint>
 #include <array>
+#include <span>
 
-#include "Engine/Include/API/SerializeFields.h"
 #include "Utility/Include/Math/MathCommon.h"
 #include "Utility/Include/Math/Matrix4x4_SIMD.h"
 #include "Utility/Include/Math/Quaternion.h"
@@ -26,12 +25,6 @@
 
 namespace Hestia
 {
-    class Entity;
-    struct TransformCache;
-#if HESTIA_EDITOR
-    class InspectorBuilder;
-    class InspectorLayout;
-#endif
 
     /// @brief ビューのクリア色にSceneの空を重ねるか指定する
     enum class CameraClearMode : std::uint8_t
@@ -80,45 +73,10 @@ namespace Hestia
             std::uint32_t cascadeCount = 1, const Vector4& cascadeSplits = Vector4{ 0.25f, 0.25f, 0.25f, 0.25f });
     };
 
-    /// @brief ゲームカメラの透視投影と背景の設定を保持する
-    struct CameraComponent
-    {
-        float fov = CameraProjection{}.fovY / Math::DEG2RAD; // 縦の視野角（度）。CameraProjection はラジアン
-        float nearZ = CameraProjection{}.nearZ;
-        float farZ = CameraProjection{}.farZ;
-        float shadowDistance = 50.0f;                   // 影を描く最大距離。0 以下は影なし
-        std::uint32_t cascadeCount = 1;                 // 1〜4 に丸めて使う
-        Vector4 cascadeSplits{ 0.25f, 0.25f, 0.25f, 0.25f }; // 有効なカスケード分だけを正規化する区間の重み
-        CameraClearMode clearMode = CameraClearMode::ClearColor;
+    /// @brief 有効なカスケードの重みを合計1へ正規化する。描画と Inspector で同じ扱いにする
+    /// @return 正規化前の合計。非有限・0 以下の重みを含み均等割りにした場合は 0
+    float NormalizeCascadeWeights(std::span<float> weights);
 
-        SERIALIZE_FIELDS(
-            ("clearMode", &CameraComponent::GetClearMode, &CameraComponent::SetClearMode)
-            ("fov", &CameraComponent::fov)
-            ("nearZ", &CameraComponent::nearZ)
-            ("farZ", &CameraComponent::farZ)
-            ("shadowDistance", &CameraComponent::shadowDistance)
-            ("cascadeCount", &CameraComponent::cascadeCount)
-            ("cascadeSplits", &CameraComponent::cascadeSplits)
-        )
-
-        /// @brief 背景モードを保存・編集用の整数で取得する
-        static std::int32_t GetClearMode(EntityHandle entity);
-        /// @brief 有効な背景モードを設定する
-        static bool SetClearMode(EntityHandle entity, const std::int32_t& mode);
-    };
-
-    class CameraProcess
-    {
-    public:
-        /// @brief Transform 更新後に有効な Camera の視点とクリアモードを Graphics へ渡す
-        static void Run(std::size_t count, const Entity* entities,
-            Read<TransformCache> transforms, Write<CameraComponent> cameras);
-
-#if HESTIA_EDITOR
-        /// @brief 投影、背景、影の設定を編集する Inspector を定義する
-        static InspectorLayout BuildInspector(InspectorBuilder builder);
-#endif
-    };
 }
 
 #endif // _CAMERA_H_

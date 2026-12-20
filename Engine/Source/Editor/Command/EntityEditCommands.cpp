@@ -18,6 +18,7 @@
 #include <utility>
 
 #include "ECS/ECSSystem.h"
+#include "ECSProcess/Transform/TransformProcess.h"
 #include "Editor/Command/EditorCommandHistory.h"
 #include "GameCore/Include/API/GameRuntimeAPI.h"
 #include "API/ScriptFieldValue.h"
@@ -127,10 +128,9 @@ namespace Hestia
 
     std::optional<bool> SetEntityActiveCmd::ReadActive() const
     {
-        const Entity* entity = ECSSystem::GetEntity(m_entity);
-        if (entity == nullptr || entity->IsDestroy())
+        if (!ECSSystem::IsLive(m_entity))
             return std::nullopt;
-        return entity->IsActive();
+        return ECSSystem::IsActive(m_entity);
     }
 
     EditorCommandResult SetEntityActiveCmd::WriteActive(bool current, bool value)
@@ -158,8 +158,10 @@ namespace Hestia
             return EditorCommandResult::Expired;
 
         // 元から同じ値だったEntityは履歴に含めず、Undoで維持する
-        if (!ECSSystem::SetStatic(ECSSystem::s_instance->m_world, m_entity, m_after, &m_changed))
+        auto changed = TransformProcess::SetStatic(m_entity, m_after);
+        if (!changed)
             return EditorCommandResult::Rejected;
+        m_changed = std::move(*changed);
         return m_changed.empty() ? EditorCommandResult::NoChange : EditorCommandResult::Applied;
     }
 
@@ -189,7 +191,7 @@ namespace Hestia
             return EditorCommandResult::Expired;
 
         // 記録した差分だけを再適用し、別の変更で不変条件が崩れる場合は失効する
-        return ECSSystem::ApplyStaticChanges(ECSSystem::s_instance->m_world, m_changed, isStatic) ?
+        return TransformProcess::ApplyStaticChanges(m_changed, isStatic) ?
             EditorCommandResult::Applied : EditorCommandResult::Expired;
     }
 
@@ -200,7 +202,7 @@ namespace Hestia
 
     EditorCommandResult AddProcessCmd::Execute()
     {
-        auto added = ECSSystem::AddEditorProcess(m_entity, m_process);
+        auto added = ECSSystem::AddProcess(m_entity, m_process);
         if (!added)
             return EditorCommandResult::Rejected;
         if (added->empty())
@@ -214,7 +216,7 @@ namespace Hestia
     {
         if (m_added.empty())
             return EditorCommandResult::Rejected;
-        return ECSSystem::RemoveEditorComponents(m_entity, m_added) ?
+        return ECSSystem::RemoveComponents(m_entity, m_added) ?
             EditorCommandResult::Applied : EditorCommandResult::Expired;
     }
 
@@ -236,7 +238,7 @@ namespace Hestia
 
     EditorCommandResult RemoveProcessCmd::Undo()
     {
-        return ECSSystem::RestoreEditorComponents(m_entity, m_removed) ?
+        return ECSSystem::RestoreComponents(m_entity, m_removed) ?
             EditorCommandResult::Applied : EditorCommandResult::Expired;
     }
 
@@ -248,17 +250,17 @@ namespace Hestia
     EditorCommandResult RemoveProcessCmd::Remove(bool redo)
     {
         // 描画後に共有関係が変わっていても、他の Process が使う Component は取り除かない
-        const auto plan = ECSSystem::GetEditorProcessRemoval(m_entity, m_process);
-        if (plan.status == EditorProcessRemoval::Status::Unavailable)
+        const auto plan = ECSSystem::GetProcessRemoval(m_entity, m_process);
+        if (plan.status == ProcessRemoval::Status::Unavailable)
             return EditorCommandResult::Expired;
-        if (plan.status != EditorProcessRemoval::Status::Available)
+        if (plan.status != ProcessRemoval::Status::Available)
             return redo ? EditorCommandResult::Expired : EditorCommandResult::Rejected;
         if (redo && !std::ranges::equal(plan.types, m_removed, {}, std::identity{}, &ComponentSnapshot::type))
             return EditorCommandResult::Expired;
 
         // Component のコピーを揃えてから削除し、成功時だけ次の Undo 用に保存する
-        auto snapshots = ECSSystem::CaptureEditorComponents(m_entity, plan.types);
-        if (!snapshots || !ECSSystem::RemoveEditorComponents(m_entity, plan.types))
+        auto snapshots = ECSSystem::CaptureComponents(m_entity, plan.types);
+        if (!snapshots || !ECSSystem::RemoveComponents(m_entity, plan.types))
             return EditorCommandResult::Rejected;
         m_removed = std::move(*snapshots);
         return EditorCommandResult::Applied;

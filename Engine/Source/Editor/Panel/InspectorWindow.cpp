@@ -317,7 +317,7 @@ namespace Hestia
         ImGui::PopID();
 
         ImGui::PushID("Static");
-        bool isStatic = ECSSystem::IsStatic(entity);
+        bool isStatic = ECSSystem::HasComponent<StaticTag>(entity);
         if (InspectorUI::Checkbox("Static", isStatic, nullptr, InspectorItemFlags::None).changed)
             commands.EnqueueSceneEdit(std::make_unique<SetEntityStaticCmd>(entity, isStatic));
         ImGui::PopID();
@@ -337,9 +337,9 @@ namespace Hestia
             if (sceneEditing && ImGui::BeginPopupContextItem("##ProcessActions"))
             {
                 // 見出しの開閉にかかわらず、現在の共有関係から削除可否を表示する
-                using Status = EditorProcessRemoval::Status;
+                using Status = ProcessRemoval::Status;
                 const char* reason = nullptr;
-                switch (ECSSystem::GetEditorProcessRemoval(entity, process).status)
+                switch (ECSSystem::GetProcessRemoval(entity, process).status)
                 {
                 case Status::Available:
                     break;
@@ -454,7 +454,7 @@ namespace Hestia
         }
         DrawAddPopup("Add Process", m_addSearch, [&](const std::string& search)
         {
-            for (const auto& process : ECSSystem::GetEditorProcesses())
+            for (const auto& process : ECSSystem::GetProcesses())
             {
                 if (!ToLowerAscii(process.name).contains(search))
                     continue;

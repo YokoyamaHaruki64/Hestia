@@ -13,7 +13,7 @@
 #include "pch.h"
 #include "API/ECSProcess/TransformAPI.h"
 
-#include "Transform/TransformProcess.h"
+#include "ECSProcess/Transform/TransformProcess.h"
 
 namespace Hestia
 {

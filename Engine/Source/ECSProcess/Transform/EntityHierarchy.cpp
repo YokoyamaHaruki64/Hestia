@@ -1,4 +1,4 @@
-/*=============================================================================
+﻿/*=============================================================================
 
  File   : EntityHierarchy.cpp
  Desc   : TransformHierarchyの親子関係を操作・走査する
@@ -11,43 +11,35 @@
 =============================================================================*/
 
 #include "pch.h"
-#include "Transform/EntityHierarchy.h"
+#include "ECSProcess/Transform/EntityHierarchy.h"
 
 #include <algorithm>
 #include <array>
 
 #include "ECS/Component.h"
 #include "ECS/ECSSystem.h"
-#include "ECS/ECSWorld.h"
+#include "ECSProcess/Transform/TransformProcess.h"
 
 namespace Hestia
 {
-    EntityHandle EntityHierarchy::GetParent(EntityHandle entity)
+    namespace
     {
-        ECSSystem* system = ECSSystem::s_instance;
-        if (system == nullptr || !system->m_isInitialized)
-            return {};
-
-        return GetParent(system->m_world, entity);
+        // 生存中で破棄予約されていないEntityのTransformHierarchyを返す
+        TransformHierarchy* FindLiveHierarchy(EntityHandle entity)
+        {
+            return ECSSystem::IsLive(entity) ? ECSSystem::GetComponent<TransformHierarchy>(entity) : nullptr;
+        }
     }
 
-    EntityHandle EntityHierarchy::GetParent(ECSWorld& world, EntityHandle entity)
+    EntityHandle EntityHierarchy::GetParent(EntityHandle entity)
     {
-        const Entity* liveEntity = world.GetEntity(entity);
-        const auto* hierarchy = liveEntity != nullptr && !liveEntity->IsDestroy()
-            ? world.GetComponent<const TransformHierarchy>(entity) : nullptr;
+        const auto* hierarchy = FindLiveHierarchy(entity);
         return hierarchy != nullptr ? hierarchy->parent : EntityHandle{};
     }
 
     std::span<const EntityHandle> EntityHierarchy::GetChildren(EntityHandle entity)
     {
-        ECSSystem* system = ECSSystem::s_instance;
-        if (system == nullptr || !system->m_isInitialized)
-            return {};
-
-        const Entity* liveEntity = system->m_world.GetEntity(entity);
-        const auto* hierarchy = liveEntity != nullptr && !liveEntity->IsDestroy()
-            ? system->m_world.GetComponent<const TransformHierarchy>(entity) : nullptr;
+        const auto* hierarchy = FindLiveHierarchy(entity);
         return hierarchy != nullptr ? std::span<const EntityHandle>(hierarchy->children) :
             std::span<const EntityHandle>{};
     }
@@ -59,21 +51,11 @@ namespace Hestia
 
     std::vector<EntityHandle> EntityHierarchy::GetAllHierarchy(std::span<const EntityHandle> roots)
     {
-        ECSSystem* system = ECSSystem::s_instance;
-        if (system == nullptr || !system->m_isInitialized)
-            return {};
-        return GetAllHierarchy(system->m_world, roots);
-    }
-
-    std::vector<EntityHandle> EntityHierarchy::GetAllHierarchy(ECSWorld& world, std::span<const EntityHandle> roots)
-    {
         // PrefabのUndo/Redoで旧Handleと対応付けられるよう、登録順で幅優先に辿る
         std::vector<EntityHandle> entities;
         const auto appendLive = [&](EntityHandle handle)
         {
-            const Entity* entity = world.GetEntity(handle);
-            if (entity != nullptr && !entity->IsDestroy() &&
-                world.GetComponent<const TransformHierarchy>(handle) != nullptr)
+            if (FindLiveHierarchy(handle) != nullptr)
                 entities.push_back(handle);
         };
         for (const auto root : roots)
@@ -82,7 +64,7 @@ namespace Hestia
         // 結果配列をqueueとして使い、追加された子を順に展開する
         for (std::size_t index = 0; index < entities.size(); ++index)
         {
-            const auto* hierarchy = world.GetComponent<const TransformHierarchy>(entities[index]);
+            const auto* hierarchy = ECSSystem::GetComponent<const TransformHierarchy>(entities[index]);
             for (const auto child : hierarchy->children)
                 appendLive(child);
         }
@@ -93,8 +75,6 @@ namespace Hestia
         std::vector<EntityHandle>* entities)
     {
         const auto* registry = ECSSystem::GetRegistry();
-        if (registry == nullptr)
-            return;
 
         // Chunkの列を直接読み、Scene保存に必要な全Handleも同じ走査で集める
         const std::array required{ *registry->GetId<TransformHierarchy>() };
@@ -120,21 +100,17 @@ namespace Hestia
         }
     }
 
-    bool EntityHierarchy::PrepareParentChange(ECSWorld& world, EntityHandle entity, EntityHandle parent)
+    bool EntityHierarchy::PrepareParentChange(EntityHandle entity, EntityHandle parent)
     {
         // 自身と親の実体・共通Componentを確かめる
-        const Entity* childEntity = world.GetEntity(entity);
-        auto* childHierarchy = childEntity != nullptr && !childEntity->IsDestroy()
-            ? world.GetComponent<TransformHierarchy>(entity) : nullptr;
+        auto* childHierarchy = FindLiveHierarchy(entity);
         if (childHierarchy == nullptr || (!parent.IsValid() && parent != EntityHandle{}))
             return false;
 
         TransformHierarchy* parentHierarchy = nullptr;
         if (parent.IsValid())
         {
-            const Entity* parentEntity = world.GetEntity(parent);
-            parentHierarchy = parentEntity != nullptr && !parentEntity->IsDestroy()
-                ? world.GetComponent<TransformHierarchy>(parent) : nullptr;
+            parentHierarchy = FindLiveHierarchy(parent);
             if (parentHierarchy == nullptr || parent == entity)
                 return false;
         }
@@ -144,7 +120,7 @@ namespace Hestia
             return true;
 
         // 新しい親の祖先に自身があれば循環する
-        for (auto ancestor = parent; ancestor.IsValid(); ancestor = GetParent(world, ancestor))
+        for (auto ancestor = parent; ancestor.IsValid(); ancestor = GetParent(ancestor))
         {
             if (ancestor == entity)
                 return false;
@@ -156,55 +132,52 @@ namespace Hestia
         return true;
     }
 
-    bool EntityHierarchy::SetParent(ECSWorld& world, EntityHandle entity, EntityHandle parent)
+    bool EntityHierarchy::SetParent(EntityHandle entity, EntityHandle parent)
     {
-        if (!PrepareParentChange(world, entity, parent))
-            return false;
-
-        return CommitParentChange(world, entity, parent);
+        return PrepareParentChange(entity, parent) && CommitParentChange(entity, parent);
     }
 
-    bool EntityHierarchy::CommitParentChange(ECSWorld& world, EntityHandle entity, EntityHandle parent)
+    bool EntityHierarchy::CommitParentChange(EntityHandle entity, EntityHandle parent)
     {
         // Dynamicな親に接続する前に、移動する部分木のStaticTagを解除する
-        if (parent.IsValid() && world.HasTag<StaticTag>(entity) &&
-            !world.HasTag<StaticTag>(parent) && !ECSSystem::SetStatic(world, entity, false))
+        if (parent.IsValid() && ECSSystem::HasComponent<StaticTag>(entity) &&
+            !ECSSystem::HasComponent<StaticTag>(parent) && !TransformProcess::SetStatic(entity, false))
             return false;
 
         // StaticTag解除で列が移動し得るため、LinkParentはHandleから引き直す
-        LinkParent(world, entity, parent);
+        LinkParent(entity, parent);
         return true;
     }
 
-    void EntityHierarchy::LinkParent(ECSWorld& world, EntityHandle entity, EntityHandle parent)
+    void EntityHierarchy::LinkParent(EntityHandle entity, EntityHandle parent)
     {
-        auto& hierarchy = *world.GetComponent<TransformHierarchy>(entity);
+        auto& hierarchy = *ECSSystem::GetComponent<TransformHierarchy>(entity);
         if (hierarchy.parent == parent)
             return;
 
         // 旧親から外して新親へ加え、最後に子の親Handleを確定する
         if (hierarchy.parent.IsValid())
-            UnlinkFromParent(world, entity, hierarchy.parent);
+            UnlinkFromParent(entity, hierarchy.parent);
         if (parent.IsValid())
-            world.GetComponent<TransformHierarchy>(parent)->children.push_back(entity);
+            ECSSystem::GetComponent<TransformHierarchy>(parent)->children.push_back(entity);
         hierarchy.parent = parent;
     }
 
-    void EntityHierarchy::UnlinkFromParent(ECSWorld& world, EntityHandle entity, EntityHandle parent)
+    void EntityHierarchy::UnlinkFromParent(EntityHandle entity, EntityHandle parent)
     {
-        auto* hierarchy = world.GetComponent<TransformHierarchy>(parent);
+        auto* hierarchy = ECSSystem::GetComponent<TransformHierarchy>(parent);
         if (hierarchy != nullptr)
             std::erase(hierarchy->children, entity);
     }
 
-    void EntityHierarchy::UnlinkDestroyed(ECSWorld& world, std::span<const EntityHandle> entities)
+    void EntityHierarchy::UnlinkDestroyed(std::span<const EntityHandle> entities)
     {
         // 破棄予定の親子も参照できる間に、Handleを親の子一覧から外す
         for (const auto entity : entities)
         {
-            const auto* hierarchy = world.GetComponent<const TransformHierarchy>(entity);
+            const auto* hierarchy = ECSSystem::GetComponent<const TransformHierarchy>(entity);
             if (hierarchy != nullptr && hierarchy->parent.IsValid())
-                UnlinkFromParent(world, entity, hierarchy->parent);
+                UnlinkFromParent(entity, hierarchy->parent);
         }
     }
 }

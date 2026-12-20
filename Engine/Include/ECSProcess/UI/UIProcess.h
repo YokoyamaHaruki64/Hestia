@@ -61,7 +61,16 @@ namespace Hestia
         /// @brief 対象とUIの子孫を再配置対象にする
         static void MarkDirty(EntityHandle entity);
 
+        /// @brief スクリーンスペースUIのルートCanvasを生成する
+        static EntityHandle CreateCanvas();
+        /// @brief UI親の下に表示要素を持たないUI Entityを即時生成する。Process の実行中は生成しない
+        static EntityHandle CreateUI(EntityHandle parent);
+        /// @brief UI親の下にUIImage付きのUI Entityを即時生成する。Process の実行中は生成しない
+        static EntityHandle CreateUIImage(EntityHandle parent);
+
     private:
+        // 生存中のUI親の下にUI Entityを生成し、親子リンクまで確定する。失敗時は生成を取り消す
+        static EntityHandle CreateUI(EntityHandle parent, bool withImage);
         // dirtyなら親を先に更新し、親矩形とCanvasを基準にWorld行列と所属Canvasを確定する
         static void UpdateWorld(EntityHandle entity, UITransform& transform, TransformCache& cache);
     };

@@ -11,7 +11,7 @@
 ===============================================================================*/
 
 #include "pch.h"
-#include "UI/UIProcess.h"
+#include "ECSProcess/UI/UIProcess.h"
 
 #include <algorithm>
 #include <cmath>
@@ -19,9 +19,9 @@
 #include "Asset/AssetSystem.h"
 #include "ECS/ECSSystem.h"
 #include "Graphics/GraphicsSystem.h"
-#include "Transform/EntityHierarchy.h"
-#include "Transform/TransformData.h"
-#include "UI/UIData.h"
+#include "ECSProcess/Transform/EntityHierarchy.h"
+#include "ECSComponents/Transform/TransformData.h"
+#include "ECSComponents/UI/UIData.h"
 
 #if HESTIA_EDITOR
 #include <array>
@@ -37,8 +37,7 @@ namespace Hestia
         template<class T>
         T* GetLiveComponent(EntityHandle entity)
         {
-            const auto* row = ECSSystem::GetEntity(entity);
-            return row != nullptr && !row->IsDestroy() ? ECSSystem::GetComponent<T>(entity) : nullptr;
+            return ECSSystem::IsLive(entity) ? ECSSystem::GetComponent<T>(entity) : nullptr;
         }
 
         // 9点の配置を左上(0, 0)から右下(1, 1)までの正規化座標へ変換する
@@ -234,8 +233,7 @@ namespace Hestia
 
     bool UITransformProcess::SetParent(EntityHandle entity, EntityHandle parent)
     {
-        auto* system = ECSSystem::s_instance;
-        if (system == nullptr || !system->m_isInitialized || GetLiveComponent<UITransform>(entity) == nullptr)
+        if (GetLiveComponent<UITransform>(entity) == nullptr)
             return false;
 
         // CanvasはUIのルート。通常のUIはUI親に接続するかルートへ移す
@@ -243,13 +241,42 @@ namespace Hestia
             GetLiveComponent<const UITransform>(parent) == nullptr))
             return false;
 
-        auto& world = system->m_world;
-        if (!EntityHierarchy::SetParent(world, entity, parent))
+        if (!EntityHierarchy::SetParent(entity, parent))
             return false;
 
         // 設定値を保持し、移動先の矩形を使って次のPreRenderで再配置する
         MarkDirty(entity);
         return true;
+    }
+
+    EntityHandle UITransformProcess::CreateCanvas()
+    {
+        return ECSSystem::CreateEntity<Canvas, UITransform, TransformCache>();
+    }
+
+    EntityHandle UITransformProcess::CreateUI(EntityHandle parent)
+    {
+        return CreateUI(parent, false);
+    }
+
+    EntityHandle UITransformProcess::CreateUIImage(EntityHandle parent)
+    {
+        return CreateUI(parent, true);
+    }
+
+    EntityHandle UITransformProcess::CreateUI(EntityHandle parent, bool withImage)
+    {
+        // 親子リンクまで同じ操作内で確定するため、生存中のUI親と即時生成を要求する
+        if (GetLiveComponent<UITransform>(parent) == nullptr || ECSSystem::IsStructureLocked())
+            return {};
+
+        const auto entity = withImage ? ECSSystem::CreateEntity<UITransform, TransformCache, UIImage>() :
+            ECSSystem::CreateEntity<UITransform, TransformCache>();
+        if (!entity.IsValid() || SetParent(entity, parent))
+            return entity;
+
+        ECSSystem::DestroyEntity(entity);
+        return {};
     }
 
     void UITransformProcess::MarkDirty(EntityHandle entity)
@@ -337,9 +364,8 @@ namespace Hestia
             if (!entities[index].IsActive() || !transform.canvas.IsValid())
                 continue;
 
-            const auto* canvasEntity = ECSSystem::GetEntity(transform.canvas);
             const auto* canvas = ECSSystem::GetComponent<const Canvas>(transform.canvas);
-            if (canvasEntity == nullptr || !canvasEntity->IsActive() || canvas == nullptr || canvas->canvasScale <= 0.0f)
+            if (!ECSSystem::IsActive(transform.canvas) || canvas == nullptr || canvas->canvasScale <= 0.0f)
                 continue;
 
             // 共用 Quad Mesh の中心原点と Y 向きを UITransform の左上原点へ合わせる

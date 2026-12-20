@@ -13,7 +13,7 @@
 #include "pch.h"
 #include "API/ECSProcess/MeshRendererAPI.h"
 
-#include "Graphics/MeshRenderer.h"
+#include "ECSProcess/Rendering/MeshRendererProcess.h"
 
 namespace Hestia
 {

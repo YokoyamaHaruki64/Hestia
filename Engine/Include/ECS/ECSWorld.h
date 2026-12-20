@@ -29,7 +29,6 @@
 #include "ECS/Archetype.h"
 #include "ECS/ECSProcess.h"
 #include "ECS/ECSProcessExecution.h"
-#include "Serialize/SerializedEntity.h"
 
 namespace Hestia
 {
@@ -207,7 +206,7 @@ namespace Hestia
 
         /// @brief 破棄予約済みEntityを実際に削除する。
         /// @param beforeDestroy 構造変更の適用後、予約済みの行を解放する前に呼ぶ処理
-        void EndFrame(void (*beforeDestroy)(ECSWorld&, std::span<const EntityHandle>) = nullptr);
+        void EndFrame(void (*beforeDestroy)(std::span<const EntityHandle>) = nullptr);
 
         /// @brief 要求型をすべて含むArchetypeを構造変更まで借用する。
         std::vector<const Archetype*> QueryArchetypes(std::span<const ComponentTypeId> required) const;
@@ -217,7 +216,6 @@ namespace Hestia
 
     private:
         // 現在のECSSystemと、そのWorldを受け取ったWriterから呼び出す
-        std::optional<SerializedEntity> SerializeEntity(EntityHandle handle) const;
 
         // 登録受付中か、同じ関数が未登録かを確認する
         bool CanRegisterProcess(ECSProcessInvoke key) const;
@@ -286,10 +284,8 @@ namespace Hestia
         std::vector<ComponentTypeId> GetRemovableProcessComponents(const Archetype& archetype,
             const ECSProcess& process) const;
 
-#if HESTIA_EDITOR || HESTIA_TEST
-        bool RemoveEditorComponents(EntityHandle entity, std::span<const ComponentTypeId> types);
-        bool RestoreEditorComponents(EntityHandle entity, std::span<const ComponentSnapshot> snapshots);
-#endif
+        bool RemoveComponents(EntityHandle entity, std::span<const ComponentTypeId> types);
+        bool RestoreComponents(EntityHandle entity, std::span<const ComponentSnapshot> snapshots);
         // 共通列を移し、不足列を既定構築または履歴から復元して移行先へ移す
         bool MoveEntity(EntitySlot& slot, Archetype& destination, std::span<const ComponentSnapshot> snapshots = {});
         // 末尾行で穴を埋めて行を詰め、移動したEntityのSlotを更新する

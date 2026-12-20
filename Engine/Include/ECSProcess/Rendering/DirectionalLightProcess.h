@@ -1,21 +1,22 @@
 ﻿/*=============================================================================
 
- File   : DirectionalLight.h
- Desc   : 平行光の Component と描画情報を提出する Process を定義する
+ File   : DirectionalLightProcess.h
+ Desc   : 平行光の描画情報を Graphics へ提出する Process を定義する。
 
 ------------------------------------------------------------------------------
 
- Date   : 2026/12/09
+ Date   : 2026/12/20
  Author : Yokoyama Haruki
 
 =============================================================================*/
 
-#ifndef _DIRECTIONAL_LIGHT_H_
-#define _DIRECTIONAL_LIGHT_H_
+#ifndef _DIRECTIONAL_LIGHT_PROCESS_H_
+#define _DIRECTIONAL_LIGHT_PROCESS_H_
+
+#include <cstddef>
 
 #include "ECS/ECSProcessExecution.h"
-#include "Engine/Include/API/SerializeFields.h"
-#include "Utility/Include/Math/Vector3.h"
+#include "ECSComponents/Rendering/DirectionalLight.h"
 
 namespace Hestia
 {
@@ -25,18 +26,6 @@ namespace Hestia
     class InspectorBuilder;
     class InspectorLayout;
 #endif
-
-    /// @brief World Rotation のローカル +Z へ光を当てる平行光
-    struct DirectionalLight
-    {
-        Vector3 color{ 1.0f, 1.0f, 1.0f };
-        float intensity = 2.5f;
-
-        SERIALIZE_FIELDS(
-            ("color", &DirectionalLight::color)
-            ("intensity", &DirectionalLight::intensity)
-        )
-    };
 
     class DirectionalLightProcess
     {
@@ -52,4 +41,4 @@ namespace Hestia
     };
 }
 
-#endif // _DIRECTIONAL_LIGHT_H_
+#endif // _DIRECTIONAL_LIGHT_PROCESS_H_

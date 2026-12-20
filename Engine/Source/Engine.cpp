@@ -21,9 +21,10 @@
 #include "API/SceneAPI.h"
 #include "Graphics/Camera.h"
 #include "Graphics/DX12Support.h"
-#include "Graphics/StaticRenderSync.h"
+#include "ECSProcess/Rendering/StaticRenderSync.h"
 #include "Input/InputSystem.h"
 #include "Scene/SceneSystem.h"
+#include "Serialize/EntitySnapshot.h"
 #include "Utility/Include/StringUtils.h"
 #include "Utility/Include/WinFileSystem.h"
 
@@ -263,7 +264,7 @@ namespace Hestia
 
 #if HESTIA_EDITOR
         // ECS に登録された Handle を使い、初回描画前に Inspector の定義を構築する
-        m_editor.InitializeProcessInspectors(ECSSystem::GetEditorProcesses());
+        m_editor.InitializeProcessInspectors(ECSSystem::GetProcesses());
 #endif
 
         // Game の初期化と Facade の接続は、参照先の System が揃ってから行う
@@ -601,7 +602,7 @@ namespace Hestia
 
         // Active 設定の通知先を含む Runtime の初期化が済んでから、更新用 API を保持する
         m_gameRuntimeAPI = runtimeAPI;
-        ECSSystem::BindScriptAttachmentQuery(m_gameRuntime, runtimeAPI->QueryAttachedScripts);
+        EntitySnapshot::BindScriptAttachmentQuery(m_gameRuntime, runtimeAPI->QueryAttachedScripts);
 #if HESTIA_EDITOR
         m_editor.BindScriptRuntime(runtimeAPI, m_gameRuntime);
 #endif
@@ -614,7 +615,7 @@ namespace Hestia
 #if HESTIA_EDITOR
         m_editor.BindScriptRuntime(nullptr, nullptr);
 #endif
-        ECSSystem::BindScriptAttachmentQuery(nullptr, nullptr);
+        EntitySnapshot::BindScriptAttachmentQuery(nullptr, nullptr);
         if (m_gameRuntime != nullptr)
         {
             m_gameRuntimeAPI->Destroy(m_gameRuntime);
@@ -840,18 +841,19 @@ namespace Hestia
             {
                 if (m_editor.GetEditorState() == EditorState::Edit && m_gameRuntime)
                     SceneSystem::SerializeScene();
+                // 切り替えの失敗はSceneSystemがErrorを記録して今のSceneを残すため、終了せずに続ける
                 const bool startScripts = m_editor.GetEditorState() != EditorState::Edit;
                 bool reloaded = false;
-                if (m_gameRuntime && !SceneSystem::CheckScene(m_assets.GetDatabase(), *m_gameRuntimeAPI,
-                    m_gameRuntime, &reloaded, startScripts))
-                    m_applicationAPI.RequestQuit();
-                else if (reloaded)
+                if (m_gameRuntime)
+                    SceneSystem::CheckScene(m_assets.GetDatabase(), *m_gameRuntimeAPI, m_gameRuntime, &reloaded, startScripts);
+                if (reloaded)
                     m_editor.ResetWorld();
             }
 #else
+            // 切り替えの失敗はSceneSystemがErrorを記録して今のSceneを残すため、終了せずに続ける
             SceneSystem::SerializeScene();
-            if (m_gameRuntime && !SceneSystem::CheckScene(m_assets.GetDatabase(), *m_gameRuntimeAPI, m_gameRuntime))
-                m_applicationAPI.RequestQuit();
+            if (m_gameRuntime)
+                SceneSystem::CheckScene(m_assets.GetDatabase(), *m_gameRuntimeAPI, m_gameRuntime);
 #endif
 
             // Scene 復元時の OnStart まで現フレームの遷移を参照できるようにする
