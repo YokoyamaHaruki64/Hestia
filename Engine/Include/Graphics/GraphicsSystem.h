@@ -70,7 +70,8 @@ namespace Hestia
         static Vector2 GetScreenSize();
 
         /// @brief 描画記録の開始前に、正の整数ピクセルでゲーム描画先をリサイズする
-        /// @return 成功または変更なし: true / 未初期化・無効な寸法・再作成失敗: false
+        /// @return 寸法を受け付けた・変更なし: true / 無効な寸法: false
+        /// @note GPU 資源の再作成は次のフレーム先頭でレンダースレッドが行い、その成否は待たない
         static bool ResizeScreen(Vector2 size);
 
         /// @brief RenderTarget::Resize から描画先のリサイズを通知する

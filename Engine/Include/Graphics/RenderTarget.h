@@ -41,7 +41,8 @@ namespace Hestia
         }
 
         /// @brief 正の整数ピクセルで描画先サイズを変更し、変化時のみ Graphics へ通知する
-        /// @return 成功または変更なし: true / 無効寸法または反映失敗: false
+        /// @return 寸法を受け付けた・変更なし: true / 無効な寸法: false
+        /// @note GPU 資源の再作成は次のフレーム先頭で行い、その成否は待たない
         bool Resize(int width, int height);
 
         int GetWidth() const { return m_width; }

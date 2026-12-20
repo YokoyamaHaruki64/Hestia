@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <limits>
 #include <numeric>
 
 #include "Editor/Profiler/ProfilerDetailsBuilder.h"
@@ -249,15 +250,15 @@ namespace Hestia
         for (std::size_t i = 0; i < definition.series.size(); ++i)
         {
             const auto& series = definition.series[i];
+            // 値のない系列（GPU の計測が届いていないフレームなど）は NaN を表示せず — にする
             char label[128];
-            if (!legendFrame)
+            const double value = legendFrame ? series.read(*legendFrame) : std::numeric_limits<double>::quiet_NaN();
+            if (!std::isfinite(value))
                 std::snprintf(label, sizeof(label), "%s  —###%s", series.label, series.label);
             else if (definition.style == ProfilerGraphStyle::StackedBars)
-                std::snprintf(label, sizeof(label), "%s  %.3f ms###%s",
-                    series.label, series.read(*legendFrame), series.label);
+                std::snprintf(label, sizeof(label), "%s  %.3f ms###%s", series.label, value, series.label);
             else
-                std::snprintf(label, sizeof(label), "%s  %.0f###%s",
-                    series.label, series.read(*legendFrame), series.label);
+                std::snprintf(label, sizeof(label), "%s  %.0f###%s", series.label, value, series.label);
 
             const float width = ImGui::GetFrameHeight() + style.ItemInnerSpacing.x +
                 ImGui::CalcTextSize(label, nullptr, true).x + style.ItemSpacing.x;

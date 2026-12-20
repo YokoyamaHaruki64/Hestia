@@ -407,13 +407,9 @@ namespace Hestia
             slicePitch > static_cast<size_t>(std::numeric_limits<LONG_PTR>::max()))
             return false;
 
-        // Default Heap Texture を作成
-        const auto textureDesc = CD3DX12_RESOURCE_DESC::Tex2D(
-            format,
-            desc.width,
-            desc.height,
-            1,
-            static_cast<UINT16>(desc.mipLevels));
+        // Default Heap Texture を作成。転送するのは先頭の Mip だけのため、Mip は 1 つで作る（TextureDesc::IsValid も 1 Mip に限る）
+        assert(desc.mipLevels == 1);
+        const auto textureDesc = CD3DX12_RESOURCE_DESC::Tex2D(format, desc.width, desc.height, 1, 1);
         D3D12_HEAP_PROPERTIES defaultHeap{};
         defaultHeap.Type = D3D12_HEAP_TYPE_DEFAULT;
         texture.resource.Reset();
@@ -468,7 +464,7 @@ namespace Hestia
         srvDesc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
         srvDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
         srvDesc.Texture2D.MostDetailedMip = 0;
-        srvDesc.Texture2D.MipLevels = desc.mipLevels;
+        srvDesc.Texture2D.MipLevels = 1;
         descriptors.CreateShaderResourceView(device.GetDevice(), texture.resource.Get(), texture.srvIndex, &srvDesc);
         return true;
     }

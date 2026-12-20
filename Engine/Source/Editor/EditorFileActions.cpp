@@ -226,8 +226,14 @@ namespace Hestia
                     return false;
                 if (answer == IDYES)
                 {
+                    // Play 中やビルド中は保存できないため、理由を示して終了を取りやめる
                     Save();
-                    if (!m_saveRequest || !ProcessSaveRequest())
+                    if (!m_saveRequest)
+                    {
+                        m_editor->SetActionMessage("Cannot save while playing or building. Stop and close again.");
+                        return false;
+                    }
+                    if (!ProcessSaveRequest())
                         return false;
                 }
             }

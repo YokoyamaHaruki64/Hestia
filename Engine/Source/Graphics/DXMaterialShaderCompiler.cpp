@@ -448,9 +448,9 @@ namespace Hestia
             if (pass.passDesc.info.renderType == RenderType::GBuffer)
                 return fail("GBuffer Pass compilation is not implemented");
 
-            // Forward PassはShadingModelをサポートしていない
+            // ShadingModel はまだどの Pass でも使えない
             if (pass.shadingModel != "None")
-                return fail("Forward Pass does not support ShadingModel");
+                return fail("MaterialShader Pass does not support ShadingModel yet");
         }
 
         // 全 Stage に同じ構造体を生成し、既定値を密な StructuredBuffer 配置で書く
@@ -491,7 +491,7 @@ namespace Hestia
         for (const ParsedMaterialShaderProperty& property : parsed.properties)
             compiled.properties.push_back(property.desc);
 
-        // DXC のインスタンスは初回の呼び出しで作成し、以降の Compile で再利用する
+        // DXC のインスタンスは初回の呼び出しで作成し、以降の Compile で再利用する。スレッドセーフではないため、Compile はメインスレッドからだけ呼ぶ（Asset の読み込みはメインスレッドで行う）
         static DXCCompiler compiler;
         if (!compiler.Initialize())
             return fail("could not initialize DXC");

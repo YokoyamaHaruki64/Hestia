@@ -30,6 +30,8 @@ namespace Hestia
         /// @brief Render Thread起動前に計測基盤を生成する
         static void Initialize();
         /// @brief Render Thread停止後に計測基盤と登録名を破棄する
+        /// @pre Render Thread は停止済みで、以後は再起動しない。スレッドごとの記録先（thread_local）は
+        /// 呼び出したスレッドの分しか外れないため、停止前のスレッドで Shutdown と Initialize を跨いで記録しない
         static void Shutdown();
         /// @brief 履歴を破棄する。フレームIDはResetをまたいで増加させる
         static void Reset();

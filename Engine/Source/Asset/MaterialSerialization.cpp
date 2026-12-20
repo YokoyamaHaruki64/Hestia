@@ -268,8 +268,9 @@ namespace Hestia
             {
                 const auto key = node.key();
                 const std::string_view name(key.str, key.len);
+                // Property は名前のハッシュで引くため、衝突した別名を受け付けないよう名前の一致まで確かめる
                 const auto* property = shader->FindProperty(name);
-                if (!property || !names.insert(name).second)
+                if (!property || property->name != name || !names.insert(name).second)
                     return fail("unknown or duplicate Property '" + std::string(name) + "'");
 
                 const auto value = ReadYamlValue(node);
