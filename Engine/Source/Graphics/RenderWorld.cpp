@@ -55,24 +55,6 @@ namespace Hestia
         return result;
     }
 
-    void BoundsSoA::TransformBounds(const Vector3& localCenter, const Vector3& localExtents,
-        const Matrix4x4_SIMD& worldMatrix, Vector3& outWorldCenter, Vector3& outWorldExtents)
-    {
-        // 中心は平行移動を含めて変換し、半幅は各軸の寄与の絶対値を合計する
-        const auto center = [&](std::size_t axis)
-        {
-            return localCenter.x * worldMatrix[0][axis] + localCenter.y * worldMatrix[1][axis] +
-                localCenter.z * worldMatrix[2][axis] + worldMatrix[3][axis];
-        };
-        const auto extent = [&](std::size_t axis)
-        {
-            return localExtents.x * std::abs(worldMatrix[0][axis]) +
-                localExtents.y * std::abs(worldMatrix[1][axis]) + localExtents.z * std::abs(worldMatrix[2][axis]);
-        };
-        outWorldCenter = { center(0), center(1), center(2) };
-        outWorldExtents = { extent(0), extent(1), extent(2) };
-    }
-
     void BoundsSoA::Clear()
     {
         // 使用中の件数だけを戻し、確保済みブロックの再初期化を避ける
@@ -224,21 +206,19 @@ namespace Hestia
     }
 
     void RenderWorld::UpsertStatic(EntityHandle entity, const DXMesh* mesh,
-        std::vector<const DXMaterial*> subMeshMaterials,
-        const Matrix4x4_SIMD& worldMatrix, std::span<const InstancePropertyOverride> overrides)
+        std::vector<const DXMaterial*> subMeshMaterials, const Matrix4x4_SIMD& worldMatrix,
+        const Vector3& boundsCenter, const Vector3& boundsExtents, std::span<const InstancePropertyOverride> overrides)
     {
         // 同一 index の新世代も既存の密な行を再利用し、旧世代の Remove と区別する
         if (entity.index >= m_staticSparse.size())
             m_staticSparse.resize(entity.index + 1, UINT32_MAX);
         auto& dense = m_staticSparse[entity.index];
 
-        // ワールド AABB を求め、未登録なら各密配列の末尾へ追加、登録済みなら同じ行を更新する
-        Vector3 center, extents;
-        BoundsSoA::TransformBounds(mesh->boundsCenter, mesh->boundsExtents, worldMatrix, center, extents);
+        // 未登録なら各密配列の末尾へ追加、登録済みなら同じ行を更新する
         if (dense == UINT32_MAX)
         {
             dense = static_cast<uint32_t>(StaticCount());
-            m_staticBounds.PushBack(center, extents);
+            m_staticBounds.PushBack(boundsCenter, boundsExtents);
             m_staticEntities.push_back(entity);
             m_staticMeshes.push_back(mesh);
             m_staticMaterials.emplace_back();
@@ -248,7 +228,7 @@ namespace Hestia
         }
         else
         {
-            m_staticBounds.Set(dense, center, extents);
+            m_staticBounds.Set(dense, boundsCenter, boundsExtents);
             m_staticEntities[dense] = entity;
             m_staticMeshes[dense] = mesh;
             m_staticWorldMatrices[dense] = worldMatrix;
@@ -339,12 +319,11 @@ namespace Hestia
     }
 
     void RenderWorld::PushDynamic(const DXMesh* mesh, std::span<const DXMaterial* const> subMeshMaterials,
-        const Matrix4x4_SIMD& worldMatrix, std::span<const InstancePropertyOverride> overrides)
+        const Matrix4x4_SIMD& worldMatrix, const Vector3& boundsCenter, const Vector3& boundsExtents,
+        std::span<const InstancePropertyOverride> overrides)
     {
         // ビューを切り替えても AABB と Material の再解決は不要
-        Vector3 center, extents;
-        BoundsSoA::TransformBounds(mesh->boundsCenter, mesh->boundsExtents, worldMatrix, center, extents);
-        m_dynamicBounds.PushBack(center, extents);
+        m_dynamicBounds.PushBack(boundsCenter, boundsExtents);
         // overrides はコピーせず、フレームの提出列を借用したまま保持する
         m_dynamicEntries.push_back({ mesh, m_dynamicMaterials.size(), subMeshMaterials.size(), overrides });
         m_dynamicMaterials.insert(m_dynamicMaterials.end(), subMeshMaterials.begin(), subMeshMaterials.end());

@@ -305,7 +305,8 @@ namespace Hestia
 
         std::vector<const DXMaterial*> materials;
         ResolveMaterials(*mesh, data.materials, materials);
-        m_world.UpsertStatic(data.entity, mesh, std::move(materials), data.worldMatrix, data.overrides);
+        m_world.UpsertStatic(data.entity, mesh, std::move(materials), data.worldMatrix,
+            data.boundsCenter, data.boundsExtents, data.overrides);
     }
 
     void DX12Backend::ResolveSubmissions(const RenderFramePacket& packet)
@@ -333,7 +334,8 @@ namespace Hestia
             }
 
             const auto overrides = std::span(packet.dynamicOverrides).subspan(data.overrideOffset, data.overrideCount);
-            m_world.PushDynamic(mesh, m_resolvedMaterials, data.worldMatrix, overrides);
+            m_world.PushDynamic(mesh, m_resolvedMaterials, data.worldMatrix, data.boundsCenter, data.boundsExtents,
+                overrides);
         }
     }
 

@@ -141,6 +141,7 @@
     <ClCompile Include="Source\ECSProcess\Rendering\CameraProcess.cpp" />
     <ClCompile Include="Source\Graphics\RenderWorld.cpp" />
     <ClCompile Include="Source\ECSProcess\Rendering\StaticRenderSync.cpp" />
+    <ClCompile Include="Source\ECSProcess\Rendering\WorldBoundsProcess.cpp" />
     <ClCompile Include="Source\Graphics\ShadowPass.cpp" />
     <ClCompile Include="Source\Time\TimeSystem.cpp" />
     <ClCompile Include="Source\API\TimeAPI.cpp" />
@@ -231,6 +232,8 @@
     <ClInclude Include="Include\ECSProcess\Rendering\CameraProcess.h" />
     <ClInclude Include="Include\Graphics\RenderWorld.h" />
     <ClInclude Include="Include\ECSProcess\Rendering\StaticRenderSync.h" />
+    <ClInclude Include="Include\ECSComponents\Rendering\WorldBounds.h" />
+    <ClInclude Include="Include\ECSProcess\Rendering\WorldBoundsProcess.h" />
     <ClInclude Include="Include\Graphics\ShadowPass.h" />
     <ClInclude Include="Include\Graphics\GPUResourceStorage.h" />
     <ClInclude Include="Include\Time\TimeData.h" />

@@ -553,9 +553,6 @@ namespace Hestia
             result.indexView))
             return false;
 
-        result.boundsCenter = mesh.boundsCenter;
-        result.boundsExtents = mesh.boundsExtents;
-
         // CPU Mesh と同じ描画範囲を GPU Mesh に保持。SubMesh 未指定時は Slot 0 にまとめる
         result.subMeshes.resize(mesh.GetSubMeshCount());
         for (std::size_t index = 0; index < result.subMeshes.size(); ++index)

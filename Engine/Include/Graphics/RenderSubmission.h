@@ -84,6 +84,8 @@ namespace Hestia
     struct DynamicRenderSubmission
     {
         Matrix4x4_SIMD worldMatrix = Matrix4x4_SIMD::Identity();
+        Vector3 boundsCenter{};                         // ECS の WorldBounds で計算済みのワールド AABB
+        Vector3 boundsExtents{};
         AssetHandle<Mesh> mesh;
         uint32_t materialOffset = 0;                    // RenderFramePacket::dynamicMaterials 内の先頭
         uint32_t materialCount = 0;
@@ -96,6 +98,8 @@ namespace Hestia
     {
         EntityHandle entity;
         Matrix4x4_SIMD worldMatrix = Matrix4x4_SIMD::Identity();
+        Vector3 boundsCenter{};                         // ECS の WorldBounds で計算済みのワールド AABB
+        Vector3 boundsExtents{};
         AssetHandle<Mesh> mesh;
         std::vector<const Material*> materials;         // MaterialSlot 順
         std::vector<InstancePropertyOverride> overrides;

@@ -221,6 +221,9 @@
     <ClCompile Include="Source\ECSProcess\Rendering\StaticRenderSync.cpp">
       <Filter>_Source\Graphics</Filter>
     </ClCompile>
+    <ClCompile Include="Source\ECSProcess\Rendering\WorldBoundsProcess.cpp">
+      <Filter>_Source\Graphics</Filter>
+    </ClCompile>
     <ClCompile Include="Source\Graphics\ShadowPass.cpp">
       <Filter>_Source\Graphics</Filter>
     </ClCompile>
@@ -485,6 +488,12 @@
       <Filter>_Include\Graphics</Filter>
     </ClInclude>
     <ClInclude Include="Include\ECSProcess\Rendering\CameraProcess.h">
+      <Filter>_Include\Graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\ECSComponents\Rendering\WorldBounds.h">
+      <Filter>_Include\Graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\ECSProcess\Rendering\WorldBoundsProcess.h">
       <Filter>_Include\Graphics</Filter>
     </ClInclude>
     <ClInclude Include="Include\Graphics\RenderWorld.h">

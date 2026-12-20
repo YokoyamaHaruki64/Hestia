@@ -26,6 +26,7 @@
 #include "API/AssetAPI.h"
 #include "Asset/AssetSystem.h"
 #include "Asset/Material.h"
+#include "ECSProcess/Rendering/WorldBoundsProcess.h"
 #include "Graphics/DX12Backend.h"
 #include "Graphics/GraphicsSystem.h"
 #include "Graphics/RenderCommand.h"
@@ -142,9 +143,13 @@ namespace
         planeTransform.Translate(0.0f, 0.0f, 1.0f);
 
         const std::array<const Hestia::Material*, 1> materials{ material };
+        Vector3 boundsCenter, boundsExtents;
+        Hestia::WorldBoundsProcess::TransformBounds(mesh->boundsCenter, mesh->boundsExtents, planeTransform,
+            boundsCenter, boundsExtents);
         const auto submit = [&]
         {
-            return Hestia::GraphicsSystem::SubmitDynamic(planeTransform, meshHandle, materials);
+            return Hestia::GraphicsSystem::SubmitDynamic(planeTransform, boundsCenter, boundsExtents, meshHandle,
+                materials);
         };
 
         // UI は独立した投影で、同じフレームに 3D と混在できる
@@ -165,7 +170,7 @@ namespace
         m_graphics.Render();
 
         // 無効な Mesh は提出を断る
-        EXPECT_FALSE(Hestia::GraphicsSystem::SubmitDynamic(planeTransform, {}, materials));
+        EXPECT_FALSE(Hestia::GraphicsSystem::SubmitDynamic(planeTransform, boundsCenter, boundsExtents, {}, materials));
         EXPECT_FALSE(Hestia::GraphicsSystem::SubmitUI({}));
     }
 

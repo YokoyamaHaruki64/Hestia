@@ -87,19 +87,23 @@ MeshRenderer         ──(Setterから直接)───────────
 
 ワールドAABBの算出責務はメインスレッド側（ECS）へ置き、`RenderWorld`は計算済みのワールドAABBを受け取ってSoA格納とSSE4.2カリングに専念する。
 
-- **ファイル配置とデータ構造**：`Engine/Include/Graphics/WorldBounds.h` / `Engine/Source/Graphics/WorldBounds.cpp`へ分離する。
+- **ファイル配置とデータ構造**：Componentは`Engine/Include/ECSComponents/Rendering/WorldBounds.h`、Processは`Engine/Include/ECSProcess/Rendering/WorldBoundsProcess.h` / `Engine/Source/ECSProcess/Rendering/WorldBoundsProcess.cpp`に置く。
   ```cpp
   struct WorldBounds
   {
       Vector3 center{};
       Vector3 extents{};
-      uint32_t transformVersion = 0;
+      uint32_t transformVersion = 0;      // TransformVersion::valueの初期値1と必ず不一致になり初回計算される
       const Mesh* sourceMesh = nullptr;
   };
   ```
 - **自動着脱**：`MeshRendererProcess`の所属構成を`using Components = ComponentList<MeshRenderer, WorldBounds>;`とし、`AddProcess` / `RemoveProcess`で自動着脱する。
-- **`WorldBoundsProcess`（`PreRender`・Static / Dynamic両方対象）**：`ECSSystem`が`TransformProcess`の直後へ内部Process（Inspector非表示）として登録し、`Read<TransformCache>`・`Read<TransformVersion>`・`Read<MeshRenderer>`・`Write<WorldBounds>`を走査する。`bounds.transformVersion != version.value || bounds.sourceMesh != renderer.mesh`の時のみスカラーArvo法で再計算して世代と`sourceMesh`を更新する（`mesh == nullptr`時はゼロ化）。
-- **オンデマンド確定と既存`.scene`移行**：`TransformProcess::EnsureWorld`と同等に`EnsureWorldBounds`ヘルパを用意し、任意のタイミングで最新AABBを確定できるようにする。既存の`.scene`アセットはランタイムで自動補完せず、移行時に一時パッチスクリプトで`TransformVersion`・`WorldBounds`を付与してスクリプト自体は削除する。
+- **`WorldBoundsProcess`（`PreRender`・Static / Dynamic両方対象）**：`ECSSystem`が`TransformProcess`の直後に[所属を持たない内部Process](../ECS.md#entity-と配置)として登録し（所属を持つと`MeshRendererProcess`の削除時に`MeshRenderer`が共有扱いになり外せなくなるため）、`Read<TransformCache>`・`Read<TransformVersion>`・`Read<MeshRenderer>`・`Write<WorldBounds>`を走査する。`TransformProcess`と同じくinactiveな行も対象とし、破棄予約済みの行だけを除く（再Active化したStaticが古いAABBを読まないため）。`bounds.transformVersion != version.value || bounds.sourceMesh != renderer.mesh`の時のみスカラーArvo法で再計算して世代と`sourceMesh`を更新する（`mesh == nullptr`時はゼロ化）。
+- **Arvo法の置き場所**：ワールドAABBへの変換はECS側だけが行うため、`BoundsSoA::TransformBounds`を廃止して`WorldBoundsProcess`へ移す。
+- **`sourceMesh`の前提**：Meshの差し替えはポインタ比較で検出する。同じ`Mesh`の頂点だけを書き換える再読込は現状存在しないため考慮しない。
+- **オンデマンド確定**：`TransformProcess::EnsureWorld`と同等に`WorldBoundsProcess::EnsureWorldBounds(EntityHandle)`を用意し、ピッキングなど`PreRender`前に最新AABBが必要な処理から確定できるようにする。
+- **Static / Dynamicの提出**：`MeshRendererProcess::Run`（Dynamic）と`StaticRenderSync::PreRender`（Static）が`WorldBounds`の`center`・`extents`を提出データへコピーする。`StaticRenderSync::PreRender`はECSの`PreRender`実行後に呼ばれるため、同じフレームで再計算済みの値を読む。
+- **既存`.scene`移行**：ランタイムで自動補完も検出もしない。移行時に一時パッチスクリプトで`TransformVersion`・`WorldBounds`を付与し、スクリプト自体は削除する。付与漏れのMeshRendererは描画されない。
 
 ## MeshローカルAABBとSSE4.2 6平面フラスタムカリング
 
@@ -141,21 +145,24 @@ struct DXMesh
 struct DynamicRenderSubmission
 {
     Matrix4x4_SIMD worldMatrix = Matrix4x4_SIMD::Identity();
-    Vector3 boundsCenter{};
+    Vector3 boundsCenter{};                 // ワールドAABB
     Vector3 boundsExtents{};
     AssetHandle<Mesh> mesh;
     uint32_t materialOffset = 0;
     uint32_t materialCount = 0;
+    uint32_t overrideOffset = 0;
+    uint32_t overrideCount = 0;
 };
 
 struct StaticRenderableData
 {
     EntityHandle entity;
     Matrix4x4_SIMD worldMatrix = Matrix4x4_SIMD::Identity();
-    Vector3 boundsCenter{};
+    Vector3 boundsCenter{};                 // ワールドAABB
     Vector3 boundsExtents{};
     AssetHandle<Mesh> mesh;
     std::vector<const Material*> materials;
+    std::vector<InstancePropertyOverride> overrides;
 };
 
 struct UIDrawItem
@@ -177,6 +184,7 @@ struct RenderFramePacket
     std::optional<DirectionalLightData> light;
     std::vector<DynamicRenderSubmission> dynamicSubmissions;
     std::vector<const Material*> dynamicMaterials;
+    std::vector<InstancePropertyOverride> dynamicOverrides;
     std::vector<UIDrawItem> uiItems;
 
     void Clear();
@@ -207,8 +215,6 @@ public:
     std::size_t Size() const { return m_size; }
 
     void CullFrustum(const FrustumPlanes& frustum, std::vector<uint32_t>& outIndices) const;
-    static void TransformBounds(const Vector3& localCenter, const Vector3& localExtents,
-        const Matrix4x4_SIMD& worldMatrix, Vector3& outWorldCenter, Vector3& outWorldExtents);
 
 private:
     std::size_t m_size = 0; // 16Bアライン配列6本（確保長は4の倍数）
@@ -217,19 +223,22 @@ private:
 class RenderWorld
 {
 public:
+    // ワールドAABBは計算済みの値を受け取り、そのままBoundsSoAへ格納する
     void UpsertStatic(EntityHandle entity, const DXMesh* mesh,
-        std::vector<const DXMaterial*> subMeshMaterials,
-        const Matrix4x4_SIMD& worldMatrix, const Vector3& boundsCenter, const Vector3& boundsExtents);
+        std::vector<const DXMaterial*> subMeshMaterials, const Matrix4x4_SIMD& worldMatrix,
+        const Vector3& boundsCenter, const Vector3& boundsExtents,
+        std::span<const InstancePropertyOverride> overrides = {});
     void RemoveStatic(EntityHandle entity);
     void ClearStatic();
 
     void BeginDynamicFrame(std::size_t estimatedCount, std::size_t estimatedMaterialCount);
     void PushDynamic(const DXMesh* mesh, std::span<const DXMaterial* const> subMeshMaterials,
-        const Matrix4x4_SIMD& worldMatrix, const Vector3& boundsCenter, const Vector3& boundsExtents);
+        const Matrix4x4_SIMD& worldMatrix, const Vector3& boundsCenter, const Vector3& boundsExtents,
+        std::span<const InstancePropertyOverride> overrides = {});
     void ClearDynamic();
 
     void CollectVisible(const FrustumPlanes& frustum, RenderType targetRenderType,
-        std::vector<InstanceConstants>& outObjects,
+        std::vector<Matrix4x4_SIMD>& outWorldMatrices,
         std::vector<RenderItem>& outItems,
         std::vector<DrawCommand>& outCommands) const;
 
@@ -268,7 +277,8 @@ public:
 
 ```cpp
 static bool SubmitDynamic(const Matrix4x4_SIMD& worldMatrix, const Vector3& boundsCenter,
-    const Vector3& boundsExtents, AssetHandle<Mesh> mesh, std::span<const Material* const> materials);
+    const Vector3& boundsExtents, AssetHandle<Mesh> mesh, std::span<const Material* const> materials,
+    std::span<const InstancePropertyOverride> overrides = {});
 static bool SubmitUI(const UIDrawItem& item);
 ```
 

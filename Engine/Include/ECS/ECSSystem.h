@@ -124,14 +124,15 @@ namespace Hestia
 
             // 型を生成入口で解決し、既存の型ID指定による生成と検証へ渡す
             const std::array ids{ registry->GetId<Name>(), registry->GetId<Tag>(), registry->GetId<Layer>(),
-                registry->GetId<TransformHierarchy>(), registry->GetId<Components>()... };
+                registry->GetId<TransformHierarchy>(), registry->GetId<TransformVersion>(),
+                registry->GetId<Components>()... };
             if (!std::ranges::all_of(ids, [](const auto& id) { return id.has_value(); }))
             {
                 Logger::Error("CreateEntity references an unregistered Component type");
                 return {};
             }
 
-            std::array<ComponentTypeId, sizeof...(Components) + 4> types;
+            std::array<ComponentTypeId, sizeof...(Components) + 5> types;
             std::ranges::transform(ids, types.begin(), [](const auto& id) { return *id; });
             return CreateEntity(types);
         }

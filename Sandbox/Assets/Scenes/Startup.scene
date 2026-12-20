@@ -3,40 +3,43 @@ entities:
   - id: 1
     active: true
     components:
-      "Tag":
-        "value": ""
+      "TransformHierarchy": {}
       "Camera":
         "clearMode": 0
+        "backgroundMaterial": null
         "fov": 4.583662414550781e+01
         "nearZ": 2.0000000298023224e-01
         "farZ": 2e+03
         "shadowDistance": 5e+01
         "cascadeCount": 1
         "cascadeSplits": [2.5e-01,2.5e-01,2.5e-01,2.5e-01]
-      "TransformCache": {}
-      "TransformHierarchy": {}
+      "Tag":
+        "value": ""
       "Layer":
         "value": 0
-      "Name":
-        "value": "Camera"
       "Transform":
         "position": [4.4e+02,2.75e+02,-8.2e+02]
         "rotation": [1.3885420560836792e-01,-2.4125058948993683e-01,3.490012511610985e-02,9.598435759544373e-01]
         "scale": [1e+00,1e+00,1e+00]
+      "TransformCache": {}
+      "Name":
+        "value": "Camera"
+      "TransformVersion": {}
   - id: 2
     active: true
     scripts:
       - guid: feb7a48d-7059-4edb-9dd3-646b29b6f37c
     components:
+      "TransformHierarchy": {}
       "Tag":
         "value": ""
-      "TransformCache": {}
-      "TransformHierarchy": {}
       "Layer":
         "value": 0
-      "Name":
-        "value": "Debug Cube Generator"
       "Transform":
         "position": [0e+00,0e+00,0e+00]
         "rotation": [0e+00,0e+00,0e+00,1e+00]
         "scale": [1e+00,1e+00,1e+00]
+      "TransformCache": {}
+      "Name":
+        "value": "Debug Cube Generator"
+      "TransformVersion": {}

@@ -45,15 +45,17 @@ namespace Hestia
             const auto* renderer = ECSSystem::IsActive(entity) && ECSSystem::HasComponent<StaticTag>(entity)
                 ? ECSSystem::GetComponent<MeshRenderer>(entity) : nullptr;
             const auto* cache = renderer ? ECSSystem::GetComponent<TransformCache>(entity) : nullptr;
-            if (!cache || !renderer->active || !renderer->mesh)
+            const auto* bounds = renderer ? ECSSystem::GetComponent<WorldBounds>(entity) : nullptr;
+            if (!cache || !bounds || !renderer->active || !renderer->mesh)
             {
                 changes.removed.push_back(entity);
                 continue;
             }
 
             // Chunk の借用を持ち越さず、参照先が固定の Asset と確定値だけを渡す
+            // AABB は直前の ECS PreRender で WorldBoundsProcess が確定済み
             const auto overrides = renderer->instanceProperties.GetOverrides();
-            changes.upserted.push_back({ entity, cache->worldMatrix,
+            changes.upserted.push_back({ entity, cache->worldMatrix, bounds->center, bounds->extents,
                 renderer->mesh->handle, renderer->materials, { overrides.begin(), overrides.end() } });
         }
         s_dirty.clear();

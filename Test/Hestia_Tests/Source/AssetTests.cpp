@@ -41,6 +41,7 @@
 #include "ECS/Component.h"
 #include "ECS/ECSSystem.h"
 #include "ECSComponents/Rendering/MeshRenderer.h"
+#include "ECSComponents/Rendering/WorldBounds.h"
 #include "ECSComponents/Transform/TransformData.h"
 #include "ECSProcess/Rendering/MeshRendererProcess.h"
 #include "ECSProcess/Transform/EntityHierarchy.h"
@@ -817,7 +818,8 @@ MaterialShader "Tests/Alternate"
         const std::vector<SerializedComponent> hierarchy{
             { registry.NameOf<Name>(), {} }, { registry.NameOf<Tag>(), {} }, { registry.NameOf<Layer>(), {} },
             { registry.NameOf<Transform>(), {} }, { registry.NameOf<TransformCache>(), {} },
-            { registry.NameOf<TransformHierarchy>(), {} }
+            { registry.NameOf<TransformHierarchy>(), {} }, { registry.NameOf<TransformVersion>(), {} },
+            { registry.NameOf<WorldBounds>(), {} }
         };
         prefab.root.components = hierarchy;
         prefab.root.components.push_back({ rendererName, {

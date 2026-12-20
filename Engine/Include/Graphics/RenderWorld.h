@@ -51,9 +51,6 @@ namespace Hestia
 
         /// @brief 境界に接する AABB を含む可視候補の添字で出力を置き換える
         void CullFrustum(const FrustumPlanes& frustum, std::vector<uint32_t>& outIndices) const;
-        /// @brief 負のスケールやせん断を含むアフィン変換後の AABB を求める
-        static void TransformBounds(const Vector3& localCenter, const Vector3& localExtents,
-            const Matrix4x4_SIMD& worldMatrix, Vector3& outWorldCenter, Vector3& outWorldExtents);
 
     private:
         // SSE で 1 回にロードする 4 件分の同じ成分
@@ -73,10 +70,12 @@ namespace Hestia
     {
     public:
         /// @brief 同じ Entity の値を更新する。Slot 再利用時は旧世代を置換する
+        /// @param boundsCenter, boundsExtents ECS 側で計算済みのワールド AABB
         /// @pre entity は有効、mesh は非 null、Material は SubMesh 順
         void UpsertStatic(EntityHandle entity, const DXMesh* mesh,
-            std::vector<const DXMaterial*> subMeshMaterials,
-            const Matrix4x4_SIMD& worldMatrix, std::span<const InstancePropertyOverride> overrides = {});
+            std::vector<const DXMaterial*> subMeshMaterials, const Matrix4x4_SIMD& worldMatrix,
+            const Vector3& boundsCenter, const Vector3& boundsExtents,
+            std::span<const InstancePropertyOverride> overrides = {});
         /// @brief 登録済みの同一世代だけを削除する
         void RemoveStatic(EntityHandle entity);
         /// @brief Scene の永続データを破棄する
@@ -84,11 +83,12 @@ namespace Hestia
 
         /// @brief 前フレームの Dynamic を空にして領域を予約する
         void BeginDynamicFrame(std::size_t estimatedCount, std::size_t estimatedMaterialCount);
-        /// @brief 今フレームの行列と SubMesh 順の Material 参照をコピーする
+        /// @brief 今フレームの行列、ワールド AABB、SubMesh 順の Material 参照をコピーする
         /// @pre mesh は非 null
         /// @note overrides は ClearDynamic または次の BeginDynamicFrame まで有効な領域を参照する
         void PushDynamic(const DXMesh* mesh, std::span<const DXMaterial* const> subMeshMaterials,
-            const Matrix4x4_SIMD& worldMatrix, std::span<const InstancePropertyOverride> overrides = {});
+            const Matrix4x4_SIMD& worldMatrix, const Vector3& boundsCenter, const Vector3& boundsExtents,
+            std::span<const InstancePropertyOverride> overrides = {});
         /// @brief Dynamic のみを破棄する
         void ClearDynamic();
 

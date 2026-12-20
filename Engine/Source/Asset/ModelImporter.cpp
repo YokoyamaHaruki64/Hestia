@@ -18,6 +18,7 @@
 #include "ECS/Component.h"
 #include "ECS/ECSSystem.h"
 #include "ECSComponents/Rendering/MeshRenderer.h"
+#include "ECSComponents/Rendering/WorldBounds.h"
 #include "ECSComponents/Transform/TransformData.h"
 #include "Log/Logger.h"
 #include "Engine/Include/API/SerializeFields.h"
@@ -350,6 +351,7 @@ namespace Hestia
                 } },
                 { registry.NameOf<TransformCache>(), {} },
                 { registry.NameOf<TransformHierarchy>(), {} },
+                { registry.NameOf<TransformVersion>(), {} },
             };
 
             // Mesh を持つノードは 1 つの Mesh Asset にまとめ、参照する Material は初出時だけ命名する
@@ -421,6 +423,7 @@ namespace Hestia
             auto& renderer = mesh.entity->components.emplace_back(registry.NameOf<MeshRenderer>());
             renderer.fields.emplace("mesh", ToSerializedValue(mesh.info.guid));
             renderer.fields.emplace("materials", ToSerializedValue(references));
+            mesh.entity->components.emplace_back(registry.NameOf<WorldBounds>());
         }
 
         // ファイルを書き切ってから索引へ登録する

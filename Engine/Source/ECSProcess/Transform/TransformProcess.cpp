@@ -155,7 +155,7 @@ namespace Hestia
     }
 
     void TransformProcess::UpdateWorld(EntityHandle handle, Transform& transform,
-        TransformCache& cache, const TransformHierarchy& hierarchy)
+        TransformCache& cache, TransformVersion& version, const TransformHierarchy& hierarchy)
     {
         // Cacheが有効なら、親を検索せずに済む
         if (!transform.worldDirty)
@@ -183,6 +183,9 @@ namespace Hestia
             cache.worldMatrix *= *parentWorld;
         transform.worldDirty = false;
 
+        // 後続Cacheは世代の不一致だけで変化を知る。Transform側からは後続の型を参照しない
+        ++version.value;
+
         // 遅延取得と PreRender のどちらで確定しても同じ差分を通知する
         ECSSystem::NotifyStaticEntityChanged(handle);
     }
@@ -199,12 +202,13 @@ namespace Hestia
 
         // 現在の列をHandleから解決し、PreRenderと同じ更新経路に渡す
         auto& cache = *ECSSystem::GetComponent<TransformCache>(handle);
-        UpdateWorld(handle, *transform, cache, *ECSSystem::GetComponent<TransformHierarchy>(handle));
+        UpdateWorld(handle, *transform, cache, *ECSSystem::GetComponent<TransformVersion>(handle),
+            *ECSSystem::GetComponent<TransformHierarchy>(handle));
         return cache.worldMatrix;
     }
 
     void TransformProcess::Run(size_t count, const Entity* entities, Write<Transform> transforms,
-        Write<TransformCache> caches, Read<TransformHierarchy> hierarchies)
+        Write<TransformCache> caches, Write<TransformVersion> versions, Read<TransformHierarchy> hierarchies)
     {
         // activeにかかわらず列を走査し、破棄予約済みの行だけを除く
         for (size_t index = 0; index < count; ++index)
@@ -213,7 +217,7 @@ namespace Hestia
                 continue;
 
             UpdateWorld(entities[index].GetHandle(), transforms[index],
-                caches[index], hierarchies[index]);
+                caches[index], versions[index], hierarchies[index]);
         }
     }
 

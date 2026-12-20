@@ -19,6 +19,7 @@
 #include "ECS/Component.h"
 #include "ECS/ECSProcessExecution.h"
 #include "ECSComponents/Rendering/MeshRenderer.h"
+#include "ECSComponents/Rendering/WorldBounds.h"
 
 namespace Hestia
 {
@@ -32,16 +33,18 @@ namespace Hestia
     class MeshRendererProcess
     {
     public:
-        using Components = ComponentList<MeshRenderer>;
+        // WorldBounds は AddProcess / RemoveProcess で MeshRenderer と一緒に着脱する
+        using Components = ComponentList<MeshRenderer, WorldBounds>;
 
         /// @brief 計算済みの World 行列を使い、Dynamic の Mesh だけを提出する
         /// @param count Chunk内の行数
         /// @param entities Entity列
         /// @param caches TransformCache列
         /// @param renderers MeshRenderer列
-        /// @note PreRenderでTransformProcessの後に実行する
+        /// @param bounds 計算済みのワールドAABB列
+        /// @note PreRenderでTransformProcessとWorldBoundsProcessの後に実行する
         static void Run(std::size_t count, const Entity* entities,
-            Read<TransformCache> caches, Read<MeshRenderer> renderers, Without<StaticTag>);
+            Read<TransformCache> caches, Read<MeshRenderer> renderers, Read<WorldBounds> bounds, Without<StaticTag>);
 
         // 以下は Game の MeshRenderer テーブル（CreateMeshRendererAPI）へ渡す Entity 単位の操作
         // 対象は生存中で破棄予約されていない MeshRenderer。対象不在の Setter は false、Asset の Getter は無効 Handle

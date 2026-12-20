@@ -22,6 +22,7 @@
 #include "ECSProcess/Rendering/CameraProcess.h"
 #include "ECSProcess/Rendering/DirectionalLightProcess.h"
 #include "ECSProcess/Rendering/MeshRendererProcess.h"
+#include "ECSProcess/Rendering/WorldBoundsProcess.h"
 #include "Log/Logger.h"
 #include "ECSComponents/Transform/TransformData.h"
 #include "ECSProcess/Transform/TransformProcess.h"
@@ -61,7 +62,7 @@ namespace Hestia
         // 登録済みの必須型を渡し、Worldには型IDで構成を管理させる
         const std::array requiredTypes{
             *m_registry.GetId<Name>(), *m_registry.GetId<Tag>(), *m_registry.GetId<Layer>(),
-            *m_registry.GetId<TransformHierarchy>()
+            *m_registry.GetId<TransformHierarchy>(), *m_registry.GetId<TransformVersion>()
         };
         m_world.m_spatialTypes = ECSWorld::SpatialComponentTypes{
             *m_registry.GetId<Transform>(), *m_registry.GetId<UITransform>(), *m_registry.GetId<TransformCache>() };
@@ -97,15 +98,21 @@ namespace Hestia
         REGISTER_COMPONENT(Transform);
         REGISTER_COMPONENT(TransformCache);
         REGISTER_COMPONENT(TransformHierarchy);
+        REGISTER_COMPONENT(TransformVersion);
         REGISTER_COMPONENT(Camera);
         REGISTER_COMPONENT(DirectionalLight);
         REGISTER_COMPONENT(MeshRenderer);
+        REGISTER_COMPONENT(WorldBounds);
         REGISTER_COMPONENT(Canvas);
         REGISTER_COMPONENT(UITransform);
         REGISTER_COMPONENT(UIImage);
 
-        // World 行列を確定し、視点を更新してから描画を収集する
+        // World 行列とワールド AABB を確定し、視点を更新してから描画を収集する
         REGISTER_GAME_PROCESS(TransformAPI, TransformProcess, PreRender, "Transform");
+
+        // WorldBounds は MeshRenderer に従う Cache のため、Add Process の一覧に出さず所属も持たせない
+        if (!m_world.RegisterProcess<&WorldBoundsProcess::Run, WorldBoundsProcess::Components>(PreRender, "World Bounds"))
+            Logger::Fatal("ECS: Failed to register the Process WorldBoundsProcess");
         REGISTER_PROCESS(CameraProcess, PreRender, "Camera");
         REGISTER_PROCESS(DirectionalLightProcess, PreRender, "Directional Light");
         REGISTER_GAME_PROCESS(MeshRendererAPI, MeshRendererProcess, PreRender, "Mesh Renderer");

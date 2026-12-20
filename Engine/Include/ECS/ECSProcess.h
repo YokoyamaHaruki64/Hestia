@@ -105,7 +105,7 @@ namespace Hestia
         /// @brief Runの実行条件をすべて満たすArchetypeならtrue
         bool CanExecute(const Archetype& archetype) const noexcept;
 
-        /// @brief 所属Componentをすべて含むArchetypeならtrue
+        /// @brief 所属Componentをすべて含むArchetypeならtrue。所属が空の内部Processは常にfalse
         bool IsIncludedIn(const Archetype& archetype) const noexcept;
 
         /// @brief 実行対象のArchetypeと列対応を登録する

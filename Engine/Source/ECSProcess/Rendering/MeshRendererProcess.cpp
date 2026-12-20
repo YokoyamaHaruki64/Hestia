@@ -227,7 +227,7 @@ namespace Hestia
     }
 
     void MeshRendererProcess::Run(std::size_t count, const Entity* entities,
-        Read<TransformCache> caches, Read<MeshRenderer> renderers, Without<StaticTag>)
+        Read<TransformCache> caches, Read<MeshRenderer> renderers, Read<WorldBounds> bounds, Without<StaticTag>)
     {
         for (std::size_t index = 0; index < count; ++index)
         {
@@ -236,9 +236,10 @@ namespace Hestia
             if (!entities[index].IsActive() || !renderer.active || !renderer.mesh)
                 continue;
 
-            // Chunkの移動後も記録できるよう、行列とSlot配列は描画キューへコピー
-            GraphicsSystem::SubmitDynamic(caches[index].worldMatrix, renderer.mesh->handle,
-                renderer.materials, renderer.instanceProperties.GetOverrides());
+            // Chunkの移動後も記録できるよう、行列・AABB・Slot配列は描画キューへコピー
+            // AABB は同じ PreRender で先に走る WorldBoundsProcess が確定済み
+            GraphicsSystem::SubmitDynamic(caches[index].worldMatrix, bounds[index].center, bounds[index].extents,
+                renderer.mesh->handle, renderer.materials, renderer.instanceProperties.GetOverrides());
         }
     }
 }

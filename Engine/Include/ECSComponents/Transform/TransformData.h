@@ -47,6 +47,13 @@ namespace Hestia
         Matrix4x4_SIMD worldMatrix = Matrix4x4_SIMD::Identity();   // Transform::worldDirtyがfalseの間だけ有効
     };
 
+    /// @brief TransformCacheの更新世代。WorldBoundsなどの後続Cacheが変化の検出に使う
+    /// @note 全Entityの必須Component。値を進めるのは3DのTransformProcessだけ
+    struct TransformVersion
+    {
+        uint32_t value = 1;     // WorldBounds::transformVersionの初期値0と必ず不一致になり初回計算される
+    };
+
     /// @brief Entityを所有しない親子関係。空の親Handleはrootを表す
     /// @note 関係の変更はFacadeのSetParentを通す
     struct TransformHierarchy

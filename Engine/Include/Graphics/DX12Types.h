@@ -114,8 +114,6 @@ namespace Hestia
 #if HESTIA_PROFILE_COUNTERS
         std::vector<std::uint32_t> subMeshUniqueVertexCounts; // SubMesh が参照する頂点の重複なし件数
 #endif
-        Vector3 boundsCenter{};                         // ローカル空間の AABB 中心
-        Vector3 boundsExtents{};                        // ローカル空間の AABB 半幅
     };
 
     /// @brief 各 Pass が共有する解決済みの SubMesh

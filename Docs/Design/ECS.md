@@ -29,10 +29,11 @@ ECSの外（Transform、UI、Serialize、Scene、Editor、DLL境界のAPI）は�
 
 - `EntityHandle` は Index と Generation を持つ。World は Index から Slot を引き、Generation を照合して現在の Archetype、Chunk、行を解決する。行が移動したら Slot を更新し、Slot を再利用したときは世代照合で古い Handle を拒否する。
 - Archetype は同じ Component 型の集合を持つ Entity をまとめる。Chunk 内で Entity と型ごとの Component をそれぞれ連続した列に置き、同じ行番号で対応させる。Component のアドレスを借用できるのは構造変更まで。長期保持には Handle を使う。
-- `ECSSystem`は`Name`、`Tag`、`Layer`と[Transformを構成する四つのComponent](Transform.md)（3D Entityは`Transform`・`TransformCache`・`TransformHierarchy`・`TransformVersion`）の型IDを必須構成として`ECSWorld`の初期化時に渡す。生成に成功するとEntityはActiveになり、移行時も必須Componentと既存値を保持する。
+- `ECSSystem`は`Name`、`Tag`、`Layer`と[Transformを構成する四つのComponent](Transform.md)（3D Entityは`Transform`・`TransformCache`・`TransformHierarchy`・`TransformVersion`）の型IDを必須構成として`ECSWorld`の初期化時に渡す。`TransformHierarchy`と`TransformVersion`はUIを含む全Entityの必須型とする（`TransformVersion`を進めるのは3Dの`TransformProcess`だけで、UIでは使わない）。生成に成功するとEntityはActiveになり、移行時も必須Componentと既存値を保持する。
 - `CreateEntity()` は必須 Component の構成を使う。`CreateEntity(componentTypes)` は必須型を含む全 Component の型 ID を受け取り、欠けている必須型または未登録の型があれば生成を拒否する。どちらも構成に対応する Archetype の Chunk に直接生成する。`CreateEntity<Components...>()`は必須型と指定した型をRegistryで型IDに解決し、型ID列を受け取る経路へ渡す。Prefab や Scene を復元するときは、Serializeが保存された型名を Registry で ID に解決してから渡す。初期値と親子関係は生成後に復元する。 [Componentのシリアライズ](Serialize/ComponentSerialization.md)
 - **0バイトTag Component**：`std::is_empty_v<T>`を満たすComponentは0バイトTagとして扱い、`ArchetypeSignature`のみに保持してChunk領域は0バイト（列確保なし）とする。この最適化はECS内部に閉じ、Tag専用のAPIは持たない。付与・剥奪・有無確認は通常のComponentと同じ`AddComponent<T>`・`RemoveComponent`・`HasComponent<T>`で行う。Tagは列を持たないため、`GetComponent`では有無を判定できない。
 - **`StaticTag`**：ECSは`StaticTag`の型と、付け外しの通知だけを持つ。`StaticTag`により静的EntityをArchetype単位で分離する（Scene / Prefabシリアライズ対応）。Staticかどうかは`HasComponent<StaticTag>`で確認する。「Staticな親の下にだけStaticな子を置ける」という親子不変条件と、それを守る波及を伴う付け外しはTransformが持つ（`TransformProcess::SetStatic`）。`AddComponent<StaticTag>`を直接使ってよいのは、不変条件を満たすと保証できる経路（保存データの展開とUndoの復元）だけとする。 [TransformのStatic](Transform.md#staticの親子不変条件)
+- **所属を持たない内部Process**：`using Components = ComponentList<>;`で所属を空にしたProcessは、どのEntityにも属さない（`IsIncludedIn`が常に`false`）。Process削除時の共有判定に加わらず、Inspectorにも表示されない。`ECSSystem`は`Add Process`の一覧に出さないよう`ECSWorld`へ直接登録する。他のProcessに従うCacheの更新（`WorldBoundsProcess`）に使う。
 - `TransformProcess`はEditor操作や親の移動に追従するため当面`Without<StaticTag>`を付けず`worldDirty`判定を維持し、`Without<StaticTag>`はまず`MeshRendererProcess`へ適用する。 [RenderWorldとカリングの設計](Graphics/RenderWorld.md)
 
 ### Archetypeクエリ

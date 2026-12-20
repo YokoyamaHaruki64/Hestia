@@ -186,8 +186,9 @@ namespace Hestia
         return m_dx12Backend ? m_dx12Backend->GetCommandQueue() : nullptr;
     }
 
-    bool GraphicsSystem::SubmitDynamic(const Matrix4x4_SIMD& worldMatrix, AssetHandle<Mesh> mesh,
-        std::span<const Material* const> materials, std::span<const InstancePropertyOverride> overrides)
+    bool GraphicsSystem::SubmitDynamic(const Matrix4x4_SIMD& worldMatrix, const Vector3& boundsCenter,
+        const Vector3& boundsExtents, AssetHandle<Mesh> mesh, std::span<const Material* const> materials,
+        std::span<const InstancePropertyOverride> overrides)
     {
         assert(s_instance);
         if (!mesh.IsValid())
@@ -200,7 +201,7 @@ namespace Hestia
             overrides.size() > UINT32_MAX - packet.dynamicOverrides.size())
             return false;
 
-        packet.dynamicSubmissions.push_back({ worldMatrix, mesh,
+        packet.dynamicSubmissions.push_back({ worldMatrix, boundsCenter, boundsExtents, mesh,
             static_cast<uint32_t>(packet.dynamicMaterials.size()), static_cast<uint32_t>(materials.size()),
             static_cast<uint32_t>(packet.dynamicOverrides.size()), static_cast<uint32_t>(overrides.size()) });
         packet.dynamicMaterials.insert(packet.dynamicMaterials.end(), materials.begin(), materials.end());

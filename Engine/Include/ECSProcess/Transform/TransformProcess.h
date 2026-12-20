@@ -25,6 +25,7 @@ namespace Hestia
     class ECSSystem;
     struct Transform;
     struct TransformCache;
+    struct TransformVersion;
     struct TransformHierarchy;
 #if HESTIA_EDITOR
     class InspectorBuilder;
@@ -38,7 +39,7 @@ namespace Hestia
     public:
         /// @brief PreRenderでdirtyな行を更新する。inactiveも対象
         static void Run(size_t count, const Entity* entities, Write<Transform> transforms,
-            Write<TransformCache> caches, Read<TransformHierarchy> hierarchies);
+            Write<TransformCache> caches, Write<TransformVersion> versions, Read<TransformHierarchy> hierarchies);
 
 #if HESTIA_EDITOR
         /// @brief 親基準の Local TRS を編集する Inspector を定義する
@@ -103,9 +104,9 @@ namespace Hestia
         // 自身と生存中の3D子孫のWorld Cacheを無効にする
         static void MarkWorldDirty(Transform& transform,
             const TransformHierarchy& hierarchy);
-        // dirtyなら親のWorldを先に確定し、Local行列と合成してCacheを更新する
+        // dirtyなら親のWorldを先に確定し、Local行列と合成してCacheを更新し世代を進める
         static void UpdateWorld(EntityHandle handle, Transform& transform,
-            TransformCache& cache, const TransformHierarchy& hierarchy);
+            TransformCache& cache, TransformVersion& version, const TransformHierarchy& hierarchy);
         // HandleのWorld行列を必要に応じて更新して返す。Transformがなければ単位行列
         static const Matrix4x4_SIMD& EnsureWorld(EntityHandle handle);
         // 拡縮の影響を受けないよう、Local回転を親まで合成したWorld回転を返す
