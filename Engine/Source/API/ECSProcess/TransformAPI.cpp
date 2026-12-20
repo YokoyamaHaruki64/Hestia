@@ -13,6 +13,7 @@
 #include "pch.h"
 #include "API/ECSProcess/TransformAPI.h"
 
+#include "ECSProcess/Transform/EntityHierarchy.h"
 #include "ECSProcess/Transform/TransformProcess.h"
 
 namespace Hestia
@@ -42,7 +43,7 @@ namespace Hestia
             .Translate = &TransformProcess::Translate,
             .Rotate = &TransformProcess::Rotate,
             .Scale = &TransformProcess::Scale,
-            .GetParent = &TransformProcess::GetParent,
+            .GetParent = &EntityHierarchy::GetParent,
             .SetParent = &TransformProcess::SetParent,
             .GetChildren = &TransformProcess::GetChildren,
         };

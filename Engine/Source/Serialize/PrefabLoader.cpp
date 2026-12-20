@@ -124,32 +124,6 @@ namespace Hestia
             uint32_t version = 0;
             if (!ReadYamlNumber(root.find_child("version"), version) || version != 2)
                 return fail("unsupported Scene version");
-
-            // 設定は同じ構文木から直接読み、未解決AssetのGUIDも保存値として保持する
-            const auto settings = root.find_child("settings");
-            if (settings.readable())
-            {
-                if (!settings.is_map())
-                    return fail("invalid Scene settings");
-                // 旧SceneではAsset参照を省略でき、明示された参照はGUID形式を検証する
-                const auto readReference = [&settings](ryml::csubstr key, AssetGuid& value)
-                {
-                    const auto reference = settings.find_child(key);
-                    if (!reference.readable())
-                        return true;
-                    if (!reference.is_map() || reference.num_children() != 1)
-                        return false;
-                    const auto guid = reference.find_child("guid");
-                    if (!guid.readable() || !guid.has_val())
-                        return false;
-                    value = AssetMetadata::ParseGuid(YamlView(guid.val()));
-                    return static_cast<bool>(value);
-                };
-                if (!readReference("skyMaterial", result.settings.skyMaterial))
-                    return fail("invalid Scene sky material reference");
-                if (!readReference("skyTexture", result.settings.skyTexture))
-                    return fail("invalid Scene sky texture reference");
-            }
         }
 
         // ファイル内IDで各行を索引化し、値をRegistryの宣言に照合する

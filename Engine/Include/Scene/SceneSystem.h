@@ -19,7 +19,6 @@
 #include <string_view>
 
 #include "Serialize/SerializedEntity.h"
-#include "Scene/SceneSettings.h"
 
 namespace Hestia
 {
@@ -41,18 +40,6 @@ namespace Hestia
         static bool LoadScene(std::string_view path);
         /// @brief フレーム末尾の反映後に、保留された保存を実行する。
         static bool SerializeScene();
-        /// @brief 現在のScene設定を借用する。
-        /// @return SceneSystemが所有する設定への参照。
-        static const SceneSettings& GetSettings() noexcept;
-        /// @brief Scene の空テクスチャをロードし、描画と保存で共通の GUID を設定する
-        /// @param guid 空テクスチャの永続GUID。無効値は空設定として扱う。
-        /// @return 設定を受理: true。Asset未解決でもGUIDを保持する。
-        static bool SetSkyTexture(AssetGuid guid);
-
-        /// @brief Sceneの空Materialをロードし、描画と保存で共通のGUIDを設定する
-        /// @param guid 空Materialの永続GUID。無効値は組み込みの既定Materialを選ぶ。
-        /// @return 設定を受理: true。指定されたAssetが未解決でもGUIDを保持する。
-        static bool SetSkyMaterial(AssetGuid guid);
 
         /// @brief 保留されたSceneを読み、旧Sceneと入れ替える。
         /// @param reloaded 指定時は、Scene の再構築が完了した場合に true を返す。
@@ -97,7 +84,6 @@ namespace Hestia
         static std::string s_nextScenePath;     // CheckScene で読み込む正規化済みパス。空なら要求なし
         static std::string s_saveScenePath;     // SerializeScene の保存先。空なら現在または直近に保存した Scene
         static AssetGuid s_lastSavedSceneGuid;  // 未ロードのまま保存した場合も、次の空パス保存の対象にする
-        static SceneSettings s_settings;
         static bool s_saveRequested;            // SaveScene で立て、SerializeScene で消費する
 
         // 復元できず、次回の保存へ引き継ぐ Script の入力

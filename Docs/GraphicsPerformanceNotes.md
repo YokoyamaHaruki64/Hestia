@@ -44,7 +44,7 @@
 | SetupMaterial と呼称したキー作成・検索経路 | `DX12Backend::SetupPipeline` が有力な対応候補 | パスを連結したキー作成と検索を分けて記録する。`BindMaterial` にも別の名前検索があり、関数名の対応は要確認 |
 | Submit | `GraphicsSystem::Submit` と `Engine::FrameExecute` の呼び出し側 | 呼び出し側のタイマーには `RenderData` の構築と破棄も含む |
 
-参照コード：[DX12Backend.cpp](../Engine/Source/Graphics/DX12Backend.cpp)、[GraphicsSystem.cpp](../Engine/Source/Graphics/GraphicsSystem.cpp)、[Engine.cpp](../Engine/Source/Engine.cpp)、[DX12Object.h](../Engine/Include/Graphics/DX12Object.h)
+参照コード：[DX12Backend.cpp](../Engine/Source/Graphics/DX12Backend.cpp)、[GraphicsSystem.cpp](../Engine/Source/Graphics/GraphicsSystem.cpp)、[Engine.cpp](../Engine/Source/Engine.cpp)、[RenderSubmission.h](../Engine/Include/Graphics/RenderSubmission.h)
 
 ### 1. Material Texture の Commit
 

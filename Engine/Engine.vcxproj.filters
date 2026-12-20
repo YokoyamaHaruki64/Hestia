@@ -185,9 +185,6 @@
     <ClCompile Include="Source\Graphics\UIRenderPass.cpp">
       <Filter>_Source\Graphics</Filter>
     </ClCompile>
-    <ClCompile Include="Source\Graphics\SkyRenderPass.cpp">
-      <Filter>_Source\Graphics</Filter>
-    </ClCompile>
     <ClCompile Include="Source\Graphics\DX12Backend.cpp">
       <Filter>_Source\Graphics</Filter>
     </ClCompile>
@@ -320,9 +317,6 @@
       <Filter>_Include\Serialize</Filter>
     </ClInclude>
     <ClInclude Include="Include\Scene\SceneSystem.h">
-      <Filter>_Include</Filter>
-    </ClInclude>
-    <ClInclude Include="Include\Scene\SceneSettings.h">
       <Filter>_Include</Filter>
     </ClInclude>
     <ClInclude Include="Include\ECS\Component.h">
@@ -463,9 +457,6 @@
     <ClInclude Include="Include\Graphics\UIRenderPass.h">
       <Filter>_Include\Graphics</Filter>
     </ClInclude>
-    <ClInclude Include="Include\Graphics\SkyRenderPass.h">
-      <Filter>_Include\Graphics</Filter>
-    </ClInclude>
     <ClInclude Include="Include\Graphics\DX12Backend.h">
       <Filter>_Include\Graphics</Filter>
     </ClInclude>
@@ -505,7 +496,10 @@
     <ClInclude Include="Include\Graphics\ShadowPass.h">
       <Filter>_Include\Graphics</Filter>
     </ClInclude>
-    <ClInclude Include="Include\Graphics\DX12Object.h">
+    <ClInclude Include="Include\Graphics\DX12Types.h">
+      <Filter>_Include\Graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\Graphics\RenderSubmission.h">
       <Filter>_Include\Graphics</Filter>
     </ClInclude>
     <ClInclude Include="Include\Graphics\DXMaterialShaderCompiler.h">
@@ -670,9 +664,6 @@
     <ClInclude Include="Include\Editor\Panel\SceneWindow.h">
       <Filter>_Include\Editor\Panel</Filter>
     </ClInclude>
-    <ClInclude Include="Include\Editor\Panel\SettingsWindow.h">
-      <Filter>_Include\Editor\Panel</Filter>
-    </ClInclude>
     <ClCompile Include="Source\Editor\ImGuiUtil.cpp">
       <Filter>_Source\Editor</Filter>
     </ClCompile>
@@ -707,9 +698,6 @@
       <Filter>_Source\Editor\Panel</Filter>
     </ClCompile>
     <ClCompile Include="Source\Editor\Panel\SceneWindow.cpp">
-      <Filter>_Source\Editor\Panel</Filter>
-    </ClCompile>
-    <ClCompile Include="Source\Editor\Panel\SettingsWindow.cpp">
       <Filter>_Source\Editor\Panel</Filter>
     </ClCompile>
     <ClInclude Include="Include\Editor\Editor.h">

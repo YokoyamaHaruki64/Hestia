@@ -13,7 +13,7 @@
 #ifndef _I_RENDER_PASS_H_
 #define _I_RENDER_PASS_H_
 
-#include "Graphics/DX12Object.h"
+#include "Graphics/DX12Types.h"
 #include "Graphics/Camera.h"
 
 #include <span>
@@ -64,7 +64,7 @@ namespace Hestia
         PassTargets targets;
         const CameraConstants& camera;
         CameraClearMode cameraClearMode;
-        const DXMaterial* skyMaterial = nullptr;
+        const DXMaterial* backgroundMaterial = nullptr; // clearMode が Material のビューで全画面に描く。未同期なら null
         std::span<const Matrix4x4_SIMD> worldMatrices;  // CollectVisible のたびに張り直す
         std::span<const RenderItem> renderItems;        // CollectVisible のたびに張り直す
         std::array<D3D12_GPU_VIRTUAL_ADDRESS, 4> shadowLightAddresses; // cascadeIndex だけ変えたカスケードごとのライト定数

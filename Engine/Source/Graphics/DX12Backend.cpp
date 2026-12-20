@@ -77,6 +77,7 @@ namespace Hestia
         m_resources.Initialize(m_device.GetDevice());
         m_device.CreateFence();
         m_resources.CreateDefaultTextures(m_device, m_descriptors);
+        m_resources.SubmitUploads(m_device);
 
         // フレームを受け付ける前に、固定の描画設定を確保する
         m_pipelines.Initialize(m_device.GetDevice());
@@ -94,7 +95,6 @@ namespace Hestia
 
         // 資源を借用する作業列とフックを先に捨て、所有資源は依存される側を後に解放する
         ClearOverlayHooks();
-        m_skyMaterial = nullptr;
         m_uiPass = {};
         m_world.Clear();
         m_resolvedMaterials.clear();
@@ -167,8 +167,9 @@ namespace Hestia
 
     void DX12Backend::RenderFrame(RenderFramePacket& packet, std::size_t slotIndex)
     {
-        // Sky も同期済みの参照を全ビューで共有する
-        m_skyMaterial = m_resources.GetMaterial(packet.skyMaterial);
+        // フレーム先頭のコマンドで記録した転送を、描画より先に 1 回で送信する
+        m_resources.SubmitUploads(m_device);
+
         if (!BeginFrameInternal(packet))
             return;
 
@@ -210,16 +211,15 @@ namespace Hestia
 
             m_views.push_back({
                 submission.target, colorTarget, nullptr,
-                submission.camera, submission.clearMode, submission.renderUI
+                submission.camera, submission.clearMode, m_resources.GetMaterial(submission.backgroundMaterial),
+                submission.renderUI
             });
 #if HESTIA_PROFILE_COUNTERS
             m_views.back().name = submission.name.empty() ? "Camera" : submission.name;
 #endif
         }
 
-        // 全ビューで参照する Sky Texture を解決し、未設定なら黒を渡す
-        const PerFrameConstants frameConstants{
-            packet.totalTime, m_resources.ResolveTextureIndex(m_skyTexture, m_resources.BlackTexture()) };
+        const PerFrameConstants frameConstants{ packet.totalTime };
         // GPU 計測を行う構成だけフレーム番号を渡し、0 は計測なしを表す
         std::uint64_t gpuFrameId = 0;
 #if HESTIA_PROFILER_ENABLED && HESTIA_PROFILE_GPU
@@ -242,34 +242,10 @@ namespace Hestia
 #endif
         for (auto& view : m_views)
         {
-            // ビュー単位で投影と描画先を揃え、投影や確保に失敗したビューは影を無効にする
-            LightConstants constants{
-                .direction = light.direction,
-                .intensity = light.intensity,
-                .color = light.color,
-                .cascadeCount = view.camera.cascadeCount
-            };
-            const auto& frustum = view.camera.frustum;
-            const float shadowNear = frustum.nearZ;
-            const float shadowFar = std::min(frustum.farZ, view.camera.shadowDistance);
-            float cascadeNear = shadowNear;
-            bool validCascades = light.intensity > 0.0f && view.camera.shadowDistance > 0.0f;
-            for (std::size_t cascade = 0; validCascades && cascade < constants.cascadeCount; ++cascade)
-            {
-                const float cascadeFar = cascade + 1 == constants.cascadeCount ? shadowFar
-                    : shadowNear + (shadowFar - shadowNear) * view.camera.cascadeEndFractions[cascade];
-                validCascades = ShadowPass::FitViewProjection(view.camera, light,
-                    cascadeNear, cascadeFar, constants.shadowViewProjections[cascade],
-                    constants.cascadeWorldTexelSizes[cascade]);
-                constants.cascadeFarDistances[cascade] = cascadeFar;
-                // 各区間の末尾 10% で次のカスケードと混ぜる
-                constants.cascadeBlendStarts[cascade] = cascadeFar - (cascadeFar - cascadeNear) * 0.1f;
-                cascadeNear = cascadeFar;
-            }
-            if (validCascades && constants.cascadeCount != 0)
+            // ビュー単位で光源定数を作り、影を描くビューだけ描画先の ShadowMap を確保する
+            auto constants = ShadowPass::BuildLightConstants(view.camera, light);
+            if (constants.cascadeCount != 0)
                 view.shadowMap = m_presentation.EnsureShadowMap(device, m_descriptors, view.target);
-            else
-                constants.cascadeCount = 0;
 
             // 影を描かないビューには共用 null SRV を渡す
             constants.shadowMapIndex = view.shadowMap
@@ -310,6 +286,17 @@ namespace Hestia
             const auto* material = slot < slots.size() ? slots[slot] : nullptr;
             materials.push_back(m_resources.GetMaterial(material ? material : m_missingMaterial));
         }
+    }
+
+    void DX12Backend::SyncStatic(const StaticRenderableChanges& changes)
+    {
+        // 旧 Scene の解除を先に行い、同じフレームで登録する新 Scene の Static を残す
+        if (changes.clear)
+            m_world.ClearStatic();
+        for (const auto entity : changes.removed)
+            m_world.RemoveStatic(entity);
+        for (const auto& data : changes.upserted)
+            UpsertStatic(data);
     }
 
     void DX12Backend::UpsertStatic(const StaticRenderableData& data)
@@ -366,7 +353,7 @@ namespace Hestia
         RenderPassRecordContext context{
             m_device.GetDevice(), m_frames, m_resources, m_descriptors, m_pipelines,
             { view.colorTarget, view.shadowMap }, view.camera, view.clearMode,
-            m_skyMaterial, {}, {}, view.shadowLightAddresses };
+            view.backgroundMaterial, {}, {}, view.shadowLightAddresses };
         const auto collect = [&](const Matrix4x4_SIMD& viewProjection, RenderType type)
         {
             HE_PROFILE_BREAKDOWN(RenderBreakdownCategory::Culling);

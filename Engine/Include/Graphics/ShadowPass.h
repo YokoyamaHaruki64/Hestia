@@ -28,6 +28,10 @@ namespace Hestia
         static bool FitViewProjection(const CameraConstants& camera, const DirectionalLightData& light,
             float nearZ, float farZ, Matrix4x4_SIMD& viewProjection, float& worldTexelSize);
 
+        /// @brief ビューの影範囲をカスケードに分け、光源の値と各カスケードの行列を持つ照明定数を作る
+        /// @return 照明定数。光が弱い・影の距離が 0 以下・投影を計算できない場合は cascadeCount = 0（影なし）
+        static LightConstants BuildLightConstants(const CameraConstants& camera, const DirectionalLightData& light);
+
         /// @brief 深度配列を描画可能にする。false ならこのビューの影をスキップする
         bool BeginView(const RenderPassRecordContext& context);
         /// @brief このカスケード内の可視コマンドをバッチ化する

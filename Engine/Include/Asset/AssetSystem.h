@@ -79,10 +79,8 @@ namespace Hestia
         /// @brief 取得済みのSceneスナップショットを保存する
         /// @param roots 保存するルートの列
         /// @param path Assetルート相対の保存先。空なら自動命名を使う
-        /// @param settings 同じファイルに保存するScene固有の値
         /// @return 成功時は確定した相対パス、失敗時はstd::nullopt
-        static std::optional<std::string> Save(std::span<const SerializedEntity> roots, std::string_view path = {},
-            const SceneSettings& settings = {});
+        static std::optional<std::string> Save(std::span<const SerializedEntity> roots, std::string_view path = {});
 
         /// @brief 取得済みのPrefab階層を保存する
         /// @param root 保存するルートと子孫

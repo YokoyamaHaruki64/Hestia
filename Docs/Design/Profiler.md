@@ -361,7 +361,7 @@ Profiler [FPS] [Estimated FPS]
 - [Hestia_Configuration.props](../../Props/Hestia_Configuration.props)
 - [Engine.cpp](../../Engine/Source/Engine.cpp)
 - [Camera.h](../../Engine/Include/Graphics/Camera.h)
-- [DX12Object.h](../../Engine/Include/Graphics/DX12Object.h)
+- [RenderSubmission.h](../../Engine/Include/Graphics/RenderSubmission.h)
 - [DX12Device.h](../../Engine/Include/Graphics/DX12Device.h)
 - [DX12Frames.h](../../Engine/Include/Graphics/DX12Frames.h)
 - [ECSWorld.h](../../Engine/Include/ECS/ECSWorld.h)

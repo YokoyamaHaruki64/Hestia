@@ -16,8 +16,10 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <format>
 #include <span>
 
+#include "Asset/AssetSystem.h"
 #include "ECS/Component.h"
 #include "ECS/ECSSystem.h"
 #include "ECSComponents/Transform/TransformData.h"
@@ -91,7 +93,7 @@ namespace Hestia
         auto* camera = ECSSystem::GetComponent<Camera>(entity);
         if (camera == nullptr ||
             (mode != static_cast<std::int32_t>(CameraClearMode::ClearColor) &&
-                mode != static_cast<std::int32_t>(CameraClearMode::Sky)))
+                mode != static_cast<std::int32_t>(CameraClearMode::Material)))
             return false;
 
         // 保存値とInspector入力は列挙値が有効な場合だけ反映する
@@ -99,16 +101,41 @@ namespace Hestia
         return true;
     }
 
+    AssetGuid Camera::GetBackgroundMaterial(EntityHandle entity)
+    {
+        const auto* camera = ECSSystem::GetComponent<const Camera>(entity);
+        return camera && camera->backgroundMaterial
+            ? AssetSystem::GetReference(camera->backgroundMaterial->GetHandle()) : AssetGuid{};
+    }
+
+    bool Camera::SetBackgroundMaterial(EntityHandle entity, const AssetGuid& ref)
+    {
+        auto* camera = ECSSystem::GetComponent<Camera>(entity);
+        if (camera == nullptr)
+            return false;
+
+        // 解決できなかった参照は記録して既定の空に戻し、Scene の読み込みは続ける
+        const auto* material = ref ? AssetSystem::Get(AssetSystem::Load<Material>(ref)) : nullptr;
+        if (ref && !material)
+            Logger::Error(std::format("Missing background Material '{}' on Entity {}", AssetMetadata::FormatGuid(ref), entity.index));
+        camera->backgroundMaterial = material;
+        return true;
+    }
+
 #if HESTIA_EDITOR
     InspectorLayout CameraProcess::BuildInspector(InspectorBuilder builder)
     {
-        static constexpr const char* clearModes[]{ "Clear Color", "Sky" };
+        static constexpr const char* clearModes[]{ "Clear Color", "Material" };
 
         builder
             .Property<std::int32_t>("Clear Mode")
                 .Getter(&Camera::GetClearMode)
                 .Setter(&Camera::SetClearMode)
                 .Custom(&InspectorUI::ComboInt32, InspectorUI::ComboContext{ clearModes })
+            .Property<AssetGuid>("Background Material")
+                .Getter(&Camera::GetBackgroundMaterial)
+                .Setter(&Camera::SetBackgroundMaterial)
+                .DropAsset(AssetType::Material)
             .Property<&Camera::fov>("Field of View")
             .Property<&Camera::nearZ>("Near Clip")
             .Property<&Camera::farZ>("Far Clip")
@@ -153,12 +180,18 @@ namespace Hestia
             const auto rotation = TransformProcess::GetWorldRotation(entity.GetHandle());
             const auto constants = CameraConstants::FromPose(position, rotation, projection, shadowDistance,
                 camera.cascadeCount, camera.cascadeSplits);
+
+            // 背景を描くモードでだけ背景 Material を解決する。未設定は組み込みの空
+            const Material* background = nullptr;
+            if (camera.clearMode == CameraClearMode::Material)
+                background = camera.backgroundMaterial ? camera.backgroundMaterial
+                    : AssetSystem::Get(AssetSystem::Load<Material>("Materials/Default_Sky.material"));
 #if HESTIA_PROFILE_COUNTERS
             const auto* name = ECSSystem::GetComponent<const Name>(entity.GetHandle());
-            GraphicsSystem::SetGameCamera(constants, camera.clearMode,
+            GraphicsSystem::SetGameCamera(constants, camera.clearMode, background,
                 name && !name->value.empty() ? std::string_view(name->value) : "Camera");
 #else
-            GraphicsSystem::SetGameCamera(constants, camera.clearMode);
+            GraphicsSystem::SetGameCamera(constants, camera.clearMode, background);
 #endif
         }
     }

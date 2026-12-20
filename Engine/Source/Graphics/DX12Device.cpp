@@ -143,6 +143,16 @@ namespace Hestia
         CheckDX12Result(m_fence->Signal(0), "Failed to initialize fence.");
     }
 
+    void DX12Device::WaitForFenceValue(UINT64 fenceValue)
+    {
+        if (m_fence->GetCompletedValue() >= fenceValue)
+            return;
+
+        CheckDX12Result(m_fence->SetEventOnCompletion(fenceValue, m_fenceEvent), "Failed to set the fence event.");
+        if (WaitForSingleObject(m_fenceEvent, INFINITE) != WAIT_OBJECT_0)
+            Logger::Fatal("Failed to wait for the GPU (Win32 " + std::to_string(GetLastError()) + ")");
+    }
+
     void DX12Device::WaitForGPU()
     {
         // 未初期化の Backend の終了では待つものがない

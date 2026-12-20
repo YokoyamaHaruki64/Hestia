@@ -42,7 +42,7 @@ namespace Hestia
     };
     enum class GpuBreakdownCategory : std::uint8_t
     {
-        Shadow, ForwardOpaque, Sky, ForwardTransparent, UI, Overlay, Others, Count
+        Shadow, ForwardOpaque, Background, ForwardTransparent, UI, Overlay, Others, Count
     };
 
     enum class FrameValidFlags : std::uint8_t { Main = 1, Render = 2, Complete = 3, Gpu = 4, Memory = 8, Ecs = 16 };

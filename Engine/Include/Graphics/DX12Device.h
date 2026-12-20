@@ -13,7 +13,7 @@
 #ifndef _DX12_DEVICE_H_
 #define _DX12_DEVICE_H_
 
-#include "Graphics/DX12Object.h"
+#include "Graphics/DX12Types.h"
 #include <dxgi1_6.h>
 #include "Profiler/ProfilerConfig.h"
 
@@ -29,6 +29,8 @@ namespace Hestia
         void CreateFence();
         /// @brief Queue に積んだ作業の完了を待つ。未初期化なら何もしない。D3D12 の失敗は Fatal
         void WaitForGPU();
+        /// @brief 指定した Fence 値の完了まで待つ。完了済みなら待たない
+        void WaitForFenceValue(UINT64 fenceValue);
         void Finalize();
 
         ID3D12Device* GetDevice() const { return m_device.Get(); }

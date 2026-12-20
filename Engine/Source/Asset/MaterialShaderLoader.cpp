@@ -67,6 +67,11 @@ namespace Hestia
             const std::string& textureName = parsed.properties[index].textureName;
             if (textureName.empty() || textureName == "white")
                 continue;
+            if (textureName == "black")
+            {
+                compiled.properties[index].blackFallback = true;
+                continue;
+            }
 
             const auto texture = AssetSystem::Load<Texture>(textureName);
             if (!texture.IsValid())

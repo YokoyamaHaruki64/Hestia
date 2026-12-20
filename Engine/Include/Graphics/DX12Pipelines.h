@@ -13,7 +13,7 @@
 #ifndef _DX12_PIPELINES_H_
 #define _DX12_PIPELINES_H_
 
-#include "Graphics/DX12Object.h"
+#include "Graphics/DX12Types.h"
 #include <algorithm>
 #include <unordered_map>
 

@@ -44,6 +44,7 @@ namespace Hestia
             DXRenderTarget* shadowMap = nullptr;        // 影を描かないビューでは null
             CameraConstants camera;
             CameraClearMode clearMode;
+            const DXMaterial* backgroundMaterial = nullptr; // 提出された背景 Material の同期済み表現。未同期なら null
             bool renderUI = false;
 #if HESTIA_PROFILE_COUNTERS
             std::string name;
@@ -60,8 +61,6 @@ namespace Hestia
         const RenderTarget* m_gameTarget = nullptr;     // メインスレッド所有のゲーム描画先。識別キーとして借用する
         const RenderTarget* m_presentTarget = nullptr;  // BackBuffer へコピーする描画先。null はコピーなし
         const Material* m_missingMaterial = nullptr;    // 未指定 Slot の代替。AssetSystem から借用
-        AssetHandle<Texture> m_skyTexture;              // SetSkyTextureCommand で更新し、フレームごとに SRV へ解決する
-        const DXMaterial* m_skyMaterial = nullptr;      // RenderFrame 先頭で解決し、全ビューで共有
         DX12Device m_device;
         DX12Descriptors m_descriptors;
         DX12Presentation m_presentation;
@@ -97,11 +96,8 @@ namespace Hestia
         void SetPresentTarget(const RenderTarget* target) { m_presentTarget = target; }
         void SetMissingMaterial(const Material* material) { m_missingMaterial = material; }
         void SyncMaterial(const MaterialSyncData& data) { m_resources.SyncMaterial(data); }
-        /// @brief 資源と Material の同期後に永続描画列を更新する
-        void UpsertStatic(const StaticRenderableData& data);
-        void RemoveStatic(EntityHandle entity) { m_world.RemoveStatic(entity); }
-        void ClearStatic() { m_world.ClearStatic(); }
-        void SetSkyTexture(AssetHandle<Texture> handle) { m_skyTexture = handle; }
+        /// @brief 資源と Material の同期後に、Clear・削除・追加と更新の順で永続描画列を更新する
+        void SyncStatic(const StaticRenderableChanges& changes);
         void AddOverlayHook(std::unique_ptr<IOverlayHook> hook);
         void ClearOverlayHooks();
 
@@ -148,6 +144,9 @@ namespace Hestia
         }
 
     private:
+        // CPU Asset の参照を GPU 資源へ解決して Static を登録・更新する。Mesh を解決できなければ登録を外す
+        void UpsertStatic(const StaticRenderableData& data);
+
 #if HESTIA_PROFILER_ENABLED
         // OS と DXGI の問い合わせを間引きつつ、所有資源の統計を Profiler へ提出する
         void CollectMemoryStats();

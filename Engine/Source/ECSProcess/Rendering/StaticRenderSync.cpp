@@ -13,6 +13,8 @@
 #include "pch.h"
 #include "ECSProcess/Rendering/StaticRenderSync.h"
 
+#include <utility>
+
 #include "ECS/ECSSystem.h"
 #include "Graphics/GraphicsSystem.h"
 #include "ECSProcess/Rendering/MeshRendererProcess.h"
@@ -33,12 +35,9 @@ namespace Hestia
 
     void StaticRenderSync::PreRender()
     {
-        // 同じフレームで新 Scene の登録が続くため、全解除を必ず先に積む
-        if (s_reset)
-        {
-            GraphicsSystem::EnqueueClearStatic();
-            s_reset = false;
-        }
+        // 1 フレーム分の変化を集め、1 つのコマンドで送る。全解除はレンダー側で必ず先に適用される
+        StaticRenderableChanges changes;
+        changes.clear = std::exchange(s_reset, false);
 
         for (const auto entity : s_dirty)
         {
@@ -48,15 +47,16 @@ namespace Hestia
             const auto* cache = renderer ? ECSSystem::GetComponent<TransformCache>(entity) : nullptr;
             if (!cache || !renderer->active || !renderer->mesh)
             {
-                GraphicsSystem::EnqueueRemoveStatic(entity);
+                changes.removed.push_back(entity);
                 continue;
             }
 
             // Chunk の借用を持ち越さず、参照先が固定の Asset と確定値だけを渡す
             const auto overrides = renderer->instanceProperties.GetOverrides();
-            GraphicsSystem::EnqueueUpsertStatic({ entity, cache->worldMatrix,
+            changes.upserted.push_back({ entity, cache->worldMatrix,
                 renderer->mesh->handle, renderer->materials, { overrides.begin(), overrides.end() } });
         }
         s_dirty.clear();
+        GraphicsSystem::SyncStaticRenderables(std::move(changes));
     }
 }

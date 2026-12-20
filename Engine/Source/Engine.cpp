@@ -245,6 +245,10 @@ namespace Hestia
         m_editor.SetCanBuildGame(m_canBuildGame);
 #endif
 
+        // 外部初期化（Editor の ImGui）が Device と Queue の借用を終えてから、Asset・ECS・起動 Scene より前に起動する
+        // 以後の転送・Resize・コマンドはすべて最初のフレームの先頭でまとめて消化する
+        m_graphics.StartRenderThread();
+
         m_assets.Initialize(m_gameProjectRoot / "Assets", m_sdkRoot / "BuiltinAssets");
 
         if (const auto* missing = AssetSystem::Get(AssetSystem::Load<Material>("Materials/MissingMaterial.material")))
@@ -292,8 +296,6 @@ namespace Hestia
             m_graphics.OnWindowResized(width, height);
         }
 #endif
-        // 初期化と既定 Scene の登録完了後に常駐レンダースレッドを起動する
-        m_graphics.StartRenderThread();
     }
 
     void Engine::ReadRootPaths(const std::filesystem::path& executableDirectory)

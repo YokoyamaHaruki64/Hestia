@@ -37,7 +37,6 @@
 #include "Editor/Panel/MaterialEditor.h"
 #include "Editor/Profiler/ProfilerWindow.h"
 #include "Editor/Panel/SceneWindow.h"
-#include "Editor/Panel/SettingsWindow.h"
 #include "Graphics/OverlayHook.h"
 #include "Graphics/RenderTarget.h"
 #include "Serialize/SerializedEntity.h"
@@ -212,7 +211,6 @@ namespace Hestia
         ImTextureData m_assetBrowserIcons;
         AssetBrowser m_assetBrowser;
         MaterialEditor m_materialEditor;
-        SettingsWindow m_settingsWindow;
         EditorCommandHistory m_commands;
         std::vector<SerializedEntity> m_hierarchyClipboard;
         std::unordered_set<AssetGuid, AssetGuid::Hash> m_unsavedAssets;

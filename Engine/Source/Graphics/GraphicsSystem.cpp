@@ -14,11 +14,9 @@
 #include "Profiler/Profiler.h"
 #include "Graphics/GraphicsSystem.h"
 
-#include "Asset/AssetSystem.h"
 #include "Asset/Material.h"
 #include "Graphics/DX12Backend.h"
 #include "Graphics/RenderCommand.h"
-#include "Scene/SceneSystem.h"
 #include "Time/TimeSystem.h"
 #include <algorithm>
 #include <utility>
@@ -70,9 +68,7 @@ namespace Hestia
 
     void GraphicsSystem::StartRenderThread()
     {
-        assert(m_dx12Backend);
-        if (m_renderThread.joinable())
-            return;
+        assert(m_dx12Backend && !m_renderThread.joinable());
 
         m_stopRequested = false;
         m_readIndex = DX12_FRAME_COUNT;
@@ -124,11 +120,8 @@ namespace Hestia
         if (!command)
             return;
 
-        // 初回 Render 前の Static も、そのフレームの Material 同期を待つ
-        if (m_renderThread.joinable() || command->GetOrder() == RenderCommandOrder::WorldMutation)
-            m_slots[m_writeIndex].commands.push_back(std::move(command));
-        else
-            command->Execute(*m_dx12Backend);
+        // 起動の前後を問わず書き込み枠へ積み、次に引き渡すフレームの先頭で Order 順に消化させる
+        m_slots[m_writeIndex].commands.push_back(std::move(command));
     }
 
     void GraphicsSystem::SetPresentTarget(const RenderTarget* target)
@@ -138,13 +131,11 @@ namespace Hestia
 
     void GraphicsSystem::SetMissingMaterial(const Material* material)
     {
-        assert(m_dx12Backend);
         if (!material)
             return;
 
-        // 初期化中にメインスレッドで直接設定する
-        m_dx12Backend->SetMissingMaterial(material);
-        m_dx12Backend->SyncMaterial(DX12Resources::BuildMaterialSyncData(*material));
+        // 代替 Material の設定と定数の同期を、他の Material の同期と同じ順で消化させる
+        EnqueueCommand(std::make_unique<SetMissingMaterialCommand>(material, DX12Resources::BuildMaterialSyncData(*material)));
     }
 
     void GraphicsSystem::AddOverlayHook(std::unique_ptr<IOverlayHook> hook)
@@ -171,7 +162,6 @@ namespace Hestia
         assert(m_dx12Backend);
 
         // レンダースレッドが引き渡し済みの枠をすべて処理し終えるまで待つ
-        if (m_renderThread.joinable())
         {
             std::unique_lock lock(m_mutex);
             m_cv.wait(lock, [&] { return m_readIndex == DX12_FRAME_COUNT; });
@@ -233,24 +223,13 @@ namespace Hestia
         return true;
     }
 
-    void GraphicsSystem::EnqueueUpsertStatic(StaticRenderableData data)
-    {
-        if (s_instance)
-            s_instance->EnqueueCommand(std::make_unique<UpsertStaticRenderableCommand>(std::move(data)));
-    }
 
-    void GraphicsSystem::EnqueueRemoveStatic(EntityHandle entity)
+    void GraphicsSystem::SyncStaticRenderables(StaticRenderableChanges changes)
     {
-        if (s_instance)
-            s_instance->EnqueueCommand(std::make_unique<RemoveStaticRenderableCommand>(entity));
+        assert(s_instance);
+        if (!changes.IsEmpty())
+            s_instance->EnqueueCommand(std::make_unique<SyncStaticRenderablesCommand>(std::move(changes)));
     }
-
-    void GraphicsSystem::EnqueueClearStatic()
-    {
-        if (s_instance)
-            s_instance->EnqueueCommand(std::make_unique<ClearStaticRenderablesCommand>());
-    }
-
     void GraphicsSystem::SubmitCamera(const CameraSubmission& submission)
     {
         assert(s_instance);
@@ -265,7 +244,7 @@ namespace Hestia
     }
 
     void GraphicsSystem::SetGameCamera(const CameraConstants& camera, CameraClearMode clearMode,
-        [[maybe_unused]] std::string_view name)
+        const Material* backgroundMaterial, [[maybe_unused]] std::string_view name)
     {
         if (s_instance)
         {
@@ -274,8 +253,9 @@ namespace Hestia
             s_instance->m_gameCameraName = name.empty() ? "DefaultCamera" : name;
 #endif
             // 未知の値は ClearColor として扱う
-            s_instance->m_cameraClearMode = clearMode == CameraClearMode::Sky
-                ? CameraClearMode::Sky : CameraClearMode::ClearColor;
+            s_instance->m_cameraClearMode = clearMode == CameraClearMode::Material
+                ? CameraClearMode::Material : CameraClearMode::ClearColor;
+            s_instance->m_gameBackgroundMaterial = backgroundMaterial;
         }
     }
 
@@ -302,7 +282,7 @@ namespace Hestia
             return false;
 
         // RenderTarget は反映を受け付けた寸法だけを確定し、投影と呼び出し側はその寸法を使う
-        // レンダースレッド起動後は再作成をコマンドで遅延させるため、成否を待たずに確定する
+        // 再作成はコマンドで次のフレーム先頭へ遅延させるため、成否を待たずに確定する
         return s_instance->m_gameTarget.Resize(static_cast<int>(size.x), static_cast<int>(size.y));
     }
 
@@ -312,14 +292,7 @@ namespace Hestia
         if (!target)
             return false;
 
-        // 起動前は即時に反映し、起動後は次のフレーム先頭で反映するため結果を待たずに true を返す
-        if (!s_instance->m_renderThread.joinable())
-        {
-            if (target == &s_instance->m_gameTarget)
-                return s_instance->m_dx12Backend->ResizeScreen(width, height);
-            return s_instance->m_dx12Backend->ResizeRenderTarget(target, width, height);
-        }
-
+        // 次のフレーム先頭で反映するため、結果を待たずに true を返す
         s_instance->EnqueueCommand(std::make_unique<ResizeRenderTargetCommand>(target, width, height));
         return true;
     }
@@ -332,10 +305,7 @@ namespace Hestia
             mesh.handle.index != handle.index || mesh.handle.generation != handle.generation)
             return false;
 
-        if (!self.m_renderThread.joinable())
-            return self.m_dx12Backend->UploadMesh(handle, mesh);
-
-        // 起動後は CPU Mesh を借用したままコマンドで渡し、レンダースレッドで転送する
+        // CPU Mesh を借用したままコマンドで渡し、レンダースレッドで転送する
         self.EnqueueCommand(std::make_unique<UploadMeshCommand>(handle, &mesh));
         return true;
     }
@@ -354,8 +324,6 @@ namespace Hestia
             rowPitch == 0 || slicePitch == 0)
             return false;
 
-        if (!self.m_renderThread.joinable())
-            return self.m_dx12Backend->UploadTexture(handle, desc, pixels, rowPitch, slicePitch);
 
         // 所有者がない画素はコマンドの消化まで有効とは限らないため、コピーして所有させる
         if (!pixelOwner)
@@ -374,27 +342,16 @@ namespace Hestia
 
     void GraphicsSystem::Render()
     {
-        assert(m_dx12Backend);
+        // レンダースレッドは Engine の初期化中に起動済み
+        assert(m_dx12Backend && m_renderThread.joinable());
 
-        if (!m_renderThread.joinable())
-            StartRenderThread();
-
-        // dirty な Material を同期し、Scene の Sky 設定を解決して現在枠のコマンドへ積む
+        // dirty な Material を同期して現在枠のコマンドへ積む
         for (Material* dirty : Material::ConsumeDirtyMaterials())
         {
             if (dirty)
                 EnqueueCommand(std::make_unique<SyncMaterialCommand>(DX12Resources::BuildMaterialSyncData(*dirty)));
         }
 
-        const auto& settings = SceneSystem::GetSettings();
-        const auto* skyTexture = AssetSystem::GetLoaded<Texture>(settings.skyTexture);
-        const auto skyHandle = skyTexture ? skyTexture->handle : AssetHandle<Texture>{};
-        if (skyHandle.index != m_lastSkyTexture.index ||
-            skyHandle.generation != m_lastSkyTexture.generation)
-        {
-            m_lastSkyTexture = skyHandle;
-            EnqueueCommand(std::make_unique<SetSkyTextureCommand>(skyHandle));
-        }
 
         // フレーム全体の値と、今フレーム最初に提出された平行光を Packet へ移す
         auto& writeSlot = m_slots[m_writeIndex];
@@ -402,18 +359,18 @@ namespace Hestia
         writeSlot.packet.profileMode = m_currentProfileMode;
         writeSlot.packet.totalTime = TimeSystem::TotalTime();
         writeSlot.packet.light = std::exchange(m_directionalLight, std::nullopt);
-        writeSlot.packet.skyMaterial = AssetSystem::GetLoaded<Material>(settings.skyMaterial);
 
-        // 背景モードは今回の Render だけに使い、ClearColor へ戻す
+        // 背景モードと背景 Material は今回の Render だけに使い、ClearColor と null へ戻す
         const auto clearMode = std::exchange(m_cameraClearMode, CameraClearMode::ClearColor);
+        const auto* backgroundMaterial = std::exchange(m_gameBackgroundMaterial, nullptr);
         if (m_autoSubmitGameCamera)
         {
             // ゲーム描画先の現在の寸法でアスペクト比と投影を作り直して提出する
             auto camera = m_gameCamera;
             camera.frustum.aspect = static_cast<float>(m_gameTarget.GetWidth()) / static_cast<float>(m_gameTarget.GetHeight());
             camera.projection = camera.frustum.ToMatrix();
-            auto& submission = writeSlot.packet.cameras.emplace_back(&m_gameTarget, camera, clearMode, true,
-                m_gameTarget.GetWidth(), m_gameTarget.GetHeight());
+            auto& submission = writeSlot.packet.cameras.emplace_back(&m_gameTarget, camera, clearMode, backgroundMaterial,
+                true, m_gameTarget.GetWidth(), m_gameTarget.GetHeight());
 #if HESTIA_PROFILE_COUNTERS
             submission.name = m_gameCameraName;
 #else

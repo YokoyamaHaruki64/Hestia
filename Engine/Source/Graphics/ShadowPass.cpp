@@ -157,6 +157,38 @@ namespace Hestia
         }
     }
 
+    LightConstants ShadowPass::BuildLightConstants(const CameraConstants& camera, const DirectionalLightData& light)
+    {
+        // 光源の値を写し、カメラの影範囲を Near から影の距離までに収める
+        LightConstants constants{
+            .direction = light.direction,
+            .intensity = light.intensity,
+            .color = light.color,
+            .cascadeCount = camera.cascadeCount
+        };
+        const float shadowNear = camera.frustum.nearZ;
+        const float shadowFar = std::min(camera.frustum.farZ, camera.shadowDistance);
+
+        // 区間の終端は重みの累積で決め、各区間を光の正射影へ当てはめる
+        float cascadeNear = shadowNear;
+        bool validCascades = light.intensity > 0.0f && camera.shadowDistance > 0.0f;
+        for (std::size_t cascade = 0; validCascades && cascade < constants.cascadeCount; ++cascade)
+        {
+            const float cascadeFar = cascade + 1 == constants.cascadeCount ? shadowFar
+                : shadowNear + (shadowFar - shadowNear) * camera.cascadeEndFractions[cascade];
+            validCascades = FitViewProjection(camera, light, cascadeNear, cascadeFar,
+                constants.shadowViewProjections[cascade], constants.cascadeWorldTexelSizes[cascade]);
+            constants.cascadeFarDistances[cascade] = cascadeFar;
+            // 各区間の末尾 10% で次のカスケードと混ぜる
+            constants.cascadeBlendStarts[cascade] = cascadeFar - (cascadeFar - cascadeNear) * 0.1f;
+            cascadeNear = cascadeFar;
+        }
+
+        // 影を描けない場合はカスケード数を 0 にし、Forward は影なしで描く
+        if (!validCascades)
+            constants.cascadeCount = 0;
+        return constants;
+    }
     bool ShadowPass::BeginView(const RenderPassRecordContext& context)
     {
         auto* shadowMap = context.targets.shadowMap;

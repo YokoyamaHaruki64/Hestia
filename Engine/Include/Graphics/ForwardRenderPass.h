@@ -18,7 +18,7 @@
 
 namespace Hestia
 {
-    /// @brief Forward の描画をソートし、不透明描画、Sky、透明描画の順に記録する
+    /// @brief Forward の描画をソートし、不透明描画、背景、透明描画の順に記録する
     class ForwardRenderPass final
     {
     public:
@@ -28,7 +28,7 @@ namespace Hestia
 
     private:
         std::vector<DrawBatch> m_batches;               // Sort で確定し、同じビューの Record まで保持する
-        std::size_t m_firstTransparentBatch = 0;        // Sky の後に描く最初のバッチ。これより前は RenderQueue 2500 以下
+        std::size_t m_firstTransparentBatch = 0;        // 背景の後に描く最初のバッチ。これより前は RenderQueue 2500 以下
     };
 }
 

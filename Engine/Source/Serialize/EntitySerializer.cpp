@@ -193,29 +193,13 @@ namespace Hestia
     }
 
     std::optional<ryml::Tree> Serializer<std::span<const SerializedEntity>>::Serialize(
-        std::span<const SerializedEntity> roots, const SceneSettings& sceneSettings)
+        std::span<const SerializedEntity> roots)
     {
-        // 設定がある場合だけキーを追加し、Prefabと同じEntity形式で階層を出力する
+        // Prefabと同じEntity形式で階層を出力する
         ryml::Tree tree;
         auto document = tree.rootref();
         document |= ryml::MAP;
         document["version"].save(2);
-        if (sceneSettings.skyMaterial || sceneSettings.skyTexture)
-        {
-            // 指定のあるAsset参照だけを書き出し、省略時の復元はSceneSystemに任せる
-            auto settings = document["settings"];
-            settings |= ryml::MAP;
-            const auto writeReference = [&settings](ryml::csubstr key, const AssetGuid& guid)
-            {
-                if (!guid)
-                    return;
-                auto reference = settings[key];
-                reference |= ryml::MAP;
-                reference["guid"].save(ryml::to_csubstr(AssetMetadata::FormatGuid(guid)));
-            };
-            writeReference("skyMaterial", sceneSettings.skyMaterial);
-            writeReference("skyTexture", sceneSettings.skyTexture);
-        }
         auto entities = document["entities"];
         entities |= ryml::SEQ;
         if (roots.empty())

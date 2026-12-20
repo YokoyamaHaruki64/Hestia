@@ -22,7 +22,6 @@
 #include "Engine/Include/API/EntityHandle.h"
 #include "Engine/Include/API/AssetTypes.h"
 #include "Engine/Include/API/SerializedValue.h"
-#include "Engine/Include/Scene/SceneSettings.h"
 
 namespace Hestia
 {
@@ -54,7 +53,6 @@ namespace Hestia
     /// @brief Scene設定とEntity階層をまとめた保存データ。
     struct SceneSnapshot
     {
-        SceneSettings settings;
         std::vector<SerializedEntity> roots;
     };
 

@@ -50,7 +50,7 @@ Phase 1（[レンダースレッド分離](RenderThread.md)）に続く**Phase 2
 | `5` | Root Constants | `b5` | `DrawConstants` | Drawごと・32bit×4（UIの`mainImageIndex`等） |
 | `6` | Root SRV | `t0` | `Instances` | Instanced Drawごと（`StructuredBuffer`、旧`t0, space2`から移動） |
 
-- `DX12Object.h`で`MATERIAL_CONSTANT_BUFFER_REGISTER`（`3`）および`OBJECT_CONSTANT_BUFFER_REGISTER`（`4`）等として一元管理する。
+- `DX12Types.h`で`MATERIAL_CONSTANT_BUFFER_REGISTER`（`3`）および`OBJECT_CONSTANT_BUFFER_REGISTER`（`4`）等として一元管理する。
 - `MATERIAL_TEXTURE_REGISTER_SPACE`、`INSTANCE_BUFFER_REGISTER_SPACE`、`MAX_MATERIAL_TEXTURE`は廃止する。
 
 ## SRV参照とMaterial同期

@@ -37,7 +37,7 @@
 #include "Asset/ModelImporter.h"
 #include "DirectXTex/DirectXTex.h"
 #include "ECS/ECSSystem.h"
-#include "Graphics/DX12Object.h"
+#include "Graphics/DX12Types.h"
 #include "Graphics/DX12Support.h"
 #include "Graphics/GraphicsSystem.h"
 #include "Input/InputSystem.h"
@@ -686,9 +686,10 @@ namespace Hestia
             gameCamera.projection = gameCamera.frustum.ToMatrix();
         }
         const auto clearMode = graphics.GetGameClearMode();
+        const auto* background = graphics.GetGameBackgroundMaterial();
         if (IsGameDisplayed(mainWindowVisible))
         {
-            CameraSubmission submission{ graphics.GetGameRenderTarget(), gameCamera, clearMode, true };
+            CameraSubmission submission{ graphics.GetGameRenderTarget(), gameCamera, clearMode, background, true };
 #if HESTIA_PROFILE_COUNTERS
             submission.name = graphics.GetGameCameraName();
 #endif
@@ -703,7 +704,7 @@ namespace Hestia
                 sceneCamera.shadowDistance = gameCamera.shadowDistance;
                 sceneCamera.cascadeCount = gameCamera.cascadeCount;
                 sceneCamera.cascadeEndFractions = gameCamera.cascadeEndFractions;
-                CameraSubmission submission{ &m_sceneTarget, sceneCamera, clearMode, false };
+                CameraSubmission submission{ &m_sceneTarget, sceneCamera, clearMode, background, false };
 #if HESTIA_PROFILE_COUNTERS
                 submission.name = "Scene";
 #endif
@@ -768,10 +769,7 @@ namespace Hestia
             HE_PROFILE_SCOPE("MaterialEditor");
             m_materialEditor.Draw(*m_fileMenuDatabase, m_commands, CanEditScene());
         }
-        {
-            HE_PROFILE_SCOPE("SettingsWindow");
-            m_settingsWindow.Draw(*this, m_commands, CanEditScene());
-        }
+
         UpdateWindowFocus();
         CheckShortcutKey();
         {
@@ -941,9 +939,7 @@ namespace Hestia
                 RequestAction(EditorAction::Compile);
             ImGui::EndDisabled();
             ImGui::SameLine();
-            if (ImGui::Button("Settings"))
-                m_settingsWindow.Toggle();
-            ImGui::SameLine();
+
             const float groupWidth = buttonSize * 3.0f + style.ItemSpacing.x * 2.0f;
             ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), (ImGui::GetWindowWidth() - groupWidth) * 0.5f));
 
@@ -1182,7 +1178,7 @@ namespace Hestia
 
         // 同じパネルの子領域へ移った場合は、対象と準選択をそのまま使う
         EditorWindow* windows[] = { &m_gameWindow, &m_sceneWindow, &m_hierarchy, &m_inspector, &m_assetBrowser, &m_profilerWindow,
-            &m_materialEditor, &m_settingsWindow };
+            &m_materialEditor };
         const auto found = std::ranges::find_if(windows, &EditorWindow::HasFocus);
         auto* next = found != std::end(windows) ? *found : nullptr;
         if (next == m_activeWindow)

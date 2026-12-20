@@ -13,7 +13,7 @@
 #ifndef _DX12_PRESENTATION_H_
 #define _DX12_PRESENTATION_H_
 
-#include "Graphics/DX12Object.h"
+#include "Graphics/DX12Types.h"
 #include "Profiler/ProfilerTypes.h"
 #include <dxgi1_6.h>
 #include <memory>

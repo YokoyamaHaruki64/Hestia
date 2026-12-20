@@ -13,8 +13,7 @@
 #ifndef _GRAPHICS_SYSTEM_H_
 #define _GRAPHICS_SYSTEM_H_
 
-#include "Graphics/DX12Object.h"
-#include "Graphics/DX12Support.h"
+#include "Graphics/RenderSubmission.h"
 #include "Graphics/Camera.h"
 #include "Graphics/OverlayHook.h"
 #include "Graphics/RenderTarget.h"
@@ -30,6 +29,9 @@
 #include <vector>
 #include "Utility/Include/WindowsHeaders.h"
 #include "Utility/Include/Math/Vector2.h"
+
+struct ID3D12Device;
+struct ID3D12CommandQueue;
 
 namespace Hestia
 {
@@ -49,20 +51,16 @@ namespace Hestia
         /// @return 未初期化・無効な Mesh・提出上限超過の場合は false
         static bool SubmitUI(const UIDrawItem& item);
 
-        /// @brief 次のフレーム先頭で Static を登録・更新する
-        static void EnqueueUpsertStatic(StaticRenderableData data);
-        /// @brief 対象世代の Static を削除する
-        static void EnqueueRemoveStatic(EntityHandle entity);
-        /// @brief この呼び出しより前の Static 登録をすべて解除する
-        static void EnqueueClearStatic();
+        /// @brief 1 フレーム分の Static の変化を、次のフレーム先頭の 1 つのコマンドで反映させる
+        static void SyncStaticRenderables(StaticRenderableChanges changes);
 
         /// @brief カメラの描画先と設定を今フレームの描画キューへ提出する
         static void SubmitCamera(const CameraSubmission& submission);
 
-        /// @brief ゲーム描画のカメラ定数と次の Render の背景モードをまとめて設定する
-        /// @note カメラ定数は次の設定まで保持し、背景モードは Render ごとに ClearColor へ戻す
+        /// @brief ゲーム描画のカメラ定数と次の Render の背景モード・背景 Material をまとめて設定する
+        /// @note カメラ定数は次の設定まで保持し、背景モードと背景 Material は Render ごとに ClearColor と null へ戻す
         static void SetGameCamera(const CameraConstants& camera, CameraClearMode clearMode = CameraClearMode::ClearColor,
-            std::string_view name = "DefaultCamera");
+            const Material* backgroundMaterial = nullptr, std::string_view name = "DefaultCamera");
 
         /// @brief 次の Render で使う平行光を提出する。最初の提出を採用する
         static void SubmitDirectionalLight(const DirectionalLightData& light);
@@ -81,6 +79,7 @@ namespace Hestia
         const RenderTarget* GetGameRenderTarget() const { return &m_gameTarget; }
         const CameraConstants& GetGameCamera() const { return m_gameCamera; }
         CameraClearMode GetGameClearMode() const { return m_cameraClearMode; }
+        const Material* GetGameBackgroundMaterial() const { return m_gameBackgroundMaterial; }
 #if HESTIA_PROFILE_COUNTERS
         std::string_view GetGameCameraName() const { return m_gameCameraName; }
 #endif
@@ -111,6 +110,8 @@ namespace Hestia
         /// @param initialGameSize ゲーム描画先の初期寸法（未指定時はクライアント寸法）
         /// @note D3D12／DXGI の失敗やクライアント領域が空の場合は Fatal で終了する
         void Initialize(HWND hWnd, int width, int height, Vector2 initialGameSize = {});
+        /// @brief 常駐レンダースレッドを起動する。以後の転送・Resize・コマンドはすべてフレーム先頭で消化する
+        /// @pre 外部初期化（Editor の ImGui）が Device と Queue の借用を終えている。一度だけ呼ぶ
         void StartRenderThread();
         void StopRenderThread();
         void Finalize();
@@ -143,7 +144,7 @@ namespace Hestia
             RenderFramePacket packet;
         };
 
-        // レンダースレッド起動後は書き込み枠へ積み、起動前は WorldMutation 以外を即時実行する
+        // 書き込み枠へ積み、次に引き渡すフレームの先頭でレンダースレッドが Order 順に消化する
         void EnqueueCommand(std::unique_ptr<IRenderCommand> command);
         // 引き渡された枠のコマンド消化と描画を、停止要求まで繰り返す
         void RenderThreadMain();
@@ -164,13 +165,13 @@ namespace Hestia
 #endif
         std::optional<DirectionalLightData> m_directionalLight; // 今フレーム最初に提出された平行光。Render で packet へ移す
         CameraClearMode m_cameraClearMode = CameraClearMode::ClearColor; // 次の Render だけに使い、Render ごとに ClearColor へ戻す
+        const Material* m_gameBackgroundMaterial = nullptr; // 次の Render だけに使う背景 Material。AssetSystem から借用
         bool m_autoSubmitGameCamera = true;                 // Editor 構成ではゲームカメラを Editor が提出するため false
         std::uint64_t m_currentFrameNumber = 0;
         ProfileRecordMode m_currentProfileMode = ProfileRecordMode::Off;
-        AssetHandle<Texture> m_lastSkyTexture;              // 変化時だけ SetSkyTextureCommand を積むための前回値
         RenderTarget m_gameTarget;                          // Backend にはアドレスを GPU 描画先の検索キーとして渡す
 
-        std::unique_ptr<DX12Backend> m_dx12Backend;         // 起動後はレンダースレッド専有。メインは起動前と Flush 後だけ直接触れる
+        std::unique_ptr<DX12Backend> m_dx12Backend;         // 起動後はレンダースレッド専有。メインは初期化中の借用と停止後だけ直接触れる
     };
 }
 

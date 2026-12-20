@@ -129,11 +129,9 @@ namespace Hestia
         if (HasTargetWithSize(key, width, height))
             return FindTarget(key);
 
-        // 作成後に変わらないフォーマットだけを RenderTarget から読み、未指定は既定の形式にする
-        const DXGI_FORMAT colorFormat = key->GetColorFormat() != DXGI_FORMAT_UNKNOWN
-            ? key->GetColorFormat() : DXGI_FORMAT_R8G8B8A8_UNORM;
-        const DXGI_FORMAT depthFormat = key->GetDepthFormat() != DXGI_FORMAT_UNKNOWN
-            ? key->GetDepthFormat() : DXGI_FORMAT_D24_UNORM_S8_UINT;
+        // 形式は PSO と同じ既定の形式に固定する（形式の指定は RenderTexture の導入時に PSO と一緒に作る）
+        constexpr DXGI_FORMAT colorFormat = DXGI_FORMAT_R8G8B8A8_UNORM;
+        constexpr DXGI_FORMAT depthFormat = DXGI_FORMAT_D24_UNORM_S8_UINT;
 
         // 色と深度の資源を作る。D3D12 の失敗は Fatal のため、ここから先で失敗して戻ることはない
         const CD3DX12_HEAP_PROPERTIES heap(D3D12_HEAP_TYPE_DEFAULT);

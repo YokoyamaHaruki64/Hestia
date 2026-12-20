@@ -1,3 +1,4 @@
 version: 2
 shader: {guid: "7f1db622-fd21-4a1f-9e69-25f53088e47f"}
-properties: {}
+properties:
+  "_SkyTexture": {guid: "0e4fb28e-543e-4381-b66f-c393b476f1d8"}

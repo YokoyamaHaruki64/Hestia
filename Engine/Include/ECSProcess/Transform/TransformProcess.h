@@ -80,8 +80,6 @@ namespace Hestia
         static bool Translate(EntityHandle entity, const Vector3& delta, Space space);
         static bool Rotate(EntityHandle entity, const Quaternion& delta, Space space);
         static bool Scale(EntityHandle entity, const Vector3& factor);
-        /// @brief 生存中のEntityの直属の親を返す。ルートは空
-        static EntityHandle GetParent(EntityHandle entity);
         /// @brief 生存中の直属の子を返す。破棄予約済みの子は含めない
         static std::vector<EntityHandle> GetChildren(EntityHandle entity);
         /// @brief Staticの付け外しを、親子の不変条件（Staticの親は必ずStatic）を保つよう波及させる
@@ -133,8 +131,6 @@ namespace Hestia
             const Quaternion& fallback, Vector3& position, Quaternion& rotation, Vector3& scale);
     };
 
-    // Test用のProcess。Transformを回転させるだけで、子孫への伝播は行わない
-    void MoveTransform(size_t count, const Entity* entities, Write<Transform> transforms);
 
 }
 

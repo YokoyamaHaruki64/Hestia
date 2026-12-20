@@ -18,7 +18,7 @@
 
 #include "Asset/MaterialShaderParser.h"
 #include "Asset/Material.h"
-#include "Graphics/DX12Object.h"
+#include "Graphics/DX12Types.h"
 #include "Log/Logger.h"
 
 #pragma comment(lib, "dxcompiler.lib")

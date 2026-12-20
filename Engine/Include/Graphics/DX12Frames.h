@@ -13,7 +13,7 @@
 #ifndef _DX12_FRAMES_H_
 #define _DX12_FRAMES_H_
 
-#include "Graphics/DX12Object.h"
+#include "Graphics/DX12Types.h"
 #include "Graphics/DX12Support.h"
 #include "Profiler/ProfilerConfig.h"
 #include "Profiler/ProfilerTypes.h"

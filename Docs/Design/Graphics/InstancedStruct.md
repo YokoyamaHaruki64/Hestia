@@ -173,5 +173,5 @@ struct InstanceLayout
 - [MaterialShader](../../../Engine/Include/Asset/MaterialShader.h)
 - [Material](../../../Engine/Include/Asset/Material.h)
 - [MaterialPropertyValue](../../../Engine/Include/API/MaterialPropertyValue.h)
-- [MeshRenderer](../../../Engine/Include/Graphics/MeshRenderer.h)
+- [MeshRenderer](../../../Engine/Include/ECSComponents/Rendering/MeshRenderer.h)
 - [UIRenderPass](../../../Engine/Source/Graphics/UIRenderPass.cpp)

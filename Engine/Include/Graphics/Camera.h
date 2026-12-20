@@ -26,11 +26,11 @@
 namespace Hestia
 {
 
-    /// @brief ビューのクリア色にSceneの空を重ねるか指定する
+    /// @brief ビューをクリア色のままにするか、カメラの背景 Material を描くか指定する
     enum class CameraClearMode : std::uint8_t
     {
         ClearColor = 0,
-        Sky = 1,
+        Material = 1,
     };
 
     /// @brief 描画と影が共有する左手系の投影設定

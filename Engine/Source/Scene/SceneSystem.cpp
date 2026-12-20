@@ -33,7 +33,6 @@ namespace Hestia
     std::string SceneSystem::s_nextScenePath;
     std::string SceneSystem::s_saveScenePath;
     AssetGuid SceneSystem::s_lastSavedSceneGuid;
-    SceneSettings SceneSystem::s_settings;
     bool SceneSystem::s_saveRequested = false;
     std::unordered_map<EntityHandle, std::vector<SceneSystem::UnappliedScript>, EntityHandleHash>
         SceneSystem::s_unappliedScripts;
@@ -67,7 +66,6 @@ namespace Hestia
         s_nextScenePath.clear();
         s_saveScenePath.clear();
         s_lastSavedSceneGuid = {};
-        s_settings = {};
         s_saveRequested = false;
         s_unappliedScripts.clear();
     }
@@ -145,33 +143,10 @@ namespace Hestia
             return fail("Could not capture Entity hierarchies");
 
         // 永続化は AssetSystem に任せ、自動命名したパスも次の保存で選べるようにする
-        auto saved = AssetSystem::Save(*snapshots, path, s_settings);
+        auto saved = AssetSystem::Save(*snapshots, path);
         if (!saved)
             return false;
         s_lastSavedSceneGuid = AssetSystem::GetActiveDatabase()->FindByPath(*saved)->guid;
-        return true;
-    }
-
-    const SceneSettings& SceneSystem::GetSettings() noexcept
-    {
-        return s_settings;
-    }
-
-    bool SceneSystem::SetSkyTexture(AssetGuid guid)
-    {
-        // ロードに失敗しても Scene の設定には指定された GUID を記録する
-        s_settings.skyTexture = guid;
-        if (guid)
-            AssetSystem::Load<Texture>(guid);
-        return true;
-    }
-
-    bool SceneSystem::SetSkyMaterial(AssetGuid guid)
-    {
-        // 省略時は組み込みMaterialを選び、明示されたGUIDは未解決でも保存値に残す
-        const auto material = guid ? AssetSystem::Load<Material>(guid) :
-            AssetSystem::Load<Material>("Materials/Default_Sky.material");
-        s_settings.skyMaterial = guid ? guid : AssetSystem::GetReference(material);
         return true;
     }
 
@@ -258,11 +233,9 @@ namespace Hestia
         if (!RestoreHierarchyScripts(scripts, runtimeAPI, runtime, "Scene '" + path + "'", startScripts))
             Logger::Fatal("Could not commit the Scripts of Scene '" + path + "'");
 
-        // 全 Entity と Script の復元が済んでから、現在の Scene と設定を切り替える
+        // 全 Entity と Script の復元が済んでから、現在の Scene を切り替える
         s_currentSceneGuid = info->guid;
-        s_settings = scene->settings;
-        SetSkyTexture(s_settings.skyTexture);
-        SetSkyMaterial(s_settings.skyMaterial);
+
         if (reloaded != nullptr)
             *reloaded = true;
         return true;

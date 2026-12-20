@@ -496,20 +496,6 @@ namespace Hestia
         scale = SignedLengths(matrix, orthogonal);
         return true;
     }
-    void MoveTransform(size_t count, const Entity* entities, Write<Transform> transforms)
-    {
-        for (size_t index = 0; index < count; ++index)
-        {
-            if (!entities[index].IsActive())
-                continue;
-
-            transforms[index].localDirty = true;
-            transforms[index].worldDirty = true;
-
-            transforms[index].localRotation = Quaternion::EulerToQuat({ 0.0f, 0.0f, 0.01f }) * transforms[index].localRotation;
-        }
-    }
-
     bool TransformProcess::IsValid(EntityHandle entity) noexcept
     {
         return Resolve(entity);
@@ -810,11 +796,6 @@ namespace Hestia
         const Vector3 scale = transform.localScale * factor;
         return TransformProcess::WriteLocal(transform, hierarchy, transform.localPosition,
             transform.localRotation, scale);
-    }
-
-    EntityHandle TransformProcess::GetParent(EntityHandle entity)
-    {
-        return ResolveForGet(entity) ? EntityHierarchy::GetParent(entity) : EntityHandle{};
     }
 
     std::vector<EntityHandle> TransformProcess::GetChildren(EntityHandle entity)

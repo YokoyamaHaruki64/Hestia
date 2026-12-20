@@ -18,7 +18,7 @@
 #include "Graphics/DX12Resources.h"
 #include "Graphics/DX12Pipelines.h"
 #include "Graphics/DX12Support.h"
-#include "Graphics/SkyRenderPass.h"
+#include "Graphics/IRenderPass.h"
 #include "Asset/MaterialShader.h"
 #include <algorithm>
 #include <functional>
@@ -31,7 +31,44 @@ namespace Hestia
         constexpr unsigned int MATERIAL_SHIFT = RENDER_QUEUE_SHIFT - 32;        // 続く 32 ビットに Material の Handle の index
         constexpr SortKey DRAW_STATE_MASK = (SortKey{1} << MATERIAL_SHIFT) - 1; // 下位 19 ビットに Mesh・SubMesh・Pass の比較用の値
         static_assert(static_cast<unsigned int>(RenderQueue::Max) < (1u << 13));
+
+        // ビューの背景 Material を全画面三角形で最奥に描く
+        void RecordBackground(const RenderPassRecordContext& context)
+        {
+            HE_PROFILE_SCOPE("Background");
+
+            // Texture を使わない背景 Material も描けるよう、描画の可否は Material から判断する
+            if (context.cameraClearMode != CameraClearMode::Material)
+                return;
+
+            // 同期済みの背景 Material を使う
+            const auto* material = context.backgroundMaterial;
+            const auto* shader = material ? material->shader : nullptr;
+            if (!shader || shader->GetPasses().empty() || shader->UsesInstances())
+                return;
+
+            // 全画面三角形を記録するPassでは、メッシュ入力を要求するPipelineを使えない
+            const auto& pass = shader->GetPasses().front();
+            const auto& desc = pass.pipeline;
+            if (pass.info.renderType != RenderType::Forward ||
+                !desc.requiredVertexStreams.empty() || desc.topology != PrimitiveTopologyType::Triangle)
+                return;
+
+            auto* pipeline = context.pipelines.GetMaterialPipeline(context.device, pass);
+            if (!pipeline || !context.frames.BindMaterial(context.device, *material))
+                return;
+
+            // Full-screen triangle は SV_VertexID で生成し、最遠深度で不透明物の後ろへ置く
+            auto* commandList = context.frames.GetCommandList();
+            commandList->SetPipelineState(pipeline);
+            commandList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+            commandList->DrawInstanced(3, 1, 0, 0);
+
+            HE_PROFILE_RENDER_STATS("Background", RenderStatsKind::Pass);
+            HE_PROFILE_SUBMIT_RENDER((RenderCounters{ 1, 1, 1, 1, 3 }));
+        }
     }
+
 
     void ForwardRenderPass::Build(std::span<DrawCommand> commands, std::span<const RenderItem> items)
     {
@@ -74,7 +111,7 @@ namespace Hestia
             return std::less<>{}(left.shaderPass, right.shaderPass);
         });
 
-        // Sky の前に描くバッチだけを数え、圧縮キーが一致しても実際の描画状態を確認する
+        // 背景の前に描くバッチだけを数え、圧縮キーが一致しても実際の描画状態を確認する
         for (std::size_t next = 0; next < commands.size();)
         {
             const auto first = next++;
@@ -104,7 +141,7 @@ namespace Hestia
 
     void ForwardRenderPass::Record(std::span<const DrawCommand> commands, const RenderPassRecordContext& context)
     {
-        // 不透明物で空を遮り、透明物は空を含む Color に重ねる
+        // 不透明物で背景を遮り、透明物は背景を含む Color に重ねる
         const std::span<const DrawBatch> batches = m_batches;
         {
             HE_PROFILE_RENDER_STATS("Forward Opaque", RenderStatsKind::Pass);
@@ -113,8 +150,8 @@ namespace Hestia
             RecordDrawBatches(commands, batches.first(m_firstTransparentBatch), context);
         }
         {
-            HE_PROFILE_GPU_SCOPE(context.frames, "Sky", GpuBreakdownCategory::Sky);
-            SkyRenderPass::Record(context);
+            HE_PROFILE_GPU_SCOPE(context.frames, "Background", GpuBreakdownCategory::Background);
+            RecordBackground(context);
         }
         {
             HE_PROFILE_RENDER_STATS("Forward Transparent", RenderStatsKind::Pass);

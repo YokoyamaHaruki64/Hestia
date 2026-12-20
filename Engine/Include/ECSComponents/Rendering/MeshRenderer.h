@@ -29,17 +29,12 @@ namespace Hestia
     class InspectorLayout;
 #endif
 
-    /// @brief Renderer種別で共有する設定の格納先
-    struct RendererSettings
-    {
-    };
 
     /// @brief EntityのMesh描画に必要な設定とAssetへの非所有参照を保持する
     /// @note MeshとMaterialはAssetSystemの寿命内で使用する
     struct MeshRenderer
     {
         bool active = true;
-        RendererSettings settings;
         const Mesh* mesh = nullptr;
         std::vector<const Material*> materials; // SubMeshのMaterialSlotに対応
         InstancePropertyBlock instanceProperties;
