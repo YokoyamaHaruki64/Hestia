@@ -18,7 +18,7 @@
 #include <cstdint>
 #include <array>
 
-#include "Serialize/SerializeFields.h"
+#include "Engine/Include/API/SerializeFields.h"
 #include "Utility/Include/Math/MathCommon.h"
 #include "Utility/Include/Math/Matrix4x4_SIMD.h"
 #include "Utility/Include/Math/Quaternion.h"

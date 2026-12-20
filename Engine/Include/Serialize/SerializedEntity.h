@@ -21,18 +21,11 @@
 
 #include "Engine/Include/API/EntityHandle.h"
 #include "Engine/Include/API/AssetTypes.h"
+#include "Engine/Include/API/SerializedValue.h"
 #include "Engine/Include/Scene/SceneSettings.h"
 
 namespace Hestia
 {
-    struct SerializedValue
-    {
-        using Array = std::vector<SerializedValue>;
-
-        std::variant<bool, int64_t, uint64_t, double, std::string, Array, AssetGuid> value;    // 空の AssetGuid は null 参照を表す
-        bool operator==(const SerializedValue&) const = default;
-    };
-
     struct SerializedComponent
     {
         std::string typeName;

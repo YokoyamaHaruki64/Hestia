@@ -21,20 +21,9 @@
 
 namespace Hestia
 {
-    class AssetSystem;
-
     /// @brief AssetSystem の操作を型ごとの関数テーブルとして Game に公開する。
-    /// @note 未接続時の各ポインタは nullptr。
-    class AssetAPI
+    struct AssetAPI
     {
-    public:
-        /// @brief 初期化済み AssetSystem の操作を接続する。
-        /// @param system AssetAPI の利用期間を通じて生存する AssetSystem。
-        void Initialize(AssetSystem* system);
-
-        /// @brief AssetSystem の操作との接続を解除する。
-        void Finalize();
-
         /// @brief Asset 型ごとの公開操作。
         template<class T>
         struct Operations
@@ -51,23 +40,6 @@ namespace Hestia
             AssetGuid (*GetGuid)(AssetHandle<T> handle) = nullptr;
         };
 
-        /// @brief 指定された Asset 型の関数テーブルを返す。
-        template<class T>
-        const Operations<T>& GetOperations() const noexcept
-        {
-            static_assert(AssetTypeOf<T>() != AssetType::None);
-            if constexpr (std::is_same_v<T, Mesh>)
-                return m_mesh;
-            else if constexpr (std::is_same_v<T, Texture>)
-                return m_texture;
-            else if constexpr (std::is_same_v<T, Prefab>)
-                return m_prefab;
-            else if constexpr (std::is_same_v<T, Material>)
-                return m_material;
-            else
-                return m_shader;
-        }
-
         /// @brief Material の解決済みポインタを借用して呼ぶ操作。
         struct MaterialOperations
         {
@@ -77,17 +49,38 @@ namespace Hestia
             void (*SetShader)(Material*, MaterialShader*) = nullptr;
         };
 
-        /// @brief Game の Material Facade に固有の関数テーブルを渡す。
-        const MaterialOperations& GetMaterialOperations() const noexcept { return m_materialOperations; }
+        Operations<Mesh> mesh;
+        Operations<Texture> texture;
+        Operations<Prefab> prefab;              // Registerはnullptr
+        Operations<Material> material;          // Registerはnullptr
+        Operations<MaterialShader> shader;      // Registerはnullptr
+        MaterialOperations materialOperations;
 
-    private:
-        Operations<Mesh> m_mesh;
-        Operations<Texture> m_texture;
-        Operations<Prefab> m_prefab;            // Registerはnullptr
-        Operations<Material> m_material;        // Registerはnullptr
-        Operations<MaterialShader> m_shader;    // Registerはnullptr
-        MaterialOperations m_materialOperations;
+        /// @brief 指定された Asset 型の関数テーブルを返す。
+        template<class T>
+        const Operations<T>& GetOperations() const noexcept
+        {
+            static_assert(AssetTypeOf<T>() != AssetType::None);
+            if constexpr (std::is_same_v<T, Mesh>)
+                return mesh;
+            else if constexpr (std::is_same_v<T, Texture>)
+                return texture;
+            else if constexpr (std::is_same_v<T, Prefab>)
+                return prefab;
+            else if constexpr (std::is_same_v<T, Material>)
+                return material;
+            else
+                return shader;
+        }
+
+        /// @brief Game の Material Facade に固有の関数テーブルを渡す。
+        const MaterialOperations& GetMaterialOperations() const noexcept { return materialOperations; }
     };
+
+#if defined(HESTIA_ENGINE_INTERNAL)
+    /// @brief AssetSystem の static 窓口に結び付けたテーブルを作る
+    AssetAPI CreateAssetAPI() noexcept;
+#endif
 }
 
 #endif // _ASSET_API_H_

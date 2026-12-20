@@ -46,7 +46,8 @@
     <ClCompile Include="Source\UI\UIProcess.cpp" />
     <ClCompile Include="Source\API\ECSProcess\TransformAPI.cpp" />
     <ClCompile Include="Source\API\ECSProcess\MeshRendererAPI.cpp" />
-    <ClCompile Include="Source\API\Generated\ECSProcessAPI.generated.cpp" />
+    <ClCompile Include="Source\API\ECSProcessAPI.cpp" />
+    <ClCompile Include="Source\API\InputAPI.cpp" />
     <ClCompile Include="Source\Asset\Material.cpp" />
     <ClCompile Include="Source\Asset\MaterialSerialization.cpp" />
     <ClCompile Include="Source\Asset\MaterialShader.cpp" />
@@ -132,11 +133,11 @@
     <ClInclude Include="Include\API\EngineAPI.h" />
     <ClInclude Include="Include\API\EntityHandle.h" />
     <ClInclude Include="Include\API\EntityAPI.h" />
-    <ClInclude Include="Include\API\GameRuntimeAPI.h" />
     <ClInclude Include="Include\API\ScriptFieldValue.h" />
     <ClInclude Include="Include\Editor\EditorState.h" />
     <ClInclude Include="Include\ECS\ComponentRegistry.h" />
-    <ClInclude Include="Include\Serialize\SerializeFields.h" />
+    <ClInclude Include="Include\API\SerializeFields.h" />
+    <ClInclude Include="Include\API\SerializedValue.h" />
     <ClInclude Include="Include\Serialize\SerializedEntity.h" />
     <ClInclude Include="Include\Serialize\Serializer.h" />
     <ClInclude Include="Include\Serialize\YamlFile.h" />
@@ -160,7 +161,6 @@
     <ClInclude Include="Include\API\ECSProcessAPI.h" />
     <ClInclude Include="Include\API\ECSProcess\TransformAPI.h" />
     <ClInclude Include="Include\API\ECSProcess\MeshRendererAPI.h" />
-    <ClInclude Include="Include\API\Generated\ECSProcessAPI.generated.h" />
     <ClInclude Include="Include\API\AssetTypes.h" />
     <ClInclude Include="Include\API\MaterialPropertyValue.h" />
     <ClInclude Include="Include\Asset\AssetMetadata.h" />

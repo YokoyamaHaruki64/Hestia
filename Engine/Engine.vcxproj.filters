@@ -286,17 +286,17 @@
     <ClInclude Include="Include\API\EntityAPI.h">
       <Filter>_Include\API</Filter>
     </ClInclude>
-    <ClInclude Include="Include\API\GameRuntimeAPI.h">
-      <Filter>_Include\API</Filter>
-    </ClInclude>
     <ClInclude Include="Include\API\ScriptFieldValue.h">
       <Filter>_Include\API</Filter>
     </ClInclude>
     <ClInclude Include="Include\ECS\ComponentRegistry.h">
       <Filter>_Include\ECS</Filter>
     </ClInclude>
-    <ClInclude Include="Include\Serialize\SerializeFields.h">
-      <Filter>_Include\Serialize</Filter>
+    <ClInclude Include="Include\API\SerializeFields.h">
+      <Filter>_Include\API</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\API\SerializedValue.h">
+      <Filter>_Include\API</Filter>
     </ClInclude>
     <ClInclude Include="Include\Serialize\SerializedEntity.h">
       <Filter>_Include\Serialize</Filter>
@@ -528,9 +528,6 @@
     <ClInclude Include="Include\API\ECSProcess\MeshRendererAPI.h">
       <Filter>_Include\API</Filter>
     </ClInclude>
-    <ClInclude Include="Include\API\Generated\ECSProcessAPI.generated.h">
-      <Filter>_Include\API</Filter>
-    </ClInclude>
     <ClCompile Include="Source\Transform\TransformProcess.cpp">
       <Filter>_Source\Transform</Filter>
     </ClCompile>
@@ -546,7 +543,10 @@
     <ClCompile Include="Source\API\ECSProcess\MeshRendererAPI.cpp">
       <Filter>_Source\API</Filter>
     </ClCompile>
-    <ClCompile Include="Source\API\Generated\ECSProcessAPI.generated.cpp">
+    <ClCompile Include="Source\API\ECSProcessAPI.cpp">
+      <Filter>_Source\API</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\API\InputAPI.cpp">
       <Filter>_Source\API</Filter>
     </ClCompile>
   </ItemGroup>

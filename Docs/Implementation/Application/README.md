@@ -25,7 +25,7 @@ Editor 構成では Win32 メニュー付きの Window を最大化して起動�
 
 ## Editor のメニュー
 
-`ApplicationAPI::RegisterMenuItem(path, execute, context)` は UTF-8 のパスを `/` で分け、途中のサブメニューを共通の接頭辞で再利用する。末尾の項目にコマンド ID とコールバックを割り当てる。重複パスやサブメニューと項目の衝突は登録に失敗する。 [ApplicationAPI.h](../../../Application/Include/ApplicationAPI.h) ・ [Window.cpp](../../../Application/Source/Window.cpp)
+`ApplicationAPI::RegisterMenuItem(path, execute, context)` は UTF-8 のパスを `/` で分け、途中のサブメニューを共通の接頭辞で再利用する。末尾の項目にコマンド ID とコールバックを割り当てる。重複パスやサブメニューと項目の衝突は登録に失敗する。 [ApplicationAPI.h](../../../Application/Include/API/ApplicationAPI.h) ・ [Window.cpp](../../../Application/Source/Window.cpp)
 
 `WindowProc` は登録済みのメニューから来た `WM_COMMAND` をコールバックへ配送して `0` を返す。モーダル表示を含むコマンドの実行時間は次のフレームの経過時間から除く。Scene のコマンド登録、ファイルダイアログ、パス解決は Engine が行う。 [Application.cpp](../../../Application/Source/Application.cpp) ・ [Scene の File メニュー](../Engine/README.md#editor-の-file-メニュー)
 

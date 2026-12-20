@@ -14,7 +14,7 @@
 #define _DIRECTIONAL_LIGHT_H_
 
 #include "ECS/ECSProcessExecution.h"
-#include "Serialize/SerializeFields.h"
+#include "Engine/Include/API/SerializeFields.h"
 #include "Utility/Include/Math/Vector3.h"
 
 namespace Hestia

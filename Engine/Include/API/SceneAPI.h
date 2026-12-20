@@ -20,9 +20,6 @@ namespace Hestia
     /// @brief GameRuntime に渡す Scene の操作テーブル。
     struct SceneAPI
     {
-        /// @brief Engine 側で構成した操作テーブルを返す。
-        static const SceneAPI& Get() noexcept;
-
         /// @brief 現在の相対パスから拡張子を除いたファイル名を借用する。
         std::string_view (*GetCurrentSceneName)() noexcept = nullptr;
         /// @brief 復元が完了した Scene の Asset ルート相対パスを借用する。
@@ -32,6 +29,11 @@ namespace Hestia
         /// @return 切り替え要求を受理した場合は true。
         bool (*LoadScene)(std::string_view path) = nullptr;
     };
+
+#if defined(HESTIA_ENGINE_INTERNAL)
+    /// @brief SceneSystem に結び付けたテーブルを作る
+    SceneAPI CreateSceneAPI() noexcept;
+#endif
 }
 
 #endif // _SCENE_API_H_

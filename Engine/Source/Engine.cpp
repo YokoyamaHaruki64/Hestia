@@ -249,9 +249,6 @@ namespace Hestia
         if (const auto* missing = AssetSystem::Get(AssetSystem::Load<Material>("Materials/MissingMaterial.material")))
             m_graphics.SetMissingMaterial(missing);
 
-        m_logAPI.Initialize(&m_log);
-        m_timeAPI.Initialize(&m_time);
-        m_assetAPI.Initialize(&m_assets);
         m_ecs.Initialize();
 
         // Scene 復元開始前に配線し、World 全消去と個別更新の順序を維持する
@@ -589,10 +586,15 @@ namespace Hestia
             runtimeAPI->DetachSceneScript == nullptr)
             return "Game.dll: invalid GameRuntimeAPI table";
 
-        // GameRuntime の生成中から使えるように Engine 所有の API を接続する
+        // GameRuntime の生成中から使えるように、各 System の static 窓口に結び付けたテーブルを組み立てる
+        m_timeAPI = CreateTimeAPI(m_time);
+        m_logAPI = CreateLogAPI();
+        m_assetAPI = CreateAssetAPI();
         m_entityAPI = ECSSystem::CreateEntityAPI();
+        m_sceneAPI = CreateSceneAPI();
+        m_inputAPI = CreateInputAPI();
         m_gameEngineAPI = { &m_timeAPI, &m_entityAPI, &m_ecs.GetProcessAPI(), &m_logAPI, &m_assetAPI,
-            &SceneAPI::Get(), &InputSystem::GetAPI() };
+            &m_sceneAPI, &m_inputAPI };
         m_gameRuntime = runtimeAPI->Create(&m_gameEngineAPI);
         if (m_gameRuntime == nullptr)
             return "Game.dll: GameRuntime creation failed";
@@ -652,7 +654,6 @@ namespace Hestia
         ECSSystem::SetStaticEntityChangedCallback(nullptr, nullptr);
         StaticRenderSync::MarkWorldReset();
         m_ecs.Finalize();
-        m_assetAPI.Finalize();
 
         m_graphics.StopRenderThread();
         m_graphics.ClearOverlayHooks();
@@ -663,13 +664,11 @@ namespace Hestia
         // Graphicsが保持する描画提出の借用参照をAssetの解放前に解除
         m_graphics.Finalize();
         m_assets.Finalize();
-        m_timeAPI.Finalize();
         m_time.Finalize();
         m_applicationAPI = ApplicationAPI{};
 
         // 他の System の終了処理が記録できるよう、ログは最後に終了する
         Profiler::Shutdown();
-        m_logAPI.Finalize();
         m_log.Finalize();
     }
 

@@ -31,7 +31,7 @@
 #include "Transform/EntityHierarchy.h"
 #include "Engine/Include/API/ECSProcess/TransformAPI.h"
 #include "Engine/Include/API/GameEngineAPI.h"
-#include "Engine/Include/API/GameRuntimeAPI.h"
+#include "GameCore/Include/API/GameRuntimeAPI.h"
 #include "Engine/Include/API/TimeAPI.h"
 #include "GameCore/Include/ECSFacade/Transform.h"
 #include "GameCore/Include/Runtime/World.h"

@@ -10,8 +10,8 @@
 
 =============================================================================*/
 
-#ifndef _GAME_PCH_H_
-#define _GAME_PCH_H_
+#ifndef _GAME_CORE_PCH_
+#define _GAME_CORE_PCH_
 
 // Windows / COM
 #include "Utility/Include/WindowsHeaders.h"
@@ -55,4 +55,4 @@
 #include <mutex>
 #include <thread>
 
-#endif // _GAME_PCH_H_
+#endif // _GAME_CORE_PCH_

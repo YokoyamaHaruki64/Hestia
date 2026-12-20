@@ -10,8 +10,8 @@
 
 =============================================================================*/
 
-#ifndef _SCRIPT_STORAGE_H_
-#define _SCRIPT_STORAGE_H_
+#ifndef _GAME_CORE_SCRIPT_STORAGE_H_
+#define _GAME_CORE_SCRIPT_STORAGE_H_
 
 #include <cstddef>
 #include <cstdint>
@@ -24,7 +24,7 @@
 
 #include "Engine/Include/API/GameEngineAPI.h"
 #include "Engine/Include/API/EntityHandle.h"
-#include "GameCore/Include/API/GameLogger.h"
+#include "GameCore/Include/Facade/GameLogger.h"
 #include "ScriptRef.h"
 #include "SerializeController.h"
 
@@ -589,4 +589,4 @@ namespace HestiaGame::Detail
     };
 }
 
-#endif // _SCRIPT_STORAGE_H_
+#endif // _GAME_CORE_SCRIPT_STORAGE_H_

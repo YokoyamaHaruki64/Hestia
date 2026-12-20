@@ -38,7 +38,7 @@ namespace Hestia
         AssetDB& GetDatabase() noexcept { return m_assetDB; }
 
         /// @brief 静的な Scene API が稼働中の Asset 索引を借用する。
-        static const AssetDB* GetActiveDatabase() noexcept { return s_instance ? &s_instance->m_assetDB : nullptr; }
+        static const AssetDB* GetActiveDatabase() noexcept { assert(s_instance); return &s_instance->m_assetDB; }
 
         /// @brief 未初期化の AssetSystem を生成する。
         AssetSystem() = default;
@@ -113,7 +113,8 @@ namespace Hestia
         template<class T>
         static const T* GetLoaded(const AssetGuid& guid)
         {
-            if (!s_instance || !guid)
+            assert(s_instance);
+            if (!guid)
                 return nullptr;
 
             const auto& storage = std::get<AssetStorage<T>>(s_instance->m_storages);

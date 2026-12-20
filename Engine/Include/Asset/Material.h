@@ -23,6 +23,8 @@
 
 namespace Hestia
 {
+    struct AssetAPI;
+
     class MaterialShader;
     template<class T> class AssetLoader;
     template<class T> struct Serializer;
@@ -287,7 +289,7 @@ namespace Hestia
 
     private:
         friend class MaterialShader;
-        friend class AssetAPI;
+        friend AssetAPI CreateAssetAPI() noexcept;
         friend class AssetStorage<Material>;
         friend class AssetLoader<Material>;
         friend struct Serializer<Material>;

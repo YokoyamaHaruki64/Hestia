@@ -306,7 +306,7 @@ namespace Hestia
             }
 
             SaveScripts(*snapshot, scripts);
-            const auto children = TransformProcess::GetChildren(handle);
+            const auto children = EntityHierarchy::GetChildren(handle);
             snapshot->children.reserve(children.size());
             for (const auto child : children)
             {

@@ -16,7 +16,7 @@
 #include "Asset/AssetDB.h"
 #include "Asset/AssetData.h"
 #include "Log/Logger.h"
-#include "Serialize/SerializeFields.h"
+#include "Engine/Include/API/SerializeFields.h"
 #include "Serialize/Serializer.h"
 #include "Serialize/YamlFile.h"
 #include "Utility/Include/StringUtils.h"

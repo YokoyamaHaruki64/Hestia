@@ -66,47 +66,10 @@ namespace Hestia
         std::vector<EntityHandle> (*GetChildren)(EntityHandle entity) = nullptr;
     };
 
-    class ECSWorld;
-    struct Transform;
-
-    /// @brief EntityHandle から対象を解決し、Transform の個別操作を実行する。
-    class TransformAPIImpl
-    {
-    public:
-        /// @brief Game に渡す操作を Engine 側の実装へ接続する。
-        static TransformAPI CreateAPI() noexcept;
-
-        static bool IsValid(EntityHandle entity) noexcept;
-        static Vector3 GetLocalPosition(EntityHandle entity);
-        static Quaternion GetLocalRotation(EntityHandle entity);
-        static Vector3 GetLocalScale(EntityHandle entity);
-        static bool SetLocalPosition(EntityHandle entity, const Vector3& position);
-        static bool SetLocalRotation(EntityHandle entity, const Quaternion& rotation);
-        static bool SetLocalScale(EntityHandle entity, const Vector3& scale);
-        static Matrix4x4_SIMD GetWorldMatrix(EntityHandle entity);
-        static Vector3 GetWorldPosition(EntityHandle entity);
-        static Quaternion GetWorldRotation(EntityHandle entity);
-        static Vector3 GetWorldForward(EntityHandle entity);
-        static Vector3 GetWorldUp(EntityHandle entity);
-        static Vector3 GetWorldRight(EntityHandle entity);
-        static Vector3 GetWorldScale(EntityHandle entity);
-        static bool SetWorldPosition(EntityHandle entity, const Vector3& position);
-        static bool SetWorldRotation(EntityHandle entity, const Quaternion& rotation);
-        static bool SetWorldScale(EntityHandle entity, const Vector3& scale);
-        static bool SetWorldMatrix(EntityHandle entity, const Matrix4x4_SIMD& matrix);
-        static bool Translate(EntityHandle entity, const Vector3& delta, Space space);
-        static bool Rotate(EntityHandle entity, const Quaternion& delta, Space space);
-        static bool Scale(EntityHandle entity, const Vector3& factor);
-        static EntityHandle GetParent(EntityHandle entity);
-        static bool SetParent(EntityHandle entity, EntityHandle parent, Hestia::ParentMode mode);
-        static std::vector<EntityHandle> GetChildren(EntityHandle entity);
-
-    private:
-        // Getter用に生存中Entityの所属Worldを返す。不在時は記録してassertで止める
-        static ECSWorld* ResolveForGet(EntityHandle entity);
-        // Setter用に生存中Entityの所属Worldを返す。不在時は記録してnullptrを返す
-        static ECSWorld* ResolveForSet(EntityHandle entity);
-    };
+#if defined(HESTIA_ENGINE_INTERNAL)
+    /// @brief TransformProcess の操作に結び付けたテーブルを作る
+    TransformAPI CreateTransformAPI() noexcept;
+#endif
 }
 
 #endif // _TRANSFORM_API_H_

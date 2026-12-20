@@ -1,7 +1,7 @@
 ﻿/*=============================================================================
 
  File   : LogAPI.cpp
- Desc   : Game の記録要求と呼び出し位置を Engine の Logger へ渡す。
+ Desc   : Game の記録要求と呼び出し位置を Engine の Logger へ渡すテーブルを作る。
 
 ------------------------------------------------------------------------------
 
@@ -16,23 +16,8 @@
 
 namespace Hestia
 {
-    void LogAPI::Initialize(LogSystem* system)
+    LogAPI CreateLogAPI() noexcept
     {
-        assert(system != nullptr);
-        if (system == nullptr)
-        {
-            Finalize();
-            return;
-        }
-
-        // 各レベルを Engine.dll 内の Logger に結び付ける
-        Log = &Logger::Log;
-        Warning = &Logger::Warning;
-        Error = &Logger::Error;
-    }
-
-    void LogAPI::Finalize()
-    {
-        *this = {};
+        return { &Logger::Log, &Logger::Warning, &Logger::Error };
     }
 }

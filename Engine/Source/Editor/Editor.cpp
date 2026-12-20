@@ -30,7 +30,7 @@
 #include "Editor/Command/EntityHierarchyCommands.h"
 #include "Editor/InspectorBuilder.h"
 #include "Editor/Panel/AssetReferenceField.h"
-#include "Application/Include/ApplicationAPI.h"
+#include "Application/Include/API/ApplicationAPI.h"
 #include "API/EngineAPI.h"
 #include "Asset/AssetDB.h"
 #include "Asset/AssetSystem.h"

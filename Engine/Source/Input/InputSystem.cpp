@@ -344,17 +344,6 @@ namespace Hestia
         s_mouse.deltaScroll = {};
     }
 
-    const InputAPI& InputSystem::GetAPI() noexcept
-    {
-        static constexpr InputAPI api{
-            &KeyHold, &KeyDown, &KeyRelease,
-            &MouseHold, &MouseDown, &MouseRelease,
-            &MousePosition, &DeltaPosition, &DeltaScroll,
-            &SetCursorLockMode, &GetCursorLockMode, &SetCursorVisible, &GetCursorVisible,
-        };
-        return api;
-    }
-
     bool InputSystem::KeyHold(Key key) noexcept
     {
         return s_keyboard.held[static_cast<std::size_t>(key)];

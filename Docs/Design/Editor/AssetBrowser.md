@@ -107,7 +107,7 @@ Inspector はドロップされた Asset の型と代入先の期待型を比べ
 
 ### Script のアタッチ
 
-Script の .cpp タイルを Inspector の `Add Script` 欄にドロップする。GUID は対象 Entity に付ける Script 型を指定する。候補一覧から選ぶ操作と同じ `AddScriptCmd` を発行し、GameRuntime に登録された型を既存の `AttachSceneScript` で解決する。Entity に付いた実体は Game 側の `ScriptRef<T>` から扱う。 [Inspector の追加操作](../Editor.md#process-と-script-の追加) ・ [GameRuntime API](../../../Engine/Include/API/GameRuntimeAPI.h)
+Script の .cpp タイルを Inspector の `Add Script` 欄にドロップする。GUID は対象 Entity に付ける Script 型を指定する。候補一覧から選ぶ操作と同じ `AddScriptCmd` を発行し、GameRuntime に登録された型を既存の `AttachSceneScript` で解決する。Entity に付いた実体は Game 側の `ScriptRef<T>` から扱う。 [Inspector の追加操作](../Editor.md#process-と-script-の追加) ・ [GameRuntime API](../../../GameCore/Include/API/GameRuntimeAPI.h)
 
 ### Hierarchy への Prefab ドロップ
 

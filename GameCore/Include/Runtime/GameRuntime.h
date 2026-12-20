@@ -10,8 +10,8 @@
 
 =============================================================================*/
 
-#ifndef _GAME_RUNTIME_H_
-#define _GAME_RUNTIME_H_
+#ifndef _GAME_CORE_GAME_RUNTIME_H_
+#define _GAME_CORE_GAME_RUNTIME_H_
 
 #include <memory>
 #include <typeindex>
@@ -20,7 +20,7 @@
 #include <vector>
 
 #include "ScriptStorage.h"
-#include "Engine/Include/API/GameRuntimeAPI.h"
+#include "GameCore/Include/API/GameRuntimeAPI.h"
 #include "Engine/Include/API/AssetTypes.h"
 
 namespace HestiaGame::Detail
@@ -176,4 +176,4 @@ namespace HestiaGame::Detail
     };
 }
 
-#endif // _GAME_RUNTIME_H_
+#endif // _GAME_CORE_GAME_RUNTIME_H_

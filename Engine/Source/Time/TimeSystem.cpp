@@ -37,10 +37,11 @@ namespace Hestia
 
     void TimeSystem::SetTimeScale(float scale)
     {
+        assert(s_instance != nullptr);
         if (!std::isfinite(scale) || scale < 0.0f)
             return;
 
-        m_data.timeScale = scale;
+        s_instance->m_data.timeScale = scale;
     }
 
     void TimeSystem::Update(float deltaTime)

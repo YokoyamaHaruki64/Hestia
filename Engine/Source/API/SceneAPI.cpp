@@ -1,7 +1,7 @@
 ﻿/*=============================================================================
 
  File   : SceneAPI.cpp
- Desc   : Scene の共有 API を Engine の SceneSystem へ接続する。
+ Desc   : SceneSystem の操作を Game へ渡すテーブルを作る。
 
 ------------------------------------------------------------------------------
 
@@ -16,14 +16,8 @@
 
 namespace Hestia
 {
-    const SceneAPI& SceneAPI::Get() noexcept
+    SceneAPI CreateSceneAPI() noexcept
     {
-        static constexpr SceneAPI api
-        {
-            &SceneSystem::GetCurrentSceneName,
-            &SceneSystem::GetCurrentScenePath,
-            &SceneSystem::LoadScene,
-        };
-        return api;
+        return { &SceneSystem::GetCurrentSceneName, &SceneSystem::GetCurrentScenePath, &SceneSystem::LoadScene };
     }
 }

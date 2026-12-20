@@ -28,7 +28,7 @@
 #include "ECS/ECSWorld.h"
 #include "Transform/TransformData.h"
 
-#include "API/GameRuntimeAPI.h"
+#include "GameCore/Include/API/GameRuntimeAPI.h"
 
 namespace Hestia
 {

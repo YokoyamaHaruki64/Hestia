@@ -17,13 +17,15 @@
 #include <cstddef>
 #include <span>
 
-#include "Transform/TransformData.h"
+#include "API/ECSProcess/TransformAPI.h"
 
 namespace Hestia
 {
     class ECSWorld;
     class ECSSystem;
-    class TransformAPIImpl;
+    struct Transform;
+    struct TransformCache;
+    struct TransformHierarchy;
 #if HESTIA_EDITOR
     class InspectorBuilder;
     class InspectorLayout;
@@ -32,7 +34,6 @@ namespace Hestia
     /// @brief 単一ECSSystemのTransformを処理する非所有の操作群
     class TransformProcess
     {
-        friend class TransformAPIImpl;
         friend class ECSSystem;
 
     public:
@@ -56,11 +57,34 @@ namespace Hestia
         static bool SetLocalTRS(Transform& transform, const TransformHierarchy& hierarchy,
             const Vector3& position, const Quaternion& rotation, const Vector3& scale);
 
-        /// @brief 生存中のEntityの直属の親を返す。ルートや無効なEntityは空
+        // 以下は Game の Transform テーブル（CreateTransformAPI）と保存・Editor が共有する Entity 単位の操作
+        // Getter は生存中の Entity を前提とし、不在なら記録して assert で止める（assert 無効時は既定値）
+        // Setter は不在・非有限の入力を記録して false を返す
+        static bool IsValid(EntityHandle entity) noexcept;
+        static Vector3 GetLocalPosition(EntityHandle entity);
+        static Quaternion GetLocalRotation(EntityHandle entity);
+        static Vector3 GetLocalScale(EntityHandle entity);
+        static bool SetLocalPosition(EntityHandle entity, const Vector3& position);
+        static bool SetLocalRotation(EntityHandle entity, const Quaternion& rotation);
+        static bool SetLocalScale(EntityHandle entity, const Vector3& scale);
+        static Matrix4x4_SIMD GetWorldMatrix(EntityHandle entity);
+        static Vector3 GetWorldPosition(EntityHandle entity);
+        static Quaternion GetWorldRotation(EntityHandle entity);
+        static Vector3 GetWorldForward(EntityHandle entity);
+        static Vector3 GetWorldUp(EntityHandle entity);
+        static Vector3 GetWorldRight(EntityHandle entity);
+        static Vector3 GetWorldScale(EntityHandle entity);
+        static bool SetWorldPosition(EntityHandle entity, const Vector3& position);
+        static bool SetWorldRotation(EntityHandle entity, const Quaternion& rotation);
+        static bool SetWorldScale(EntityHandle entity, const Vector3& scale);
+        static bool SetWorldMatrix(EntityHandle entity, const Matrix4x4_SIMD& matrix);
+        static bool Translate(EntityHandle entity, const Vector3& delta, Space space);
+        static bool Rotate(EntityHandle entity, const Quaternion& delta, Space space);
+        static bool Scale(EntityHandle entity, const Vector3& factor);
+        /// @brief 生存中のEntityの直属の親を返す。ルートは空
         static EntityHandle GetParent(EntityHandle entity);
-        /// @brief 直属の子リンクを借用する。破棄予約済みの子はリンク解除まで含む
-        /// @note 親子関係の変更やECSの構造変更をまたいで保持しない
-        static std::span<const EntityHandle> GetChildren(EntityHandle entity);
+        /// @brief 生存中の直属の子を返す。破棄予約済みの子は含めない
+        static std::vector<EntityHandle> GetChildren(EntityHandle entity);
         /// @brief ルート自身と生存中の子孫を幅優先で返す。無効なルートは空
         static std::vector<EntityHandle> GetAllHierarchy(EntityHandle root);
         /// @brief 生存中のルートを入力順に起点として、階層全体を幅優先で返す
@@ -74,6 +98,10 @@ namespace Hestia
     private:
         // 初期化済みECSSystemで生存中のEntityなら、そのWorldを返す
         static ECSWorld* Resolve(EntityHandle handle) noexcept;
+        // Getter用に生存中Entityの所属Worldを返す。不在時は記録してassertで止める
+        static ECSWorld* ResolveForGet(EntityHandle entity);
+        // Setter用に生存中Entityの所属Worldを返す。不在時は記録してnullptrを返す
+        static ECSWorld* ResolveForSet(EntityHandle entity);
         // 自身と生存中の3D子孫のWorld Cacheを無効にする
         static void MarkWorldDirty(ECSWorld& world, Transform& transform,
             const TransformHierarchy& hierarchy);

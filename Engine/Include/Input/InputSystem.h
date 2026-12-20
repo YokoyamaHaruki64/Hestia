@@ -47,8 +47,20 @@ namespace Hestia
         /// @param keyboard Editor がキーボードを使っている場合は true
         static void SetEditorCapture(bool mouse, bool keyboard) noexcept;
 #endif
-        /// @brief GameRuntime へ渡す入力 API テーブルを取得する。
-        static const InputAPI& GetAPI() noexcept;
+        // 以下は InputAPI テーブル（CreateInputAPI）へ渡す Game 向けの照会と設定
+        static bool KeyHold(Key key) noexcept;
+        static bool KeyDown(Key key) noexcept;
+        static bool KeyRelease(Key key) noexcept;
+        static bool MouseHold(MouseButton button) noexcept;
+        static bool MouseDown(MouseButton button) noexcept;
+        static bool MouseRelease(MouseButton button) noexcept;
+        static Vector2 MousePosition() noexcept;
+        static Vector2 DeltaPosition() noexcept;
+        static Vector2 DeltaScroll() noexcept;
+        static void SetCursorLockMode(CursorLockMode mode) noexcept;
+        static CursorLockMode GetCursorLockMode() noexcept;
+        static void SetCursorVisible(bool visible) noexcept;
+        static bool GetCursorVisible() noexcept;
 
     private:
         InputSystem() = delete;
@@ -66,21 +78,6 @@ namespace Hestia
         static void UpdateCursorVisibility() noexcept;
         // フォーカス中でEditorが占有せず、非表示設定かLockedならtrue
         static bool IsCursorHidden() noexcept;
-
-        // 以下はInputAPIテーブルへ渡すGame向けの実装
-        static bool KeyHold(Key key) noexcept;
-        static bool KeyDown(Key key) noexcept;
-        static bool KeyRelease(Key key) noexcept;
-        static bool MouseHold(MouseButton button) noexcept;
-        static bool MouseDown(MouseButton button) noexcept;
-        static bool MouseRelease(MouseButton button) noexcept;
-        static Vector2 MousePosition() noexcept;
-        static Vector2 DeltaPosition() noexcept;
-        static Vector2 DeltaScroll() noexcept;
-        static void SetCursorLockMode(CursorLockMode mode) noexcept;
-        static CursorLockMode GetCursorLockMode() noexcept;
-        static void SetCursorVisible(bool visible) noexcept;
-        static bool GetCursorVisible() noexcept;
 
         // 仮想キーコードをindexとする押下状態と、当フレームの遷移
         struct KeyboardState

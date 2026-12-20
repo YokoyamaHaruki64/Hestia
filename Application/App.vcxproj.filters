@@ -31,7 +31,7 @@
     <ClInclude Include="Include\Application.h">
       <Filter>Include</Filter>
     </ClInclude>
-    <ClInclude Include="Include\ApplicationAPI.h">
+    <ClInclude Include="Include\API\ApplicationAPI.h">
       <Filter>Include</Filter>
     </ClInclude>
     <ClInclude Include="Include\Window.h">

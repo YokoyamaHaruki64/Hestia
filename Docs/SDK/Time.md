@@ -9,4 +9,4 @@
 | 固定更新の刻みを取得する | `FixedDeltaTime()`、`UnscaledFixedDeltaTime()` | `FixedUpdate` の処理で刻みを使う。前者は時間倍率を反映する |
 | 時間倍率を取得・変更する | `TimeScale()`、`SetTimeScale(scale)` | `scale` は有限の非負値。`0` はスケール適用済みの時間を進めない |
 
-GameRuntime と同じスレッドで、初期化から終了処理まで利用する。 [Time の公開ヘッダー](../../GameCore/Include/API/GameTime.h)
+GameRuntime と同じスレッドで、初期化から終了処理まで利用する。 [Time の公開ヘッダー](../../GameCore/Include/Facade/GameTime.h)

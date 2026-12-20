@@ -10,15 +10,23 @@
 
 =============================================================================*/
 
-#ifndef _GAME_RUNTIME_API_H_
-#define _GAME_RUNTIME_API_H_
+#ifndef _GAME_CORE_GAME_RUNTIME_API_H_
+#define _GAME_CORE_GAME_RUNTIME_API_H_
 
-#include "DllAPI.h"
-#include "EntityHandle.h"
+#include "Engine/Include/API/EntityHandle.h"
 
 #include <cstddef>
 #include <cstdint>
 #include <string_view>
+
+// Game.dll の公開の指定。テスト時は Game を静的に組み込むため指定しない。HESTIA_GAME_EXPORTS は Game.dll のビルド時に定義される
+#if defined(HESTIA_TEST) && HESTIA_TEST
+#define HESTIA_GAME_API
+#elif defined(HESTIA_GAME_EXPORTS)
+#define HESTIA_GAME_API __declspec(dllexport)
+#else
+#define HESTIA_GAME_API __declspec(dllimport)
+#endif
 
 namespace Hestia
 {
@@ -77,4 +85,4 @@ namespace Hestia
 /// @brief Game の生存中に利用できる Runtime API テーブルを返す。
 extern "C" HESTIA_GAME_API const Hestia::GameRuntimeAPI* GetGameRuntimeAPI();
 
-#endif // _GAME_RUNTIME_API_H_
+#endif // _GAME_CORE_GAME_RUNTIME_API_H_

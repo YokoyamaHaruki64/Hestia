@@ -227,7 +227,7 @@ namespace Hestia
             // ワールドの位置と回転を描画と影の計算へ渡す
             const auto& world = transforms[index].worldMatrix;
             const Vector3 position{ world[3][0], world[3][1], world[3][2] };
-            const auto rotation = TransformAPIImpl::GetWorldRotation(entity.GetHandle());
+            const auto rotation = TransformProcess::GetWorldRotation(entity.GetHandle());
             const auto constants = CameraConstants::FromPose(position, rotation, projection, shadowDistance,
                 camera.cascadeCount, camera.cascadeSplits);
 #if HESTIA_PROFILE_COUNTERS

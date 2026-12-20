@@ -20,7 +20,7 @@
 #include <string_view>
 #include <vector>
 
-#include "Engine/Include/API/GameRuntimeAPI.h"
+#include "GameCore/Include/API/GameRuntimeAPI.h"
 #include "Engine/Include/API/AssetAPI.h"
 #include "Engine/Include/API/ECSProcess/TransformAPI.h"
 #include "Engine/Include/Editor/Command/EditorCommandHistory.h"
@@ -44,9 +44,9 @@
 #include "Engine/Include/Scene/SceneSystem.h"
 #include "Engine/Include/Serialize/EntityYamlReader.h"
 #include "Engine/Include/Transform/TransformData.h"
-#include "GameCore/Include/API/GameInput.h"
-#include "GameCore/Include/API/GameScene.h"
-#include "GameCore/Include/API/GameTime.h"
+#include "GameCore/Include/Facade/GameInput.h"
+#include "GameCore/Include/Facade/GameScene.h"
+#include "GameCore/Include/Facade/GameTime.h"
 #include "GameCore/Include/Runtime/World.h"
 
 namespace

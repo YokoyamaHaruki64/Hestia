@@ -30,4 +30,4 @@
 | `MaterialShader` / `Material` | Shaderが共通のProperty定義とPassを持ち、Materialが型付きの値を持つ | [MaterialShaderの実装仕様](../Graphics/MaterialShader.md) |
 | `AssetSystem` | DB、Loader、Storageを所有する統括。static入口を現在instanceへ接続する | [AssetSystem.h](../../../Engine/Include/Asset/AssetSystem.h) |
 | `AssetAPI` | AssetSystem の操作を Asset 型ごとの関数ポインタとして公開する DLL API。未接続時のポインタは `nullptr` | [AssetAPI.h](../../../Engine/Include/API/AssetAPI.h) |
-| `HestiaGame::Assets` | 未接続なら `Load`／`Register` は無効 Handle、`Get` は `nullptr`。`Register` は失敗時も所有権を受け取る | [GameAssets.h](../../../GameCore/Include/API/GameAssets.h) |
+| `HestiaGame::Assets` | `Detail::Engine()`の`AssetAPI`から型別のテーブルを選ぶ。解決できなければ空の Facade を返す。GameRuntime の生存中だけ使い、寿命の外からの呼び出しは契約違反（`assert`） | [GameAssets.h](../../../GameCore/Include/Facade/GameAssets.h) |

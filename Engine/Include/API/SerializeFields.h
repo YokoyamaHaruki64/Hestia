@@ -26,7 +26,8 @@
 #include "Utility/Include/Math/Vector3.h"
 #include "Utility/Include/Math/Vector4.h"
 #include "Utility/Include/Color.h"
-#include "Engine/Include/Serialize/SerializedEntity.h"
+#include "Engine/Include/API/EntityHandle.h"
+#include "Engine/Include/API/SerializedValue.h"
 
 namespace Hestia
 {

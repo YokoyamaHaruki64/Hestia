@@ -133,12 +133,12 @@ namespace Hestia
         // 編集と履歴適用を Local Setter に統一し、子孫まで行列を無効化する
         builder
             .Property<&Transform::localPosition>("Position")
-                .Setter(&TransformAPIImpl::SetLocalPosition)
+                .Setter(&TransformProcess::SetLocalPosition)
             .Property<&Transform::localRotation>("Rotation")
-                .Setter(&TransformAPIImpl::SetLocalRotation)
+                .Setter(&TransformProcess::SetLocalRotation)
             .Property<&Transform::localScale>("Scale")
                 .Custom(&DrawScale, ScaleLinkContext{})
-                .Setter(&TransformAPIImpl::SetLocalScale);
+                .Setter(&TransformProcess::SetLocalScale);
         return builder.Build();
     }
 #endif
@@ -153,16 +153,6 @@ namespace Hestia
         // 操作のたびにHandleを引き直し、破棄予約済みのEntityを除く
         Entity* entity = system->m_world.GetEntity(handle);
         return entity != nullptr && !entity->IsDestroy() ? &system->m_world : nullptr;
-    }
-
-    EntityHandle TransformProcess::GetParent(EntityHandle entity)
-    {
-        return EntityHierarchy::GetParent(entity);
-    }
-
-    std::span<const EntityHandle> TransformProcess::GetChildren(EntityHandle entity)
-    {
-        return EntityHierarchy::GetChildren(entity);
     }
 
     std::vector<EntityHandle> TransformProcess::GetAllHierarchy(EntityHandle root)
@@ -548,5 +538,326 @@ namespace Hestia
 
             transforms[index].localRotation = Quaternion::EulerToQuat({ 0.0f, 0.0f, 0.01f }) * transforms[index].localRotation;
         }
+    }
+
+    bool TransformProcess::IsValid(EntityHandle entity) noexcept
+    {
+        return TransformProcess::Resolve(entity) != nullptr;
+    }
+
+    ECSWorld* TransformProcess::ResolveForGet(EntityHandle entity)
+    {
+        ECSWorld* world = TransformProcess::Resolve(entity);
+        if (world == nullptr)
+        {
+            // Debugで停止する前に理由を記録し、assert無効時はGetterの既定値に委ねる
+            Logger::Error("Transform Get requires a live Entity");
+            assert(world != nullptr && "Transform Get requires a live Entity");
+        }
+        return world;
+    }
+
+    ECSWorld* TransformProcess::ResolveForSet(EntityHandle entity)
+    {
+        ECSWorld* world = TransformProcess::Resolve(entity);
+        if (world == nullptr)
+            Logger::Error("Transform Set requires a live Entity");
+        return world;
+    }
+
+    Vector3 TransformProcess::GetLocalPosition(EntityHandle entity)
+    {
+        ECSWorld* world = ResolveForGet(entity);
+        return world != nullptr ? world->GetComponent<Transform>(entity)->localPosition :
+            Vector3::Zero();
+    }
+
+    Quaternion TransformProcess::GetLocalRotation(EntityHandle entity)
+    {
+        ECSWorld* world = ResolveForGet(entity);
+        return world != nullptr ? world->GetComponent<Transform>(entity)->localRotation :
+            Quaternion::Identity();
+    }
+
+    Vector3 TransformProcess::GetLocalScale(EntityHandle entity)
+    {
+        ECSWorld* world = ResolveForGet(entity);
+        return world != nullptr ? world->GetComponent<Transform>(entity)->localScale :
+            Vector3::One();
+    }
+
+    bool TransformProcess::SetLocalPosition(EntityHandle entity, const Vector3& position)
+    {
+        ECSWorld* world = ResolveForSet(entity);
+        if (world == nullptr)
+            return false;
+
+        auto& transform = *world->GetComponent<Transform>(entity);
+        return TransformProcess::SetLocalTRS(transform, *world->GetComponent<TransformHierarchy>(entity),
+            position, transform.localRotation, transform.localScale);
+    }
+
+    bool TransformProcess::SetLocalRotation(EntityHandle entity, const Quaternion& rotation)
+    {
+        ECSWorld* world = ResolveForSet(entity);
+        if (world == nullptr)
+            return false;
+
+        auto& transform = *world->GetComponent<Transform>(entity);
+        return TransformProcess::SetLocalTRS(transform, *world->GetComponent<TransformHierarchy>(entity),
+            transform.localPosition, rotation, transform.localScale);
+    }
+
+    bool TransformProcess::SetLocalScale(EntityHandle entity, const Vector3& scale)
+    {
+        ECSWorld* world = ResolveForSet(entity);
+        if (world == nullptr)
+            return false;
+
+        auto& transform = *world->GetComponent<Transform>(entity);
+        return TransformProcess::SetLocalTRS(transform, *world->GetComponent<TransformHierarchy>(entity),
+            transform.localPosition, transform.localRotation, scale);
+    }
+
+    Matrix4x4_SIMD TransformProcess::GetWorldMatrix(EntityHandle entity)
+    {
+        ECSWorld* world = ResolveForGet(entity);
+        return world != nullptr ? TransformProcess::EnsureWorld(*world, entity) :
+            Matrix4x4_SIMD::Identity();
+    }
+
+    Vector3 TransformProcess::GetWorldPosition(EntityHandle entity)
+    {
+        const Matrix4x4_SIMD matrix = GetWorldMatrix(entity);
+        return { matrix[3][0], matrix[3][1], matrix[3][2] };
+    }
+
+    Quaternion TransformProcess::GetWorldRotation(EntityHandle entity)
+    {
+        ECSWorld* world = ResolveForGet(entity);
+        if (world == nullptr)
+            return Quaternion::Identity();
+
+        // 行列Cacheを更新し、回転は拡縮の影響を受けないQuaternionの合成値から取る
+        TransformProcess::EnsureWorld(*world, entity);
+        return TransformProcess::WorldRotation(*world, entity);
+    }
+
+    Vector3 TransformProcess::GetWorldForward(EntityHandle entity)
+    {
+        return GetWorldRotation(entity).Forward();
+    }
+
+    Vector3 TransformProcess::GetWorldUp(EntityHandle entity)
+    {
+        return GetWorldRotation(entity).Up();
+    }
+
+    Vector3 TransformProcess::GetWorldRight(EntityHandle entity)
+    {
+        return GetWorldRotation(entity).Right();
+    }
+
+    Vector3 TransformProcess::GetWorldScale(EntityHandle entity)
+    {
+        ECSWorld* world = ResolveForGet(entity);
+        if (world == nullptr)
+            return Vector3::One();
+
+        // 行列Cacheを更新し、親の変換を反映した基底から拡縮を求める
+        TransformProcess::EnsureWorld(*world, entity);
+        return TransformProcess::WorldScale(*world, entity);
+    }
+
+    bool TransformProcess::SetWorldPosition(EntityHandle entity, const Vector3& position)
+    {
+        // 有効な対象と有限な入力だけを座標変換へ渡す
+        ECSWorld* world = ResolveForSet(entity);
+        if (world == nullptr)
+            return false;
+
+        if (!std::isfinite(position.x) || !std::isfinite(position.y) || !std::isfinite(position.z))
+        {
+            Logger::Error("Transform received a non-finite World position");
+            return false;
+        }
+
+        // 親なしなら World と Local は同じ。親があれば座標全体を逆算する
+        auto& transform = *world->GetComponent<Transform>(entity);
+        const auto& hierarchy = *world->GetComponent<TransformHierarchy>(entity);
+        Vector3 local = position;
+        if (hierarchy.parent.IsValid() &&
+            !TransformProcess::TryLocalPosition(TransformProcess::EnsureWorld(*world, hierarchy.parent), position, local))
+        {
+            // 部分更新すると指定位置とは異なる場所に移動するため、書き込み前に戻る
+            Logger::Warning("Transform SetWorldPosition could not solve a finite Local position from the parent");
+            return false;
+        }
+
+        return TransformProcess::WriteLocal(*world, transform, hierarchy, local,
+            transform.localRotation, transform.localScale);
+    }
+
+    bool TransformProcess::SetWorldRotation(EntityHandle entity, const Quaternion& rotation)
+    {
+        // 対象と入力を検証してから、Quaternionを正規化する
+        ECSWorld* world = ResolveForSet(entity);
+        if (world == nullptr)
+            return false;
+
+        if (!std::isfinite(rotation.x) || !std::isfinite(rotation.y) ||
+            !std::isfinite(rotation.z) || !std::isfinite(rotation.w))
+        {
+            Logger::Error("Transform received a non-finite World rotation");
+            return false;
+        }
+
+        // 親の回転を取り除き、Localの位置と拡縮を保持する
+        auto& transform = *world->GetComponent<Transform>(entity);
+        const auto& hierarchy = *world->GetComponent<TransformHierarchy>(entity);
+        const Quaternion parent = hierarchy.parent.IsValid() ?
+            TransformProcess::WorldRotation(*world, hierarchy.parent) : Quaternion::Identity();
+        return TransformProcess::WriteLocal(*world, transform, hierarchy, transform.localPosition,
+            rotation.Normalized() * parent.Inversed(), transform.localScale);
+    }
+
+    bool TransformProcess::SetWorldScale(EntityHandle entity, const Vector3& scale)
+    {
+        // 非有限値がLocalへ伝わらないよう、変換前に入力を検証する
+        ECSWorld* world = ResolveForSet(entity);
+        if (world == nullptr)
+            return false;
+
+        if (!std::isfinite(scale.x) || !std::isfinite(scale.y) || !std::isfinite(scale.z))
+        {
+            Logger::Error("Transform received a non-finite World scale");
+            return false;
+        }
+
+        // 現在の回転を基準に、親の変換が各軸に与える倍率を求める
+        auto& transform = *world->GetComponent< Transform>(entity);
+        const auto& hierarchy = *world->GetComponent<TransformHierarchy>(entity);
+        const Vector3 factors = TransformProcess::ScaleFactors(*world, hierarchy.parent,
+            transform.localRotation, TransformProcess::WorldRotation(*world, entity));
+
+        // 親の拡縮が戻ったときに使えるよう、逆算できない軸のLocal値を残す
+        const Vector3 local = {
+            factors.x == 0.0f ? transform.localScale.x : scale.x / factors.x,
+            factors.y == 0.0f ? transform.localScale.y : scale.y / factors.y,
+            factors.z == 0.0f ? transform.localScale.z : scale.z / factors.z };
+        return TransformProcess::WriteLocal(*world, transform, hierarchy, transform.localPosition,
+            transform.localRotation, local);
+    }
+
+    bool TransformProcess::SetWorldMatrix(EntityHandle entity, const Matrix4x4_SIMD& matrix)
+    {
+        ECSWorld* world = ResolveForSet(entity);
+        if (world == nullptr)
+            return false;
+
+        // 入力をWorld TRSへ近似し、座標変換に使えない行列は書き込み前に拒否する
+        Vector3 position;
+        Quaternion rotation;
+        Vector3 scale;
+        if (!TransformProcess::DecomposeWorld(matrix, TransformProcess::WorldRotation(*world, entity),
+            position, rotation, scale))
+        {
+            Logger::Error("Transform requires a finite affine World matrix");
+            return false;
+        }
+
+        // 現在の親を基準にLocalへ変換して、TRSの正本を確定する
+        auto& transform = *world->GetComponent<Transform>(entity);
+        const auto& hierarchy = *world->GetComponent<TransformHierarchy>(entity);
+        return TransformProcess::WriteWorld(*world, hierarchy.parent, transform, hierarchy,
+            position, rotation, scale);
+    }
+
+    bool TransformProcess::Translate(EntityHandle entity, const Vector3& delta, Space space)
+    {
+        ECSWorld* world = ResolveForSet(entity);
+        if (world == nullptr)
+            return false;
+
+        if ((space != Space::World && space != Space::Self) ||
+            !std::isfinite(delta.x) || !std::isfinite(delta.y) || !std::isfinite(delta.z))
+        {
+            Logger::Error("Transform Translate requires a finite delta and a valid Space");
+            return false;
+        }
+
+        // Self の移動量は World 回転だけを使って向きを変える
+        const Vector3 worldDelta = space == Space::Self ?
+            TransformProcess::WorldRotation(*world, entity).RotateVector(delta) : delta;
+
+        // 移動先を World 位置として渡し、SetWorldPosition で Local へ書き戻す
+        const auto& matrix = TransformProcess::EnsureWorld(*world, entity);
+        const Vector3 position = { matrix[3][0], matrix[3][1], matrix[3][2] };
+        return SetWorldPosition(entity, position + worldDelta);
+    }
+
+    bool TransformProcess::Rotate(EntityHandle entity, const Quaternion& delta, Space space)
+    {
+        ECSWorld* world = ResolveForSet(entity);
+        if (world == nullptr)
+            return false;
+
+        if ((space != Space::World && space != Space::Self) ||
+            !std::isfinite(delta.x) || !std::isfinite(delta.y) ||
+            !std::isfinite(delta.z) || !std::isfinite(delta.w))
+        {
+            Logger::Error("Transform Rotate requires a finite delta and a valid Space");
+            return false;
+        }
+
+        auto& transform = *world->GetComponent<Transform>(entity);
+        const auto& hierarchy = *world->GetComponent<TransformHierarchy>(entity);
+        Quaternion localDelta = delta.Normalized();
+
+        // World の差分を親の座標系へ移し、Local 回転の後に適用する
+        if (space == Space::World && hierarchy.parent.IsValid())
+        {
+            const Quaternion parent = TransformProcess::WorldRotation(*world, hierarchy.parent);
+            localDelta = parent * localDelta * parent.Inversed();
+        }
+
+        // Self の差分は、元の Local 回転より先に適用して自身の軸を使う
+        const Quaternion rotation = space == Space::Self ?
+            localDelta * transform.localRotation : transform.localRotation * localDelta;
+        return TransformProcess::WriteLocal(*world, transform, hierarchy, transform.localPosition,
+            rotation, transform.localScale);
+    }
+
+    bool TransformProcess::Scale(EntityHandle entity, const Vector3& factor)
+    {
+        ECSWorld* world = ResolveForSet(entity);
+        if (world == nullptr)
+            return false;
+
+        // 成分ごとに倍率を掛け、既存の TRS 書き込みで結果を検証する
+        auto& transform = *world->GetComponent<Transform>(entity);
+        const auto& hierarchy = *world->GetComponent<TransformHierarchy>(entity);
+        const Vector3 scale = transform.localScale * factor;
+        return TransformProcess::WriteLocal(*world, transform, hierarchy, transform.localPosition,
+            transform.localRotation, scale);
+    }
+
+    EntityHandle TransformProcess::GetParent(EntityHandle entity)
+    {
+        return ResolveForGet(entity) != nullptr ? EntityHierarchy::GetParent(entity) : EntityHandle{};
+    }
+
+    std::vector<EntityHandle> TransformProcess::GetChildren(EntityHandle entity)
+    {
+        // 破棄予約からリンク解除までは子一覧に残るため、生存中の子だけを返す
+        const auto children = EntityHierarchy::GetChildren(entity);
+        std::vector<EntityHandle> result;
+        result.reserve(children.size());
+        for (const auto child : children)
+        {
+            if (TransformProcess::Resolve(child) != nullptr)
+                result.push_back(child);
+        }
+        return result;
     }
 }

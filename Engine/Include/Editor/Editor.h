@@ -40,6 +40,7 @@
 #include "Editor/Panel/SettingsWindow.h"
 #include "Graphics/OverlayHook.h"
 #include "Graphics/RenderTarget.h"
+#include "Serialize/SerializedEntity.h"
 
 struct ImGuiContext;
 struct ImPlotContext;

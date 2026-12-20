@@ -17,7 +17,7 @@
 #include <cstdint>
 
 #include "API/AssetTypes.h"
-#include "Serialize/SerializeFields.h"
+#include "Engine/Include/API/SerializeFields.h"
 #include "Utility/Include/Math/Matrix4x4_SIMD.h"
 
 namespace Hestia

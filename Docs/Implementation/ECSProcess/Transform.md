@@ -122,8 +122,8 @@ namespace HestiaGame
         Transform() = default;
         explicit Transform(Hestia::EntityHandle entity) noexcept;
         HESTIA_ENGINE_API bool IsValid() const noexcept;
-        HESTIA_ENGINE_API Matrix4x4_SIMD GetWorldMatrix() const;
-        HESTIA_ENGINE_API bool SetWorldMatrix(const Matrix4x4_SIMD& matrix);
+        HESTIA_ENGINE_API Matrix4x4 GetWorldMatrix() const;
+        HESTIA_ENGINE_API bool SetWorldMatrix(const Matrix4x4& matrix);
         HESTIA_ENGINE_API Transform GetParent() const;
         HESTIA_ENGINE_API bool SetParent(const Transform& parent,
             Hestia::ParentMode mode = Hestia::ParentMode::KeepWorld);
@@ -146,7 +146,7 @@ Game.dll は `World::GetProcess<Transform>(entity)` で、Engine の操作テー
 | `GetWorldPosition`／`SetWorldPosition` | `Vector3`。Getter は最新の World 行列から読み、Setter は Local 位置を全成分まとめて確定する。親の変換を逆算できない場合は Warning と `false` を返し、元の Local 位置を保持する |
 | `GetWorldRotation`／`SetWorldRotation` | `Quaternion`。子から親の順にLocal回転を合成し、Setterでは親の合成回転の逆を適用してLocal回転を求める |
 | `GetWorldScale`／`SetWorldScale` | `Vector3`。基底長に基づく符号付き近似。Setterは同じ倍率で逆算する |
-| `GetWorldMatrix`／`SetWorldMatrix` | `Matrix4x4_SIMD`。Getter は更新済みの World を返し、Setter は入力行列を World TRS に近似して Local TRS を全成分まとめて設定する。逆算できない場合は Warning と `false` を返す |
+| `GetWorldMatrix`／`SetWorldMatrix` | Scriptの面は`Matrix4x4`、DLLのテーブルの中は`Matrix4x4_SIMD`（Facadeで`Load`／`Store`する）。Getter は更新済みの World を返し、Setter は入力行列を World TRS に近似して Local TRS を全成分まとめて設定する。逆算できない場合は Warning と `false` を返す |
 | `GetParent`／`SetParent` | `Transform`。親なしは空のFacade。Setterは親変更時に保持する座標系を指定できる |
 
 **対象の有効性と失敗時**

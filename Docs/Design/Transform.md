@@ -223,11 +223,11 @@ namespace HestiaGame
         Vector3 Up() const;
         Vector3 Right() const;
         Vector3 GetWorldScale() const;
-        Matrix4x4_SIMD GetWorldMatrix() const;
+        Matrix4x4 GetWorldMatrix() const;
         bool SetWorldPosition(const Vector3& position);
         bool SetWorldRotation(const Quaternion& rotation);
         bool SetWorldScale(const Vector3& scale);
-        bool SetWorldMatrix(const Matrix4x4_SIMD& matrix);
+        bool SetWorldMatrix(const Matrix4x4& matrix);
 
         bool Translate(const Vector3& delta, Hestia::Space space = Hestia::Space::World);
         bool Rotate(const Quaternion& delta, Hestia::Space space = Hestia::Space::World);

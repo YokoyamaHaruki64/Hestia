@@ -5,14 +5,14 @@
 
 =============================================================================*/
 
-#ifndef _SERIALIZE_CONTROLLER_H_
-#define _SERIALIZE_CONTROLLER_H_
+#ifndef _GAME_CORE_SERIALIZE_CONTROLLER_H_
+#define _GAME_CORE_SERIALIZE_CONTROLLER_H_
 
 #include <optional>
 
 #include "Engine/Include/API/ScriptFieldValue.h"
-#include "Engine/Include/Serialize/SerializeFields.h"
-#include "GameCore/Include/API/GameAssets.h"
+#include "Engine/Include/API/SerializeFields.h"
+#include "GameCore/Include/Facade/GameAssets.h"
 
 namespace HestiaGame::Detail
 {
@@ -71,4 +71,4 @@ namespace HestiaGame::Detail
     };
 }
 
-#endif // _SERIALIZE_CONTROLLER_H_
+#endif // _GAME_CORE_SERIALIZE_CONTROLLER_H_

@@ -1,4 +1,4 @@
-/*=============================================================================
+﻿/*=============================================================================
 
  File   : GameEngineAPI.h
  Desc   : Engine が GameRuntime に渡す共有 API を定義する。
@@ -13,14 +13,14 @@
 #ifndef _GAME_ENGINE_API_H_
 #define _GAME_ENGINE_API_H_
 
-#include "Engine/Include/API/GameRuntimeAPI.h"
+#include "GameCore/Include/API/GameRuntimeAPI.h"
 #include "ECSProcessAPI.h"
 
 namespace Hestia
 {
-    class TimeAPI;
-    class LogAPI;
-    class AssetAPI;
+    struct TimeAPI;
+    struct LogAPI;
+    struct AssetAPI;
     struct SceneAPI;
     struct InputAPI;
 

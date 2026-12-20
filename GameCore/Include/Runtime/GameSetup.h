@@ -10,8 +10,8 @@
 
 =============================================================================*/
 
-#ifndef _GAME_SETUP_H_
-#define _GAME_SETUP_H_
+#ifndef _GAME_CORE_GAME_SETUP_H_
+#define _GAME_CORE_GAME_SETUP_H_
 
 namespace HestiaGame::Setup
 {
@@ -20,4 +20,4 @@ namespace HestiaGame::Setup
 
 }
 
-#endif // _GAME_SETUP_H_
+#endif // _GAME_CORE_GAME_SETUP_H_

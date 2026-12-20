@@ -18,7 +18,7 @@
 #include <cstddef>
 #include <vector>
 #include "Graphics/InstancePropertyBlock.h"
-#include "Serialize/SerializeFields.h"
+#include "Engine/Include/API/SerializeFields.h"
 
 namespace Hestia
 {
@@ -51,10 +51,6 @@ namespace Hestia
             ("materials", &MeshRenderer::GetMaterialReferences, &MeshRenderer::SetMaterialReferences)
         )
 
-        /// @brief 個体別の上書き値を設定・解除する。生存中の MeshRenderer が対象
-        static bool SetInstanceProperty(EntityHandle entity, MaterialPropertyID id, const MaterialPropertyValue& value);
-        static bool RemoveInstanceProperty(EntityHandle entity, MaterialPropertyID id);
-        static bool ClearInstanceProperties(EntityHandle entity);
 
         /// @brief 現在の Mesh を保存・編集用の GUID で取得する
         static AssetGuid GetMeshReference(EntityHandle entity);
@@ -79,6 +75,23 @@ namespace Hestia
         /// @note PreRenderでTransformProcessの後に実行する
         static void Run(std::size_t count, const Entity* entities,
             Read<TransformCache> caches, Read<MeshRenderer> renderers, Without<StaticTag>);
+
+        // 以下は Game の MeshRenderer テーブル（CreateMeshRendererAPI）へ渡す Entity 単位の操作
+        // 対象は生存中で破棄予約されていない MeshRenderer。対象不在の Setter は false、Asset の Getter は無効 Handle
+        static bool IsValid(EntityHandle entity) noexcept;
+        static bool IsActive(EntityHandle entity) noexcept;
+        static bool SetActive(EntityHandle entity, bool active) noexcept;
+        static AssetHandle<Mesh> GetMesh(EntityHandle entity) noexcept;
+        /// @brief 空の Handle は解除。解決できない有効形式の Handle では現在の Mesh を保つ
+        static bool SetMesh(EntityHandle entity, AssetHandle<Mesh> mesh);
+        static std::size_t GetMaterialCount(EntityHandle entity) noexcept;
+        static AssetHandle<Material> GetMaterial(EntityHandle entity, std::size_t index) noexcept;
+        /// @brief 範囲外の添字への設定は Slot を伸ばし、間を未設定にする。範囲外の解除は false
+        static bool SetMaterial(EntityHandle entity, std::size_t index, AssetHandle<Material> material);
+        /// @brief 個体別の上書き値を設定・解除する
+        static bool SetInstanceProperty(EntityHandle entity, MaterialPropertyID id, const MaterialPropertyValue& value);
+        static bool RemoveInstanceProperty(EntityHandle entity, MaterialPropertyID id);
+        static bool ClearInstanceProperties(EntityHandle entity);
 
 #if HESTIA_EDITOR
         /// @brief Mesh と Material スロットを編集する Inspector を定義する

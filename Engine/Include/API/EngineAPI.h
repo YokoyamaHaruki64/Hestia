@@ -15,7 +15,7 @@
 
 #include "Engine/Include/API/DllAPI.h"
 #include "Utility/Include/WindowsHeaders.h"
-#include "Application/Include/ApplicationAPI.h"
+#include "Application/Include/API/ApplicationAPI.h"
 
 namespace Hestia
 {

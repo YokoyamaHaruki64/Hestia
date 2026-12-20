@@ -53,8 +53,8 @@ namespace Hestia
 
         /// @brief 時間倍率を設定する。更新済みの時間値には遡って適用しない。
         /// @param scale 有限の非負値。0 はスケール適用時間を停止する。
-        /// @note 負数・NaN・無限大は拒否し、現在の倍率を維持する。
-        void SetTimeScale(float scale);
+        /// @note 負数・NaN・無限大は拒否し、現在の倍率を維持する。稼働中の instance へ適用する
+        static void SetTimeScale(float scale);
 
         /// @brief 通常更新の経過時間を設定し、累積時間を加算する。
         /// @param deltaTime 有限の非負な実経過時間（秒）。

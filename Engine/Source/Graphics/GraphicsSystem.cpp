@@ -70,7 +70,8 @@ namespace Hestia
 
     void GraphicsSystem::StartRenderThread()
     {
-        if (!m_dx12Backend || m_renderThread.joinable())
+        assert(m_dx12Backend);
+        if (m_renderThread.joinable())
             return;
 
         m_stopRequested = false;
@@ -119,7 +120,8 @@ namespace Hestia
 
     void GraphicsSystem::EnqueueCommand(std::unique_ptr<IRenderCommand> command)
     {
-        if (!m_dx12Backend || !command)
+        assert(m_dx12Backend);
+        if (!command)
             return;
 
         // 初回 Render 前の Static も、そのフレームの Material 同期を待つ
@@ -136,7 +138,8 @@ namespace Hestia
 
     void GraphicsSystem::SetMissingMaterial(const Material* material)
     {
-        if (!m_dx12Backend || !material)
+        assert(m_dx12Backend);
+        if (!material)
             return;
 
         // 初期化中にメインスレッドで直接設定する
@@ -165,8 +168,7 @@ namespace Hestia
 
     void GraphicsSystem::Flush(bool waitForGpu)
     {
-        if (!m_dx12Backend)
-            return;
+        assert(m_dx12Backend);
 
         // レンダースレッドが引き渡し済みの枠をすべて処理し終えるまで待つ
         if (m_renderThread.joinable())
@@ -197,7 +199,8 @@ namespace Hestia
     bool GraphicsSystem::SubmitDynamic(const Matrix4x4_SIMD& worldMatrix, AssetHandle<Mesh> mesh,
         std::span<const Material* const> materials, std::span<const InstancePropertyOverride> overrides)
     {
-        if (!s_instance || !s_instance->m_dx12Backend || !mesh.IsValid())
+        assert(s_instance);
+        if (!mesh.IsValid())
             return false;
 
         // 共有列が再確保されても参照できるよう、先頭位置と個数を記録する
@@ -218,7 +221,8 @@ namespace Hestia
 
     bool GraphicsSystem::SubmitUI(const UIDrawItem& item)
     {
-        if (!s_instance || !s_instance->m_dx12Backend || !item.mesh.IsValid())
+        assert(s_instance);
+        if (!item.mesh.IsValid())
             return false;
 
         auto& packet = s_instance->m_slots[s_instance->m_writeIndex].packet;
@@ -249,8 +253,7 @@ namespace Hestia
 
     void GraphicsSystem::SubmitCamera(const CameraSubmission& submission)
     {
-        if (!s_instance || !s_instance->m_dx12Backend)
-            return;
+        assert(s_instance);
 
         // 描画先の寸法はメインスレッドで書き換わるため、提出時点の値を Packet へ写す
         auto& stored = s_instance->m_slots[s_instance->m_writeIndex].packet.cameras.emplace_back(submission);
@@ -278,19 +281,22 @@ namespace Hestia
 
     void GraphicsSystem::SubmitDirectionalLight(const DirectionalLightData& light)
     {
-        if (s_instance && !s_instance->m_directionalLight)
+        assert(s_instance);
+        if (!s_instance->m_directionalLight)
             s_instance->m_directionalLight = light;
     }
 
     Vector2 GraphicsSystem::GetScreenSize()
     {
-        return s_instance ? s_instance->m_gameTarget.GetSize() : Vector2{};
+        assert(s_instance);
+        return s_instance->m_gameTarget.GetSize();
     }
 
     bool GraphicsSystem::ResizeScreen(Vector2 size)
     {
         constexpr float maxDimension = D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION;
-        if (!s_instance || !(size.x >= 1.0f && size.x <= maxDimension &&
+        assert(s_instance);
+        if (!(size.x >= 1.0f && size.x <= maxDimension &&
             size.y >= 1.0f && size.y <= maxDimension) ||
             size.x != std::trunc(size.x) || size.y != std::trunc(size.y))
             return false;
@@ -302,7 +308,8 @@ namespace Hestia
 
     bool GraphicsSystem::NotifyRenderTargetResized(const RenderTarget* target, int width, int height)
     {
-        if (!s_instance || !s_instance->m_dx12Backend || !target)
+        assert(s_instance);
+        if (!target)
             return false;
 
         // 起動前は即時に反映し、起動後は次のフレーム先頭で反映するため結果を待たずに true を返す
@@ -319,7 +326,8 @@ namespace Hestia
 
     bool GraphicsSystem::UploadMesh(AssetHandle<Mesh> handle, const Mesh& mesh)
     {
-        if (!m_dx12Backend || !handle.IsValid() || !mesh.IsValid() ||
+        assert(m_dx12Backend);
+        if (!handle.IsValid() || !mesh.IsValid() ||
             mesh.handle.index != handle.index || mesh.handle.generation != handle.generation)
             return false;
 
@@ -339,7 +347,8 @@ namespace Hestia
         size_t slicePitch,
         std::shared_ptr<const void> pixelOwner)
     {
-        if (!m_dx12Backend || !handle.IsValid() || !desc.IsValid() || !pixels ||
+        assert(m_dx12Backend);
+        if (!handle.IsValid() || !desc.IsValid() || !pixels ||
             rowPitch == 0 || slicePitch == 0)
             return false;
 
@@ -363,8 +372,7 @@ namespace Hestia
 
     void GraphicsSystem::Render()
     {
-        if (!m_dx12Backend)
-            return;
+        assert(m_dx12Backend);
 
         if (!m_renderThread.joinable())
             StartRenderThread();

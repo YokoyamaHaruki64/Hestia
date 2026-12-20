@@ -114,10 +114,6 @@
     </Link>
   </ItemDefinitionGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
-  <!-- 共有の生成ヘッダーは従来の構成で作り、同時にビルドされる差分リンク用構成からは書き込まない。 -->
-  <Target Name="GenerateECSProcessAPI" BeforeTargets="PrepareForBuild" Condition="'$(Configuration)'!='ReleaseIncremental'">
-    <Exec Command="powershell.exe -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildThisFileDirectory)..\Tools\APIGenerator\GenerateECSProcessAPI.ps1&quot;" />
-  </Target>
   <ImportGroup Label="ExtensionTargets">
   </ImportGroup>
 </Project>

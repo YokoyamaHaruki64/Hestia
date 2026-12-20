@@ -240,7 +240,7 @@ struct GameRuntimeAPI
 
 `AttachmentsOnly` はアタッチ情報だけを取得する既存用途に使い、GameRuntime は GUID とクラス名を返す。Inspector は毎フレーム、選択中の Entity 一件を `All` で照会し、Controller の `ReadAll` が返すフィールドのうち表示に必要な項目を使う。Scene 保存は対象 Entity の一覧を `Overrides` で一度に照会し、GUID と差分の名前・値を使う。GameRuntime はその照会中に型ごとの既定値を共有する。
 
-`Game.dll` は Engine と同じ SDK 版・ビルド構成で再ビルドし、共通の MSVC／STL 設定を使う。GameRuntime は入力の名前と `const SerializedValue&` を API の呼び出し中だけ借用する。Engine は返されたクラス名、`ScriptFieldValue` とその配列を visitor の実行中だけ借用し、保持する値をその場でコピーする。Script の変更は照会が終わってから行う。 [GameRuntimeAPI](../../../Engine/Include/API/GameRuntimeAPI.h)
+`Game.dll` は Engine と同じ SDK 版・ビルド構成で再ビルドし、共通の MSVC／STL 設定を使う。GameRuntime は入力の名前と `const SerializedValue&` を API の呼び出し中だけ借用する。Engine は返されたクラス名、`ScriptFieldValue` とその配列を visitor の実行中だけ借用し、保持する値をその場でコピーする。Script の変更は照会が終わってから行う。 [GameRuntimeAPI](../../../GameCore/Include/API/GameRuntimeAPI.h)
 
 ## Scene の保存と復元
 

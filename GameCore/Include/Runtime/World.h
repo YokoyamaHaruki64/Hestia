@@ -10,8 +10,8 @@
 
 =============================================================================*/
 
-#ifndef _HESTIA_GAME_WORLD_H_
-#define _HESTIA_GAME_WORLD_H_
+#ifndef _GAME_CORE_WORLD_H_
+#define _GAME_CORE_WORLD_H_
 
 #include <cstdint>
 #include <string_view>
@@ -19,7 +19,7 @@
 #include <vector>
 
 #include "GameRuntime.h"
-#include "GameCore/Include/API/GameAssets.h"
+#include "GameCore/Include/Facade/GameAssets.h"
 
 namespace HestiaGame
 {
@@ -157,4 +157,4 @@ namespace HestiaGame
     };
 }
 
-#endif // _HESTIA_GAME_WORLD_H_
+#endif // _GAME_CORE_WORLD_H_

@@ -303,8 +303,7 @@ namespace Hestia
     AssetHandle<T> AssetSystem::Load(std::string_view path)
     {
         auto* system = s_instance;
-        if (system == nullptr)
-            return {};
+        assert(system != nullptr);
 
         // 手動登録は名前で引き、組み込みMeshの予約名は永続参照に変換する
         auto& storage = system->GetStorage<T>();
@@ -495,8 +494,7 @@ namespace Hestia
 
     std::optional<std::string> AssetSystem::Save(const AssetGuid& guid)
     {
-        if (!s_instance)
-            return std::nullopt;
+        assert(s_instance);
 
         // 編集済みのストレージだけを使い、書き出しのためにディスクから再ロードしない
         const auto* info = s_instance->m_assetDB.FindByGuid(guid);
@@ -579,13 +577,15 @@ namespace Hestia
     template<class T>
     T* AssetSystem::Get(AssetHandle<T> handle)
     {
-        return s_instance != nullptr ? s_instance->GetStorage<T>().Get(handle) : nullptr;
+        assert(s_instance);
+        return s_instance->GetStorage<T>().Get(handle);
     }
 
     template<class T>
     AssetGuid AssetSystem::GetReference(AssetHandle<T> handle)
     {
-        return s_instance != nullptr ? s_instance->GetStorage<T>().GetReference(handle) : AssetGuid{};
+        assert(s_instance);
+        return s_instance->GetStorage<T>().GetReference(handle);
     }
 
     template<class T>
@@ -599,7 +599,8 @@ namespace Hestia
             return {};
         }
 
-        return s_instance != nullptr ? s_instance->RegisterNamed<T>(name, std::move(owner)) : AssetHandle<T>{};
+        assert(s_instance);
+        return s_instance->RegisterNamed<T>(name, std::move(owner));
     }
 
     template<class T>

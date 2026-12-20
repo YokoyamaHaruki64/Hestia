@@ -22,6 +22,8 @@
 #include "Graphics/GraphicsSystem.h"
 #include "Asset/AssetSystem.h"
 #include "API/AssetAPI.h"
+#include "API/InputAPI.h"
+#include "API/SceneAPI.h"
 #include "ECS/ECSSystem.h"
 
 #if HESTIA_EDITOR
@@ -105,6 +107,8 @@ namespace Hestia
         AssetAPI m_assetAPI;
         ECSSystem m_ecs;
         EntityAPI m_entityAPI;
+        SceneAPI m_sceneAPI;
+        InputAPI m_inputAPI;
         GameEngineAPI m_gameEngineAPI;
         HMODULE m_gameModule = nullptr;
         const GameRuntimeAPI* m_gameRuntimeAPI = nullptr;

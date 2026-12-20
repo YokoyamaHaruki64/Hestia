@@ -10,8 +10,8 @@
 
 =============================================================================*/
 
-#ifndef _SCRIPT_REF_H_
-#define _SCRIPT_REF_H_
+#ifndef _GAME_CORE_SCRIPT_REF_H_
+#define _GAME_CORE_SCRIPT_REF_H_
 
 #include <cstdlib>
 #include <memory>
@@ -69,4 +69,4 @@ namespace HestiaGame
     };
 }
 
-#endif // _SCRIPT_REF_H_
+#endif // _GAME_CORE_SCRIPT_REF_H_

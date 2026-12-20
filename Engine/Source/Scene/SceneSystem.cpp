@@ -15,7 +15,7 @@
 
 #include "Asset/AssetMetadata.h"
 #include "Asset/AssetSystem.h"
-#include "API/GameRuntimeAPI.h"
+#include "GameCore/Include/API/GameRuntimeAPI.h"
 #include "Utility/Include/StringUtils.h"
 #include "ECS/ECSSystem.h"
 #include "Log/Logger.h"

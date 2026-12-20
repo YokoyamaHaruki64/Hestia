@@ -19,4 +19,4 @@
 | Texture を取得・変更する | `GetTexture(name)`、`SetTexture(name, texture)` |
 | 値を取得・変更する | `GetBool`／`SetBool`、`GetInt`／`SetInt`、`GetFloat`／`SetFloat`、`GetFloat2`／`SetFloat2`、`GetFloat3`／`SetFloat3`、`GetFloat4`／`SetFloat4`、`GetColor`／`SetColor`、`GetMatrix3x3`／`SetMatrix3x3`、`GetMatrix4x4`／`SetMatrix4x4` |
 
-プロパティには Shader の定義と一致する名前・型を使う。プロパティの Setter は成功時に `true` を返す。Getter は取得に失敗した場合、値初期化した値を返す。Material を編集すると、同じ Material を参照する Renderer に変更が反映される。個体ごとの色は [MeshRenderer のインスタンス色](ECS/MeshRenderer.md) で設定する。 [Asset の公開ヘッダー](../../GameCore/Include/API/GameAssets.h)
+プロパティには Shader の定義と一致する名前・型を使う。プロパティの Setter は成功時に `true` を返す。Getter は取得に失敗した場合、値初期化した値を返す。Material を編集すると、同じ Material を参照する Renderer に変更が反映される。個体ごとの色は [MeshRenderer のインスタンス色](ECS/MeshRenderer.md) で設定する。 [Asset の公開ヘッダー](../../GameCore/Include/Facade/GameAssets.h)

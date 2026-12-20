@@ -29,6 +29,7 @@
 #include "ECS/Archetype.h"
 #include "ECS/ECSProcess.h"
 #include "ECS/ECSProcessExecution.h"
+#include "Serialize/SerializedEntity.h"
 
 namespace Hestia
 {

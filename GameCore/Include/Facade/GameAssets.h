@@ -1,4 +1,4 @@
-/*=============================================================================
+﻿/*=============================================================================
 
  File   : GameAssets.h
  Desc   : GameRuntime から Engine の Asset 操作を利用する Facade を定義する。
@@ -10,10 +10,11 @@
 
 =============================================================================*/
 
-#ifndef _HESTIA_GAME_ASSETS_H_
-#define _HESTIA_GAME_ASSETS_H_
+#ifndef _GAME_CORE_GAME_ASSETS_H_
+#define _GAME_CORE_GAME_ASSETS_H_
 
 #include "Engine/Include/API/AssetAPI.h"
+#include "GameCore/Include/Facade/EngineConnection.h"
 #include "Utility/Include/StringUtils.h"
 
 namespace HestiaGame
@@ -22,7 +23,6 @@ namespace HestiaGame
 
     namespace Detail
     {
-        class GameRuntime;
         class AssetAccess;
 
         /// @brief Engine が所有する Asset を GameRuntime の接続中だけ借用する。
@@ -51,11 +51,10 @@ namespace HestiaGame
             static Facade Resolve(Hestia::AssetHandle<T> handle)
             {
                 Facade facade;
-                if (!s_api || !handle.IsValid())
+                if (!handle.IsValid())
                     return facade;
 
-                const auto get = s_api->GetOperations<T>().Get;
-                facade.m_asset = get ? get(handle) : nullptr;
+                facade.m_asset = API().GetOperations<T>().Get(handle);
                 if (facade.m_asset)
                     facade.m_handle = handle;
                 return facade;
@@ -70,23 +69,23 @@ namespace HestiaGame
             template<class T>
             static Hestia::AssetGuid Guid(const AssetFacade<T>& facade)
             {
-                return facade.IsValid() ? s_api->GetOperations<T>().GetGuid(facade.m_handle) : Hestia::AssetGuid{};
+                return facade.IsValid() ? API().GetOperations<T>().GetGuid(facade.m_handle) : Hestia::AssetGuid{};
             }
 
             template<class T>
             static const Hestia::AssetAPI::Operations<T>* Operations() noexcept
             {
-                return s_api ? &s_api->GetOperations<T>() : nullptr;
+                return &API().GetOperations<T>();
             }
 
             static const Hestia::AssetAPI::MaterialOperations& MaterialOperations() noexcept
             {
-                return s_api->GetMaterialOperations();
+                return API().GetMaterialOperations();
             }
 
         private:
-            friend class ::HestiaGame::Assets;
-            inline static const Hestia::AssetAPI* s_api = nullptr;     // Assets::Bind で設定する Engine の Asset 操作。非所有
+            // 接続中の Engine の Asset テーブル
+            static const Hestia::AssetAPI& API() noexcept { return *Engine().asset; }
         };
 
         /// @brief Script の Facade から Engine と共通の Asset 種別を得る。
@@ -199,14 +198,7 @@ namespace HestiaGame
             return operations && operations->LoadByReference && guid
                 ? Detail::AssetAccess::Resolve<T>(operations->LoadByReference(guid)) : T{};
         }
-
-    private:
-        friend class Detail::GameRuntime;
-        // GameRuntime の生成時に Engine の Asset 操作へ接続する
-        static void Bind(const Hestia::AssetAPI* api) noexcept { Detail::AssetAccess::s_api = api; }
-        // GameRuntime の終了時に接続を解除する
-        static void Unbind() noexcept { Detail::AssetAccess::s_api = nullptr; }
     };
 }
 
-#endif // _HESTIA_GAME_ASSETS_H_
+#endif // _GAME_CORE_GAME_ASSETS_H_

@@ -17,8 +17,9 @@
 
 #include "Utility/Include/Math/H_SIMDMath.h"
 #include "API/ECSProcess/TransformAPI.h"
+#include "Transform/TransformProcess.h"
 #include "ECS/Entity.h"
-#include "Serialize/SerializeFields.h"
+#include "Engine/Include/API/SerializeFields.h"
 
 namespace Hestia
 {
@@ -34,9 +35,9 @@ namespace Hestia
         bool worldDirty = false;    // TransformCacheが未更新。立てるときは子孫へも伝播する
 
         SERIALIZE_FIELDS(
-            ("position", &TransformAPIImpl::GetLocalPosition, &TransformAPIImpl::SetLocalPosition)
-            ("rotation", &TransformAPIImpl::GetLocalRotation, &TransformAPIImpl::SetLocalRotation)
-            ("scale", &TransformAPIImpl::GetLocalScale, &TransformAPIImpl::SetLocalScale)
+            ("position", &TransformProcess::GetLocalPosition, &TransformProcess::SetLocalPosition)
+            ("rotation", &TransformProcess::GetLocalRotation, &TransformProcess::SetLocalRotation)
+            ("scale", &TransformProcess::GetLocalScale, &TransformProcess::SetLocalScale)
         )
     };
 

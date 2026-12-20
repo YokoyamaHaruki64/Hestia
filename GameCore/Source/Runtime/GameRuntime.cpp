@@ -15,46 +15,58 @@
 
 #include <new>
 
-#include "API/GameAssets.h"
-#include "API/GameInput.h"
-#include "API/GameScene.h"
-#include "API/GameTime.h"
+#include "GameCore/Include/Facade/GameAssets.h"
+#include "GameCore/Include/Facade/GameInput.h"
+#include "GameCore/Include/Facade/GameScene.h"
+#include "GameCore/Include/Facade/GameTime.h"
 #include "Runtime/World.h"
 
 namespace HestiaGame::Detail
 {
+    namespace
+    {
+        // Facade と Runtime が使う Engine のテーブルと関数がすべて揃っているか確かめる
+        bool IsComplete(const Hestia::GameEngineAPI& api) noexcept
+        {
+            const auto set = [](auto... pointers) { return ((pointers != nullptr) && ...); };
+            if (!set(api.time, api.entity, api.ecsProcess, api.log, api.asset, api.scene, api.input))
+                return false;
+
+            const auto& entity = *api.entity;
+            const auto& input = *api.input;
+            const auto& asset = *api.asset;
+            const auto operations = [&](const auto& table) { return set(table.Load, table.Get, table.LoadByReference, table.GetGuid); };
+            return set(api.time->data, api.time->SetTimeScale) &&
+                set(entity.CreateEntity, entity.DestroyEntity, entity.Exists, entity.IsActive, entity.SetActive,
+                    entity.SetName, entity.SetTag, entity.FindFirstEntityByName, entity.FindEntitiesByTag,
+                    entity.AddProcess, entity.FindEntitiesWithProcess, entity.ClearEntitySearchResults,
+                    entity.TryGetPendingDestroy, entity.SetActiveChangedCallback, entity.Instantiate) &&
+                set(api.log->Log, api.log->Warning, api.log->Error) &&
+                set(api.scene->GetCurrentSceneName, api.scene->GetCurrentScenePath, api.scene->LoadScene) &&
+                set(input.KeyHold, input.KeyDown, input.KeyRelease, input.MouseHold, input.MouseDown, input.MouseRelease,
+                    input.MousePosition, input.DeltaPosition, input.DeltaScroll, input.SetCursorLockMode,
+                    input.GetCursorLockMode, input.SetCursorVisible, input.GetCursorVisible) &&
+                operations(asset.mesh) && operations(asset.texture) && operations(asset.prefab) &&
+                operations(asset.material) && operations(asset.shader) &&
+                set(asset.materialOperations.GetProperty, asset.materialOperations.SetProperty,
+                    asset.materialOperations.GetShader, asset.materialOperations.SetShader);
+        }
+    }
+
     GameRuntime* GameRuntime::Create(const Hestia::GameEngineAPI* api, bool (*registerScripts)())
     {
-        if (World::s_runtime != nullptr || api == nullptr || api->time == nullptr ||
-            api->entity == nullptr || api->ecsProcess == nullptr)
+        // 公開境界で必須のテーブルと関数を一度だけ確かめ、以降はテーブルの有効性を前提とする
+        if (World::s_runtime != nullptr || api == nullptr || !IsComplete(*api))
             return nullptr;
-
-        // 公開境界で必須操作を確認し、以降はテーブルの有効性を前提とする
         const auto& entity = *api->entity;
-        if (!entity.CreateEntity ||
-            !entity.DestroyEntity ||
-            !entity.Exists ||
-            !entity.IsActive || !entity.SetActive ||
-            !entity.SetName || !entity.SetTag ||
-            !entity.FindFirstEntityByName ||
-            !entity.FindEntitiesByTag ||
-            !entity.AddProcess ||
-            !entity.FindEntitiesWithProcess ||
-            !entity.ClearEntitySearchResults ||
-            !entity.TryGetPendingDestroy || !entity.SetActiveChangedCallback)
-            return nullptr;
-
         // 生成に失敗した Runtime は unique_ptr の破棄で Finalize される
         std::unique_ptr<GameRuntime> runtime(new (std::nothrow) GameRuntime(*api));
         if (!runtime)
             return nullptr;
 
+        // Facade の接続先を Runtime が借用する Engine のテーブルにする
         World::s_runtime = runtime.get();
-        Time::Bind(api->time);
-        Logger::Bind(api->log);
-        Assets::Bind(api->asset);
-        Scene::Bind(api->scene);
-        Input::Bind(api->input);
+        EngineConnection::s_api = api;
 
         // 初期配置のコールバックから Active を変更する場合も ECS から通知を受ける
         entity.SetActiveChangedCallback(runtime.get(), [](void* context, Hestia::EntityHandle handle, bool active)
@@ -89,11 +101,7 @@ namespace HestiaGame::Detail
         m_storageGuids.clear();
         m_entityScripts.clear();
         m_storages.clear();
-        Input::Unbind();
-        Scene::Unbind();
-        Assets::Unbind();
-        Logger::Unbind();
-        Time::Unbind();
+        EngineConnection::s_api = nullptr;
         World::s_runtime = nullptr;
     }
 

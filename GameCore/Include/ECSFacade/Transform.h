@@ -10,8 +10,8 @@
 
 =============================================================================*/
 
-#ifndef _GAME_TRANSFORM_H_
-#define _GAME_TRANSFORM_H_
+#ifndef _GAME_CORE_TRANSFORM_H_
+#define _GAME_CORE_TRANSFORM_H_
 
 #include <cassert>
 
@@ -110,9 +110,10 @@ namespace HestiaGame
             return HasAPIForGet() ? m_api->GetWorldScale(m_entity) : Vector3::One();
         }
         /// @brief dirtyなら親を先に更新してWorld行列を値で取得する
-        Matrix4x4_SIMD GetWorldMatrix() const
+        /// @note テーブルの中はSIMD型で受け渡し、Scriptへは通常の型で返す。行列計算が多い場合はSIMD型へ1回だけ読み込む
+        Matrix4x4 GetWorldMatrix() const
         {
-            return HasAPIForGet() ? m_api->GetWorldMatrix(m_entity) : Matrix4x4_SIMD::Identity();
+            return HasAPIForGet() ? m_api->GetWorldMatrix(m_entity).Store() : Matrix4x4::Identity();
         }
 
         /// @brief World 位置から Local 位置を求めて全成分を設定する
@@ -139,9 +140,9 @@ namespace HestiaGame
         /// @brief World行列をTRSへ近似し、Local TRSへ変換して設定する
         /// @param matrix 有限な行ベクトル用アフィン行列。せん断の完全維持は保証しない
         /// @return 成功: true / 対象・入力が無効、または親の変換を逆算できない場合: false。Local TRSを保持する
-        bool SetWorldMatrix(const Matrix4x4_SIMD& matrix)
+        bool SetWorldMatrix(const Matrix4x4& matrix)
         {
-            return m_api != nullptr && m_api->SetWorldMatrix(m_entity, matrix);
+            return m_api != nullptr && m_api->SetWorldMatrix(m_entity, Matrix4x4_SIMD::Load(matrix));
         }
 
         /// @brief World 軸または自身の回転軸に沿って移動する
@@ -213,4 +214,4 @@ namespace HestiaGame
     };
 }
 
-#endif // _GAME_TRANSFORM_H_
+#endif // _GAME_CORE_TRANSFORM_H_

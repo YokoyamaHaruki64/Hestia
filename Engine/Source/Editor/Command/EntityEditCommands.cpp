@@ -19,7 +19,7 @@
 
 #include "ECS/ECSSystem.h"
 #include "Editor/Command/EditorCommandHistory.h"
-#include "API/GameRuntimeAPI.h"
+#include "GameCore/Include/API/GameRuntimeAPI.h"
 #include "API/ScriptFieldValue.h"
 #include "Utility/Include/Math/Quaternion.h"
 

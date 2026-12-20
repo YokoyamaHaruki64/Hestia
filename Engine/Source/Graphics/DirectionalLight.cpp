@@ -50,7 +50,7 @@ namespace Hestia
                 continue;
 
             // 親の回転を含む光の進行方向と、非負の光量を提出する
-            const auto direction = TransformAPIImpl::GetWorldRotation(entity.GetHandle()).Forward();
+            const auto direction = TransformProcess::GetWorldRotation(entity.GetHandle()).Forward();
             const auto& [color, intensity] = lights[index];
             DirectionalLightData submission{ direction,
                 { std::max(0.0f, color.x), std::max(0.0f, color.y), std::max(0.0f, color.z) },
