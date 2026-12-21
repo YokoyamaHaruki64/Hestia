@@ -1,7 +1,5 @@
 ﻿# Editor のリモート操作
 
-> 状態：草案（未実装）
-
 実行中のEditorへ外部のプロセスから命令を送り、UIの操作と同じ入口で実行する。ベンチマークの自動実行と、開発中の確認（シーンの切り替え、Play、Scriptの値の変更、Profilerの値の取得）に使う。
 
 [Editor](../Editor.md) ・ [Edit／Play](../EditorPlayMode.md) ・ [Profiler](../Profiler.md) ・ [JobSystem](../JobSystem.md)
@@ -112,5 +110,5 @@ Tools\Editor\HestiaCtl.ps1 -Command profiler.result -ProcessId 1234
 
 - ワーカー数を変えた比較は、ワーカー数ごとに起動し直す。
 - 起動中のEditorが閉じる確認で止まった場合は、30秒待ってから強制終了し、その旨を表示する。
-- フレーム時間は上限のフレームレートで頭打ちになるため、比べるのはMain Work・Render Work・GPU Workと分類ごとの時間にする。
+- フレームレートの上限（`Application::m_unlimitedFrameRate`が`false`のとき）があるとフレーム時間が頭打ちになるため、上限なしで計測する。
 - 計測する条件の一覧（シーン、ウォームアップと計測のフレーム数、`script.set`で切り替える値）は、スクリプトの中に表として持つ。
