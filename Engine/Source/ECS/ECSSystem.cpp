@@ -124,7 +124,9 @@ namespace Hestia
         REGISTER_PARALLEL_PROCESS(WorldBoundsProcess, PreRender, "World Bounds", WorldBoundsProcess::PARALLEL_GRAIN);
         REGISTER_PROCESS(CameraProcess, PreRender, "Camera");
         REGISTER_PROCESS(DirectionalLightProcess, PreRender, "Directional Light");
-        REGISTER_GAME_PROCESS(MeshRendererAPI, MeshRendererProcess, PreRender, "Mesh Renderer");
+        // Mesh Rendererはジョブごとのバッファに提出を組み立て、EndJobsでジョブの順にフレームへ渡す
+        REGISTER_PARALLEL_GAME_PROCESS(MeshRendererAPI, MeshRendererProcess, PreRender, "Mesh Renderer",
+            MeshRendererProcess::PARALLEL_GRAIN);
 
         // Canvas と UI 行列を画像の提出前に確定する
         REGISTER_PROCESS(CanvasProcess, PreRender, "Canvas");

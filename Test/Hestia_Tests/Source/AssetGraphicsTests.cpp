@@ -153,8 +153,8 @@ namespace
             boundsCenter, boundsExtents);
         const auto submit = [&]
         {
-            return Hestia::GraphicsSystem::SubmitDynamic(planeTransform, boundsCenter, boundsExtents, meshHandle,
-                materials);
+            return Hestia::GraphicsSystem::BeginDynamic(1)[0].Add(planeTransform, boundsCenter, boundsExtents,
+                meshHandle, materials, {});
         };
 
         // UI は独立した投影で、同じフレームに 3D と混在できる
@@ -175,7 +175,9 @@ namespace
         m_graphics.Render();
 
         // 無効な Mesh は提出を断る
-        EXPECT_FALSE(Hestia::GraphicsSystem::SubmitDynamic(planeTransform, boundsCenter, boundsExtents, {}, materials));
+        Hestia::DynamicSubmissionBuffer invalidBuffer;
+        EXPECT_FALSE(invalidBuffer.Add(planeTransform, boundsCenter, boundsExtents, {}, materials, {}));
+        EXPECT_TRUE(invalidBuffer.submissions.empty());
         EXPECT_FALSE(Hestia::GraphicsSystem::SubmitUI({}));
     }
 

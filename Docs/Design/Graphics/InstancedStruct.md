@@ -133,7 +133,7 @@ struct InstanceLayout
 
 ### Dynamic・Staticそれぞれの保持とパック
 
-- **Dynamic列**：`DynamicRenderSubmission`へ`overrideOffset` / `overrideCount`を、`RenderFramePacket`へ共有フラット配列`dynamicOverrides`を追加する（`InstancePropertyBlock`が空のEntityは`overrideCount = 0`で何も積まない）。`RenderWorld`は`m_dynamicMaterials[slot]`と同じ添字`slot`を持つ並列配列`m_dynamicPackedOffsets[slot]`（未パックは`UINT32_MAX`）と共有フラット`m_dynamicPackedBytes`を保持し、フレーム開始時の`PushDynamic`で非空Entity×カスタムフィールド持ちShaderのSubMesh分だけ`worldMatrix`＋既定値テンプレート＋オーバーライド適用済み`stride`バイトを1回パックする。
+- **Dynamic列**：`DynamicRenderSubmission`へ`overrideOffset` / `overrideCount`を、提出区画（`DynamicSubmissionBuffer`）へ共有フラット配列`overrides`を持たせる（`InstancePropertyBlock`が空のEntityは`overrideCount = 0`で何も積まない）。`RenderWorld`は`m_dynamicMaterials[slot]`と同じ添字`slot`を持つ並列配列`m_dynamicPackedOffsets[slot]`（未パックは`UINT32_MAX`）と共有フラット`m_dynamicPackedBytes`を保持し、フレーム開始時の`PushDynamic`で非空Entity×カスタムフィールド持ちShaderのSubMesh分だけ`worldMatrix`＋既定値テンプレート＋オーバーライド適用済み`stride`バイトを1回パックする。
 - **Static列**：SparseSetの各`denseIndex`に`m_staticOverrides[s]`と`m_staticSubMeshCaches[s][subMeshIndex]`（`{ const MaterialShader* shader; std::vector<std::byte> bytes; }`、空Entityは空配列で0バイト）を保持し、`UpsertStatic`時に1回だけパックする。`MaterialShader`はロード後不変のため、`CollectVisible`時に`cache.shader == currentShader`のポインタ比較1回で有効性を検証し、EditorでのShader差し替え時のみ再パックする。
 
 ### Passへの受け渡しと記録ループ

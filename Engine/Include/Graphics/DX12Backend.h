@@ -70,8 +70,6 @@ namespace Hestia
         std::vector<ID3D12CommandList*> m_submitLists;  // パス間とパスのリストを提出順に並べたもの
 
     public:
-        static constexpr size_t MAX_DRAW_COUNT = 1000000;
-
         DX12Backend() = default;
         ~DX12Backend()
         {

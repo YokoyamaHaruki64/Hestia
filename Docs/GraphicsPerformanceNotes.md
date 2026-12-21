@@ -14,7 +14,7 @@
 | --- | --- |
 | `CommitMaterialTexture`によるMaster HeapからFrame Visible HeapへのDescriptorコピー | 撤去。単一Shader-Visible Descriptor HeapのSRVインデックスを`PerMaterial`へ書き込む（[Bindless移行の設計](Design/Graphics/Bindless.md)） |
 | VS／PSパスを連結した文字列キーのPipeline cache、Materialの名前キャッシュ | 撤去。PSOキャッシュは`const MaterialShaderPass*`をキーにし、Materialはレンダー側の`DXMaterial`へ同期する（[レンダースレッド分離の設計](Design/Graphics/RenderThread.md#リソース同期)） |
-| `GraphicsSystem::Submit(RenderData)` | 撤去。Dynamicは`SubmitDynamic`でフレームの提出列へコピーし、Staticは`RenderWorld`へ差分同期する（[RenderWorldとカリングの設計](Design/Graphics/RenderWorld.md)） |
+| `GraphicsSystem::Submit(RenderData)` | 撤去。Dynamicは`BeginDynamic`で借りたフレームの提出区画へコピーし、Staticは`RenderWorld`へ差分同期する（[RenderWorldとカリングの設計](Design/Graphics/RenderWorld.md)） |
 | 暫定TextureManager | 撤去。TextureはAssetSystemが登録し、Graphicsはコマンド経路で転送する |
 
 関連設計：[GraphicsSystem](../Reference/HestiaDesign/DevelopNotes/Class/GraphicsSystem.md)、[GraphicsFrameFlow](../Reference/HestiaDesign/DevelopNotes/GraphicsFrameFlow.md)

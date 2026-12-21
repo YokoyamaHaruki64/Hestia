@@ -123,8 +123,8 @@ using ECSProcessInvoke = void (*)(const ECSChunkCall&);
 | 分類 | 対象 |
 | --- | --- |
 | 共有して読むだけ | Archetype・Chunk・Entityのスロットの構造、ComponentRegistry、`Read`列、Assetのデータ |
-| ジョブ単位で書く | `Write`列の自分の行（1つのChunkは1つのジョブだけが受け持つ）、Processが持つジョブごとの出力バッファ |
-| してはいけない | 構造変更、他のEntityのComponentの読み書き、共有状態への直接の書き込み（`GraphicsSystem::SubmitDynamic`、Staticの変更通知など） |
+| ジョブ単位で書く | `Write`列の自分の行（1つのChunkは1つのジョブだけが受け持つ）、ジョブごとに借りた区画、Processが持つジョブごとの出力バッファ |
+| してはいけない | 構造変更、他のEntityのComponentの読み書き、共有状態への直接の書き込み（フレームの共有の提出列、Staticの変更通知など。ジョブごとに借りた区画は除く） |
 
 - 構造変更の要求は、`ECSWorld`が`Run`を呼んだスレッドのIDを覚え、Process実行中にそれ以外のスレッドから来たら`assert`で止める。対象は生成・破棄・Tagの変更・`AddProcess`・`RemoveProcess`の入口。他の項目は検出せず、契約とする。
 - Loggerはmutexで守られているため、ジョブから呼んでよい。
@@ -132,27 +132,31 @@ using ECSProcessInvoke = void (*)(const ECSChunkCall&);
 
 ### ジョブごとの出力
 
-書き込み先へ直接書けない出力（提出、通知）は、**Processが持つジョブごとのバッファ**に書き、`EndJobs`で書き込み先へ一括転送する。書き込み先（GraphicsSystem、StaticRenderSync）は今のAPIのまま、並列もジョブ数も知らない。
+書き込み先へ直接書けない出力（提出、通知）は、ジョブごとに分けた区画に書く。
+
+- **書き込み先が区画の配列を持てる場合**：`BeginJobs`で書き込み先から区画をジョブの数だけ借り、ジョブは`job.index`の区画へ直接書く。書き込み先は区画の配列を順に読むだけで、並列もジョブ数も知らない。
+- **持てない場合**：Processがジョブごとのバッファを持ち、`EndJobs`で書き込み先へジョブの順に転送する。
 
 ```cpp
 struct MeshRendererProcess
 {
-    static constexpr std::uint32_t PARALLEL_GRAIN = 4;
+    static constexpr std::uint32_t PARALLEL_GRAIN = 16;
 
-    static void BeginJobs(std::uint32_t jobCount);  // s_jobBuffersをjobCount個にし、各要素をclear（容量は残す）
-    static void Run(std::size_t count, const Entity* entities, ECSJobContext job, ...);  // s_jobBuffers[job.index]にだけ書く
-    static void EndJobs();                          // ジョブの順に書き込み先へ転送する
+    static void BeginJobs(std::uint32_t jobCount);  // GraphicsSystem::BeginDynamic(jobCount)で今フレームの区画を借りる
+    static void Run(std::size_t count, const Entity* entities, ECSJobContext job, ...);  // s_segments[job.index]にだけ書く
 
 private:
-    static std::vector<DynamicSubmissionBuffer> s_jobBuffers;   // ジョブごとの提出。大きさを変えるのはMainだけ
+    static std::span<DynamicSubmissionBuffer> s_segments;   // 持ち主はGraphicsSystemのフレーム。Runの間だけ使う
 };
 ```
 
 - `BeginJobs`・`EndJobs`は任意で、持たないProcessは何もしない。
-- バッファはProcessのstaticメンバで、Sceneをまたいで容量を残す。
-- 転送はジョブの順に行うので、結果は直列で実行したときと同じ並びになる。
+- 区画とバッファは縮めずに容量を残す。
+- 区画の順はジョブの順なので、結果は直列で実行したときと同じ並びになる。
 
-**Mesh Renderer**：ジョブ中は`SubmitDynamic`の引数と同じ内容（World行列、AABB、Mesh、Materialの列、上書き値の列）をジョブのバッファに追記する。Materialと上書き値はバッファ内の平らな配列にコピーし、各件はその範囲を持つ。`EndJobs`ではジョブの順に`GraphicsSystem::SubmitDynamic`を1件ずつ呼ぶ。呼び出しの回数が計測で目立った場合は、まとめて渡すAPIを足す。
+**Mesh Renderer**：ジョブは、World行列、AABB、Mesh、Materialの列、上書き値の列を、自分の区画（`DynamicSubmissionBuffer`）へ追加する。Materialと上書き値は区画内の平らな配列にコピーし、各件はその区画内の範囲を持つ。コピーはジョブの中の1回だけで、`EndJobs`は持たない。`GraphicsSystem`が未初期化（Graphicsなしで動かすテスト）のときは区画が空で、何も書かない。
+
+ジョブのバッファに組み立てて`EndJobs`でフレームの列へまとめてコピーする形は、10万件で約11MBのコピーが組み立てと同じくらいかかり、直列より遅くなったため採らない。
 
 ### 最初の対象
 

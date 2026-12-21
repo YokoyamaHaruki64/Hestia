@@ -190,7 +190,7 @@ namespace Hestia
 
     bool DX12Backend::BeginFrameInternal(const RenderFramePacket& packet)
     {
-        if (!m_isInitialized || packet.dynamicSubmissions.size() + packet.uiItems.size() > MAX_DRAW_COUNT)
+        if (!m_isInitialized)
             return false;
 
         // BackBuffer が 0 寸法の最小化中はメイン SwapChain へ出力しない
@@ -369,31 +369,43 @@ namespace Hestia
 
     void DX12Backend::ResolveSubmissions(const RenderFramePacket& packet)
     {
-        // Dynamic は毎フレーム更新し、解決した参照を全ビューで共有する
-        m_world.BeginDynamicFrame(packet.dynamicSubmissions.size(), packet.dynamicMaterials.size());
+        // Dynamic は毎フレーム更新し、解決した参照を全ビューで共有する。領域は全区画の合計で見積もる
+        std::size_t submissionCount = 0;
+        std::size_t materialCount = 0;
+        for (const auto& segment : packet.dynamic)
+        {
+            submissionCount += segment.submissions.size();
+            materialCount += segment.materials.size();
+        }
+        m_world.BeginDynamicFrame(submissionCount, materialCount);
+
+        // 区画の順、区画内は追加の順に積む。範囲は各区画の中を指す
         const DXMesh* previousMesh = nullptr;
         std::span<const Material* const> previousSlots;
-        for (const auto& data : packet.dynamicSubmissions)
+        for (const auto& segment : packet.dynamic)
         {
-            const auto* mesh = m_resources.GetMesh(data.mesh);
-            if (!mesh)
+            for (const auto& data : segment.submissions)
             {
-                previousMesh = nullptr;
-                continue;
-            }
+                const auto* mesh = m_resources.GetMesh(data.mesh);
+                if (!mesh)
+                {
+                    previousMesh = nullptr;
+                    continue;
+                }
 
-            // 同じ Mesh と Slot 列が続く間は、直前の解決結果を再利用する
-            const auto slots = std::span(packet.dynamicMaterials).subspan(data.materialOffset, data.materialCount);
-            if (mesh != previousMesh || !std::ranges::equal(slots, previousSlots))
-            {
-                ResolveMaterials(*mesh, slots, m_resolvedMaterials);
-                previousMesh = mesh;
-                previousSlots = slots;
-            }
+                // 同じ Mesh と Slot 列が続く間は、区画をまたいでも直前の解決結果を再利用する
+                const auto slots = std::span(segment.materials).subspan(data.materialOffset, data.materialCount);
+                if (mesh != previousMesh || !std::ranges::equal(slots, previousSlots))
+                {
+                    ResolveMaterials(*mesh, slots, m_resolvedMaterials);
+                    previousMesh = mesh;
+                    previousSlots = slots;
+                }
 
-            const auto overrides = std::span(packet.dynamicOverrides).subspan(data.overrideOffset, data.overrideCount);
-            m_world.PushDynamic(mesh, m_resolvedMaterials, data.worldMatrix, data.boundsCenter, data.boundsExtents,
-                overrides);
+                const auto overrides = std::span(segment.overrides).subspan(data.overrideOffset, data.overrideCount);
+                m_world.PushDynamic(mesh, m_resolvedMaterials, data.worldMatrix, data.boundsCenter, data.boundsExtents,
+                    overrides);
+            }
         }
     }
 

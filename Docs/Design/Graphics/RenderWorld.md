@@ -55,7 +55,7 @@ Static同期コマンドとResourceアップロード・Material同期コマン�
 ### Dynamic列（毎フレーム全入替・フラット提出）
 
 - `MeshRendererProcess`に`using Components = ComponentList<MeshRenderer, WorldBounds>;`と`Without<StaticTag>`を適用し、DynamicのChunkのみを走査する。
-- メイン側は1オブジェクトごとの`std::vector<const Material*>`確保を廃止し、`RenderFramePacket::dynamicSubmissions`（`DynamicRenderSubmission`）と共有フラット配列`RenderFramePacket::dynamicMaterials`（`materialOffset`・`materialCount`）へ`WorldBounds`の値とともに書き込む。
+- メイン側は1オブジェクトごとの`std::vector<const Material*>`確保を廃止し、`RenderFramePacket::dynamic`の区画（`DynamicSubmissionBuffer`）の`submissions`（`DynamicRenderSubmission`）と区画内の共有フラット配列`materials`（`materialOffset`・`materialCount`）へ`WorldBounds`の値とともに書き込む。区画は`GraphicsSystem::BeginDynamic`で借り、並列の`MeshRendererProcess`はジョブごとに1区画へ書く。 [ジョブごとの出力](../ECS.md#ジョブごとの出力)
 - レンダースレッド側はフレーム開始時に`BeginDynamicFrame`→`PushDynamic`を呼び、受け取ったワールドAABB・`DynamicEntry`・共有フラット`m_dynamicMaterials`・`m_dynamicTransforms`へ展開する。
 
 ### 可視分パック展開（案1・`RenderObjectRef`なし）
@@ -184,9 +184,7 @@ struct RenderFramePacket
     float totalTime = 0.0f;
     std::vector<CameraSubmission> cameras;  // 各カメラが背景Materialを持つ
     std::optional<DirectionalLightData> light;
-    std::vector<DynamicRenderSubmission> dynamicSubmissions;
-    std::vector<const Material*> dynamicMaterials;
-    std::vector<InstancePropertyOverride> dynamicOverrides;
+    std::vector<DynamicSubmissionBuffer> dynamic;  // 区画の順に描画へ渡す。各区画は提出・Material・上書き値の列を持つ
     std::vector<UIDrawItem> uiItems;
 
     void Clear();
@@ -278,9 +276,8 @@ public:
 - `GraphicsSystem`は`Submit(RenderData)`を廃止し、以下を公開する。Staticの同期は、追加・更新列、削除列、Clearの有無を1フレーム分まとめて受け取る入口1つとし、Entityごとの登録・削除・Clearの個別の入口は持たない。
 
 ```cpp
-static bool SubmitDynamic(const Matrix4x4_SIMD& worldMatrix, const Vector3& boundsCenter,
-    const Vector3& boundsExtents, AssetHandle<Mesh> mesh, std::span<const Material* const> materials,
-    std::span<const InstancePropertyOverride> overrides = {});
+// 今フレームのDynamicの提出区画をcount個以上にして借りる。異なる区画へは別々のスレッドから書いてよい
+static std::span<DynamicSubmissionBuffer> BeginDynamic(std::size_t count);
 static bool SubmitUI(const UIDrawItem& item);
 ```
 
