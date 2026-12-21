@@ -16,8 +16,11 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <string>
+#include <thread>
 #include <vector>
 
 #include "ECS/Component.h"
@@ -25,6 +28,7 @@
 #include "ECS/ECSSystem.h"
 #include "ECS/ECSWorld.h"
 #include "ECSComponents/Transform/TransformData.h"
+#include "Job/JobSystem.h"
 
 namespace
 {
@@ -790,5 +794,160 @@ namespace
         ASSERT_NE(m_world.GetEntity(moved), nullptr);
         EXPECT_EQ(m_world.GetComponent<Position>(moved)->value, 3);
         EXPECT_EQ(m_world.GetComponent<Position>(first)->value, 1);
+    }
+
+    // 並列のProcessが記録する値。Runはワーカーから呼ばれるため、件数はatomicで数える
+    std::atomic<std::uint32_t> g_parallelCalls{ 0 };
+    std::atomic<std::uint32_t> g_parallelJobCount{ 0 };    // 呼び出しが受け取ったECSJobContext::count。食い違えば最大値にする
+    std::atomic<bool> g_parallelOffCaller{ false };         // Runを呼んだスレッド以外から呼ばれたか
+    std::thread::id g_parallelCaller;
+    std::vector<std::string> g_parallelEvents;              // BeginJobs・EndJobsの記録。Mainからだけ書く
+
+    // 各行にジョブの番号を書き、受け取ったジョブ数を記録する
+    void WriteJobIndex(size_t count, const Hestia::Entity*, Hestia::ECSJobContext job, Hestia::Write<Position> positions)
+    {
+        ++g_parallelCalls;
+        if (std::this_thread::get_id() != g_parallelCaller)
+            g_parallelOffCaller = true;
+
+        std::uint32_t expected = 0;
+        if (!g_parallelJobCount.compare_exchange_strong(expected, job.count) && expected != job.count)
+            g_parallelJobCount = UINT32_MAX;
+
+        for (size_t row = 0; row < count; ++row)
+            positions[row].value += static_cast<int>(job.index) + 1;
+    }
+
+    void RecordBeginJobs(std::uint32_t jobCount)
+    {
+        g_parallelEvents.push_back("Begin " + std::to_string(jobCount) + " after " + std::to_string(g_parallelCalls.load()));
+    }
+
+    void RecordEndJobs()
+    {
+        g_parallelEvents.push_back("End after " + std::to_string(g_parallelCalls.load()));
+    }
+
+    // 4ワーカーのJobSystemの上で、Positionを持つEntityを並列のProcessで処理する
+    class ECSParallelFixture : public ECSFixture
+    {
+    protected:
+        static constexpr std::uint32_t GRAIN = 2;
+
+        void SetUp() override
+        {
+            m_jobs.Initialize(Hestia::JobSystemConfig{ .workerCount = 4 });
+            ECSFixture::SetUp();
+            g_parallelCalls = 0;
+            g_parallelJobCount = 0;
+            g_parallelOffCaller = false;
+            g_parallelCaller = std::this_thread::get_id();
+            g_parallelEvents.clear();
+        }
+
+        void TearDown() override
+        {
+            ECSFixture::TearDown();
+            m_jobs.Finalize();
+        }
+
+        // Positionを持つEntityをcount個作り、そのArchetypeを返す
+        const Hestia::Archetype& CreatePositions(size_t count)
+        {
+            auto types = g_requiredTypes;
+            types.push_back(*m_registry.GetId<Position>());
+            for (size_t index = 0; index < count; ++index)
+                EXPECT_TRUE(m_world.CreateEntity(types).IsValid());
+
+            const auto archetypes = m_world.QueryArchetypes(std::array{ *m_registry.GetId<Position>() });
+            EXPECT_EQ(archetypes.size(), 1u);
+            return *archetypes.front();
+        }
+
+        // 走査順のChunkごとに、行に書かれた値を返す
+        static std::vector<std::vector<int>> CollectValues(const Hestia::Archetype& archetype, Hestia::ECSWorld& world)
+        {
+            std::vector<std::vector<int>> values;
+            for (size_t chunkIndex = 0; chunkIndex < archetype.GetChunkCount(); ++chunkIndex)
+            {
+                auto& chunkValues = values.emplace_back();
+                for (const auto& entity : archetype.GetChunk(chunkIndex).GetEntities())
+                    chunkValues.push_back(world.GetComponent<Position>(entity.GetHandle())->value);
+            }
+            return values;
+        }
+
+        Hestia::JobSystem m_jobs;
+    };
+
+    TEST_F(ECSParallelFixture, ParallelProcessCallsEveryChunkOnceWithJobIndexInScanOrder)
+    {
+        RecordProperty("target", "ECSProcess::Run / ECSJobContext");
+        ASSERT_TRUE(m_world.RegisterProcess<&WriteJobIndex>(Hestia::ECSProcessPhase::Update, "Parallel",
+            Hestia::ECSProcessParallel{ GRAIN }));
+        const auto& archetype = CreatePositions(2000);
+        const auto chunkCount = static_cast<std::uint32_t>(archetype.GetChunkCount());
+        ASSERT_GT(chunkCount, GRAIN * 4);
+
+        m_world.Run(Hestia::ECSProcessPhase::Update);
+
+        // 全Chunkが1回ずつ、走査順のGrain個ごとに同じジョブの番号で呼ばれる
+        EXPECT_EQ(g_parallelCalls.load(), chunkCount);
+        EXPECT_EQ(g_parallelJobCount.load(), (chunkCount + GRAIN - 1) / GRAIN);
+        const auto values = CollectValues(archetype, m_world);
+        for (std::uint32_t chunkIndex = 0; chunkIndex < chunkCount; ++chunkIndex)
+        {
+            for (const int value : values[chunkIndex])
+                EXPECT_EQ(value, static_cast<int>(chunkIndex / GRAIN) + 1) << "chunk " << chunkIndex;
+        }
+    }
+
+    TEST_F(ECSParallelFixture, BeginJobsAndEndJobsSurroundAllJobsOnCaller)
+    {
+        RecordProperty("target", "ECSProcessParallel::beginJobs / endJobs");
+        ASSERT_TRUE(m_world.RegisterProcess<&WriteJobIndex>(Hestia::ECSProcessPhase::Update, "Parallel",
+            Hestia::ECSProcessParallel{ GRAIN, &RecordBeginJobs, &RecordEndJobs }));
+        const auto chunkCount = static_cast<std::uint32_t>(CreatePositions(2000).GetChunkCount());
+
+        m_world.Run(Hestia::ECSProcessPhase::Update);
+
+        // BeginJobsはどのChunkより前、EndJobsは全Chunkの後に1回ずつ呼ばれる
+        const std::vector<std::string> expected{
+            "Begin " + std::to_string((chunkCount + GRAIN - 1) / GRAIN) + " after 0",
+            "End after " + std::to_string(chunkCount) };
+        EXPECT_EQ(g_parallelEvents, expected);
+    }
+
+    TEST_F(ECSParallelFixture, GrainOrFewerChunksRunAsOneJobOnCaller)
+    {
+        RecordProperty("target", "ECSProcess::Run / serial path");
+        ASSERT_TRUE(m_world.RegisterProcess<&WriteJobIndex>(Hestia::ECSProcessPhase::Update, "Parallel",
+            Hestia::ECSProcessParallel{ 64, &RecordBeginJobs, &RecordEndJobs }));
+        const auto chunkCount = static_cast<std::uint32_t>(CreatePositions(200).GetChunkCount());
+        ASSERT_GT(chunkCount, 1u);
+        ASSERT_LE(chunkCount, 64u);
+
+        m_world.Run(Hestia::ECSProcessPhase::Update);
+
+        // ジョブ1つ分として、呼び出したスレッドでBeginJobs・EndJobsも含めて処理する
+        EXPECT_EQ(g_parallelCalls.load(), chunkCount);
+        EXPECT_EQ(g_parallelJobCount.load(), 1u);
+        EXPECT_FALSE(g_parallelOffCaller.load());
+        const std::vector<std::string> expected{ "Begin 1 after 0", "End after " + std::to_string(chunkCount) };
+        EXPECT_EQ(g_parallelEvents, expected);
+    }
+
+    TEST_F(ECSParallelFixture, SerialProcessReceivesSingleJobContext)
+    {
+        RecordProperty("target", "ECSProcessFunctionTraits / ECSJobContext");
+        ASSERT_TRUE(m_world.RegisterProcess<&WriteJobIndex>(Hestia::ECSProcessPhase::Update));
+        const auto chunkCount = static_cast<std::uint32_t>(CreatePositions(2000).GetChunkCount());
+
+        m_world.Run(Hestia::ECSProcessPhase::Update);
+
+        // 直列で登録したProcessは、Chunk数によらず{0, 1}を受け取り、呼び出したスレッドで動く
+        EXPECT_EQ(g_parallelCalls.load(), chunkCount);
+        EXPECT_EQ(g_parallelJobCount.load(), 1u);
+        EXPECT_FALSE(g_parallelOffCaller.load());
     }
 }

@@ -86,6 +86,11 @@ namespace Hestia
     if (!RegisterProcess<Type>(Phase, Name)) \
         Logger::Fatal("ECS: Failed to register the Process " #Type);
 
+    // 並列は登録時に明示する。Grainは1ジョブあたりのChunk数
+#define REGISTER_PARALLEL_PROCESS(Type, Phase, Name, Grain) \
+    if (!RegisterProcess<Type>(Phase, Name, MakeParallel<Type>(Grain))) \
+        Logger::Fatal("ECS: Failed to register the Process " #Type);
+
 #define REGISTER_GAME_PROCESS(API, Type, Phase, Name) \
     if (!RegisterGameProcess<API, Type>(Phase, Name)) \
         Logger::Fatal("ECS: Failed to register the Game Process " #Type);
@@ -110,9 +115,8 @@ namespace Hestia
         // World 行列とワールド AABB を確定し、視点を更新してから描画を収集する
         REGISTER_GAME_PROCESS(TransformAPI, TransformProcess, PreRender, "Transform");
 
-        // WorldBounds は MeshRenderer に従う Cache のため、Add Process の一覧に出さず所属も持たせない
-        if (!m_world.RegisterProcess<&WorldBoundsProcess::Run, WorldBoundsProcess::Components>(PreRender, "World Bounds"))
-            Logger::Fatal("ECS: Failed to register the Process WorldBoundsProcess");
+        // WorldBounds は MeshRenderer に従う Cache のため所属を持たせない（Add Process の一覧にも出ない）
+        REGISTER_PARALLEL_PROCESS(WorldBoundsProcess, PreRender, "World Bounds", WorldBoundsProcess::PARALLEL_GRAIN);
         REGISTER_PROCESS(CameraProcess, PreRender, "Camera");
         REGISTER_PROCESS(DirectionalLightProcess, PreRender, "Directional Light");
         REGISTER_GAME_PROCESS(MeshRendererAPI, MeshRendererProcess, PreRender, "Mesh Renderer");
@@ -125,6 +129,7 @@ namespace Hestia
         // マクロ解除
 #undef REGISTER_COMPONENT
 #undef REGISTER_PROCESS
+#undef REGISTER_PARALLEL_PROCESS
 #undef REGISTER_GAME_PROCESS
     }
 

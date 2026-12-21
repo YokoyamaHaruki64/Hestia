@@ -66,17 +66,21 @@ Processを[JobSystem](JobSystem.md)でChunk単位に並列実行する。既定�
 
 ### 登録
 
-並列は登録時に明示する。1ジョブあたりのChunk数は、可読性のためProcessクラスの定数に置く。
+並列は登録時に明示する。`REGISTER_PARALLEL_PROCESS`に渡したGrain（1ジョブあたりのChunk数、1以上）だけで決まり、クラスの構成からは判断しない。Processクラスの定数に置くのは可読性のためで、マクロに値を直接書いてもよい。
 
 ```cpp
 struct WorldBoundsProcess
 {
-    static constexpr std::uint32_t PARALLEL_GRAIN = 4;  // 1ジョブあたりのChunk数（仮）
+    static constexpr std::uint32_t PARALLEL_GRAIN = 32; // 1ジョブあたりのChunk数（仮）
     static void Run(...);
 };
 
 REGISTER_PARALLEL_PROCESS(WorldBoundsProcess, PreRender, "World Bounds", WorldBoundsProcess::PARALLEL_GRAIN);
 ```
+
+マクロは`ECSWorld::RegisterProcess`へ`ECSProcessParallel`（Grainと、`BeginJobs`・`EndJobs`の関数ポインタ）を渡す。`BeginJobs`・`EndJobs`は、並列で登録したProcessが持つときだけ使う。直列の`REGISTER_PROCESS`は今のままとする。
+
+所属が空の内部Process（World Boundsなど）は、Entityへ追加しても意味がないため、Add Processの一覧（`ECSSystem::GetProcesses`）に載せない。
 
 ### 呼び出しの形
 
@@ -99,16 +103,18 @@ struct ECSChunkCall
 using ECSProcessInvoke = void (*)(const ECSChunkCall&);
 ```
 
-`Run`の引数に`ECSJobContext`を書いたProcessだけが、ジョブの番号を受け取る（`QueryArgument`の特殊化を1つ足す）。書かないProcessの`Run`は今のままとする。
+`Run`の`entities`の直後に`ECSJobContext`を書いたProcessだけが、ジョブの番号を受け取る（`Run(count, entities, ECSJobContext job, Read<…>…)`）。`ECSJobContext`はComponentの条件に含めない。書かないProcessの`Run`は今のままとする。直列で登録したProcessが`ECSJobContext`を書いた場合は、常に`{0, 1}`を受け取る。
 
 ### 実行
 
 - **直列のProcess**：今と同じくArchetype→Chunkの順に、空でないChunkへ`{0, 1}`を渡して呼ぶ。
 - **並列のProcess**：
   1. 空でないChunkを走査順に並べた`ChunkTarget`（Chunkと列対応の組）の配列を作る。配列はProcessが持ち、毎フレーム作り直す（容量は残す）。並列のProcessだけが作る。
-  2. 配列の大きさが`PARALLEL_GRAIN`以下なら、その場で直列に呼ぶ。
-  3. それ以外は、Processが`BeginJobs(jobCount)`を持っていればMainで呼ぶ。`JobSystem::ParallelFor(JobName(Process名), 0, 件数, PARALLEL_GRAIN, ...)`で各範囲のChunkを呼び（ジョブの番号は`first / PARALLEL_GRAIN`）、Mainは`HelpWait`する。
-  4. 全ジョブの後に、`EndJobs()`を持っていればMainで呼び、その後で構造変更を反映する。
+  2. ジョブ数を決め、`BeginJobs(jobCount)`があればMainで呼ぶ。配列の大きさがGrain以下ならジョブ数は1とする。
+  3. ジョブ数が1なら、Mainがその場で`{0, 1}`を渡して直列に呼ぶ。それ以外は`JobSystem::ParallelFor(JobName(Process名), 0, 件数, Grain, ...)`で各範囲のChunkを呼び（ジョブの番号は`first / Grain`）、Mainは`HelpWait`する。
+  4. 全ジョブの後に、`EndJobs()`があればMainで呼び、その後で構造変更を反映する。
+
+ジョブごとの出力を持つProcessは、ジョブ数が1のときも同じ`BeginJobs`・`EndJobs`を通るため、経路で分岐しない。並列のProcessは、Run中にJobSystemが初期化されていることを前提とする（EngineはECSより先にJobSystemを初期化する）。
 
 `ChunkTarget`の構築はChunk数に比例する小さな処理で、毎フレーム作り直す。Chunkは空になってもScene解放まで残り、ポインタは安定しているので、構造の版数によるキャッシュもできる。ただし版数を漏れなく進める保守が要るため、計測で目立った場合だけ入れる。
 
@@ -120,7 +126,7 @@ using ECSProcessInvoke = void (*)(const ECSChunkCall&);
 | ジョブ単位で書く | `Write`列の自分の行（1つのChunkは1つのジョブだけが受け持つ）、Processが持つジョブごとの出力バッファ |
 | してはいけない | 構造変更、他のEntityのComponentの読み書き、共有状態への直接の書き込み（`GraphicsSystem::SubmitDynamic`、Staticの変更通知など） |
 
-- 構造変更の要求は、`ECSWorld`が`Run`を呼んだスレッドのIDを覚え、それ以外のスレッドから来たら`assert`で止める。他の項目は検出せず、契約とする。
+- 構造変更の要求は、`ECSWorld`が`Run`を呼んだスレッドのIDを覚え、Process実行中にそれ以外のスレッドから来たら`assert`で止める。対象は生成・破棄・Tagの変更・`AddProcess`・`RemoveProcess`の入口。他の項目は検出せず、契約とする。
 - Loggerはmutexで守られているため、ジョブから呼んでよい。
 - Transformは、親を参照して子孫を更新するため、他のChunkの行に書く例外を持つ。状態の手順で競合を防ぐ。 [Transformの並列更新](Transform.md#並列更新)
 
@@ -134,7 +140,7 @@ struct MeshRendererProcess
     static constexpr std::uint32_t PARALLEL_GRAIN = 4;
 
     static void BeginJobs(std::uint32_t jobCount);  // s_jobBuffersをjobCount個にし、各要素をclear（容量は残す）
-    static void Run(..., ECSJobContext job);        // s_jobBuffers[job.index]にだけ書く
+    static void Run(std::size_t count, const Entity* entities, ECSJobContext job, ...);  // s_jobBuffers[job.index]にだけ書く
     static void EndJobs();                          // ジョブの順に書き込み先へ転送する
 
 private:
@@ -150,7 +156,7 @@ private:
 
 ### 最初の対象
 
-PreRenderのTransform・World Bounds・Mesh Rendererを候補とする。`PARALLEL_GRAIN`は仮の値で始め、ワーカーのTimelineで調整する。Process間の並列実行（`Read`・`Write`の宣言から競合しないProcessを同時に走らせる）は扱わない。
+PreRenderのTransform・World Bounds・Mesh Rendererを候補とし、副作用のないWorld Boundsから並列にする。`PARALLEL_GRAIN`は仮の値で始め、ワーカーのTimelineで調整する。Process間の並列実行（`Read`・`Write`の宣言から競合しないProcessを同時に走らせる）は扱わない。
 
 ## 破棄と Game との受け渡し
 

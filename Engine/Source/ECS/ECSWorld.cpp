@@ -332,6 +332,7 @@ namespace Hestia
 
     EntityHandle ECSWorld::RequestCreate(std::span<const ComponentTypeId> componentTypes)
     {
+        assert(IsOnProcessThread());
         if (!m_isInitialized || m_isApplyingChanges || m_isEndingFrame)
         {
             Logger::Error("CreateEntity is unavailable in the current ECS state");
@@ -597,6 +598,7 @@ namespace Hestia
 
     void ECSWorld::DestroyEntity(EntityHandle handle, std::span<const EntityHandle> additional)
     {
+        assert(IsOnProcessThread());
         if (!m_isInitialized || m_isApplyingChanges || m_isEndingFrame)
         {
             Logger::Error("DestroyEntity is unavailable in the current ECS state");
@@ -657,6 +659,7 @@ namespace Hestia
 
     bool ECSWorld::ChangeTag(EntityHandle handle, ComponentTypeId tag, ChangeKind kind)
     {
+        assert(IsOnProcessThread());
         if (!m_isInitialized || m_isApplyingChanges || m_isEndingFrame ||
             (kind == ChangeKind::RemoveTag && IsPermanentComponent(tag)))
             return false;
@@ -678,6 +681,7 @@ namespace Hestia
 
     bool ECSWorld::AddProcess(EntityHandle handle, ECSProcessInvoke process)
     {
+        assert(IsOnProcessThread());
         if (!m_isInitialized || m_isApplyingChanges || m_isEndingFrame)
         {
             Logger::Error("AddProcess is unavailable in the current ECS state");
@@ -710,6 +714,7 @@ namespace Hestia
 
     void ECSWorld::RemoveProcess(EntityHandle handle, ECSProcessInvoke process)
     {
+        assert(IsOnProcessThread());
         if (!m_isInitialized || m_isApplyingChanges || m_isEndingFrame)
         {
             Logger::Error("RemoveProcess is unavailable in the current ECS state");
@@ -1153,6 +1158,9 @@ namespace Hestia
 
         // 何も一致しないphaseでも、Run開始後のProcess追加は認めない
         m_acceptsProcessRegistration = false;
+
+        // 構造変更の要求を受け付けるのはこのスレッドだけ。並列のProcessのジョブからの要求はassertで止める
+        m_processThread = std::this_thread::get_id();
 
         // 同phaseのProcessを登録順に走らせ、各Process全体の終了後に変更queueを反映する
         for (const auto& process : m_processes)
