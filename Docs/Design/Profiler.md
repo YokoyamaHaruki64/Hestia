@@ -23,7 +23,8 @@
 
 - Frame Pacer連携（バックグラウンドFPS制限、VSync待機計測）
 - Status Bar常時表示
-- Physics・Job Systemモジュール
+- Job Systemモジュール（ワーカーのTimeline・Hierarchy・`Jobs`グラフ。[Job Systemモジュール](#job-systemモジュールphase-3)に定める）
+- Physicsモジュール
 - 必要に応じたグローバル`new` / `delete`等のAllocationフック
 
 ## 配置・所有・依存方向とビルド構成
@@ -273,7 +274,8 @@ Profiler [FPS] [Estimated FPS]
 │  ├─ Rendering      折れ線（全View合計の Draw Calls / Batches / Instances / Triangles / Vertices）
 │  ├─ Culling        折れ線（全View合計の Candidates / Visible / Culled / Culling Rate）
 │  ├─ Memory         折れ線（RAM Working Set / RAM Private / VRAM Usage / GPU Resources）（Phase 2）
-│  └─ ECS            折れ線（Entities / Archetypes / Chunks / Chunk Memory / Created / Destroyed / Moves）（Phase 2）
+│  ├─ ECS            折れ線（Entities / Archetypes / Chunks / Chunk Memory / Created / Destroyed / Moves）（Phase 2）
+│  └─ Jobs           折れ線（Worker Utilization / Main Job Wait / Jobs）（Phase 3）
 └─ Details      選択フレームの詳細をタブで表示（Splitterで高さ変更）
 ```
 
@@ -329,6 +331,76 @@ Profiler [FPS] [Estimated FPS]
   - **Global**：`FPS`、`Frame Time`、`Main / Render / GPU`、`Estimated FPS`、`RAM`、`VRAM`
   - **View別**（対象`RenderTarget`キーに一致する`RenderStats`とその配下Shadow）：`Draw Calls`、`Batches`、`Instances`、`Triangles`、`Vertices`、`Visible / Culled`、`Shadow Draw Calls`
 
+## Job Systemモジュール（Phase 3）
+
+[JobSystem](JobSystem.md)のジョブ実行を、ワーカーごとの時間軸と2000フレームの推移で確かめられるようにする。表示で答える問いは、並列化が効いているか、ワーカー間で負荷が偏っていないか、Mainがジョブ待ちで止まっていないか、ジョブが細かすぎないか、どのジョブが重いか、の5つとする。ワーカー数や分割粒度による違いはUIの中では比べず、設定を変えて起動したそれぞれの計測を比べる。
+
+記録するデータは、以下の表示に使うものだけに限る。
+
+### 表示
+
+| 場所 | 内容 |
+| --- | --- |
+| Breakdown `Jobs` | 折れ線で`Worker Utilization`・`Main Job Wait`・`Jobs`を表示する。見出しにワーカー数・物理コア数・論理コア数を出す。`opensTab`はCPUの詳細タブとし、選んだフレームのTimelineを確かめられるようにする |
+| Details Timeline | Main Thread・Render Threadの下に`Worker 1`～`Worker N`の行を足す。Main行には`Job Wait`・`Job HelpWait`のScopeと、`HelpWait`の中で実行したジョブ（子のScope）を表示する |
+| Details Hierarchy | スレッドの選択肢に`Workers`（全ワーカーの合算）を足す。列は`Name`・`Total ms`・`Calls`・`Avg ms`・`Max ms`とする |
+
+- **Timelineの時間範囲**：選んだフレームNの時間範囲を、Main・Renderの開始の早い方から終了の遅い方までとする。ワーカーはこの範囲の中で前後のフレームのジョブも実行するため、フレームN−1・N・N+1の`workers`から範囲に重なるジョブを集めて描く。フレームN以外に帰属するジョブは低彩度で描く。
+- **Timelineのツールチップ**：ワーカーで実行したジョブには、ジョブ名・実行時間・キュー待機時間・他のワーカーのキューから取ったか（Steal）を出す。Mainが`HelpWait`の中で実行したジョブは通常のScopeとして記録するため、名前と時間だけを出す。
+- **`Worker Utilization`**：フレームNに帰属する全ワーカーの`busyMs`の合計 ÷（ワーカー数 × `frameTimeMs`）とする。帰属フレーム単位の近似で、眠っていた時間を記録して時刻で厳密に測ることはしない。前後のフレームのジョブが重なると100%を超え得るため、表示は100%で上限を切る。
+- **`Main Job Wait`**：Mainの`Wait`の時間と、`HelpWait`のうちジョブを実行していなかった時間の合計。Renderの待ち時間は表示せず、記録もしない。
+- **`Jobs`**：フレームNに帰属して実行されたジョブの数。
+
+### 記録データ
+
+```cpp
+enum class ProfileThreadKind : std::uint8_t { Main, Render, Gpu, Worker };
+
+/// @brief ジョブの帰属先。登録したスレッドが記録中だったフレーム
+struct ProfileFrameRef
+{
+    std::uint64_t frameId = 0;                      // 0は記録しない
+    ProfileRecordMode mode = ProfileRecordMode::Off;
+};
+
+struct WorkerJobInfo                    // Timelineのツールチップ用。ジョブを表す根のScopeと1対1
+{
+    std::uint16_t scopeIndex;           // WorkerFrameRecord::scopes内の根のScopeの添字
+    float queueWaitMs;                  // 実行開始時刻 − 登録時刻
+    bool stolen;                        // 他のワーカーのキューから取った
+};
+
+struct WorkerFrameRecord                // ワーカー1人がフレームに帰属するジョブを実行した記録
+{
+    std::vector<ScopeEvent> scopes;     // ジョブが根、ジョブ内のHE_PROFILE_SCOPEが子
+    std::vector<WorkerJobInfo> jobs;
+    float busyMs = 0.0f;                // 根のScopeの時間の合計
+};
+
+struct JobFrameStats
+{
+    std::uint32_t jobCount = 0;         // フレームに帰属して実行されたジョブの数
+    float mainJobWaitMs = 0.0f;
+};
+
+// FrameRecordに追加する
+std::vector<WorkerFrameRecord> workers;     // 要素数はワーカー数
+JobFrameStats jobs;
+```
+
+- `ScopeEvent`は変えない。ジョブだけが持つ情報は`WorkerJobInfo`に分け、Main・Renderの記録を大きくしない。
+- `scopes`と`jobs`は`HESTIA_PROFILE_SCOPES`、`busyMs`と`JobFrameStats`は`HESTIA_PROFILE_TIMING`のときに記録する。
+- ワーカーの提出済みを表す`FrameValidFlags`は持たない。いつ全部届いたかは判定できないため、届いた分を表示する。
+
+### 記録の流れ
+
+1. **帰属先**：`JobSystem::Add`・`AddBatch`は`Profiler::GetCurrentFrame()`で、登録したスレッドが記録中のフレームを`ProfileFrameRef`として`JobSlot`に保存する。ジョブの中からの登録は、実行中のジョブのフレームを引き継ぐ。記録するのは`FullHistory`のフレームだけとし、`LiveStatsOnly`のフレームでは記録しない。
+2. **ワーカーでの実行**：ジョブの実行中は、ワーカーの`ThreadContext`の記録中フレームをジョブの帰属先にする。ジョブの中の`HE_PROFILE_SCOPE`は、ジョブの根のScopeの子として記録される。`HelpWait`の中で入れ子に実行したジョブは、一番外側のジョブのフレームに記録する。`BreakdownScope`はワーカーでは何もしない。ジョブの中からの描画統計の提出（`HE_PROFILE_SUBMIT_CULLING`など）は初版では扱わない。
+3. **Mainでの実行**：`HelpWait`の中で実行したジョブは、Mainが記録中のフレームに通常の`ScopeEvent`として記録し、そのフレームの`jobCount`に数える。
+4. **待ち時間**：`JobHandle::Wait`は`Job Wait`、`HelpWait`は`Job HelpWait`という名前のScopeで記録する。Mainでは、`Wait`の時間と`HelpWait`でジョブを実行していなかった時間を`ThreadContext`に足し込み、`EndMainFrame`で`JobFrameStats::mainJobWaitMs`へ移す。Scopeから後で計算しないのは、`HESTIA_PROFILE_SCOPES`が無効な構成でもグラフを出すためである。
+5. **ワーカーからの提出**：終わったジョブは、ワーカーの`ThreadContext`に帰属先と一緒に溜める。眠る直前は`lock`、溜めたジョブ数が閾値（仮に64）に達したときは`try_lock`で`ProfilerCore`のmutexを取り、取れなければ溜め続ける。`ReadHistory`がUIの描画中にmutexを持つため、実行中のワーカーを止めないよう`try_lock`にする。提出では帰属先の`frameId`ごとに`FindFrame`で記録先を探し、ないもの（上書き・Reset済み）は捨てる。Scopeの親の添字をフレームの配列での位置に付け替えて追記し、`busyMs`・`jobCount`を足して、`scopeRevision`と`revision`を進める。
+6. **寿命**：`JobSystem::Initialize`がワーカーの起動前に`Profiler::SetJobSystemInfo(workerCount, physicalCores, logicalCores)`を呼び、`FrameRecord::workers`の要素数を決める。ワーカーは起動時に`ThreadContext`を登録し、終了前に溜めた分を提出する。`Profiler::Shutdown`は`JobSystem::Finalize`の後に呼ぶ。
+
 ## 段階的実装順序
 
 1. **Phase 1（実装済み：Step 1-A〜1-C）**
@@ -338,6 +410,9 @@ Profiler [FPS] [Estimated FPS]
    - **Step 2-B**：OS RAM・DXGI VRAM（`IDXGIAdapter4`保持）・GPUリソース統計収集、Memoryモジュール（Breakdown / Details）
    - **Step 2-C**：ECS構造スナップショット（`Entities` / `Archetypes` / `Chunks` / `Chunk Memory`）＋構造変更イベント（`Created` / `Destroyed` / `Archetype Moves`）、ECSモジュール（Breakdown / Details）
    - **Step 2-D**：`LiveStatsOnly` 3モード対応、`RenderStats::targetKey`追加、`SceneWindow` / `GameWindow`ツールバー新設とStatsオーバーレイ描画
+
+3. **Phase 3：Job Systemモジュール**
+   - `ProfileThreadKind::Worker`・`ProfileFrameRef`・`WorkerFrameRecord`・`JobFrameStats`の記録と提出、Breakdown `Jobs`グラフ、TimelineのWorker行、Hierarchyの`Workers`
 
 ## 成立条件
 

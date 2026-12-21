@@ -124,7 +124,7 @@ namespace Hestia
 
 ### 格納
 
-`func`と`args`をまとめた型（`Stored`）を、スロットの48バイトのインライン領域へ直接構築する。`sizeof(Stored) > 48`または`alignof(Stored) > 16`のときは`new`でヒープに構築し、インライン領域にはそのポインタを置く。ヒープへの確保は登録したスレッド、解放は完了させたスレッドで行う。サイズの上限は設けないが、ヒープを使った回数はProfilerで数える。
+`func`と`args`をまとめた型（`Stored`）を、スロットの48バイトのインライン領域へ直接構築する。`sizeof(Stored) > 48`または`alignof(Stored) > 16`のときは`new`でヒープに構築し、インライン領域にはそのポインタを置く。ヒープへの確保は登録したスレッド、解放は完了させたスレッドで行う。サイズの上限は設けない。
 
 格納場所はコンパイル時に決まるため、`invoke`と`destroy`は`Stored`の型と格納場所ごとに作るテンプレート関数のポインタとし、実行時の分岐を持たない。
 
@@ -143,9 +143,9 @@ struct alignas(64) JobSlot
     // 1ライン目：全ワーカーがfetch_subで書くため、実行中に読むだけのデータと分ける
     std::atomic<std::uint64_t> state;   // 上位32bit：世代、下位32bit：残数
     std::uint32_t nextFree;             // m_freeMutexの下で、空きスロットのときだけ使う
-#if HESTIA_PROFILE_SCOPES
-    const char* name;
-    std::uint64_t frameId;
+#if HESTIA_PROFILER_ENABLED
+    const char* name;                   // JobName。省略時はnullptr
+    ProfileFrameRef frame;              // 登録したスレッドが記録中のフレーム
     ProfileClock::time_point enqueueTime;
 #endif
     // 2ライン目：登録時に書き、実行中は読むだけ
@@ -214,7 +214,7 @@ struct alignas(64) WorkerQueue
 `Add`と`AddBatch`は同じ内部関数で登録する。`Add`は`count = 1`の登録で、indexを渡さずに呼ぶ`invoke`を使う。
 
 1. `m_freeMutex`の下でFreeListからスロットを1つ取り、`m_liveSlotCount`を1増やす。空きがなければ`Logger::Fatal`で止める。
-2. ロックを持たずに、`Stored`をスロットへ構築し、`invoke`と`destroy`を設定する。Profiler有効時は`name`・`frameId`・`enqueueTime`も書く。
+2. ロックを持たずに、`Stored`をスロットへ構築し、`invoke`と`destroy`を設定する。Profiler有効時は`name`・`frame`（`Profiler::GetCurrentFrame()`）・`enqueueTime`も書く。
 3. `state`を確保の値で書く。
 4. `JobItem`をキューへ積む。積み先は次のとおり。
    - ワーカー内からの`Add`：自分のキュー
@@ -321,19 +321,16 @@ m_sleepCv.notify_one();             // またはnotify_all
 
 ## Profiler
 
-JobSystemの計測は、`HESTIA_PROFILE_SCOPES`と`HESTIA_PROFILER_ENABLED`で囲み、無効な構成では計測のコードとスロットの計測用フィールドを残さない。
+表示と記録の構造は[ProfilerのJob Systemモジュール](Profiler.md#job-systemモジュールphase-3)に定める。JobSystem側は次の計測点だけを持ち、`HESTIA_PROFILER_ENABLED`が無効な構成では計測のコードとスロットの計測用フィールドを残さない。
 
-| 計測項目 | 計測点 |
+| 計測点 | JobSystemが行うこと |
 | --- | --- |
-| ワーカーごとの実行タイムライン、ジョブ名、実行時間 | 実行関数の`invoke`の前後。スロットの`name`と`frameId`で表示名と帰属フレームを決める |
-| キュー待機時間 | 実行開始時刻 − スロットの`enqueueTime` |
-| `Wait`・`HelpWait`の時間 | 呼び出したスレッドでの開始から終了まで。`HelpWait`は、ジョブを実行していた時間と眠っていた時間を分ける |
-| Work Stealingの回数 | 取得で他のキューから取れたとき |
-| ワーカー稼働率 | ワーカーごとの実行時間と眠っていた時間 |
-| 登録コスト | 登録の件数を常に数え、所要時間は詳細計測のときだけ測る |
-| ヒープへの退避 | `Stored`をヒープに構築した回数 |
-
-Profiler側には`ProfileThreadKind::Worker`とワーカーごとの記録先を追加する。記録先の構造、フレームへの帰属方法、Timelineの表示は[Profilerの設計](Profiler.md)を更新して定める。
+| 登録 | `Profiler::GetCurrentFrame()`の結果と`JobName`、登録時刻をスロットに書く |
+| 実行（ワーカー） | `invoke`の前後で、帰属先・ジョブ名・開始と終了の時刻・キュー待機時間（実行開始時刻 − `enqueueTime`）・他のキューから取ったかをProfilerへ渡す |
+| 実行（Main・`HelpWait`の中） | `invoke`をジョブ名のScopeで囲む |
+| `Wait`・`HelpWait` | それぞれ`Job Wait`・`Job HelpWait`のScopeで囲む。Mainでは、`Wait`の時間と`HelpWait`でジョブを実行していなかった時間をProfilerへ渡す |
+| ワーカーが眠る直前・終了前 | 溜めた記録の提出をProfilerに求める |
+| `Initialize` | ワーカーの起動前に`Profiler::SetJobSystemInfo(workerCount, physicalCores, logicalCores)`を呼ぶ |
 
 ## 契約違反と容量
 
@@ -346,7 +343,7 @@ Profiler側には`ProfileThreadKind::Worker`とワーカーごとの記録先を
 | `Initialize`前と`Finalize`後の操作 | 窓口の`assert` |
 | ジョブの循環待ち、`AddBatch`の共有データへの競合する書き込み | 検出しない（利用側の契約） |
 
-容量の既定値は仮の値とし、Profilerで使用量の最大値を確かめて見直す。
+容量の既定値は仮の値とし、実際の利用で不足したら`JobSystemConfig`で見直す。
 
 ## 初版の確認項目
 
