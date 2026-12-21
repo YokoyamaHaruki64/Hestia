@@ -60,8 +60,6 @@ Editorは`IsLive`で選択Entityの生存を確認し、現在のArchetypeの一
 
 ## Processの並列実行
 
-> 状態：草案（未実装）
-
 Processを[JobSystem](JobSystem.md)でChunk単位に並列実行する。既定は今までどおり直列で、並列にしてよいProcessだけを登録時に明示する。Processの順番と、Processごとに構造変更を反映するという意味は変えない。
 
 ### 登録

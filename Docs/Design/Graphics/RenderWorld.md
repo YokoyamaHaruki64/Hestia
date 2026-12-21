@@ -60,10 +60,11 @@ Static同期コマンドとResourceアップロード・Material同期コマン�
 
 ### 可視分パック展開（案1・`RenderObjectRef`なし）
 
-> [並列描画](ParallelRender.md#renderworldの読み取り)の草案では、`CollectVisible`を`const`にして呼び出し側の`VisibleSet`へ書き出し、カリングとコマンドの構築を各パスのBuildへ移す。Staticの再パックはFrame Setupで行う。採用時にこの節を書き換える。
-
-- `RenderWorld::CollectVisible(frustum, targetRenderType, outObjects, outItems, outCommands)`はStatic列・Dynamic列をカリングし、可視かつ`targetRenderType`のPassを持つオブジェクトのみを`outObjects`（`InstanceConstants` 80バイト）・`outItems`（`RenderItem`）・`outCommands`（`DrawCommand` 24バイト）へ詰める。
-- Passの`Sort`対象は24バイトの`DrawCommand`のまま維持し、Pass側へ`RenderObjectRef`を持ち込まない。
+- `RenderWorld::CollectVisible(frustum, targetRenderType, out)`（`const`）はStatic列・Dynamic列をカリングし、可視かつ`targetRenderType`のPassを持つオブジェクトのみを、呼び出し側の`VisibleSet`（作業配列`indices`、行列`worldMatrices`、`items`（`RenderItem`）、`commands`（`DrawCommand`））へ詰める。戻り値は候補と可視の件数（`CullingCounters`）。
+- `CollectVisible`は`RenderWorld`を書き換えず、`out`にだけ書く。別の`VisibleSet`なら複数のパス・ビューから同時に呼べる。`VisibleSet`はパスのビューごとの作業データとして持ち、別の読み取り用の型は作らない。
+- 件数が多いときは、登録をSIMDのブロック（4件）単位の範囲（`CollectRange`）に分けて範囲ごとに集め、範囲の順に結合する。 [共通ユーティリティ](ParallelRender.md#共通ユーティリティ)
+- `RenderWorld`を書き換えるのはFrame Setupだけとする。MaterialのShaderの差し替えを`DX12Backend::SyncMaterial`で検出したフレームだけ、Frame Setupで`RefreshStaticInstances`を呼んでStaticのインスタンスデータを詰め直す。差し替えのないフレームは何もしない。
+- Passの`Sort`対象は`DrawCommand`のまま維持し、Pass側へ`RenderObjectRef`を持ち込まない。
 
 ## Static Dirty集約と依存方向（コールバック配線）
 
@@ -237,10 +238,11 @@ public:
         std::span<const InstancePropertyOverride> overrides = {});
     void ClearDynamic();
 
-    void CollectVisible(const FrustumPlanes& frustum, RenderType targetRenderType,
-        std::vector<Matrix4x4_SIMD>& outWorldMatrices,
-        std::vector<RenderItem>& outItems,
-        std::vector<DrawCommand>& outCommands) const;
+    void RefreshStaticInstances();      // Frame Setupで、Shaderの差し替えがあったフレームだけ呼ぶ
+
+    CullingCounters CollectVisible(const FrustumPlanes& frustum, RenderType targetRenderType, VisibleSet& out) const;
+    CullingCounters CollectVisible(const FrustumPlanes& frustum, RenderType targetRenderType,
+        const CollectRange& range, VisibleSet& out) const;
 
     std::size_t StaticCount() const { return m_staticBounds.Size(); }
     std::size_t DynamicCount() const { return m_dynamicBounds.Size(); }
@@ -271,8 +273,7 @@ public:
 
 ### 3パス（`ShadowPass`・`ForwardRenderPass`・`UIRenderPass`）と[GraphicsSystem.h](../../../Engine/Include/Graphics/GraphicsSystem.h)
 
-- `RenderPassRecordContext::renderObjects`は`std::span<const InstanceConstants>`へ変更する。
-- `ShadowPass`は`BeginView`・`Sort`・`RecordCascade`・`EndView`、`ForwardRenderPass`は`Build`・`Sort`・`Record`、`UIRenderPass`は`Prepare`・`Record`を具象メソッドとして持つ。
+- 3パスは`IRenderPass::Execute`の契約で、ビューごとに`CollectVisible`から記録までを行う。段階の分け方は各パスに任せる。 [IRenderPass](../RenderPass.md#irenderpass)
 - `GraphicsSystem`は`Submit(RenderData)`を廃止し、以下を公開する。Staticの同期は、追加・更新列、削除列、Clearの有無を1フレーム分まとめて受け取る入口1つとし、Entityごとの登録・削除・Clearの個別の入口は持たない。
 
 ```cpp

@@ -1,7 +1,5 @@
 ﻿# 並列描画の設計
 
-> 状態：草案（段階3まで実装済み。計測で閾値を確かめてから確定する）。確定時に[RenderPass](../RenderPass.md)の`IRenderPass`、[RenderWorld](RenderWorld.md)の`CollectVisible`、[Profiler](../Profiler.md)のRender Threadの分類を、この文書に合わせて書き換える。
-
 レンダースレッドの描画処理を、パス単位で[JobSystem](../JobSystem.md)のワーカーへ分担する。どのビューでも重いのはRecordで、パスごとに分離できるため、パスを並列に実行し、各パスの中もさらに分割する。
 
 [全体設計](../../Architecture.md) ・ [設計方針](../../DesignPrinciples.md) ・ [レンダースレッドの設計](RenderThread.md) ・ [RenderPass](../RenderPass.md) ・ [RenderWorld](RenderWorld.md)
@@ -30,31 +28,7 @@
 
 ## IRenderPass
 
-```cpp
-class IRenderPass
-{
-public:
-    virtual ~IRenderPass() = default;
-
-    /// @brief 1ビュー分を準備して記録する。ジョブの中で呼ばれる
-    /// @param viewIndex 計画のビューの添字。パスはビューごとの作業データをこの添字で選ぶ
-    /// @note 読むのはcontextだけ、書くのは自分の作業データとoutputだけ。中で待つときはHelpWaitを使う
-    virtual void Execute(const PassExecuteContext& context, std::uint32_t viewIndex, PassOutput& output) = 0;
-};
-```
-
-- **パスのオブジェクトは種類ごとに1つ**（Shadow、Forward、UI。将来のGBuffer、Lighting、ポストプロセスも同じ契約で足す）。`DX12Backend`が所有する。
-- **ビューは引数で渡す**。ビューごとにオブジェクトを作ると、全パスがビューの数だけ増えるため。同じパスの別ビューは同時に実行されるので、パスはビューごとの作業データを`std::vector<PerViewData>`のように添字で持つ。要素数はFrame Setupでビュー数に合わせ、容量は残す。
-- **段階の分け方はパスに任せる**。Forward・Shadowは中をBuild（カリングとコマンドの構築）→Sort（並べ替えとバッチ化）→Recordに分ける。描画の少ないパス（UIなど）は分割せずに記録だけ行う。全パスに3段階の形を強制しない。
-- **Shadowのカスケード**はShadowの`Execute`の中で分ける。ライトの準備を共有したうえで、カスケード0〜3を分割ジョブにして`HelpWait`する。オブジェクトが多い場合は、各カスケードのRecordもバッチ列の範囲でさらに分割する。出力のCommandListはカスケードの順、カスケードの中は範囲の順に並べる。
-- パスの中で分割したジョブを`HelpWait`で待つのは、パスの`Execute`が戻った時点で中の全作業が終わっていることを保証するためである。分割ジョブの数は、実行時に実際の件数を見て決める。件数が閾値以下の段階は分割せずにその場で処理する。
-
-### PassExecuteContextとPassOutput
-
-| 型 | 中身 |
-| --- | --- |
-| `PassExecuteContext`（読むだけ） | `const RenderWorld&`、ビューの計画（`RenderView`：Camera・Lightの定数のアドレス、描画先、ShadowのライトのVP、影を描くか、Shadowの GPU 区間の添字）、解決済みのPSO（`DX12Pipelines`）、`DX12Resources`・`DX12Descriptors`、`DX12Frames`（記録器の貸し出し、転送済みのMaterialのアドレス、GPU区間の予約など、スレッドセーフな操作だけに使う）、統計を数えるかと影の項目名 |
-| `PassOutput`（そのジョブだけが書く） | 記録済みのCommandListの並び、描画件数とカリング件数の項目の列（`PassStatsEntry`、下の「計測」）、段階ごとのCPU時間 |
+パスは`IRenderPass::Execute(context, viewIndex, output)`の1つだけの契約で、1ビュー分をジョブの中で準備して記録する。契約、`PassExecuteContext`・`PassOutput`の中身、段階の分け方は[RenderPassのIRenderPass](../RenderPass.md#irenderpass)に定める。この文書は、それを並列に実行するための規則を定める。
 
 ## 共有して読むだけのものと、ジョブ単位で持つもの
 
@@ -72,12 +46,7 @@ public:
 
 ### RenderWorldの読み取り
 
-パスは`const RenderWorld&`を受け取り、`RenderWorld::CollectVisible`（`const`）でカリングとコマンドの構築を行う。別の読み取り用の型は作らない。`CollectVisible`は呼び出し側の`VisibleSet`（作業配列・行列・`RenderItem`・`DrawCommand`）にだけ書き、`RenderWorld`は書き換えない。範囲で分ける段階では、`CollectVisible`に範囲を渡す。
-
-`RenderWorld`を書き換えるのはFrame Setupだけとする。収集中に行っていた2つの書き換えは、次のように移した。
-
-- **見える添字の作業配列**：`VisibleSet::indices`として、パスのビューごとの作業データに置く。
-- **Staticの再パック**：`DX12Backend::SyncMaterial`でMaterialのShaderの差し替えを検出したフレームだけ印を立て、Frame Setupで`RenderWorld::RefreshStaticInstances`を呼ぶ。差し替えのないフレームは何もしない。
+パスは`const RenderWorld&`を受け取り、`RenderWorld::CollectVisible`（`const`）で自分の`VisibleSet`へ集める。`RenderWorld`を書き換えるのはFrame Setupだけとする。読み取りの契約とStaticの再パックは[RenderWorldの可視分パック展開](RenderWorld.md#可視分パック展開案1renderobjectrefなし)に定める。
 
 ### パス内の範囲ごとの出力
 
@@ -144,42 +113,18 @@ Forwardの並べ替えは、比較による並べ替えをやめ、`sortKey`の�
   [Overlay] 描画先を PIXEL_SHADER_RESOURCE へ遷移、ImGui、BackBuffer の遷移
 ```
 
-- 状態遷移とクリアは、パスの記録から外して**パス間のリスト**に記録する。今の`ShadowPass::BeginView`・`EndView`、`DX12Presentation::BeginDraw`が行っている遷移とクリアがこれに当たる。描画先の設定・Viewport・Scissorは、各パスのリストが自分で行う。
+- 状態遷移とクリアは、パスの記録から外して**パス間のリスト**に記録する。直列の実装で`ShadowPass::BeginView`・`EndView`、`DX12Presentation::BeginDraw`が行っていた遷移とクリアがこれに当たる。描画先の設定・Viewport・Scissorは、各パスのリストが自分で行う。
 - 描画先の状態の追跡（`DXRenderTarget`の`colorState`・`depthState`）は、パス間のリストを記録するレンダースレッドだけが更新する。記録を並列にすると、記録の順に状態を書き換える今の方式は成り立たないため。
 - 同じ状態で描くパスの中の分割境界には、バリアを足さない。
 
 ## 計測
 
-### Render Thread（レンダースレッドの時間）
+計測の分類と提出の流れは[Profiler](../Profiler.md)に定める。
 
-レンダースレッドの仕事が「準備・発行・待機・結合」になるため、Breakdownの分類を置き換える。
-
-| カテゴリ | 対象 |
-| --- | --- |
-| `Frame Setup` | コマンドの消化、転送、PSOとMaterialの解決、ビューの設定、計画 |
-| `Own Pass` | レンダースレッドが自分で処理したパス |
-| `Submit` | パス間のリストの記録、統計の合流、`ExecuteCommandLists` |
-| `Overlay Render` | 今のまま |
-| `Others` | 今のまま |
-| `Pass Wait`（待機） | パスのジョブの完了待ち |
-| `GPU Wait`（待機） | 今のまま |
-
-`workMs`は「合計 − 末尾の待機区間（`GPU Wait`）」のままとする。`Pass Wait`はフレームの完成までの経路にあるため`workMs`に含め、OverviewのRender Workと推定FPSの意味を保つ。
-
-### Render Passes（全スレッドの合計）
-
-新しいBreakdownのグラフとして、`Build`・`Sort`・`Record`の積み上げ棒を足す。各パスは段階ごとのCPU時間（分割ジョブの分は範囲ごとに測って合計する）を`PassOutput`に書き、Submitでレンダーフレームへ提出する。どのパスが重いかは、ワーカーのTimelineとHierarchyのジョブ名（パス名）で見る。
-
-### 描画件数とカリング件数
-
-各パスは件数を`PassOutput`のローカルな木に足すだけにする。Submitで、レンダースレッドがパスの順に`HE_PROFILE_RENDER_STATS`のScopeを開き直して件数を提出する（Camera→LightShadow→Cascade、Forward、UI）。Profiler側のAPIも、Scene・GameのStatsオーバーレイも変えない。
-
-### GPU計測
-
-- 区間の添字は、予約のたびに原子的な加算で1つずつ取る（`DX12Frames::AllocateGpuScope`）。草案の「計画の段階で範囲を割り当てる」はやめた。記録範囲の数は実行時に決まるため、先に数を決められない。
-- 記録器のリストの中の区間は、そのリストの中で開いて閉じる（`HE_PROFILE_GPU_SCOPE(recorder, ...)`）。範囲に分けて記録したパスは、リストごとに同じ名前の区間を持つ。Breakdownは最上位の区間の合計なので、パスの時間はリストの区間の合計になる。
-- リストをまたぐShadowの区間は、Frame Setupで予約し、開始と終了をパス間のリストに記録する。カスケードの区間は親にShadowの区間を指定する。親は子より先に予約するため、親の添字は子より小さい。
-- フレーム全体の区間（添字0と1）は、開始だけを記録した先頭のリストと、最後のリスト（オーバーレイ）の末尾で記録する。同じキュー上のTimestampなので、リストをまたいでも比べられる。
+- **レンダースレッドの時間**：`Frame Setup`・`Own Pass`・`Submit`・`Pass Wait`などに分ける。 [Render Thread](../Profiler.md#render-thread)
+- **Render Passes**：全スレッドの合計のBuild・Sort・Recordの時間。パスが`PassOutput`に書き、Submitで提出する。 [Render Passes](../Profiler.md#render-passes全スレッドの合計)
+- **描画件数とカリング件数**：パスは`PassOutput`のローカルな木に足すだけで、Submitでレンダースレッドがパスの順に提出し直す。Profiler側のAPIも、Scene・GameのStatsオーバーレイも変えない。
+- **GPU計測**：区間の添字は予約のたびに取り、範囲に分けたパスはリストごとに同じ名前の区間を持つ。 [GPU](../Profiler.md#gpuphase-2--step-2-a)
 
 ## 直列の実装からの変更点
 

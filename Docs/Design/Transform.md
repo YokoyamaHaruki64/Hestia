@@ -194,8 +194,6 @@ Staticは「ワールド変換が変わらない」というTransformの性質�
 
 ### 並列更新
 
-> 状態：草案（実装済み。計測でGrainと状態の置き場所を確かめてから確定する）
-
 PreRenderの`TransformProcess`はDynamicの行だけを走査し、[ECSのProcessの並列実行](ECS.md#processの並列実行)でChunk単位に並列化する。全Chunkを1回だけ並列に走査し、Dirtyの起点の判定、サブツリーのWorld行列の更新、Dirtyの解除までを完結させる。起点を探すための別の走査や、解除のための再走査は設けない。Staticの行は走査せず、変更したその場で確定する。
 
 **DynamicとStaticの分担**
@@ -265,8 +263,9 @@ Scriptなどからの`GetWorldMatrix`（`EnsureWorld`）は、今の上向きの
 **注意と計測**
 
 - 1つの巨大なサブツリーは1つのジョブが受け持つため、並列の効果が伸びにくい。
-- Staticの行を走査しないため、動かないStaticだけのシーンでは`TransformProcess`の時間はほぼなくなる見込み（今はStatic 10万個で約1.8ms）。
-- Dirtyの少ないDynamicの行の走査は残る。状態を読むために約128バイトの`Transform`の行を1行ずつ読むため、走査が目立つ場合は、状態を小さな別の列に移すことを計測で判断する。
+- Staticの行を走査しないため、動かないStaticだけのシーンでは`TransformProcess`の時間はほぼなくなる（Static 10万個で約1.6ms→0.01ms）。
+- Dirtyの少ないDynamicの行の走査は残る。状態を読むために約128バイトの`Transform`の行を1行ずつ読む。Dirtyが0%のDynamic 10万個で、自動のワーカー数なら約0.4msのため、状態を小さな別の列に移すことはしない。走査が目立った場合に改めて判断する。
+- Grainは16とする（`TransformProcess::PARALLEL_GRAIN`）。
 - ワーカー数（1・4・自動）、Dirtyの割合（0%・10%・100%）、階層なしと深い階層で比べる。Chunkをまたぐ親子で、二重更新と更新漏れがないことを重点的に確かめる。Staticの親を持つDynamicの子、Staticの編集・Undo・展開の直後で、更新と通知の漏れがないことも確かめる。
 
 ### HestiaGame::Transform

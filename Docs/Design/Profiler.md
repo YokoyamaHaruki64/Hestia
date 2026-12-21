@@ -97,7 +97,7 @@ Breakdown（2000フレームの俯瞰）とDetails（選択1フレームの深�
 - **`HE_PROFILE_BREAKDOWN`と`ScopeEvent`の連携**：`HE_PROFILE_BREAKDOWN(category)`はトップレベルの重複しない区間のみに配置する。`HESTIA_PROFILE_SCOPES == 1`かつ`FullHistory`モードのときは同じ1回の開始・終了クロック計測でDetails側の親`ScopeEvent`も同時に記録する。
 - **`HE_PROFILE_SCOPE(name)`**：Shutdownまで生存する終端付き文字列`const char*`（静的文字列リテラルや`Profiler::RegisterScopeName`登録済みポインタ）を受け取り、ネスト可能な`ScopeEvent`を記録する。EntityやSubMesh単位の内側ループには配置しない。
 - **`ECSProcess`の自動計測**：`ECSSystem::RegisterProcess`で渡されるProcess名を`ECSProcess`に保持し、`ECSWorld::Run`内で各`ECSProcess`実行時に`HE_PROFILE_SCOPE`と同等のスコープ記録を行う。[ECSの設計](ECS.md)
-- **描画・カリング統計計測（`HESTIA_PROFILE_COUNTERS`）**：View／Light開始時に`RenderStats`の記録枠を開く`HE_PROFILE_RENDER_STATS(name, kind)`（またはターゲットキー付き開始API）と、各Passおよび`RenderWorld::CollectVisible`の終了時にローカル集計値を一括提出する`HE_PROFILE_SUBMIT_RENDER` / `HE_PROFILE_SUBMIT_CULLING`を提供する。
+- **描画・カリング統計計測（`HESTIA_PROFILE_COUNTERS`）**：View／Light開始時に`RenderStats`の記録枠を開く`HE_PROFILE_RENDER_STATS(name, kind)`（またはターゲットキー付き開始API）と、集計値を一括提出する`HE_PROFILE_SUBMIT_RENDER` / `HE_PROFILE_SUBMIT_CULLING`を提供する。各パスは件数を`PassOutput`のローカルな木（`PassStatsEntry`）に足すだけにし、Submitでレンダースレッドがパスの順に`HE_PROFILE_RENDER_STATS`のScopeを開き直して提出する（Camera→LightShadow→Cascade、Forward、UI）。パスのジョブはProfilerの記録枠に触れない。
 
 ## Breakdownカテゴリ定義とFrameTime
 
@@ -121,17 +121,23 @@ $$
 
 ### Render Thread
 
-> [並列描画](Graphics/ParallelRender.md#計測)の草案では、レンダースレッドの仕事が準備・発行・待機・結合になるため、この分類を置き換え、全スレッドの合計を表す「Render Passes」グラフを足す。採用時にこの節を書き換える。
+レンダースレッドの仕事は、準備・発行・自分の分のパス・待機・結合になる。描画パスの重さは、下の「Render Passes」グラフとワーカーのTimelineで見る。 [並列描画のフレームの流れ](Graphics/ParallelRender.md#フレームの流れ)
 
 | 種別 | カテゴリ | 対象 |
 | --- | --- | --- |
-| 実処理 | `Sync / Commands` | `DX12Backend::Update`、コマンド実行、`BeginFrame`の資源・Upload・`ResolveSubmissions`・`UIPrepare` |
-| 実処理 | `Culling` | `RenderWorld::CollectVisible`（各View・Shadow Cascadeのフラスタムカリングと可視展開） |
-| 実処理 | `Build & Sort` | `ShadowPass::Sort`、`ForwardRenderPass::Build` / `Sort` |
-| 実処理 | `Record & Submit` | 各Passのコマンド記録、`Close`、`ExecuteCommandLists` |
+| 実処理 | `Frame Setup` | `DX12Backend::Update`、コマンドの消化、転送、`ResolveSubmissions`、PSOとMaterialの解決、ビューの設定、計画 |
+| 実処理 | `Own Pass` | レンダースレッドが自分で処理したパス（最初のビューのForward） |
+| 実処理 | `Submit` | パス間のリストの記録、統計の合流、`ExecuteCommandLists` |
 | 実処理 | `Overlay Render` | `IOverlayHook::RecordMain`、`PostExecute`、`Present` |
-| 実処理 | `Others` | Render総時間から上記および`GPU Wait`を除いた残り時間 |
+| 実処理 | `Others` | Render総時間から上記および待機を除いた残り時間 |
+| 待機（低彩度） | `Pass Wait` | ワーカーで実行したパスのジョブの完了待ち |
 | 待機（低彩度） | `GPU Wait` | `DX12Frames::BeginDraw`のFence完了待ち |
+
+`workMs`は「合計 − 末尾の待機区間（`GPU Wait`）」とする。`Pass Wait`はフレームの完成までの経路にあるため`workMs`に含め、OverviewのRender Workと推定FPSの意味を保つ。
+
+### Render Passes（全スレッドの合計）
+
+Breakdownのグラフとして、`Build`・`Sort`・`Record`の積み上げ棒を持つ。各パスは段階ごとのCPU時間（分割ジョブの分は範囲ごとに測って合計する）を`PassOutput`に書き、Submitでレンダーフレームへ提出する（`HE_PROFILE_SUBMIT_PASS_TIMES`）。どのパスが重いかは、ワーカーのTimelineとHierarchyのジョブ名（パス名）で見る。
 
 ### GPU（Phase 2 / Step 2-A）
 
@@ -142,10 +148,17 @@ $$
 | `Background` | 背景の記録区間（`ForwardRenderPass`内で、カメラの背景Materialを全画面に描く処理） |
 | `Forward Transparent` | `ForwardRenderPass`の透明バッチ記録区間 |
 | `UI` | `UIRenderPass`記録区間 |
-| `Overlay` | メインCommandList内の`OverlayHook::RecordMain`（BackBufferコピー／遷移・メインImGui描画） |
-| `Others` | メインCommandList全体のGPU時間（先頭〜`Close`直前）から上記6区間の合計を引いた残り時間（ターゲット遷移・クリア等） |
+| `Overlay` | 最後のリスト（オーバーレイ）の`OverlayHook::RecordMain`（BackBufferコピー／遷移・メインImGui描画） |
+| `Others` | フレーム全体のGPU時間から上記6区間の合計を引いた残り時間（パス間のリストの遷移・クリア等） |
 
-※`PostExecuteOverlay`（切り離しマルチビューポート描画）はImGui DX12バックエンド内部の別CommandListを使用するため、メインCommandListのTimestamp計測対象外とする。将来Render Passが増えた場合はカテゴリ構成を見直す。
+※`PostExecuteOverlay`（切り離しマルチビューポート描画）はImGui DX12バックエンド内部の別CommandListを使用するため、Timestamp計測対象外とする。将来Render Passが増えた場合はカテゴリ構成を見直す。
+
+**複数のCommandListでの区間**
+
+- 区間の添字は、予約のたびに原子的な加算で1つずつ取る（`DX12Frames::AllocateGpuScope`）。記録範囲の数は実行時に決まるため、先に数を決めない。
+- 記録器のリストの中の区間は、そのリストの中で開いて閉じる（`HE_PROFILE_GPU_SCOPE(recorder, ...)`）。範囲に分けて記録したパスは、リストごとに同じ名前の区間を持つ。Breakdownは最上位の区間の合計なので、パスの時間はリストの区間の合計になる。
+- リストをまたぐShadowの区間は、Frame Setupで予約し、開始と終了をパス間のリストに記録する。カスケードの区間は親にShadowの区間を指定する。親は子より先に予約するため、親の添字は子より小さい。
+- フレーム全体の区間（添字0と1）は、開始だけを記録した先頭のリストと、最後のリスト（オーバーレイ）の末尾で記録する。同じキュー上のTimestampなので、リストをまたいでも比べられる。
 
 `FrameTime`は`Application`が`Engine::FrameExecute`へ渡す`deltaTime`を使用する。
 
@@ -228,7 +241,7 @@ struct RenderStats
 ```
 
 - **`vertices`の計測方法**：メッシュ固有頂点数基準を採用する。`UploadMesh`（`DXMesh`構築時）に各`SubMesh`のインデックス範囲が参照する固有頂点数を1回だけ事前計算して`DXMesh`へ保持し、描画時は実行時コストなしで`subMeshUniqueVertexCount * instanceCount`を計上する。
-- **`CullingCounters`の計測方法**：[RenderWorld.cpp](../../Engine/Source/Graphics/RenderWorld.cpp)の`CollectVisible`末尾で、`m_staticBounds.Size()`・`m_dynamicBounds.Size()`をCandidates、`CullFrustum`通過数をVisibleとして1回だけ一括提出する。
+- **`CullingCounters`の計測方法**：[RenderWorld.cpp](../../Engine/Source/Graphics/RenderWorld.cpp)の`CollectVisible`が、判定した登録数をCandidates、`CullFrustum`通過数をVisibleとして戻り値で返す。範囲に分けて集めたときは範囲の件数を合計し、パスが`PassOutput`の項目に足す。
 - **Light側のカリング**：Shadow Cascadeごとのカリングは`LightShadow`（配下のCascade `Pass`）エントリの`CullingCounters`として記録する。
 
 ## Phase 2各サブシステムの計測設計
@@ -272,6 +285,7 @@ Profiler [FPS] [Estimated FPS]
 ├─ Breakdown    グラフを縦に配置（展開・折りたたみ・非表示・高さ変更）
 │  ├─ Main Thread    積み上げ棒（待機は低彩度）
 │  ├─ Render Thread  積み上げ棒（待機は低彩度）
+│  ├─ Render Passes  積み上げ棒（全スレッド合計の Build / Sort / Record）
 │  ├─ GPU            積み上げ棒（Phase 2）
 │  ├─ Rendering      折れ線（全View合計の Draw Calls / Batches / Instances / Triangles / Vertices）
 │  ├─ Culling        折れ線（全View合計の Candidates / Visible / Culled / Culling Rate）
