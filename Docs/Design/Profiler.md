@@ -121,6 +121,8 @@ $$
 
 ### Render Thread
 
+> [並列描画](Graphics/ParallelRender.md#計測)の草案では、レンダースレッドの仕事が準備・発行・待機・結合になるため、この分類を置き換え、全スレッドの合計を表す「Render Passes」グラフを足す。採用時にこの節を書き換える。
+
 | 種別 | カテゴリ | 対象 |
 | --- | --- | --- |
 | 実処理 | `Sync / Commands` | `DX12Backend::Update`、コマンド実行、`BeginFrame`の資源・Upload・`ResolveSubmissions`・`UIPrepare` |

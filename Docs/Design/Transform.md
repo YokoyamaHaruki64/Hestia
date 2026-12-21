@@ -82,6 +82,8 @@ namespace Hestia
 
 [TransformProcess](#transformprocess) ・ [数学型の演算規約](../Implementation/Utility/README.md)
 
+並列更新の導入時に、`worldDirty`を3状態の`TransformState`へ置き換える（草案）。 [並列更新](#並列更新)
+
 **座標系**
 
 行ベクトルを使い、Local行列を `S × R × T`、World行列を `Local × ParentWorld` とする。親なしの場合はLocalがWorldになる。行列は公開APIを含めて `Matrix4x4_SIMD` を使う。World操作も最終的にLocal TRSを更新する。
@@ -187,6 +189,63 @@ Staticは「ワールド変換が変わらない」というTransformの性質�
 - `TransformProcess::SetParent`でDynamicな親の下へ移す場合は、移す部分木から`StaticTag`を剥奪して不変条件を保つ。
 
 `AddComponent<StaticTag>`を直接使ってよいのは、不変条件を満たすと保証できる経路（保存データの展開とUndoの復元）だけとする。ECSの`AddComponent`に波及を挟む形は、ECSが親子関係に依存すること、型ID経由の経路が漏れること、展開中は親子が未接続であることから採らない。
+
+### 並列更新
+
+> 状態：草案（未実装）
+
+PreRenderの`TransformProcess`を、[ECSのProcessの並列実行](ECS.md#processの並列実行)でChunk単位に並列化する。全Chunkを1回だけ並列に走査し、Dirtyの起点の判定、サブツリーのWorld行列の更新、Dirtyの解除までを完結させる。起点を探すための別の走査や、解除のための再走査は設けない。
+
+**前提**
+
+- 親がDirtyになったら、子孫までDirtyを伝播し終えてから並列の更新を始める。今の`MarkWorldDirty`は、Dirtyを立てるときに子孫まで再帰で伝えており、ScriptによるLocalの変更はUpdate・LateUpdateで済むため、PreRenderの前に伝播は終わっている。
+- 更新中は、新しいDirtyの設定、親子の付け替え、Entityの破棄、Chunkの移動をしない（Processの実行中は構造変更を止めている）。
+- 各Chunkは1つのジョブだけが走査する。Chunkをまたぐ親子はあってよい。
+
+**状態**
+
+```cpp
+enum class TransformState : std::uint8_t
+{
+    Clean,      // TransformCacheが有効
+    Dirty,      // 未更新。親から伝播した印を含む
+    Updating,   // 起点を受け持つジョブが更新中
+};
+```
+
+`Transform::worldDirty`をこの`state`に置き換える。`localDirty`は、その行を更新するジョブだけが触るため今のままとする。通常の変更では`Clean → Dirty`、更新では`Dirty → Updating → Clean`と遷移する。`Dirty`と`Updating`はどちらも、他のジョブから見て「親の側が処理するので飛ばす」状態である。
+
+**各行の手順**
+
+1. 破棄予約済みなら飛ばす。
+2. 自分が`Dirty`でなければ飛ばす。自分のChunkの列を読むだけで決まる判定を先に置き、ふだんのフレームで大半を占める`Clean`の行では親を引かない。
+3. 親があり、親の状態が`Clean`でなければ飛ばす（親を受け持つジョブが下る再帰で処理する）。
+4. 自分の状態をもう一度読み、`Dirty`でなければ飛ばす。
+5. 自分を`Updating`にし、親のWorld行列と合成して`TransformCache`を書き、`TransformVersion`を進める。生存している3Dの子（`Transform`を持つ子）へ下り、子を`Updating`にしてから同じ更新を行う。
+6. 帰りがけに、子→親の順で`Clean`にする。
+
+4が要るのは、2と3の間に祖先を受け持つ別のジョブが自分のサブツリーを処理し終えることがあるためである。この場合、別のジョブは子→親の順で`Clean`にするので、親の`Clean`が見えた時点で自分の処理も終えており、同時に書く競合は起きない。ただし読み直さないと、自分を起点として二重に更新し、行列の再計算・`TransformVersion`の余計な進み・Staticの重複通知が起きる。親の`Clean`を`acquire`で読んでいるので、読み直せば自分の`Clean`も見える。
+
+**メモリオーダー**
+
+- 状態は普通のenumとしてComponentに置き、並列の更新中だけ`std::atomic_ref`で読み書きする。Chunkの移動やコピーには影響しない。並列の更新中に、同じ状態をatomicでない操作で読み書きしない。
+- `Clean`の公開は`release`、状態の読み取りは`acquire`とする。親の`Clean`を観測したジョブには、子孫の更新の完了が見える。
+- `Dirty → Updating`は、更新を始める前に伝播が終わっている前提なので`relaxed`で足りる。
+- CASとmutexは使わない。各Entityの起点の判定は、そのChunkを受け持つジョブだけが行い、再帰の更新は起点を受け持つジョブだけが行うためである。`atomic_ref`がロックフリーであることは実環境で確認する。
+
+**例外とジョブごとの出力**
+
+- 起点を受け持つジョブは、子孫の`Transform`・`TransformCache`・`TransformVersion`を、他のジョブのChunkの行であっても書く。並列のProcessの契約（自分の行だけを書く）に対するTransformだけの例外とする。他のジョブはその行に触れる前に親の状態を確かめて飛ばすため、競合しない。
+- 更新した行ごとの`NotifyStaticEntityChanged`は、`TransformProcess`が持つジョブごとのバッファに溜め、`EndJobs`でまとめて通知する。サブツリーの子孫も、起点を受け持ったジョブのバッファに入る。
+
+**遅延取得**
+
+Scriptなどからの`GetWorldMatrix`（`EnsureWorld`）は、今の上向きの再帰（親を先に確定する）のまま、直列だけで使う。親から自分までを確定して`Clean`にし、子孫は`Dirty`のまま残す。次のPreRenderでは、親が`Clean`で自分が`Dirty`な子が起点になるため、手順と矛盾しない。並列の更新中には呼ばれない（PreRenderの間にScriptは動かない）ことを契約とする。
+
+**注意と計測**
+
+- 1つの巨大なサブツリーは1つのジョブが受け持つため、並列の効果が伸びにくい。
+- ワーカー数（1・2・4・8）、Dirtyの割合（0%・10%・100%）、階層なしと深い階層で比べる。Chunkをまたぐ親子で、二重更新と更新漏れがないことを重点的に確かめる。
 
 ### HestiaGame::Transform
 ---

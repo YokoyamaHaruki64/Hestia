@@ -58,6 +58,100 @@ Process 実行中は生成と Component 構成変更を予約し、その Proces
 
 Editorは`IsLive`で選択Entityの生存を確認し、現在のArchetypeの一覧を読み取り専用で借用する（非ActiveのEntityでも取得できる）。`Active`・`Static`（`TransformProcess::SetStatic`で親子不変条件に従い関連Entity群へ波及し、変更されたEntity一覧を専用コマンドが一括Undo / Redoに使う）・`Name`・`Tag`・`Layer`のEntity基本情報はProcessを介さずInspector先頭へ直接構築する。 [Process 単位の Inspector](Editor/Inspector.md#定義と登録)
 
+## Processの並列実行
+
+> 状態：草案（未実装）
+
+Processを[JobSystem](JobSystem.md)でChunk単位に並列実行する。既定は今までどおり直列で、並列にしてよいProcessだけを登録時に明示する。Processの順番と、Processごとに構造変更を反映するという意味は変えない。
+
+### 登録
+
+並列は登録時に明示する。1ジョブあたりのChunk数は、可読性のためProcessクラスの定数に置く。
+
+```cpp
+struct WorldBoundsProcess
+{
+    static constexpr std::uint32_t PARALLEL_GRAIN = 4;  // 1ジョブあたりのChunk数（仮）
+    static void Run(...);
+};
+
+REGISTER_PARALLEL_PROCESS(WorldBoundsProcess, PreRender, "World Bounds", WorldBoundsProcess::PARALLEL_GRAIN);
+```
+
+### 呼び出しの形
+
+全Processを同じ引数の型消去の入口で呼ぶ。型消去（`Run`の引数の並びがProcessごとに違っても同じ配列に入れる）と、Archetypeごとの列の位置のキャッシュ（`RegisterArchetype`で解決した`columnIndices`）は今の仕組みのまま使う。
+
+```cpp
+struct ECSJobContext
+{
+    std::uint32_t index = 0;    // ジョブの番号
+    std::uint32_t count = 1;    // ジョブ数。直列で実行するときは{0, 1}
+};
+
+struct ECSChunkCall
+{
+    Chunk& chunk;
+    std::span<const size_t> columns;    // そのChunkのArchetypeの列対応
+    ECSJobContext job;
+};
+
+using ECSProcessInvoke = void (*)(const ECSChunkCall&);
+```
+
+`Run`の引数に`ECSJobContext`を書いたProcessだけが、ジョブの番号を受け取る（`QueryArgument`の特殊化を1つ足す）。書かないProcessの`Run`は今のままとする。
+
+### 実行
+
+- **直列のProcess**：今と同じくArchetype→Chunkの順に、空でないChunkへ`{0, 1}`を渡して呼ぶ。
+- **並列のProcess**：
+  1. 空でないChunkを走査順に並べた`ChunkTarget`（Chunkと列対応の組）の配列を作る。配列はProcessが持ち、毎フレーム作り直す（容量は残す）。並列のProcessだけが作る。
+  2. 配列の大きさが`PARALLEL_GRAIN`以下なら、その場で直列に呼ぶ。
+  3. それ以外は、Processが`BeginJobs(jobCount)`を持っていればMainで呼ぶ。`JobSystem::ParallelFor(JobName(Process名), 0, 件数, PARALLEL_GRAIN, ...)`で各範囲のChunkを呼び（ジョブの番号は`first / PARALLEL_GRAIN`）、Mainは`HelpWait`する。
+  4. 全ジョブの後に、`EndJobs()`を持っていればMainで呼び、その後で構造変更を反映する。
+
+`ChunkTarget`の構築はChunk数に比例する小さな処理で、毎フレーム作り直す。Chunkは空になってもScene解放まで残り、ポインタは安定しているので、構造の版数によるキャッシュもできる。ただし版数を漏れなく進める保守が要るため、計測で目立った場合だけ入れる。
+
+### 並列のProcessの契約
+
+| 分類 | 対象 |
+| --- | --- |
+| 共有して読むだけ | Archetype・Chunk・Entityのスロットの構造、ComponentRegistry、`Read`列、Assetのデータ |
+| ジョブ単位で書く | `Write`列の自分の行（1つのChunkは1つのジョブだけが受け持つ）、Processが持つジョブごとの出力バッファ |
+| してはいけない | 構造変更、他のEntityのComponentの読み書き、共有状態への直接の書き込み（`GraphicsSystem::SubmitDynamic`、Staticの変更通知など） |
+
+- 構造変更の要求は、`ECSWorld`が`Run`を呼んだスレッドのIDを覚え、それ以外のスレッドから来たら`assert`で止める。他の項目は検出せず、契約とする。
+- Loggerはmutexで守られているため、ジョブから呼んでよい。
+- Transformは、親を参照して子孫を更新するため、他のChunkの行に書く例外を持つ。状態の手順で競合を防ぐ。 [Transformの並列更新](Transform.md#並列更新)
+
+### ジョブごとの出力
+
+書き込み先へ直接書けない出力（提出、通知）は、**Processが持つジョブごとのバッファ**に書き、`EndJobs`で書き込み先へ一括転送する。書き込み先（GraphicsSystem、StaticRenderSync）は今のAPIのまま、並列もジョブ数も知らない。
+
+```cpp
+struct MeshRendererProcess
+{
+    static constexpr std::uint32_t PARALLEL_GRAIN = 4;
+
+    static void BeginJobs(std::uint32_t jobCount);  // s_jobBuffersをjobCount個にし、各要素をclear（容量は残す）
+    static void Run(..., ECSJobContext job);        // s_jobBuffers[job.index]にだけ書く
+    static void EndJobs();                          // ジョブの順に書き込み先へ転送する
+
+private:
+    static std::vector<DynamicSubmissionBuffer> s_jobBuffers;   // ジョブごとの提出。大きさを変えるのはMainだけ
+};
+```
+
+- `BeginJobs`・`EndJobs`は任意で、持たないProcessは何もしない。
+- バッファはProcessのstaticメンバで、Sceneをまたいで容量を残す。
+- 転送はジョブの順に行うので、結果は直列で実行したときと同じ並びになる。
+
+**Mesh Renderer**：ジョブ中は`SubmitDynamic`の引数と同じ内容（World行列、AABB、Mesh、Materialの列、上書き値の列）をジョブのバッファに追記する。Materialと上書き値はバッファ内の平らな配列にコピーし、各件はその範囲を持つ。`EndJobs`ではジョブの順に`GraphicsSystem::SubmitDynamic`を1件ずつ呼ぶ。呼び出しの回数が計測で目立った場合は、まとめて渡すAPIを足す。
+
+### 最初の対象
+
+PreRenderのTransform・World Bounds・Mesh Rendererを候補とする。`PARALLEL_GRAIN`は仮の値で始め、ワーカーのTimelineで調整する。Process間の並列実行（`Read`・`Write`の宣言から競合しないProcessを同時に走らせる）は扱わない。
+
 ## 破棄と Game との受け渡し
 
 生成待ちの Entity に対する破棄は生成を取り消す。生成済みの Entity では `EntityHierarchy` が列挙した子孫を含めて、`ECSWorld` が渡された Handle をまとめて破棄予約する。`IsActive()` はすぐに `false` を返す。

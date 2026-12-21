@@ -57,6 +57,8 @@ Backend はフレームの `time` を一度書く。描画ビューの一覧に�
 
 ## IRenderPass
 ---
+> [並列描画](Graphics/ParallelRender.md#irenderpass)の草案では、この契約を`Execute`だけに置き換え、Build・Sort・Recordの分け方を各パスに任せる。採用時にこの節を書き換える。
+
 **役割**
 
 Engine側の論理的な描画段階を表す。Shader内のPassは、描画コマンドが選択するパイプラインの定義として扱う。

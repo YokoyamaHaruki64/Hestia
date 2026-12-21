@@ -60,6 +60,8 @@ Static同期コマンドとResourceアップロード・Material同期コマン�
 
 ### 可視分パック展開（案1・`RenderObjectRef`なし）
 
+> [並列描画](ParallelRender.md#renderworldview)の草案では、`CollectVisible`を読み取り専用の`RenderWorldView`に置き換え、カリングとコマンドの構築を各パスのBuildへ移す。Staticの再パックはFrame Setupで行う。採用時にこの節を書き換える。
+
 - `RenderWorld::CollectVisible(frustum, targetRenderType, outObjects, outItems, outCommands)`はStatic列・Dynamic列をカリングし、可視かつ`targetRenderType`のPassを持つオブジェクトのみを`outObjects`（`InstanceConstants` 80バイト）・`outItems`（`RenderItem`）・`outCommands`（`DrawCommand` 24バイト）へ詰める。
 - Passの`Sort`対象は24バイトの`DrawCommand`のまま維持し、Pass側へ`RenderObjectRef`を持ち込まない。
 
