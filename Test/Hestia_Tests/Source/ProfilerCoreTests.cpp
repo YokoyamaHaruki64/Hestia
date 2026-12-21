@@ -12,10 +12,15 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <latch>
 #include <numeric>
+#include <string_view>
 #include <thread>
 
+#include "Engine/Include/Job/JobSystem.h"
 #include "Engine/Include/Profiler/Profiler.h"
 #include "Engine/Include/Graphics/DX12Resources.h"
 
@@ -351,6 +356,141 @@ namespace Hestia
             ASSERT_NE(history.Find(3), nullptr);
             EXPECT_TRUE(history.Find(3)->main.scopes.empty());
             EXPECT_EQ(history.GetOldestFrameId(), 3);
+        }
+
+        using ProfilerJobSystemTests = ProfilerCoreTests;
+
+        TEST_F(ProfilerJobSystemTests, WorkerJobsAreRecordedInTheRegisteringFrame)
+        {
+            RecordProperty("target", "Profiler::JobScope / Profiler::FlushWorker / Profiler::JobWaitScope");
+            JobSystem jobs;
+            jobs.Initialize(JobSystemConfig{ .workerCount = 2 });
+
+            // Mainのフレーム1で登録したジョブは、ワーカーが実行してもフレーム1に記録される
+            // Waitが実際に待つよう、各ジョブは少し時間をかける
+            Profiler::BeginMainFrame(1);
+            JobSystem::AddBatch(JobName("Batch"), 8, [](std::uint32_t)
+            {
+                HE_PROFILE_SCOPE("Inner");
+                std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            }).Wait();
+            Profiler::EndMainFrame();
+            Profiler::BeginRenderFrame(1);
+            Profiler::EndRenderFrame();
+
+            // ワーカーは眠る前に提出するため、停止を待てば全て届いている
+            jobs.Finalize();
+
+            const Profiler::ReadHistory history;
+            EXPECT_EQ(history.GetJobSystemInfo().workerCount, 2u);
+            const auto* frame = history.Find(1);
+            ASSERT_NE(frame, nullptr);
+            ASSERT_EQ(frame->workers.size(), 2u);
+
+            // ジョブは根のScopeとして、ジョブ内のScopeは付け替えた親添字の子として残る
+            std::size_t recordedJobs = 0;
+            float busyMs = 0.0f;
+            for (const auto& worker : frame->workers)
+            {
+                for (const auto& job : worker.jobs)
+                {
+                    const auto& root = worker.scopes[job.scopeIndex];
+                    EXPECT_STREQ(root.name, "Batch");
+                    EXPECT_EQ(root.parentIndex, NO_PARENT_SCOPE);
+                    EXPECT_GE(job.queueWaitMs, 0.0f);
+                }
+                for (const auto& scope : worker.scopes)
+                {
+                    if (std::string_view(scope.name) != "Inner")
+                        continue;
+                    ASSERT_NE(scope.parentIndex, NO_PARENT_SCOPE);
+                    EXPECT_STREQ(worker.scopes[scope.parentIndex].name, "Batch");
+                    EXPECT_EQ(scope.depth, 1u);
+                }
+                recordedJobs += worker.jobs.size();
+                busyMs += worker.busyMs;
+            }
+            EXPECT_EQ(recordedJobs, 8u);
+            EXPECT_GT(busyMs, 0.0f);
+            EXPECT_EQ(frame->jobs.jobCount, 8u);
+
+            // Mainには待ち時間のScopeと集計が残る
+            EXPECT_GT(frame->jobs.mainJobWaitMs, 0.0f);
+            const auto wait = std::ranges::find_if(frame->main.scopes,
+                [](const ScopeEvent& scope) { return std::string_view(scope.name) == "Job Wait"; });
+            EXPECT_NE(wait, frame->main.scopes.end());
+        }
+
+        TEST_F(ProfilerJobSystemTests, JobsRunInsideMainHelpWaitAreMainScopes)
+        {
+            RecordProperty("target", "Profiler::JobScope / Main上のHelpWait");
+            JobSystem jobs;
+            jobs.Initialize(JobSystemConfig{ .workerCount = 1 });
+
+            // ワーカーを門で止めてから登録し、次のジョブをMainのHelpWaitに実行させる
+            Profiler::BeginMainFrame(1);
+            std::atomic<bool> started{ false };
+            std::atomic<bool> open{ false };
+            const auto blocker = JobSystem::Add([&started, &open]
+            {
+                started.store(true);
+                started.notify_all();
+                open.wait(false);
+            });
+            started.wait(false);
+            JobSystem::Add(JobName("OnMain"), [] {}).HelpWait();
+            open.store(true);
+            open.notify_all();
+            blocker.Wait();
+            Profiler::EndMainFrame();
+            Profiler::BeginRenderFrame(1);
+            Profiler::EndRenderFrame();
+            jobs.Finalize();
+
+            // Mainが実行したジョブはHelpWaitの子のScopeになり、ワーカーの分と合わせて数える
+            const Profiler::ReadHistory history;
+            const auto* frame = history.Find(1);
+            ASSERT_NE(frame, nullptr);
+            const auto& scopes = frame->main.scopes;
+            const auto onMain = std::ranges::find_if(scopes,
+                [](const ScopeEvent& scope) { return std::string_view(scope.name) == "OnMain"; });
+            ASSERT_NE(onMain, scopes.end());
+            ASSERT_NE(onMain->parentIndex, NO_PARENT_SCOPE);
+            EXPECT_STREQ(scopes[onMain->parentIndex].name, "Job HelpWait");
+            EXPECT_EQ(frame->jobs.jobCount, 2u);
+            EXPECT_GE(frame->jobs.mainJobWaitMs, 0.0f);
+        }
+
+        TEST_F(ProfilerJobSystemTests, LiveStatsOnlyFramesDoNotRecordJobs)
+        {
+            RecordProperty("target", "Profiler::GetCurrentFrame");
+            JobSystem jobs;
+            jobs.Initialize(JobSystemConfig{ .workerCount = 2 });
+
+            // LiveStatsOnlyのフレームは帰属先にならず、ジョブを登録しても記録しない
+            Profiler::BeginMainFrame(1, ProfileRecordMode::LiveStatsOnly);
+            EXPECT_EQ(Profiler::GetCurrentFrame().frameId, 0u);
+            JobSystem::AddBatch(4, [](std::uint32_t) { HE_PROFILE_SCOPE("Live"); }).Wait();
+            Profiler::EndMainFrame();
+            Profiler::BeginRenderFrame(1, ProfileRecordMode::LiveStatsOnly);
+            Profiler::EndRenderFrame();
+
+            // 続くFullHistoryのフレームは帰属先になり、Liveの分が混ざらない
+            Profiler::BeginMainFrame(2);
+            const auto current = Profiler::GetCurrentFrame();
+            EXPECT_EQ(current.frameId, 2u);
+            EXPECT_EQ(current.mode, ProfileRecordMode::FullHistory);
+            Profiler::EndMainFrame();
+            Profiler::BeginRenderFrame(2);
+            Profiler::EndRenderFrame();
+            jobs.Finalize();
+
+            const Profiler::ReadHistory history;
+            const auto* frame = history.Find(2);
+            ASSERT_NE(frame, nullptr);
+            EXPECT_EQ(frame->jobs.jobCount, 0u);
+            for (const auto& worker : frame->workers)
+                EXPECT_TRUE(worker.scopes.empty());
         }
     }
 }

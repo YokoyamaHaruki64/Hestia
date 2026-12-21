@@ -19,6 +19,7 @@
 #include "API/TimeAPI.h"
 #include "Log/LogSystem.h"
 #include "API/LogAPI.h"
+#include "Job/JobSystem.h"
 #include "Graphics/GraphicsSystem.h"
 #include "Asset/AssetSystem.h"
 #include "API/AssetAPI.h"
@@ -83,6 +84,7 @@ namespace Hestia
 
         LogSystem m_log;
         LogAPI m_logAPI;
+        JobSystem m_jobs;
 
         TimeSystem m_time;
         TimeAPI m_timeAPI;

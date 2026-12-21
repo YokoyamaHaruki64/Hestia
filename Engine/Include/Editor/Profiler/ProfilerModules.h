@@ -39,19 +39,20 @@ namespace Hestia
     };
 
     /// @brief Breakdown のグラフで選んだ時に開く詳細タブ
-    enum class ProfilerDetailsTab { None, Gpu, Memory, Ecs };
+    enum class ProfilerDetailsTab { None, Timeline, Gpu, Memory, Ecs };
 
-    /// @brief Breakdown のグラフの定義。グラフごとに違うのは名前・描き方・系列だけ
+    /// @brief Breakdown のグラフの定義。グラフごとに違うのは名前・描き方・系列・見出しの補足だけ
     struct ProfilerGraph
     {
         const char* name;
         ProfilerGraphStyle style;
         std::span<const ProfilerSeries> series;
         ProfilerDetailsTab opensTab;                    // グラフで選んだ時に開く詳細タブ
+        void (*drawCaption)(const Profiler::ReadHistory& history) = nullptr;    // 凡例の前に描く補足。nullptrは描かない
     };
 
     /// @brief Breakdown のグラフの一覧。表示する順に並べる。グラフを足す時は系列の配列とこの表の 1 行だけを足す
-    extern const std::array<ProfilerGraph, 7> PROFILER_GRAPHS;
+    extern const std::array<ProfilerGraph, 8> PROFILER_GRAPHS;
 
     /// @brief グラフごとの表示状態。ProfilerWindow が表と同じ数だけ持つ
     struct ProfilerGraphState

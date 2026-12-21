@@ -52,6 +52,9 @@ namespace Hestia
             case SortColumn::SelfPercent:
                 return less(fraction(a.selfMs, left.totalMs), fraction(b.selfMs, right.totalMs));
             case SortColumn::Calls: return less(a.calls, b.calls);
+            case SortColumn::AvgMs:
+                return less(a.calls ? a.totalMs / a.calls : 0.0, b.calls ? b.totalMs / b.calls : 0.0);
+            case SortColumn::MaxMs: return less(a.maxMs, b.maxMs);
             }
             return false;
         }
@@ -77,9 +80,31 @@ namespace Hestia
         build(ProfileThreadKind::Main, frame.main);
         build(ProfileThreadKind::Render, frame.render);
 
+        // ワーカーは全員分を1つの配列につなぎ、同じ名前のジョブをワーカーをまたいで集約する
+        // 割合の分母は、このフレームに帰属するジョブの実行時間の合計とする
+        auto& workers = m_result.threads[static_cast<std::size_t>(ProfileThreadKind::Worker)];
+        workers.totalMs = 0.0;
+        std::vector<ScopeEvent> workerScopes;
+        for (const auto& worker : frame.workers)
+        {
+            // 親の添字は16bitのため、つないだ配列が上限を超える分は集約しない
+            const auto base = workerScopes.size();
+            if (base + worker.scopes.size() >= NO_PARENT_SCOPE)
+                break;
+            for (auto event : worker.scopes)
+            {
+                if (event.parentIndex != NO_PARENT_SCOPE)
+                    event.parentIndex = static_cast<std::uint16_t>(event.parentIndex + base);
+                workerScopes.push_back(event);
+            }
+            workers.totalMs += worker.busyMs;
+        }
+        BuildHierarchyScopes(workers, workerScopes,
+            [](const ScopeEvent& event) { return Milliseconds(event.end - event.start); });
+
         // ルートを1つの表に並べられるよう、各スレッドへの参照をまとめる
         m_result.hierarchyRoots.clear();
-        for (const auto thread : { ProfileThreadKind::Main, ProfileThreadKind::Render })
+        for (const auto thread : { ProfileThreadKind::Main, ProfileThreadKind::Render, ProfileThreadKind::Worker })
         {
             for (const auto root : m_result.threads[static_cast<std::size_t>(thread)].roots)
                 m_result.hierarchyRoots.push_back({ thread, root });
@@ -169,6 +194,7 @@ namespace Hestia
         m_timelineViewEndMs = endMs;
         m_result.timeline.clear();
         m_result.timelineLaneCounts.fill(0);
+        m_result.workerLaneCounts.assign(history.GetJobSystemInfo().workerCount, 0);
         history.ForEachSubmittedFrame([this](const FrameRecord& frame) { AppendTimelineFrame(frame); });
         m_timelineViewCached = true;
     }
@@ -180,6 +206,40 @@ namespace Hestia
             AppendTimelineThread(frame.frameId, ProfileThreadKind::Main, frame.main);
         if (frame.validFlags & static_cast<std::uint8_t>(FrameValidFlags::Render))
             AppendTimelineThread(frame.frameId, ProfileThreadKind::Render, frame.render);
+
+        // ワーカーは提出済みのビットを持たないため、予約時に空にした記録先へ届いた分をそのまま使う
+        const auto workerCount = std::min(frame.workers.size(), m_result.workerLaneCounts.size());
+        for (std::size_t worker = 0; worker < workerCount; ++worker)
+            AppendTimelineWorker(frame.frameId, static_cast<std::uint32_t>(worker), frame.workers[worker]);
+    }
+
+    void ProfilerDetailsBuilder::AppendTimelineWorker(std::uint64_t frameId, std::uint32_t worker,
+        const WorkerFrameRecord& record)
+    {
+        // ジョブの情報は根のScopeの添字の昇順に並ぶため、Scopeを先頭から走査しながら対応を進める
+        auto& lanes = m_result.workerLaneCounts[worker];
+        std::size_t job = 0;
+        for (std::size_t i = 0; i < record.scopes.size(); ++i)
+        {
+            while (job < record.jobs.size() && record.jobs[job].scopeIndex < i)
+                ++job;
+
+            const auto& event = record.scopes[i];
+            const double start = Milliseconds(event.start - m_timelineOrigin);
+            const double end = Milliseconds(event.end - m_timelineOrigin);
+            if (end <= m_timelineViewStartMs || start >= m_timelineViewEndMs)
+                continue;
+
+            lanes = std::max(lanes, static_cast<std::uint32_t>(event.depth) + 1);
+            TimelineItem item{ event.name, start, end, event.depth, event.section, ProfileThreadKind::Worker, frameId, worker };
+            if (job < record.jobs.size() && record.jobs[job].scopeIndex == i)
+            {
+                item.queueWaitMs = record.jobs[job].queueWaitMs;
+                item.stolen = record.jobs[job].stolen;
+                item.hasJobInfo = true;
+            }
+            m_result.timeline.push_back(item);
+        }
     }
 
     void ProfilerDetailsBuilder::Sort(ProfileThreadKind thread, SortColumn column, bool ascending)
@@ -199,6 +259,7 @@ namespace Hestia
         Sort(ProfileThreadKind::Main, column, ascending);
         Sort(ProfileThreadKind::Render, column, ascending);
         Sort(ProfileThreadKind::Gpu, column, ascending);
+        Sort(ProfileThreadKind::Worker, column, ascending);
 
         // 各ルートの親子関係は維持し、ルート同士をスレッド横断で並べる
         std::ranges::stable_sort(m_result.hierarchyRoots, [&](const HierarchyRoot& left, const HierarchyRoot& right)
@@ -235,6 +296,7 @@ namespace Hestia
             auto& node = details.nodes[index];
             node.totalMs += durationMs;
             node.selfMs += durationMs;
+            node.maxMs = std::max(node.maxMs, durationMs);
             ++node.calls;
             if (parent != root)
                 details.nodes[parent].selfMs -= durationMs;

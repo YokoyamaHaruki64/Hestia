@@ -27,10 +27,25 @@ namespace Hestia
 {
     namespace
     {
+        constexpr std::size_t WORKER_FLUSH_JOB_COUNT = 64;  // ワーカーが溜めたジョブをtry_lockで提出し始める件数（仮）
+
+        // ワーカーが実行を終え、帰属先のフレームへの提出を待つジョブ
+        struct PendingWorkerJob
+        {
+            std::uint64_t frameId = 0;
+            std::size_t firstScope = 0;     // ThreadContext::scopes内の根のScopeの添字
+            std::size_t scopeCount = 0;     // 根と子のScopeの数。Scopeを記録しない構成では0
+            float busyMs = 0.0f;
+            float queueWaitMs = 0.0f;
+            std::uint32_t jobCount = 0;     // 根のジョブと、その中のHelpWaitで入れ子に実行したジョブの数
+            bool stolen = false;
+        };
+
         // 計測スレッドごとの記録中フレーム。登録後は所属スレッドだけが更新する
         struct ThreadContext
         {
             ProfileThreadKind thread{};
+            std::uint32_t workerIndex = 0;  // Workerだけが使うFrameRecord::workersの添字
             ProfileRecordMode mode = ProfileRecordMode::Off;
             std::uint64_t activeFrameId = 0;    // 0は記録中のフレームなし
             ProfileClock::time_point start;
@@ -43,6 +58,11 @@ namespace Hestia
             std::size_t currentStats = NO_RENDER_STATS;     // 開いている最内のrenderStats添字
             std::optional<MemoryStats> memory;              // Render Frameでだけ提出する
             std::optional<EcsStats> ecs;                    // Main FrameのFullHistoryでだけ提出する
+            float jobWaitMs = 0.0f;                         // Main：Waitの時間と、HelpWaitでジョブを実行していなかった時間
+            double helpJobMs = 0.0;                         // Main：実行したジョブの時間の累計。HelpWaitの待ち時間から引く
+            std::uint32_t jobCount = 0;                     // Main：実行したジョブの数
+            std::uint32_t currentJobCount = 0;              // Worker：開いている根のジョブと入れ子のジョブの数
+            std::vector<PendingWorkerJob> pendingJobs;      // Worker：提出待ちのジョブ。Scopeはscopesに続けて溜める
         };
 
         // 全スレッドの記録と履歴を所有し、mutexで提出と参照を排他する
@@ -67,6 +87,7 @@ namespace Hestia
             std::uint64_t revision = 0;             // 完了済みフレームの公開内容が変わるたびに進める
             std::uint64_t scopeRevision = 0;        // 提出済みScopeが増減するたびに進める
             std::uint64_t session = 0;              // Resetのたびに進める
+            JobSystemInfo jobSystem;                // 予約するフレームのworkersの要素数に使う
 
             // FullHistoryでframeIdが入る履歴スロット
             FrameRecord& Slot(std::uint64_t frameId) { return history[frameId % HISTORY_SIZE]; }
@@ -153,6 +174,9 @@ namespace Hestia
             context.currentStats = NO_RENDER_STATS;
             context.memory.reset();
             context.ecs.reset();
+            context.jobWaitMs = 0.0f;
+            context.helpJobMs = 0.0;
+            context.jobCount = 0;
         }
 
         // スレッドの集計をフレームレコードへ移す
@@ -238,6 +262,10 @@ namespace Hestia
                     record.ecs = std::move(*context->ecs);
                     record.validFlags |= static_cast<std::uint8_t>(FrameValidFlags::Ecs);
                 }
+
+                // ワーカーが先に足したジョブ数へ、Mainが実行した分を加える
+                record.jobs.mainJobWaitMs = context->jobWaitMs;
+                record.jobs.jobCount += context->jobCount;
                 record.validFlags |= static_cast<std::uint8_t>(FrameValidFlags::Main);
             }
             else
@@ -345,6 +373,17 @@ namespace Hestia
                 record.frameId = frameId;
                 record.validFlags = 0;
                 record.frameTimeMs = 0.0f;
+
+                // ワーカーは提出済みのビットを持たず追記するため、予約時に前の内容を消しておく
+                record.workers.resize(g_core->jobSystem.workerCount);
+                for (auto& worker : record.workers)
+                {
+                    worker.scopes.clear();
+                    worker.jobs.clear();
+                    worker.busyMs = 0.0f;
+                }
+                record.jobs = {};
+
                 const auto firstRetained = frameId >= HISTORY_SIZE ? frameId - HISTORY_SIZE + 1 : 1;
                 if (firstRetained > g_core->firstRetained)
                     ++g_core->scopeRevision;
@@ -533,6 +572,84 @@ namespace Hestia
         return g_core->scopeNames.emplace(name).first->c_str();
     }
 
+    void Profiler::SetJobSystemInfo(const JobSystemInfo& info)
+    {
+        if (!g_core)
+            return;
+
+        std::lock_guard lock(g_core->mutex);
+        g_core->jobSystem = info;
+    }
+
+    ProfileFrameRef Profiler::GetCurrentFrame()
+    {
+        // ワーカーではジョブの実行中だけ帰属先のフレームを開いているため、子ジョブは親のフレームを引き継ぐ
+        const auto* context = ActiveContext();
+        if (!context || context->mode != ProfileRecordMode::FullHistory)
+            return {};
+        return { context->activeFrameId, context->mode };
+    }
+
+    void Profiler::BeginWorkerThread(std::uint32_t workerIndex)
+    {
+        if (!g_core)
+            return;
+
+        // フレームの開始・終了を持たないため、BeginFrameを通さずに登録する
+        std::lock_guard lock(g_core->mutex);
+        auto context = std::make_unique<ThreadContext>();
+        context->thread = ProfileThreadKind::Worker;
+        context->workerIndex = workerIndex;
+        g_context = context.get();
+        g_core->threads.push_back(std::move(context));
+    }
+
+    void Profiler::FlushWorker(bool wait)
+    {
+        if (!g_core || !g_context || g_context->thread != ProfileThreadKind::Worker || g_context->pendingJobs.empty())
+            return;
+
+        // UIのReadHistoryがロックを持っている間、実行中のワーカーを止めないよう、待たない提出は諦めて溜め続ける
+        auto& context = *g_context;
+        std::unique_lock lock(g_core->mutex, std::defer_lock);
+        if (wait)
+            lock.lock();
+        else if (!lock.try_lock())
+            return;
+
+        for (const auto& job : context.pendingJobs)
+        {
+            // 上書き・Reset済みのフレームに帰属するジョブは捨てる
+            auto* record = g_core->FindFrame(job.frameId, ProfileRecordMode::FullHistory);
+            if (!record || context.workerIndex >= record->workers.size())
+                continue;
+            auto& worker = record->workers[context.workerIndex];
+            const auto base = worker.scopes.size();
+            if (base + job.scopeCount >= NO_PARENT_SCOPE)
+                continue;
+
+            // 親の添字を、ワーカーの溜め先からフレームの配列での位置へ付け替えて追記する
+            for (std::size_t i = 0; i < job.scopeCount; ++i)
+            {
+                auto event = context.scopes[job.firstScope + i];
+                if (event.parentIndex != NO_PARENT_SCOPE)
+                    event.parentIndex = static_cast<std::uint16_t>(event.parentIndex - job.firstScope + base);
+                worker.scopes.push_back(event);
+            }
+            if (job.scopeCount != 0)
+                worker.jobs.push_back({ static_cast<std::uint16_t>(base), job.queueWaitMs, job.stolen });
+            worker.busyMs += job.busyMs;
+            record->jobs.jobCount += job.jobCount;
+        }
+
+        // 後から届いた分もTimelineとグラフのキャッシュに反映させる
+        ++g_core->scopeRevision;
+        ++g_core->revision;
+        context.pendingJobs.clear();
+        context.scopes.clear();
+        context.currentScope = NO_PARENT_SCOPE;
+    }
+
     Profiler::ReadHistory::ReadHistory()
     {
         if (g_core)
@@ -561,6 +678,8 @@ namespace Hestia
     }
 
     std::uint64_t Profiler::ReadHistory::GetScopeRevision() const { return m_lock ? g_core->scopeRevision : 0; }
+
+    JobSystemInfo Profiler::ReadHistory::GetJobSystemInfo() const { return m_lock ? g_core->jobSystem : JobSystemInfo{}; }
 
     std::uint64_t Profiler::ReadHistory::GetOldestFrameId() const { return m_lock ? g_core->oldest : 0; }
     std::uint64_t Profiler::ReadHistory::GetNewestFrameId() const { return m_lock ? g_core->newest : 0; }
@@ -642,6 +761,117 @@ namespace Hestia
         m_scope.End(end);
         g_context->breakdown[m_section] += std::chrono::duration<float, std::milli>(end - m_start).count();
         g_context->section = NO_BREAKDOWN_SECTION;
+    }
+
+    Profiler::JobScope::JobScope(const char* name, ProfileFrameRef frame, ProfileClock::time_point enqueueTime, bool stolen)
+    {
+        auto* context = g_context;
+        if (!context)
+            return;
+        name = name ? name : "Job";
+
+        if (context->thread == ProfileThreadKind::Worker)
+        {
+            if (context->activeFrameId == 0)
+            {
+                // 帰属先がFullHistoryのフレームでなければ、子のScopeも含めて記録しない
+                if (frame.frameId == 0 || frame.mode != ProfileRecordMode::FullHistory)
+                    return;
+
+                // 実行中だけ帰属先のフレームを開き、ジョブ内のHE_PROFILE_SCOPEを子として記録させる
+                context->activeFrameId = frame.frameId;
+                context->mode = frame.mode;
+                context->currentScope = NO_PARENT_SCOPE;
+                context->currentJobCount = 0;
+                m_outermost = true;
+                m_firstScope = context->scopes.size();
+                m_start = ProfileClock::now();
+                m_queueWaitMs = std::chrono::duration<float, std::milli>(m_start - enqueueTime).count();
+                m_stolen = stolen;
+            }
+            else
+                m_start = ProfileClock::now();
+
+            // HelpWaitの中で入れ子に実行したジョブは、一番外側のジョブのフレームに子として記録する
+            ++context->currentJobCount;
+            m_active = true;
+#if HESTIA_PROFILE_SCOPES
+            m_scope.Begin(name, m_start, NO_BREAKDOWN_SECTION);
+#endif
+            return;
+        }
+
+        // Main・Renderでは、記録中のフレームに通常のScopeとして記録する
+        if (context->activeFrameId == 0 || context->mode != ProfileRecordMode::FullHistory)
+            return;
+        m_active = true;
+        m_start = ProfileClock::now();
+#if HESTIA_PROFILE_SCOPES
+        m_scope.Begin(name, m_start, context->section);
+#endif
+    }
+
+    Profiler::JobScope::~JobScope()
+    {
+        if (!m_active)
+            return;
+
+        const auto end = ProfileClock::now();
+        m_scope.End(end);
+        auto& context = *g_context;
+        const auto elapsedMs = std::chrono::duration<float, std::milli>(end - m_start).count();
+
+        // MainはHelpWaitの中で実行したジョブの時間を、待ち時間から引けるよう累計する
+        if (context.thread != ProfileThreadKind::Worker)
+        {
+            if (context.thread == ProfileThreadKind::Main)
+            {
+                context.helpJobMs += elapsedMs;
+                ++context.jobCount;
+            }
+            return;
+        }
+        if (!m_outermost)
+            return;
+
+        // 帰属先のフレームを閉じて提出待ちへ移し、溜まったら実行を止めない範囲で提出する
+        context.pendingJobs.push_back({ context.activeFrameId, m_firstScope, context.scopes.size() - m_firstScope,
+            elapsedMs, m_queueWaitMs, context.currentJobCount, m_stolen });
+        context.activeFrameId = 0;
+        if (context.pendingJobs.size() >= WORKER_FLUSH_JOB_COUNT)
+            FlushWorker(false);
+    }
+
+    Profiler::JobWaitScope::JobWaitScope(bool help)
+    {
+        const auto* context = ActiveContext();
+        if (!context || context->mode != ProfileRecordMode::FullHistory)
+            return;
+
+        m_active = true;
+        m_start = ProfileClock::now();
+        m_helpJobMs = context->helpJobMs;
+#if HESTIA_PROFILE_SCOPES
+        m_scope.Begin(help ? "Job HelpWait" : "Job Wait", m_start, context->section);
+#else
+        (void)help;
+#endif
+    }
+
+    Profiler::JobWaitScope::~JobWaitScope()
+    {
+        if (!m_active)
+            return;
+
+        const auto end = ProfileClock::now();
+        m_scope.End(end);
+
+        // Mainだけ、待っていた時間からHelpWaitの中でジョブを実行した時間を除いて足す
+        auto& context = *g_context;
+        if (context.thread != ProfileThreadKind::Main)
+            return;
+        const double elapsedMs = std::chrono::duration<double, std::milli>(end - m_start).count();
+        context.jobWaitMs += static_cast<float>(std::max(0.0, elapsedMs - (context.helpJobMs - m_helpJobMs)));
     }
 
     Profiler::RenderStatsScope::RenderStatsScope(std::string_view name, RenderStatsKind kind, std::uintptr_t targetKey)

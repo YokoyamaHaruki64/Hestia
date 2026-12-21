@@ -25,6 +25,10 @@
     <ClCompile Include="Source\Profiler\Profiler.cpp" />
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="Include\Job\JobSystem.h" />
+    <ClCompile Include="Source\Job\JobSystem.cpp" />
+  </ItemGroup>
+  <ItemGroup>
     <ClCompile Include="Source\DllMain.cpp" />
     <ClCompile Include="Source\Engine.cpp" />
     <ClCompile Include="Source\API\EngineAPI.cpp" />

@@ -275,7 +275,7 @@ Profiler [FPS] [Estimated FPS]
 │  ├─ Culling        折れ線（全View合計の Candidates / Visible / Culled / Culling Rate）
 │  ├─ Memory         折れ線（RAM Working Set / RAM Private / VRAM Usage / GPU Resources）（Phase 2）
 │  ├─ ECS            折れ線（Entities / Archetypes / Chunks / Chunk Memory / Created / Destroyed / Moves）（Phase 2）
-│  └─ Jobs           折れ線（Worker Utilization / Main Job Wait / Jobs）（Phase 3）
+│  └─ Jobs           折れ線（Worker Utilization % / Main Job Wait (us) / Jobs）（Phase 3）
 └─ Details      選択フレームの詳細をタブで表示（Splitterで高さ変更）
 ```
 
@@ -287,10 +287,10 @@ Profiler [FPS] [Estimated FPS]
   - 折れ線は系列ごとに独立したスケール（Y軸の数値表記なし、表示範囲内でスケール固定）とし、右側に色付き凡例・実数値・系列ON/OFFチェックボックスを配置する。Live時の凡例数値テキスト更新は200〜250ms間隔でスロットリングする。
 - **Details（タブで切替）**：
   - 詳細タブは表にせず、ウィンドウの`DrawDetails`で順に描く。状態を持つCPU（Main Thread / Render Thread）・GPU・ECSの表示はウィンドウのメンバー、状態を持たないRendering（Cullingを含む）・Memoryの表示は自由関数にする。タブごとの組み合わせや状態の型が異なり、呼び出し側で名指しすることになるため、共通の`DrawDetails()`のインターフェースは作らない。
-  - `Timeline` / `Hierarchy`（CPU）：`Main Thread` / `Render Thread`の`Timeline`（時間軸バー表示、ズーム・パン、Main＋Render同時表示）または`Hierarchy`（`Name` | `Total ms` | `Self ms` | `Total %` | `Self %` | `Calls`、列ソート対応）を描き、続けてRenderingとCullingのテーブルを並べる。
+  - `Timeline` / `Hierarchy`（CPU）：`Main Thread` / `Render Thread`の`Timeline`（時間軸バー表示、ズーム・パン、Main＋Render同時表示）または`Hierarchy`（`Name` | `Total ms` | `Self ms` | `Total %` | `Self %` | `Calls` | `Avg ms` | `Max ms` | `Thread`、列ソート対応。Phase 3でWorker行と`Workers`を追加）を描き、続けてRenderingとCullingのテーブルを並べる。
   - Rendering：選択フレームの`m_renderStats`階層テーブル（Camera / Pass別の描画統計）。
   - Culling：選択フレームの`m_renderStats`階層テーブル（Camera / Light / Cascade別のStatic・Dynamic候補数・可視数・カリング数・カリング率）。CullingのVisibleの数がRenderingのInstances・Draw Calls・Trianglesの量を決めるため、ボトルネックを判断しやすいよう**RenderingとCullingは同じタブに並べる**。
-  - `GPU`（Phase 2）：ドロップダウンで`Pass Hierarchy`（`Total ms` | `Self ms` | `Total %` | `Self %` | `Calls`）と`GPU Timeline`を切り替える。
+  - `GPU`（Phase 2）：ドロップダウンで`Pass Hierarchy`（`Total ms` | `Self ms` | `Total %` | `Self %` | `Calls` | `Avg ms` | `Max ms`）と`GPU Timeline`を切り替える。
   - `Memory`（Phase 2）：RAM / VRAM（Usage / Budget）サマリー＋GPUリソース種別ごとの件数・概算サイズ一覧テーブル。
   - `ECS`（Phase 2）：総数・全体充填率・構造変更イベントサマリー＋Archetype一覧テーブル（`Components` | `Entities` | `Chunks` | `Capacity` | `Fill Rate %` | `Memory`、列ソート対応）。
   - 選択フレームのHierarchyとTimelineの配置は`ProfilerDetailsBuilder`が構築する。計算結果は`Result`構造体にまとめ、`const Result& GetResult() const`で読み取りだけを公開する。外から結果へ書き込む経路は持たない。
@@ -341,11 +341,11 @@ Profiler [FPS] [Estimated FPS]
 
 | 場所 | 内容 |
 | --- | --- |
-| Breakdown `Jobs` | 折れ線で`Worker Utilization`・`Main Job Wait`・`Jobs`を表示する。見出しにワーカー数・物理コア数・論理コア数を出す。`opensTab`はCPUの詳細タブとし、選んだフレームのTimelineを確かめられるようにする |
+| Breakdown `Jobs` | 折れ線で`Worker Utilization %`・`Main Job Wait (us)`・`Jobs`を表示する。凡例は整数で表示するため、待ち時間はマイクロ秒で出す。見出しにワーカー数・物理コア数・論理コア数を出し、グラフ定義の`drawCaption`（凡例の前に描く補足、他のグラフは`nullptr`）で描く。`opensTab`は`Timeline`とし、選んだフレームのTimelineを確かめられるようにする |
 | Details Timeline | Main Thread・Render Threadの下に`Worker 1`～`Worker N`の行を足す。Main行には`Job Wait`・`Job HelpWait`のScopeと、`HelpWait`の中で実行したジョブ（子のScope）を表示する |
-| Details Hierarchy | スレッドの選択肢に`Workers`（全ワーカーの合算）を足す。列は`Name`・`Total ms`・`Calls`・`Avg ms`・`Max ms`とする |
+| Details Hierarchy | Main・Renderと同じ1つの表に、`Workers`（全ワーカーの合算。同じ名前のジョブはワーカーをまたいで集約する）のルートを並べ、`Thread`列で区別する。全スレッドに`Avg ms`・`Max ms`の列を足す。`Workers`の割合の分母は、そのフレームに帰属するジョブの実行時間の合計とする |
 
-- **Timelineの時間範囲**：選んだフレームNの時間範囲を、Main・Renderの開始の早い方から終了の遅い方までとする。ワーカーはこの範囲の中で前後のフレームのジョブも実行するため、フレームN−1・N・N+1の`workers`から範囲に重なるジョブを集めて描く。フレームN以外に帰属するジョブは低彩度で描く。
+- **Timelineの時間範囲**：選んだフレームNの時間範囲を、Main・Renderの開始の早い方から終了の遅い方までとする。ワーカーはこの範囲の中で前後のフレームのジョブも実行するため、Main・Renderと同じく、保持している全フレームの`workers`から表示範囲に重なるジョブを集めて描く。フレームN以外に帰属するジョブは低彩度で描く。
 - **Timelineのツールチップ**：ワーカーで実行したジョブには、ジョブ名・実行時間・キュー待機時間・他のワーカーのキューから取ったか（Steal）を出す。Mainが`HelpWait`の中で実行したジョブは通常のScopeとして記録するため、名前と時間だけを出す。
 - **`Worker Utilization`**：フレームNに帰属する全ワーカーの`busyMs`の合計 ÷（ワーカー数 × `frameTimeMs`）とする。帰属フレーム単位の近似で、眠っていた時間を記録して時刻で厳密に測ることはしない。前後のフレームのジョブが重なると100%を超え得るため、表示は100%で上限を切る。
 - **`Main Job Wait`**：Mainの`Wait`の時間と、`HelpWait`のうちジョブを実行していなかった時間の合計。Renderの待ち時間は表示せず、記録もしない。
@@ -389,7 +389,7 @@ JobFrameStats jobs;
 ```
 
 - `ScopeEvent`は変えない。ジョブだけが持つ情報は`WorkerJobInfo`に分け、Main・Renderの記録を大きくしない。
-- `scopes`と`jobs`は`HESTIA_PROFILE_SCOPES`、`busyMs`と`JobFrameStats`は`HESTIA_PROFILE_TIMING`のときに記録する。
+- Scope（`scopes`と、それに対応する`jobs`）は`HESTIA_PROFILE_SCOPES`のときだけ記録する。`busyMs`と`JobFrameStats`は`HESTIA_PROFILER_ENABLED`のときに記録する（既定では`HESTIA_PROFILE_TIMING`と同じ値のため、別のフラグでは分けない）。
 - ワーカーの提出済みを表す`FrameValidFlags`は持たない。いつ全部届いたかは判定できないため、届いた分を表示する。
 
 ### 記録の流れ
@@ -399,7 +399,17 @@ JobFrameStats jobs;
 3. **Mainでの実行**：`HelpWait`の中で実行したジョブは、Mainが記録中のフレームに通常の`ScopeEvent`として記録し、そのフレームの`jobCount`に数える。
 4. **待ち時間**：`JobHandle::Wait`は`Job Wait`、`HelpWait`は`Job HelpWait`という名前のScopeで記録する。Mainでは、`Wait`の時間と`HelpWait`でジョブを実行していなかった時間を`ThreadContext`に足し込み、`EndMainFrame`で`JobFrameStats::mainJobWaitMs`へ移す。Scopeから後で計算しないのは、`HESTIA_PROFILE_SCOPES`が無効な構成でもグラフを出すためである。
 5. **ワーカーからの提出**：終わったジョブは、ワーカーの`ThreadContext`に帰属先と一緒に溜める。眠る直前は`lock`、溜めたジョブ数が閾値（仮に64）に達したときは`try_lock`で`ProfilerCore`のmutexを取り、取れなければ溜め続ける。`ReadHistory`がUIの描画中にmutexを持つため、実行中のワーカーを止めないよう`try_lock`にする。提出では帰属先の`frameId`ごとに`FindFrame`で記録先を探し、ないもの（上書き・Reset済み）は捨てる。Scopeの親の添字をフレームの配列での位置に付け替えて追記し、`busyMs`・`jobCount`を足して、`scopeRevision`と`revision`を進める。
-6. **寿命**：`JobSystem::Initialize`がワーカーの起動前に`Profiler::SetJobSystemInfo(workerCount, physicalCores, logicalCores)`を呼び、`FrameRecord::workers`の要素数を決める。ワーカーは起動時に`ThreadContext`を登録し、終了前に溜めた分を提出する。`Profiler::Shutdown`は`JobSystem::Finalize`の後に呼ぶ。
+6. **寿命**：`JobSystem::Initialize`がワーカーの起動前に`Profiler::SetJobSystemInfo`を呼び、以後に予約するフレームの`FrameRecord::workers`の要素数を決める。ワーカーは起動時に`Profiler::BeginWorkerThread`で`ThreadContext`を登録し、眠る直前に必ず`Profiler::FlushWorker(true)`で提出するため、終了時に残る記録はない。`Profiler::Shutdown`は`JobSystem::Finalize`の後に呼ぶ。
+
+| API | 役割 |
+| --- | --- |
+| `Profiler::SetJobSystemInfo(const JobSystemInfo&)` | ワーカー数とコア数を記録する |
+| `Profiler::GetCurrentFrame()` | 呼び出しスレッドが記録中の`FullHistory`のフレームを`ProfileFrameRef`で返す。それ以外は`frameId`が0 |
+| `Profiler::BeginWorkerThread(workerIndex)` | ワーカーの`ThreadContext`を登録する |
+| `Profiler::FlushWorker(wait)` | 溜めたジョブの記録を提出する。`wait`が`false`なら、ロックが取れなければ溜めたままにする |
+| `Profiler::JobScope` | ジョブ1つの実行を記録するRAII |
+| `Profiler::JobWaitScope` | `Wait`・`HelpWait`の待ち時間を記録するRAII |
+| `ReadHistory::GetJobSystemInfo()` | UIが見出しとTimelineの行数に使う |
 
 ## 段階的実装順序
 

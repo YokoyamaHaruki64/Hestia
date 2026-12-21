@@ -242,7 +242,7 @@ namespace Hestia
             ImGui::EndTabItem();
         };
 
-        drawTab("Timeline", ProfilerDetailsTab::None, [&]
+        drawTab("Timeline", ProfilerDetailsTab::Timeline, [&]
         {
             m_cpuDetails.DrawTimeline(*frame, m_details, history);
             DrawRenderingDetails(*frame);

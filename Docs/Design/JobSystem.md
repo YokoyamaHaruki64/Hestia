@@ -201,9 +201,11 @@ struct alignas(64) WorkerQueue
 
 1. **確保**：FreeListから取ったスロットに`state.store((generation + 1) << 32 | (count + 1), release)`を書く。世代を上げるのは確保する側だけとする。
 2. **実行**：ジョブが1つ終わるたびに`state.fetch_sub(1, acq_rel)`する。
-3. **破棄**：結果が1になったスレッドが、Callableを破棄してから`state.store(generation << 32, release)`で残数を0にする。
+3. **破棄**：結果が1になったスレッドが、Callableを破棄してから、`m_freeMutex`の下で`state.store(generation << 32, release)`により残数を0にし、同じロックの中でスロットをFreeListへ返す。
 
 残数に1を足して確保するのは、**完了を公開する前にCallableの破棄を済ませる**ためである。`Wait`から戻った時点で、キャプチャした値のデストラクターまで終わっている。
+
+完了の公開と返却を同じロックの中で行うのは、**完了を観測したら、その登録のスロットは空きに戻っている**ようにするためである。完了を見たスレッドが次の登録で`m_freeMutex`を取るのは、必ず返却の後になる。公開を先にロックの外で行うと、`Wait`から戻った直後の登録が、完了済みの登録の使っているスロットに当たって容量不足になることがある。
 
 `IsDone`は`state.load(acquire)`を1回読み、**世代が`JobHandle`と違う、または残数が0**なら完了と判定する。スロットは残数が0になった後にしか再利用されないため、世代が違えばその`JobHandle`の登録は完了している。複数のスレッドが同じ`JobHandle`を同時に待っても安全で、参照カウントは持たない。
 
@@ -244,10 +246,9 @@ struct alignas(64) WorkerQueue
 2. `invoke(slot, index)`を呼ぶ。
 3. `state.fetch_sub(1, acq_rel)`の結果が1でなければ終わる。1なら、そのスレッドが次の順で完了させる。
    1. `destroy(slot)`でCallableを破棄する。
-   2. `state.store(generation << 32, release)`で完了を公開する。
-   3. `state.notify_all()`で`Wait`中のスレッドを起こす。
-   4. `m_freeMutex`の下でスロットをFreeListへ返し、`m_liveSlotCount`を1減らす。
-   5. 通知手順で`m_sleepCv.notify_all()`し、`HelpWait`中のスレッドと、終了を待つワーカーを起こす。
+   2. `m_freeMutex`の下で、`state.store(generation << 32, release)`で完了を公開し、スロットをFreeListへ返して`m_liveSlotCount`を1減らす。
+   3. `state.notify_all()`で`Wait`中のスレッドを起こす。スロットが既に再利用されていても、`state`の値が変わっているため、待機側は世代の違いから完了と判定する。
+   4. 通知手順で`m_sleepCv.notify_all()`し、`HelpWait`中のスレッドと、終了を待つワーカーを起こす。
 
 ## 待機
 
@@ -276,7 +277,7 @@ m_sleepCv.notify_one();             // またはnotify_all
 - 待機側が先にロックを取った場合、待機側はロックを持ったまま条件を読み、`wait`の中で眠ると同時にロックを離す。通知側のロックはその後になるため、通知は眠っている待機側に届く。
 - 通知側が先にロックを取った場合、状態の変更はロックの解放より前にあるため、後からロックを取った待機側は変更後の状態を読み、眠らない。
 
-どちらの順でも、通知の取りこぼしは起きない。この手順をとる状態の変更は、キューへの登録、登録の完了（スロットの返却まで済んだ後）、停止要求の3つである。
+どちらの順でも、通知の取りこぼしは起きない。この手順をとる状態の変更は、キューへの登録、登録の完了（完了の公開とスロットの返却が済んだ後）、停止要求の3つである。
 
 `Wait`は`std::atomic::wait`を使う。値の比較と眠る処理を不可分に行うため、通知の取りこぼしは起きない。完了後にスロットが再利用されても、`state`の値が変わるので待機側は起き、世代の違いから完了と判定する。
 
@@ -308,7 +309,7 @@ m_sleepCv.notify_one();             // またはnotify_all
 | ジョブの書き込み→残数の減算 | `fetch_sub(acq_rel)` | releaseで各ジョブの書き込みを公開し、acquireで破棄するスレッドがすべてのジョブの書き込みを引き継ぐ |
 | 破棄→完了の公開 | `state.store(release)` | 完了を観測したスレッドから、ジョブの書き込みとCallableの破棄が見える |
 | 完了の判定 | `state.load(acquire)`・`state.wait(acquire)` | `IsDone`が`true`、または`Wait`から戻った後に、ジョブの書き込みが見える |
-| スロットの返却→再利用 | `m_freeMutex` | 再利用する登録が、前の登録の完了より後に位置づけられる。世代が変わった`state`を読んだスレッドも、前の登録の書き込みを観測できる |
+| 完了の公開とスロットの返却→再利用 | `m_freeMutex` | 公開と返却が1つのロックの中で起きるため、完了を観測したスレッドの次の確保は返却より後になる。再利用する登録は前の登録の完了より後に位置づけられ、世代が変わった`state`を読んだスレッドも、前の登録の書き込みを観測できる |
 | 眠る・起こす | `m_sleepMutex`と通知の手順、`std::atomic::wait` | 通知の取りこぼしがない |
 
 `m_queuedCount`と`m_liveSlotCount`はロックの中で変更し、ロックの外では眠るかどうかの判断にだけ使うため、`relaxed`で読んでよい。判断を誤っても、取得の再試行か通知の手順で回復する。`seq_cst`は使わない。
@@ -326,11 +327,11 @@ m_sleepCv.notify_one();             // またはnotify_all
 | 計測点 | JobSystemが行うこと |
 | --- | --- |
 | 登録 | `Profiler::GetCurrentFrame()`の結果と`JobName`、登録時刻をスロットに書く |
-| 実行（ワーカー） | `invoke`の前後で、帰属先・ジョブ名・開始と終了の時刻・キュー待機時間（実行開始時刻 − `enqueueTime`）・他のキューから取ったかをProfilerへ渡す |
-| 実行（Main・`HelpWait`の中） | `invoke`をジョブ名のScopeで囲む |
-| `Wait`・`HelpWait` | それぞれ`Job Wait`・`Job HelpWait`のScopeで囲む。Mainでは、`Wait`の時間と`HelpWait`でジョブを実行していなかった時間をProfilerへ渡す |
-| ワーカーが眠る直前・終了前 | 溜めた記録の提出をProfilerに求める |
-| `Initialize` | ワーカーの起動前に`Profiler::SetJobSystemInfo(workerCount, physicalCores, logicalCores)`を呼ぶ |
+| 実行 | `invoke`だけを`Profiler::JobScope`で囲み、帰属先・ジョブ名・登録時刻・他のワーカーのキューから取ったか（自分のキューを持たない外部スレッドの`HelpWait`は含めない）を渡す。完了処理の時間は含めない |
+| `Wait`・`HelpWait` | 呼んだ時点で未完了の場合だけ、`Profiler::JobWaitScope`で囲む |
+| ワーカーの起動 | `Profiler::BeginWorkerThread(workerIndex)`で記録先を登録する |
+| ワーカーが眠る直前 | `Profiler::FlushWorker(true)`で溜めた記録を提出する。眠る前に必ず提出するため、終了時に残る記録はない |
+| `Initialize` | ワーカーの起動前に`Profiler::SetJobSystemInfo({ workerCount, physicalCores, logicalCores })`を呼ぶ |
 
 ## 契約違反と容量
 

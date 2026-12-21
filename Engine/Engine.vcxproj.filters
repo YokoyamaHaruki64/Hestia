@@ -793,6 +793,16 @@
     <Filter Include="_Source\Profiler" />
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="Include\Job\JobSystem.h">
+      <Filter>_Include\Job</Filter>
+    </ClInclude>
+    <ClCompile Include="Source\Job\JobSystem.cpp">
+      <Filter>_Source\Job</Filter>
+    </ClCompile>
+    <Filter Include="_Include\Job" />
+    <Filter Include="_Source\Job" />
+  </ItemGroup>
+  <ItemGroup>
     <ClInclude Include="Include\Editor\Profiler\ProfilerDetailsBuilder.h">
       <Filter>_Include\Editor\Profiler</Filter>
     </ClInclude>

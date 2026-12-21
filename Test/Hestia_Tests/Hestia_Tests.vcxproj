@@ -49,6 +49,7 @@
     <ClCompile Include="Source\ProfilerDetailsBuilderTests.cpp" />
     <ClCompile Include="Source\TimeTests.cpp" />
     <ClCompile Include="Source\LogTests.cpp" />
+    <ClCompile Include="Source\JobSystemTests.cpp" />
     <ClCompile Include="Source\ECSTests.cpp" />
     <ClCompile Include="Source\TransformTests.cpp" />
     <ClCompile Include="Source\GameRuntimeTests.cpp" />

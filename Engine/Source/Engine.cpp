@@ -92,6 +92,9 @@ namespace Hestia
         std::set_terminate(&ReportTerminate);
         m_log.Initialize();
         Profiler::Initialize();
+
+        // ワーカーの計測の記録先がProfilerの寿命に収まるよう、Profilerの直後、JobSystemを使う各Systemより前に起動する
+        m_jobs.Initialize();
         m_applicationAPI = applicationAPI;
 
         // AssetDB と DXC が共有するルートを、System 初期化前に確定する
@@ -374,6 +377,9 @@ namespace Hestia
         m_assets.Finalize();
         m_time.Finalize();
         m_applicationAPI = ApplicationAPI{};
+
+        // JobSystemを使う各Systemが止まり、ワーカー以外から登録されなくなってから停止する
+        m_jobs.Finalize();
 
         // 他の System の終了処理が記録できるよう、ログは最後に終了する
         Profiler::Shutdown();
