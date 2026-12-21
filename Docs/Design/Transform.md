@@ -297,6 +297,7 @@ namespace HestiaGame
         std::vector<Hestia::EntityHandle> GetChildren() const;
         bool SetParent(const Transform& parent,
             Hestia::ParentMode mode = Hestia::ParentMode::KeepWorld);
+        bool SetStatic(bool isStatic);
 
     private:
         Hestia::EntityHandle m_entity;
@@ -326,6 +327,10 @@ Facade の inline 操作は `TransformAPI` の関数ポインタを呼ぶ。テ�
 **親の変更**
 
 `KeepLocal` は Local TRS を維持する。既定の `KeepWorld` は付け替え前の World 位置、親子 Quaternion の合成回転、基底長による近似拡縮を、新しい親の下で Local TRS に変換して維持する。ゼロ拡縮などで必要な値を逆算できない場合は Warning と `false` で通知し、元の親と Local TRS を維持する。せん断を含む World 行列全体の一致は保証しない。
+
+**Static の切り替え**
+
+`SetStatic` は [Staticの親子不変条件](#staticの親子不変条件) と同じ範囲を切り替え、変更した Entity の一覧は返さずに成否だけを返す。構造変更中は `false` を返す。
 
 **失敗時の契約**
 
