@@ -76,7 +76,7 @@ namespace Hestia
         return static_cast<std::uint32_t>(std::min(wanted, limit));
     }
 
-    CullingCounters CollectVisibleRanges(const RenderWorld& world, const FrustumPlanes& frustum, RenderType type,
+    CullingCounters CullFrustumInRanges(const RenderWorld& world, const FrustumPlanes& frustum, RenderType type,
         VisibleSet& out, std::vector<VisibleSet>& parts, float& elapsedMs)
     {
         // 登録が少なければ分けずに直接 out へ集め、結合の手間を省く
@@ -86,16 +86,16 @@ namespace Hestia
         if (rangeCount <= 1)
         {
             CullingCounters counters;
-            elapsedMs += RunRanges(JobName("Collect Visible"), 1, [&](std::uint32_t)
+            elapsedMs += RunRanges(JobName("Frustum Culling"), 1, [&](std::uint32_t)
             {
-                counters = world.CollectVisible(frustum, type, out);
+                counters = world.CullFrustum(frustum, type, out);
             });
             return counters;
         }
 
         // 範囲の大きさを SIMD のブロック（4 件）の倍数に揃え、直列の収集と同じく Static、Dynamic の順に並べる
         const auto rangeSize = ((staticCount + dynamicCount + rangeCount - 1) / rangeCount + 3) & ~std::size_t{ 3 };
-        std::array<CollectRange, MAX_PASS_RANGES> ranges;
+        std::array<CullRange, MAX_PASS_RANGES> ranges;
         std::uint32_t partCount = 0;
         for (std::size_t first = 0; first < staticCount; first += rangeSize)
             ranges[partCount++] = { false, first, std::min(first + rangeSize, staticCount) };
@@ -106,9 +106,9 @@ namespace Hestia
         if (parts.size() < partCount)
             parts.resize(partCount);
         std::array<CullingCounters, MAX_PASS_RANGES> partCounters;
-        elapsedMs += RunRanges(JobName("Collect Visible"), partCount, [&](std::uint32_t range)
+        elapsedMs += RunRanges(JobName("Frustum Culling"), partCount, [&](std::uint32_t range)
         {
-            partCounters[range] = world.CollectVisible(frustum, type, ranges[range], parts[range]);
+            partCounters[range] = world.CullFrustum(frustum, type, ranges[range], parts[range]);
         });
 
         // 範囲の順に結合するため、各範囲の書き込み先の位置を先に決める
@@ -134,7 +134,7 @@ namespace Hestia
         out.commands.resize(commandCount);
 
         // 添字を結合後の位置へずらしながら、範囲ごとに並列に写す
-        elapsedMs += RunRanges(JobName("Merge Visible"), partCount, [&](std::uint32_t range)
+        elapsedMs += RunRanges(JobName("Merge Culling"), partCount, [&](std::uint32_t range)
         {
             const auto& part = parts[range];
             std::ranges::copy(part.worldMatrices, out.worldMatrices.begin() + matrixOffsets[range]);

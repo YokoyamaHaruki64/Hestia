@@ -134,12 +134,12 @@ struct InstanceLayout
 ### Dynamic・Staticそれぞれの保持とパック
 
 - **Dynamic列**：`DynamicRenderSubmission`へ`overrideOffset` / `overrideCount`を、提出区画（`DynamicSubmissionBuffer`）へ共有フラット配列`overrides`を持たせる（`InstancePropertyBlock`が空のEntityは`overrideCount = 0`で何も積まない）。`RenderWorld`は`m_dynamicMaterials[slot]`と同じ添字`slot`を持つ並列配列`m_dynamicPackedOffsets[slot]`（未パックは`UINT32_MAX`）と共有フラット`m_dynamicPackedBytes`を保持し、フレーム開始時の`PushDynamic`で非空Entity×カスタムフィールド持ちShaderのSubMesh分だけ`worldMatrix`＋既定値テンプレート＋オーバーライド適用済み`stride`バイトを1回パックする。
-- **Static列**：SparseSetの各`denseIndex`に`m_staticOverrides[s]`と`m_staticSubMeshCaches[s][subMeshIndex]`（`{ const MaterialShader* shader; std::vector<std::byte> bytes; }`、空Entityは空配列で0バイト）を保持し、`UpsertStatic`時に1回だけパックする。`MaterialShader`はロード後不変のため、`CollectVisible`時に`cache.shader == currentShader`のポインタ比較1回で有効性を検証し、EditorでのShader差し替え時のみ再パックする。
+- **Static列**：SparseSetの各`denseIndex`に`m_staticOverrides[s]`と`m_staticSubMeshCaches[s][subMeshIndex]`（`{ const MaterialShader* shader; std::vector<std::byte> bytes; }`、空Entityは空配列で0バイト）を保持し、`UpsertStatic`時に1回だけパックする。`MaterialShader`はロード後不変のため、`CullFrustum`時に`cache.shader == currentShader`のポインタ比較1回で有効性を検証し、EditorでのShader差し替え時のみ再パックする。
 
 ### Passへの受け渡しと記録ループ
 
 - 80バイトの`InstanceConstants`を廃止し、オブジェクト共通の変換配列は64バイトの`Matrix4x4_SIMD`配列（`m_worldMatrices`）へスリム化する。
-- `RenderItem`へ`const std::byte* packedInstance = nullptr;`を追加し、`CollectVisible`でStaticの`cache.bytes.data()`またはDynamicの`m_dynamicPackedBytes.data() + byteOffset`を設定する（`PushDynamic` / `UpsertStatic`後の`CollectVisible`〜`Record`区間では再確保が起きないため、ポインタはフレーム完了まで有効）。
+- `RenderItem`へ`const std::byte* packedInstance = nullptr;`を追加し、`CullFrustum`でStaticの`cache.bytes.data()`またはDynamicの`m_dynamicPackedBytes.data() + byteOffset`を設定する（`PushDynamic` / `UpsertStatic`後の`CullFrustum`〜`Record`区間では再確保が起きないため、ポインタはフレーム完了まで有効）。
 - `ForwardRenderPass` / `ShadowPass`はバッチ先頭で`layout = item.shader->GetInstanceLayout()`と`stride = layout.stride`を1回取得し、以下の通り連続作業領域へ詰めて`UploadDrawData`後にRoot SRV `t0`（`InstancesSRV`）へバインドする。
   - `layout.fields.empty()`（通常シェーダー・64Bのみ）：分岐なしで`worldMatrix`を`memcpy`。
   - カスタムフィールドあり：`cmdItem.packedInstance`が非nullなら`memcpy` 1回、nullなら`defaultTemplate`を`memcpy`＋先頭64バイトへ`worldMatrix`を上書き。

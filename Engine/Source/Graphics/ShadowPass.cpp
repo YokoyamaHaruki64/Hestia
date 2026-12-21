@@ -160,7 +160,7 @@ namespace Hestia
         auto& times = work.output.times;
 
         // Build：光源の視錐台で ShadowCaster を集める
-        work.culling = CollectVisibleRanges(context.world,
+        work.culling = CullFrustumInRanges(context.world,
             FrustumPlanes::FromViewProjection(view.shadowViewProjections[cascade]), RenderType::ShadowCaster,
             work.visible, work.parts, times[static_cast<std::size_t>(RenderPassStage::Build)]);
 

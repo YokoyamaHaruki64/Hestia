@@ -102,12 +102,12 @@ namespace Hestia
         });
     }
 
-    /// @brief 視錐台で可視物を集める。登録が多ければ範囲ごとに並列に集め、範囲の順に out へ結合する
+    /// @brief 視錐台カリングで可視物を集める。登録が多ければ範囲ごとに並列にカリングし、範囲の順に out へ結合する
     /// @param parts 範囲ごとの作業データ。呼び出し側が持ち、容量をフレームをまたいで残す
-    /// @param elapsedMs 収集と結合の CPU 時間を加える
+    /// @param elapsedMs カリングと結合の CPU 時間を加える
     /// @return 判定した候補と可視の件数
-    /// @note 結合後の並びは RenderWorld::CollectVisible と同じ（Static、Dynamic の順、それぞれ登録順）
-    CullingCounters CollectVisibleRanges(const RenderWorld& world, const FrustumPlanes& frustum, RenderType type,
+    /// @note 結合後の並びは RenderWorld::CullFrustum と同じ（Static、Dynamic の順、それぞれ登録順）
+    CullingCounters CullFrustumInRanges(const RenderWorld& world, const FrustumPlanes& frustum, RenderType type,
         VisibleSet& out, std::vector<VisibleSet>& parts, float& elapsedMs);
 
     /// @brief ビューの描画先・Viewport・Scissor・カメラ定数・ライト定数を記録器の CommandList に設定する

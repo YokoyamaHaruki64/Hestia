@@ -50,11 +50,11 @@ namespace Hestia
         std::size_t Size() const { return m_size; }
 
         /// @brief 境界に接する AABB を含む可視候補の添字で出力を置き換える
-        void CullFrustum(const FrustumPlanes& frustum, std::vector<uint32_t>& outIndices) const;
+        void IntersectFrustum(const FrustumPlanes& frustum, std::vector<uint32_t>& outIndices) const;
 
         /// @brief [first, last) の範囲だけを判定し、可視候補の添字で出力を置き換える
         /// @pre first は 4 の倍数、last <= Size()
-        void CullFrustum(const FrustumPlanes& frustum, std::size_t first, std::size_t last,
+        void IntersectFrustum(const FrustumPlanes& frustum, std::size_t first, std::size_t last,
             std::vector<uint32_t>& outIndices) const;
 
     private:
@@ -69,8 +69,8 @@ namespace Hestia
         std::vector<Block> m_extentX, m_extentY, m_extentZ; // 中心からの半幅
     };
 
-    /// @brief 収集の対象にする登録の範囲。Static と Dynamic の一方の [first, last)
-    struct CollectRange
+    /// @brief カリングの対象にする登録の範囲。Static と Dynamic の一方の [first, last)
+    struct CullRange
     {
         bool dynamic = false;
         std::size_t first = 0;                          // 4 の倍数
@@ -110,18 +110,18 @@ namespace Hestia
             std::span<const InstancePropertyOverride> overrides);
 
         /// @brief Material の Shader が差し替わった Static の SubMesh だけ、インスタンスデータを詰め直す
-        /// @note Frame Setup で、差し替えがあったフレームだけ呼ぶ。CollectVisible は詰め直さない
+        /// @note Frame Setup で、差し替えがあったフレームだけ呼ぶ。CullFrustum は詰め直さない
         void RefreshStaticInstances();
 
         /// @brief 指定視錐台と Pass に対応する密な描画列で出力を置き換える。Static、Dynamic の順に並べる
         /// @return 判定した候補と可視の件数
         /// @note RenderWorld は書き換えない。作業配列も含めて out だけに書くため、別の out なら同時に呼べる
-        CullingCounters CollectVisible(const FrustumPlanes& frustum, RenderType targetRenderType, VisibleSet& out) const;
+        CullingCounters CullFrustum(const FrustumPlanes& frustum, RenderType targetRenderType, VisibleSet& out) const;
 
         /// @brief range の登録だけを対象に、密な描画列で出力を置き換える
         /// @return range の中で判定した候補と可視の件数
-        CullingCounters CollectVisible(const FrustumPlanes& frustum, RenderType targetRenderType,
-            const CollectRange& range, VisibleSet& out) const;
+        CullingCounters CullFrustum(const FrustumPlanes& frustum, RenderType targetRenderType,
+            const CullRange& range, VisibleSet& out) const;
 
         std::size_t StaticCount() const { return m_staticBounds.Size(); }
         std::size_t DynamicCount() const { return m_dynamicBounds.Size(); }
@@ -146,7 +146,7 @@ namespace Hestia
         };
 
         // range の可視物を out の末尾へ足し、件数を counters へ加える
-        void AppendVisible(const FrustumPlanes& frustum, RenderType targetRenderType, const CollectRange& range,
+        void AppendVisible(const FrustumPlanes& frustum, RenderType targetRenderType, const CullRange& range,
             VisibleSet& out, CullingCounters& counters) const;
 
         // Static は以下の密配列を同じ添字で対応させ、削除時は末尾と入れ替えて詰める

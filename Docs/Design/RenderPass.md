@@ -93,7 +93,7 @@ public:
 
 | 段階 | 入力と成果物 |
 | --- | --- |
-| Build | `RenderWorld::CollectVisible`でビューの視錐台をカリングし、自分の`RenderType`の可視SubMeshを`VisibleSet`（行列・`RenderItem`・`DrawCommand`）に集める。Forwardは描画順に使う Sort Key を書く。件数が多いときは登録の範囲に分けて集め、範囲の順に結合する |
+| Build | `RenderWorld::CullFrustum`でビューの視錐台をカリングし、自分の`RenderType`の可視SubMeshを`VisibleSet`（行列・`RenderItem`・`DrawCommand`）に集める。Forwardは描画順に使う Sort Key を書く。件数が多いときは登録の範囲に分けて集め、範囲の順に結合する |
 | Sort | Passの規則でコマンド列を並べ替え、同じDrawで記録できる範囲を `DrawBatch` として確定する |
 | Record | 確定した範囲を読み、PSO、定数、Descriptor、インスタンスデータを設定し、CommandListへ記録する。PSOとMaterial定数はFrame Setupで解決済みで、記録中は読むだけ。バッチが多いときはバッチ列の範囲に分けて記録する |
 
@@ -107,7 +107,7 @@ CPU Asset は AssetSystem、GPU 資源は Backend 内の所有者が保持する
 ---
 **役割**
 
-`DrawCommand` は各パスの Build で `CollectVisible` が追加する。1 つの `RenderItem` を複数の Shader Pass が使う場合は、各 Command が同じ添字を持つ。World 行列は `RenderItem` の `objectIndex` から `VisibleSet::worldMatrices` を参照して取得する。
+`DrawCommand` は各パスの Build で `CullFrustum` が追加する。1 つの `RenderItem` を複数の Shader Pass が使う場合は、各 Command が同じ添字を持つ。World 行列は `RenderItem` の `objectIndex` から `VisibleSet::worldMatrices` を参照して取得する。
 
 `DrawBatch` はソート済みのコマンド列に対する開始位置と件数を持つ。通常描画も件数1の範囲とし、Forward のインスタンシングでは、Sort Key が等しい連続した Command について、Material、Mesh、SubMesh、Shader Pass の一致を確認してバッチ化する。Record はバッチ先頭の `RenderItem` から描画状態を取得する。
 

@@ -241,7 +241,7 @@ struct RenderStats
 ```
 
 - **`vertices`の計測方法**：メッシュ固有頂点数基準を採用する。`UploadMesh`（`DXMesh`構築時）に各`SubMesh`のインデックス範囲が参照する固有頂点数を1回だけ事前計算して`DXMesh`へ保持し、描画時は実行時コストなしで`subMeshUniqueVertexCount * instanceCount`を計上する。
-- **`CullingCounters`の計測方法**：[RenderWorld.cpp](../../Engine/Source/Graphics/RenderWorld.cpp)の`CollectVisible`が、判定した登録数をCandidates、`CullFrustum`通過数をVisibleとして戻り値で返す。範囲に分けて集めたときは範囲の件数を合計し、パスが`PassOutput`の項目に足す。
+- **`CullingCounters`の計測方法**：[RenderWorld.cpp](../../Engine/Source/Graphics/RenderWorld.cpp)の`CullFrustum`が、判定した登録数をCandidates、`IntersectFrustum`通過数をVisibleとして戻り値で返す。範囲に分けて集めたときは範囲の件数を合計し、パスが`PassOutput`の項目に足す。
 - **Light側のカリング**：Shadow Cascadeごとのカリングは`LightShadow`（配下のCascade `Pass`）エントリの`CullingCounters`として記録する。
 
 ## Phase 2各サブシステムの計測設計

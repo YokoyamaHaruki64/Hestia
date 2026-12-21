@@ -709,7 +709,7 @@
 | --- | --- | --- |
 | `DX12Resources::UploadContextPool`の`GetFreeIndex`と`GetResetCommandList`を1関数にまとめる | Fence値を払い出す順序が失敗時に変わる | DR-06 |
 | `ForwardRenderPass::Sort`と`ShadowPass::Sort`のバッチ化ループの共通化 | 結合条件が異なり、共通化すると条件を渡す抽象が増える | DR-08 |
-| `RenderWorld`のStatic再パック（`UpsertStatic`と`CollectVisible`）の共通化 | 未着手の[WorldBounds移行](../.agents/handoff/WorldBoundsECS.md)と同じ範囲 | DR-08 |
+| `RenderWorld`のStatic再パック（`UpsertStatic`と`CullFrustum`）の共通化 | 未着手の[WorldBounds移行](../.agents/handoff/WorldBoundsECS.md)と同じ範囲 | DR-08 |
 | `EntityAPI`の文字列検証、`ECSWorld::SetName`／`SetTag`、名前・タグ検索の走査の共通化 | 正味の削減が数行で、テンプレートなど新しい抽象が増える | DR-03・DR-10 |
 | `LogAPI`／`AssetAPI`の`Initialize`引数とEngineの初期化フラグ | API表の作り方の統一と一体 | DR-10 |
 | `DuplicateEntitiesCmd`と`PasteEntitiesCmd`の統合 | [Hierarchy](Design/Editor/Hierarchy.md)がコマンド名と挙動を契約として定める | DR-11 |

@@ -46,7 +46,7 @@
 
 ### RenderWorldの読み取り
 
-パスは`const RenderWorld&`を受け取り、`RenderWorld::CollectVisible`（`const`）で自分の`VisibleSet`へ集める。`RenderWorld`を書き換えるのはFrame Setupだけとする。読み取りの契約とStaticの再パックは[RenderWorldの可視分パック展開](RenderWorld.md#可視分パック展開案1renderobjectrefなし)に定める。
+パスは`const RenderWorld&`を受け取り、`RenderWorld::CullFrustum`（`const`）で自分の`VisibleSet`へ集める。`RenderWorld`を書き換えるのはFrame Setupだけとする。読み取りの契約とStaticの再パックは[RenderWorldの可視分パック展開](RenderWorld.md#可視分パック展開案1renderobjectrefなし)に定める。
 
 ### パス内の範囲ごとの出力
 
@@ -63,7 +63,7 @@
 | 関数 | 内容 |
 | --- | --- |
 | `RunRanges`・`ParallelRanges` | 範囲の0番を呼び出したスレッドで実行し、残りを`AddBatch`で発行して`HelpWait`で待つ。範囲ごとのCPU時間を合計して返す |
-| `CollectVisibleRanges` | 範囲カリングと範囲の結合。登録をSIMDのブロック（4件）単位の範囲に分けて範囲ごとのバッファへ集め、範囲の順に1列へまとめる。添字は結合後の位置へずらす。範囲が1つなら`RenderWorld::CollectVisible`で直接集める |
+| `CullFrustumInRanges` | 範囲カリングと範囲の結合。登録をSIMDのブロック（4件）単位の範囲に分けて範囲ごとのバッファへ集め、範囲の順に1列へまとめる。添字は結合後の位置へずらす。範囲が1つなら`RenderWorld::CullFrustum`で直接集める |
 | `RecordBatchRanges` | 並列記録。バッチ列を範囲に分け、範囲ごとに記録器を借りて共通の状態を設定し、記録して`Close`する。リストは範囲の順に出力へ足す |
 | `SetViewTarget` | ビューの描画先・Viewport・Scissor・Camera・Lightの定数を設定する |
 | `SortCommandsByKey` | コマンド列を`sortKey`の昇順に基数ソートする（下の「Sort」） |
@@ -130,7 +130,7 @@ Forwardの並べ替えは、比較による並べ替えをやめ、`sortKey`の�
 
 | 直列の実装 | 変更後 |
 | --- | --- |
-| `DX12Backend::RecordView`が`CollectVisible`を呼び、カリングとコマンドの構築をパスの外で行う | パスの`Execute`の中のBuildで、`const RenderWorld&`からカリングとコマンドの構築を行う |
+| `DX12Backend::RecordView`が`CollectVisible`（今の`CullFrustum`）を呼び、カリングとコマンドの構築をパスの外で行う | パスの`Execute`の中のBuildで、`const RenderWorld&`からカリングとコマンドの構築を行う |
 | `ForwardRenderPass::Build`は並べ替えキーを書くだけ。`ShadowPass`にはBuildがない | 各パスがBuild（カリング・コマンドの構築・キー）→Sort（並べ替え・バッチ化）→Recordを中で持つ |
 | `IRenderPass`（設計上はBuild・Sort・Record・ClearFrame） | `Execute`だけの契約にし、段階はパスに任せる |
 | パスのメンバ（`m_batches`など）と`DX12Backend`の作業配列を、ビュー・カスケードをまたいで使い回す | パスのビューごとの作業データとして持つ |

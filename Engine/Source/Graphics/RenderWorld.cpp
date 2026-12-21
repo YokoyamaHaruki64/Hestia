@@ -101,12 +101,12 @@ namespace Hestia
             (*column)[index / 4].values[index % 4] = (*column)[last / 4].values[last % 4];
     }
 
-    void BoundsSoA::CullFrustum(const FrustumPlanes& frustum, std::vector<uint32_t>& outIndices) const
+    void BoundsSoA::IntersectFrustum(const FrustumPlanes& frustum, std::vector<uint32_t>& outIndices) const
     {
-        CullFrustum(frustum, 0, m_size, outIndices);
+        IntersectFrustum(frustum, 0, m_size, outIndices);
     }
 
-    void BoundsSoA::CullFrustum(const FrustumPlanes& frustum, std::size_t begin, std::size_t end,
+    void BoundsSoA::IntersectFrustum(const FrustumPlanes& frustum, std::size_t begin, std::size_t end,
         std::vector<uint32_t>& outIndices) const
     {
         // 4 件単位のブロックを途中から読まないよう、範囲の先頭はブロック境界に揃っている
@@ -382,7 +382,7 @@ namespace Hestia
         }
     }
 
-    CullingCounters RenderWorld::CollectVisible(const FrustumPlanes& frustum, RenderType targetRenderType,
+    CullingCounters RenderWorld::CullFrustum(const FrustumPlanes& frustum, RenderType targetRenderType,
         VisibleSet& out) const
     {
         // 前のビューやカスケードの添字は引き継がず、Static、Dynamic の順に積む
@@ -395,8 +395,8 @@ namespace Hestia
         return counters;
     }
 
-    CullingCounters RenderWorld::CollectVisible(const FrustumPlanes& frustum, RenderType targetRenderType,
-        const CollectRange& range, VisibleSet& out) const
+    CullingCounters RenderWorld::CullFrustum(const FrustumPlanes& frustum, RenderType targetRenderType,
+        const CullRange& range, VisibleSet& out) const
     {
         out.worldMatrices.clear();
         out.items.clear();
@@ -407,7 +407,7 @@ namespace Hestia
     }
 
     void RenderWorld::AppendVisible(const FrustumPlanes& frustum, RenderType targetRenderType,
-        const CollectRange& range, VisibleSet& out, CullingCounters& counters) const
+        const CullRange& range, VisibleSet& out, CullingCounters& counters) const
     {
         auto& outWorldMatrices = out.worldMatrices;
         auto& outItems = out.items;
@@ -457,7 +457,7 @@ namespace Hestia
         // Dynamic は登録順の範囲で判定し、可視な行だけから描画情報を読み出す
         if (range.dynamic)
         {
-            m_dynamicBounds.CullFrustum(frustum, range.first, range.last, visibleIndices);
+            m_dynamicBounds.IntersectFrustum(frustum, range.first, range.last, visibleIndices);
             counters.dynamicCandidates += range.last - range.first;
             counters.dynamicVisible += visibleIndices.size();
             for (const auto index : visibleIndices)
@@ -476,7 +476,7 @@ namespace Hestia
         }
 
         // Static も同じく、可視な行だけから描画情報を読み出す
-        m_staticBounds.CullFrustum(frustum, range.first, range.last, visibleIndices);
+        m_staticBounds.IntersectFrustum(frustum, range.first, range.last, visibleIndices);
         counters.staticCandidates += range.last - range.first;
         counters.staticVisible += visibleIndices.size();
         for (const auto index : visibleIndices)

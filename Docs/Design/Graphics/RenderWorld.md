@@ -42,7 +42,7 @@ Static同期コマンドとResourceアップロード・Material同期コマン�
 
 - **Hot（SoA）**：`BoundsSoA`は16バイトアライン`float`配列6本（`m_centerX`・`m_centerY`・`m_centerZ`・`m_extentX`・`m_extentY`・`m_extentZ`）を持ち、確保長を4の倍数に切り上げてSSE4.2の4体同時判定を行う。末尾ブロックの端数1〜3体はビットマスク`mask &= (1u << remain) - 1u`で除外し、誤通過を防ぐ。
 - **Cold（AoS＋DX12解決済みポインタ）**：`DXMesh*`は[GPUResourceStorage](../../../Engine/Include/Graphics/GPUResourceStorage.h)、`DXMaterial*`は[DX12Resources](../../../Engine/Include/Graphics/DX12Resources.h)内の`std::unique_ptr`管理により`Finalize()`までアドレスが不変である。Static列は登録・更新時（`UpsertStatic`）に1回だけ、Dynamic列はフレーム開始時の展開時に1回だけ`DXMesh*`・`DXMaterial*`へ解決して保持し、ビュー・カスケードごとの`std::unordered_map`検索をゼロにする。
-- **Pass振り分けの非キャッシュ**：`DXMaterial::shader`はEditor操作で差し替わり得るため、Pass振り分け結果までは永続キャッシュせず、`CollectVisible`時に解決済み`DXMaterial::shader`から振り分ける。
+- **Pass振り分けの非キャッシュ**：`DXMaterial::shader`はEditor操作で差し替わり得るため、Pass振り分け結果までは永続キャッシュせず、`CullFrustum`時に解決済み`DXMaterial::shader`から振り分ける。
 - **GPUなしテスト容易性**：`RenderWorld`が保持するのは前方宣言可能な`const DXMesh*`・`const DXMaterial*`のみとし、D3D12 APIを一切呼ばない。`BoundsSoA`・`FrustumPlanes`・`RenderWorld`はGPUデバイスなしで単体テストできる構造を保つ。
 
 ### Static列（SparseSet・`With<StaticTag>`）
@@ -60,9 +60,9 @@ Static同期コマンドとResourceアップロード・Material同期コマン�
 
 ### 可視分パック展開（案1・`RenderObjectRef`なし）
 
-- `RenderWorld::CollectVisible(frustum, targetRenderType, out)`（`const`）はStatic列・Dynamic列をカリングし、可視かつ`targetRenderType`のPassを持つオブジェクトのみを、呼び出し側の`VisibleSet`（作業配列`indices`、行列`worldMatrices`、`items`（`RenderItem`）、`commands`（`DrawCommand`））へ詰める。戻り値は候補と可視の件数（`CullingCounters`）。
-- `CollectVisible`は`RenderWorld`を書き換えず、`out`にだけ書く。別の`VisibleSet`なら複数のパス・ビューから同時に呼べる。`VisibleSet`はパスのビューごとの作業データとして持ち、別の読み取り用の型は作らない。
-- 件数が多いときは、登録をSIMDのブロック（4件）単位の範囲（`CollectRange`）に分けて範囲ごとに集め、範囲の順に結合する。 [共通ユーティリティ](ParallelRender.md#共通ユーティリティ)
+- `RenderWorld::CullFrustum(frustum, targetRenderType, out)`（`const`）はStatic列・Dynamic列をカリングし、可視かつ`targetRenderType`のPassを持つオブジェクトのみを、呼び出し側の`VisibleSet`（作業配列`indices`、行列`worldMatrices`、`items`（`RenderItem`）、`commands`（`DrawCommand`））へ詰める。戻り値は候補と可視の件数（`CullingCounters`）。
+- `CullFrustum`は`RenderWorld`を書き換えず、`out`にだけ書く。別の`VisibleSet`なら複数のパス・ビューから同時に呼べる。`VisibleSet`はパスのビューごとの作業データとして持ち、別の読み取り用の型は作らない。
+- 件数が多いときは、登録をSIMDのブロック（4件）単位の範囲（`CullRange`）に分けて範囲ごとに集め、範囲の順に結合する。 [共通ユーティリティ](ParallelRender.md#共通ユーティリティ)
 - `RenderWorld`を書き換えるのはFrame Setupだけとする。MaterialのShaderの差し替えを`DX12Backend::SyncMaterial`で検出したフレームだけ、Frame Setupで`RefreshStaticInstances`を呼んでStaticのインスタンスデータを詰め直す。差し替えのないフレームは何もしない。
 - Passの`Sort`対象は`DrawCommand`のまま維持し、Pass側へ`RenderObjectRef`を持ち込まない。
 
@@ -112,7 +112,7 @@ MeshRenderer         ──(Setterから直接)───────────
 
 - **ローカルAABB**：`Mesh::ComputeBounds()`でロード・登録時に`positions`から`boundsCenter`・`boundsExtents`を1回算出し、`Mesh`のみに保持する（`DXMesh`には持たせない）。
 - **ワールドAABB（Arvo法）**：ECS側の`WorldBoundsProcess`が`worldMatrix`で中心を変換し、`worldMatrix`上位3×3要素の絶対値で半サイズを変換して`WorldBounds`へ格納する（`RenderWorld`内では`TransformBounds`を呼ばない）。
-- **共通6平面抽出とSSE4.2カリング**：`FrustumPlanes::FromViewProjection`が左手系深度`[0, 1]`の任意の`view * projection`行列からGribb-Hartmann法で正規化ワールド空間6平面（Left / Right / Bottom / Top / Near / Far）を抽出し、`BoundsSoA::CullFrustum`で4体同時判定する。
+- **共通6平面抽出とSSE4.2カリング**：`FrustumPlanes::FromViewProjection`が左手系深度`[0, 1]`の任意の`view * projection`行列からGribb-Hartmann法で正規化ワールド空間6平面（Left / Right / Bottom / Top / Near / Far）を抽出し、`BoundsSoA::IntersectFrustum`で4体同時判定する。
 - **全ビュー・全カスケード共用**：Gameカメラ・Sceneカメラ・ShadowMap各カスケード（`FrameView::shadowViewProjections[cascade]`、`ShadowPass::FitViewProjection`が生成する光源側余白込みの行列）のすべてで同じカリング関数を呼び、可視オブジェクトのみを描画する。
 
 ## 主要ヘッダ契約
@@ -215,7 +215,7 @@ public:
     void SwapAndPop(std::size_t index);
     std::size_t Size() const { return m_size; }
 
-    void CullFrustum(const FrustumPlanes& frustum, std::vector<uint32_t>& outIndices) const;
+    void IntersectFrustum(const FrustumPlanes& frustum, std::vector<uint32_t>& outIndices) const;
 
 private:
     std::size_t m_size = 0; // 16Bアライン配列6本（確保長は4の倍数）
@@ -240,9 +240,9 @@ public:
 
     void RefreshStaticInstances();      // Frame Setupで、Shaderの差し替えがあったフレームだけ呼ぶ
 
-    CullingCounters CollectVisible(const FrustumPlanes& frustum, RenderType targetRenderType, VisibleSet& out) const;
-    CullingCounters CollectVisible(const FrustumPlanes& frustum, RenderType targetRenderType,
-        const CollectRange& range, VisibleSet& out) const;
+    CullingCounters CullFrustum(const FrustumPlanes& frustum, RenderType targetRenderType, VisibleSet& out) const;
+    CullingCounters CullFrustum(const FrustumPlanes& frustum, RenderType targetRenderType,
+        const CullRange& range, VisibleSet& out) const;
 
     std::size_t StaticCount() const { return m_staticBounds.Size(); }
     std::size_t DynamicCount() const { return m_dynamicBounds.Size(); }
@@ -273,7 +273,7 @@ public:
 
 ### 3パス（`ShadowPass`・`ForwardRenderPass`・`UIRenderPass`）と[GraphicsSystem.h](../../../Engine/Include/Graphics/GraphicsSystem.h)
 
-- 3パスは`IRenderPass::Execute`の契約で、ビューごとに`CollectVisible`から記録までを行う。段階の分け方は各パスに任せる。 [IRenderPass](../RenderPass.md#irenderpass)
+- 3パスは`IRenderPass::Execute`の契約で、ビューごとに`CullFrustum`から記録までを行う。段階の分け方は各パスに任せる。 [IRenderPass](../RenderPass.md#irenderpass)
 - `GraphicsSystem`は`Submit(RenderData)`を廃止し、以下を公開する。Staticの同期は、追加・更新列、削除列、Clearの有無を1フレーム分まとめて受け取る入口1つとし、Entityごとの登録・削除・Clearの個別の入口は持たない。
 
 ```cpp

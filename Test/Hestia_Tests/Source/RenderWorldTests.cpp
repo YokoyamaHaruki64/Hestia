@@ -73,7 +73,7 @@ namespace
             bounds.PushBack(point, Vector3::Zero());
         }
         std::vector<uint32_t> visible;
-        bounds.CullFrustum(planes, visible);
+        bounds.IntersectFrustum(planes, visible);
         EXPECT_EQ(visible, (std::vector<uint32_t>{ 0, 2, 4, 6, 8, 10 }));
     }
 
@@ -93,7 +93,7 @@ namespace
         bounds.PushBack({ 10, 0, 10 }, {});
         bounds.PushBack({ 10, 0, 10 }, { 0, 0, 1 });
         std::vector<uint32_t> visible;
-        bounds.CullFrustum(planes, visible);
+        bounds.IntersectFrustum(planes, visible);
         EXPECT_EQ(visible, (std::vector<uint32_t>{ 1, 3, 5 }));
     }
 
@@ -108,15 +108,15 @@ namespace
         const auto frustum = FrustumPlanes::FromViewProjection(Matrix4x4_SIMD::Identity());
         while (bounds.Size() > 0)
         {
-            bounds.CullFrustum(frustum, visible);
+            bounds.IntersectFrustum(frustum, visible);
             ASSERT_EQ(visible.size(), bounds.Size());
             EXPECT_EQ(visible.back(), bounds.Size() - 1);
             bounds.SwapAndPop(0);
         }
-        bounds.CullFrustum(frustum, visible);
+        bounds.IntersectFrustum(frustum, visible);
         EXPECT_TRUE(visible.empty());
         bounds.PushBack({ 3, 0, 0 }, {});
-        bounds.CullFrustum(frustum, visible);
+        bounds.IntersectFrustum(frustum, visible);
         EXPECT_TRUE(visible.empty());
     }
 
@@ -136,7 +136,7 @@ namespace
         const auto& commands = visible.commands;
         const auto collect = [&]
         {
-            world.CollectVisible(FrustumPlanes::FromViewProjection(Matrix4x4_SIMD::Identity()),
+            world.CullFrustum(FrustumPlanes::FromViewProjection(Matrix4x4_SIMD::Identity()),
                 RenderType::Forward, visible);
         };
         // 半幅 (0.5, 0.5, 0) の Mesh を平行移動したワールド AABB を渡す
@@ -204,7 +204,7 @@ namespace
         const auto& commands = visible.commands;
         const auto collect = [&](RenderType type, const Matrix4x4_SIMD& view)
         {
-            world.CollectVisible(FrustumPlanes::FromViewProjection(view), type, visible);
+            world.CullFrustum(FrustumPlanes::FromViewProjection(view), type, visible);
         };
 
         // 同じ SubMesh の複数 Pass と、異なるビューの可視範囲を区別する
@@ -429,7 +429,7 @@ namespace
         const auto& items = visible.items;
         const auto collect = [&]
         {
-            world.CollectVisible(FrustumPlanes::FromViewProjection(Matrix4x4_SIMD::Identity()), RenderType::Forward,
+            world.CullFrustum(FrustumPlanes::FromViewProjection(Matrix4x4_SIMD::Identity()), RenderType::Forward,
                 visible);
         };
         const auto readFloat = [](const std::byte* bytes, std::size_t offset)

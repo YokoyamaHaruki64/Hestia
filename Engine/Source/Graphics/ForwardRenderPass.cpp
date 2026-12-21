@@ -46,7 +46,7 @@ namespace Hestia
         Matrix4x4_SIMD viewProjection;
         Matrix4x4_SIMD::Multiply(view.camera.view, view.camera.projection, viewProjection);
         auto& buildMs = times[static_cast<std::size_t>(RenderPassStage::Build)];
-        const auto culling = CollectVisibleRanges(context.world, FrustumPlanes::FromViewProjection(viewProjection),
+        const auto culling = CullFrustumInRanges(context.world, FrustumPlanes::FromViewProjection(viewProjection),
             RenderType::Forward, work.visible, work.parts, buildMs);
         buildMs += ParallelRanges(JobName("Forward Keys"), work.visible.commands.size(), KEY_COMMANDS_PER_RANGE,
             [&work](std::size_t first, std::size_t last)
