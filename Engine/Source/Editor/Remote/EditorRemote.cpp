@@ -15,7 +15,9 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <sddl.h>
+#include <span>
 #include <string_view>
 #include <unordered_map>
 #include <utility>
@@ -94,6 +96,22 @@ namespace Hestia
             auto child = parent.append_child();
             child.save_key(ryml::csubstr(key.data(), key.size()), ryml::KEY_DQUO);
             return child;
+        }
+
+        // 1 フレーム分の Scope を、origin からの µs で区間の配列へ足す。全スレッドが同じ時計なので並べて比べられる
+        void AppendTimelineScopes(ryml::NodeRef scopes, std::uint64_t frameId, std::span<const ScopeEvent> events,
+            ProfileClock::time_point origin)
+        {
+            for (const auto& event : events)
+            {
+                auto item = scopes.append_child();
+                item |= ryml::MAP;
+                AppendChild(item, "frame") << frameId;
+                AppendChild(item, "depth") << event.depth;
+                AppendChild(item, "start") << std::chrono::duration<double, std::micro>(event.start - origin).count();
+                AppendChild(item, "end") << std::chrono::duration<double, std::micro>(event.end - origin).count();
+                WriteString(AppendChild(item, "name"), event.name);
+            }
         }
 
         // 応答の Tree を 1 行の JSON にする
@@ -468,6 +486,12 @@ namespace Hestia
             AppendChild(conditions, "firstFrame") << sample.firstFrameId;
             AppendChild(conditions, "lastFrame") << sample.nextFrameId - 1;
 
+            // Timeline に載せる代表として、Frame Time が平均にいちばん近いフレームを選ぶ
+            const double meanFrameTime = sample.times.at("Frame Time").sum / sample.frames;
+            const auto representative = std::ranges::min_element(sample.frameTimes, {},
+                [meanFrameTime](const auto& entry) { return std::abs(entry.second - meanFrameTime); });
+            AppendChild(result, "representativeFrame") << representative->first;
+
             auto times = AppendChild(result, "times");
             times |= ryml::MAP;
             for (const auto& [name, stat] : sample.times)
@@ -485,6 +509,80 @@ namespace Hestia
                 item |= ryml::MAP;
                 AppendChild(item, "min") << stat.min;
                 AppendChild(item, "max") << stat.max;
+            }
+            return EmitLine(output);
+        }
+
+        if (*command == "profiler.timeline")
+        {
+            // 指定フレームと前後のフレームの Scope を、Profiler の履歴にあるうちに取り出す
+            std::uint64_t center = 0;
+            std::uint32_t before = 1;
+            std::uint32_t after = 1;
+            const auto readArgument = [&args](const char* name, auto& value)
+            {
+                const auto node = args.readable() && args.is_map() ? args.find_child(ryml::to_csubstr(name)) : ryml::ConstNodeRef{};
+                return !node.readable() || ReadYamlNumber(node, value);
+            };
+            if (!readArgument("frame", center) || center == 0)
+                return ErrorResponse(id, "profiler.timeline requires args.frame > 0");
+            if (!readArgument("before", before) || !readArgument("after", after))
+                return ErrorResponse(id, "profiler.timeline requires numeric args.before and args.after");
+
+            const Profiler::ReadHistory history;
+            const auto* centerFrame = history.Find(center);
+            if (!centerFrame || !centerFrame->IsComplete())
+                return ErrorResponse(id, "The frame is not in the Profiler history");
+
+            // 時刻の原点は指定フレームの Main の開始。前後のフレームは届いている分だけ載せる
+            const auto origin = centerFrame->main.start;
+            const auto threadCount = centerFrame->workers.size() + 2;
+            AppendChild(result, "frame") << center;
+            auto frames = AppendChild(result, "frames");
+            frames |= ryml::SEQ;
+            auto threads = AppendChild(result, "threads");
+            threads |= ryml::SEQ;
+            std::vector<ryml::NodeRef> threadScopes;
+            threadScopes.reserve(threadCount);
+            for (std::size_t index = 0; index < threadCount; ++index)
+            {
+                auto thread = threads.append_child();
+                thread |= ryml::MAP;
+                WriteString(AppendChild(thread, "name"), index == 0 ? std::string("Main") : index == 1 ? std::string("Render") :
+                    "Worker " + std::to_string(index - 1));
+                auto scopes = AppendChild(thread, "scopes");
+                scopes |= ryml::SEQ;
+                threadScopes.push_back(scopes);
+            }
+
+            // GPU の区間はフレームごとの GPU の時計なので、CPU の行と分けて出す
+            auto gpu = AppendChild(result, "gpu");
+            gpu |= ryml::SEQ;
+            const auto first = center > before ? center - before : 1;
+            for (auto frameId = first; frameId <= center + after; ++frameId)
+            {
+                const auto* frame = history.Find(frameId);
+                if (!frame || !frame->IsComplete())
+                    continue;
+
+                frames.append_child() << frameId;
+                AppendTimelineScopes(threadScopes[0], frameId, frame->main.scopes, origin);
+                AppendTimelineScopes(threadScopes[1], frameId, frame->render.scopes, origin);
+                for (std::size_t worker = 0; worker < frame->workers.size() && worker + 2 < threadCount; ++worker)
+                    AppendTimelineScopes(threadScopes[worker + 2], frameId, frame->workers[worker].scopes, origin);
+
+                if (!frame->HasGpu())
+                    continue;
+                for (const auto& scope : frame->gpu.scopes)
+                {
+                    auto item = gpu.append_child();
+                    item |= ryml::MAP;
+                    AppendChild(item, "frame") << frameId;
+                    AppendChild(item, "depth") << scope.depth;
+                    AppendChild(item, "start") << scope.startMs * 1000.0;
+                    AppendChild(item, "end") << scope.endMs * 1000.0;
+                    WriteString(AppendChild(item, "name"), scope.name);
+                }
             }
             return EmitLine(output);
         }
@@ -532,6 +630,7 @@ namespace Hestia
     void EditorRemote::AddSampleFrame(const FrameRecord& frame)
     {
         // 時間は 1 フレームの合計を名前ごとにまとめてから、平均と最大に加える
+        m_sample.frameTimes.emplace_back(frame.frameId, frame.frameTimeMs);
         std::unordered_map<std::string, double> times;
         times["Frame Time"] = frame.frameTimeMs;
         times["Main Work"] = frame.main.workMs;

@@ -60,6 +60,7 @@
 | `script.set` | `entity`（名前）、`script`（アセットのパス）、`field`、`value` | Edit・Play | 名前で探したEntityが1つだけのときに、`SetScriptFieldCmd`を編集コマンドのキューに積む。Inspectorでの変更と同じで、Editで変えた値はPlayに入るときの保存でシーンに残り、Play中に変えた値はStopで元に戻る |
 | `profiler.sample` | `frames` | Play | 受け付けた次のフレームから、指定したフレーム数を集計する。前の計測は破棄する |
 | `profiler.result` | なし | 常に | 計測の結果。集計中なら`pending`、Stopなどで中断したら理由を返す |
+| `profiler.timeline` | `frame`、`before`・`after`（省略時は1） | 常に | 指定フレームと前後のフレームのScopeを、Profilerの履歴から返す。履歴にないフレームは失敗にする |
 
 ### Profilerの計測
 
@@ -75,6 +76,17 @@
 - 件数は性能ではなく、変更の前後で描画結果が変わっていないかを確かめるために使う。動かないシーンで最小と最大が一致しない場合は、生成の途中を計測している。動くシーンでは、物体が視錐台を出入りするため件数がフレームごとに変わり、前後の比較には使えない。
 - ECSの統計（Entity数など）は記録されないフレームがあるため、件数に含めない。
 - 結果には計測の条件も入れる。構成、シーンのパス、ワーカー数、物理コア数と論理コア数、Game・Sceneのビューの大きさ、集計したフレームの範囲。Debug Layerの有無は、起動引数を決める`RunBenchmark.ps1`が加える。
+- 結果には代表フレーム（`representativeFrame`）の番号も入れる。集計したフレームのうち、フレーム時間が平均にいちばん近いものとする。`profiler.timeline`で取り出し、平均的なフレームの中身をTimelineで見るために使う。
+
+### Timelineの取り出し
+
+`profiler.timeline`は、ProfilerのTimelineと同じScopeを、外部の図にできる形で返す。
+
+- 時刻は、指定フレームのMainの開始からのµsとする。Main・Render・ワーカーは同じ時計で記録しているため、同じ時間軸に並べられる。MainのフレームNとRenderのフレームN − 1が重なる様子や、ワーカーに配られたジョブが見える。
+- スレッドごと（`Main`・`Render`・`Worker 1`…）に、Scopeの配列（フレームの番号、深さ、開始、終了、名前）を返す。ワーカーのScopeは、ジョブが深さ0、ジョブの中のScopeが子になる。
+- GPUの区間は、フレームごとにGPUの時計で記録しているため、CPUの時間軸には載せず、別の配列（開始と終了はフレームのGPUの時間でのµs）で返す。
+- 前後のフレームは、履歴にあってMainとRenderが提出済みのものだけを載せる。応答の`frames`に、載せたフレームの番号を並べる。
+- 履歴は2000フレームなので、代表フレームは集計の直後に取り出す。
 
 ## 起動引数
 
@@ -104,9 +116,9 @@ Tools\Editor\HestiaCtl.ps1 -Command profiler.result -ProcessId 1234
 ### RunBenchmark.ps1
 
 1. ビルド済みのEditor構成の`App.exe`を、指定したワーカー数で起動し、Pipeができるまで待つ。
-2. シーンごとに、`scene.open`、`play`、確定の待機、ウォームアップのフレーム数の待機、`profiler.sample`、`profiler.result`の待機、`play stop`を行う。シーンの条件の変化（例：Hierarchyの回す割合）は、Play中に`script.set`で切り替えて計測を繰り返す。
+2. シーンごとに、`scene.open`、`play`、確定の待機、ウォームアップのフレーム数の待機、`profiler.sample`、`profiler.result`の待機、代表フレームの`profiler.timeline`、`play stop`を行う。シーンの条件の変化（例：Hierarchyの回す割合）は、Play中に`script.set`で切り替えて計測を繰り返す。
 3. 全シーンが終わったらウィンドウを閉じて終了を待つ。起動から終了まで、Engineのログに`Error`・`Fatal`がないことを確かめる。
-4. 結果を`Build/Benchmark/<実行ID>/workers-<N>/`に条件ごとのJSONとして保存し、`Build/Benchmark/<実行ID>/Summary.md`に表をまとめる。表の時間は平均と最大、件数は最小で、フレームごとに変わった件数には`!`を付ける。
+4. 結果を`Build/Benchmark/<実行ID>/workers-<N>/`に条件ごとのJSONとして保存し（Timelineは`<条件>.timeline.json`に応答のまま保存する）、`Build/Benchmark/<実行ID>/Summary.md`に表をまとめる。表の時間は平均と最大、件数は最小で、フレームごとに変わった件数には`!`を付ける。
 5. `-Baseline <前回の実行ID>`を渡すと、時間の平均の差分（%）を表に加え、件数が一致しない項目を表の下に列挙する。
 
 - ワーカー数を変えた比較は、ワーカー数ごとに起動し直す。

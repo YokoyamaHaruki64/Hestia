@@ -20,6 +20,8 @@
 #include <optional>
 #include <string>
 #include <thread>
+#include <utility>
+#include <vector>
 
 #include "Utility/Include/WindowsHeaders.h"
 
@@ -59,6 +61,7 @@ namespace Hestia
         float sceneView[2]{};
         std::map<std::string, TimeStat> times;
         std::map<std::string, CountStat> counters;
+        std::vector<std::pair<std::uint64_t, float>> frameTimes;   // 集計したフレームの番号と Frame Time。代表フレームを選ぶのに使う
     };
 
     /// @brief 実行中の Editor へ外部から命令を送る受け口

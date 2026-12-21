@@ -6,7 +6,7 @@ Editor 構成の App を起動し、ベンチマークシーンを順に計測�
 事前に Editor 構成をビルドしておく（Tools\Verify\BuildSolution.cmd -Configuration Editor）。
 ワーカー数ごとに App を起動し直し、条件ごとに Scene を開いて Play し、ウォームアップの後で Profiler の値を集計する。
 既定では D3D12 の Debug Layer を切って起動する（-DebugLayer で有効のまま測る）。
-結果は条件ごとの JSON と Summary.md に保存する。-Baseline を渡すと、前回の実行との差分と件数の不一致を表に加える。
+結果は条件ごとの JSON と Summary.md に保存する。条件ごとに、Frame Time が平均に近い代表フレームと前後の Timeline も <条件>.timeline.json に保存する。-Baseline を渡すと、前回の実行との差分と件数の不一致を表に加える。
 仕組みは Docs/Design/Editor/EditorRemote.md を参照。
 
 .EXAMPLE
@@ -191,6 +191,15 @@ function Measure-Workers {
             # 起動引数で決めた条件は、ここで結果に加える
             $result.conditions | Add-Member -NotePropertyName debugLayer -NotePropertyValue ([bool]$DebugLayer)
             ConvertTo-Json $result -Depth 8 | Set-Content -LiteralPath (Join-Path $Directory "$($item.Name).json") -Encoding UTF8
+
+            # 代表フレームと前後の Timeline を、履歴から消える前に取り出す。大きいので応答の行をそのまま保存する
+            $arguments = ConvertTo-Json @{ frame = $result.representativeFrame; before = 1; after = 1 } -Compress
+            $timeline = Invoke-HestiaCommand -ProcessId $editor -Command 'profiler.timeline' -Arguments $arguments -TimeoutSeconds 30
+            $response = $timeline | ConvertFrom-Json
+            if (-not $response.ok) {
+                throw "profiler.timeline failed: $($response.error)"
+            }
+            [System.IO.File]::WriteAllText((Join-Path $Directory "$($item.Name).timeline.json"), $timeline)
         }
 
         Invoke-Editor -ProcessId $editor -Command 'play' -Arguments @{ mode = 'stop' } | Out-Null
