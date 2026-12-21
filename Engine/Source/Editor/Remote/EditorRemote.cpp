@@ -45,7 +45,9 @@ namespace Hestia
         constexpr std::array<const char*, static_cast<std::size_t>(MainBreakdownCategory::Count)> MAIN_CATEGORIES = {
             "Fixed Update", "ECS", "Script", "Editor UI", "Frame End", "Others", "Render Wait" };
         constexpr std::array<const char*, static_cast<std::size_t>(RenderBreakdownCategory::Count)> RENDER_CATEGORIES = {
-            "Sync Commands", "Culling", "Build / Sort", "Record / Submit", "Overlay Render", "Others", "GPU Wait" };
+            "Frame Setup", "Own Pass", "Submit", "Overlay Render", "Others", "Pass Wait", "GPU Wait" };
+        constexpr std::array<const char*, static_cast<std::size_t>(RenderPassStage::Count)> RENDER_PASS_STAGES = {
+            "Build", "Sort", "Record" };
         constexpr std::array<const char*, static_cast<std::size_t>(GpuBreakdownCategory::Count)> GPU_CATEGORIES = {
             "Shadow", "Forward Opaque", "Background", "Forward Transparent", "UI", "Overlay", "Others" };
 
@@ -540,6 +542,8 @@ namespace Hestia
             times[std::string("Main/") + MAIN_CATEGORIES[index]] = frame.main.breakdown[index];
         for (std::size_t index = 0; index < RENDER_CATEGORIES.size(); ++index)
             times[std::string("Render/") + RENDER_CATEGORIES[index]] = frame.render.breakdown[index];
+        for (std::size_t index = 0; index < RENDER_PASS_STAGES.size(); ++index)
+            times[std::string("Render Passes/") + RENDER_PASS_STAGES[index]] = frame.renderPasses[index];
         for (std::size_t index = 0; index < GPU_CATEGORIES.size(); ++index)
             times[std::string("GPU/") + GPU_CATEGORIES[index]] = frame.gpu.breakdown[index];
 

@@ -57,6 +57,18 @@ namespace Hestia
         std::vector<RenderView> m_views;                // BeginFrameInternal で確定し、EndFrameInternal まで保持する
         bool m_staticInstancesStale = false;            // Material の Shader が差し替わり、Static の再パックが要る
 
+        // パス×ビューの 1 件。出力はビューとパスで決まる位置に置き、ジョブの終わった順に依らない
+        struct PassJob
+        {
+            IRenderPass* pass;
+            std::uint32_t viewIndex;
+            PassOutput* output;
+        };
+        enum class PassSlot : std::size_t { Shadow, Forward, UI, Count };  // ビューごとの出力の並び
+        std::vector<PassOutput> m_passOutputs;          // ビュー × PassSlot::Count。容量をフレームをまたいで残す
+        std::vector<PassJob> m_passJobs;                // 今フレームに実行するパス。先頭をレンダースレッドが自分で処理する
+        std::vector<ID3D12CommandList*> m_submitLists;  // パス間とパスのリストを提出順に並べたもの
+
     public:
         static constexpr size_t MAX_DRAW_COUNT = 1000000;
 
@@ -83,7 +95,7 @@ namespace Hestia
 
         /// @pre SetGameTarget でゲーム描画先を設定済み
         /// @note D3D12／DXGI の失敗やクライアント領域が空の場合は Fatal で終了する
-        void Initialize(HWND hWnd, int width, int height, Vector2 initialGameSize = {});
+        void Initialize(HWND hWnd, int width, int height, Vector2 initialGameSize = {}, bool debugLayer = true);
 #if HESTIA_TEST
         /// @brief 初期化前に、GPU 計測のスモークテストで使うアダプタを WARP に固定するかを指定する
         void ForceWarpAdapterForTest(bool forceWarp)
@@ -147,8 +159,14 @@ namespace Hestia
         void ResolveSubmissions(const RenderFramePacket& packet);
         // パスが読むだけで済むよう、Static の再パック、PSO の作成、Material 定数の転送、作業データの用意を済ませる
         void PrepareFrame();
-        // 1 ビュー分の影・Forward・UI を、パスの間に描画先の切り替えを挟んで実行する
-        void RecordView(const PassExecuteContext& context, std::uint32_t viewIndex);
+        // パス×ビューをワーカーへ発行し、先頭の 1 件を自分で処理して残りの完了を待つ
+        void ExecutePasses(const PassExecuteContext& context);
+        // ビューごとにパス間のリスト（遷移とクリア）を挟んでパスのリストを並べ、統計と時間を提出する
+        void SubmitPasses();
+        PassOutput& GetPassOutput(std::uint32_t viewIndex, PassSlot slot)
+        {
+            return m_passOutputs[viewIndex * static_cast<std::size_t>(PassSlot::Count) + static_cast<std::size_t>(slot)];
+        }
 #if HESTIA_PROFILE_COUNTERS
         std::string m_lightName;
 #endif

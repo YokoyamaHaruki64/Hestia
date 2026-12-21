@@ -74,18 +74,19 @@
 
 - 件数は性能ではなく、変更の前後で描画結果が変わっていないかを確かめるために使う。動かないシーンで最小と最大が一致しない場合は、生成の途中を計測している。動くシーンでは、物体が視錐台を出入りするため件数がフレームごとに変わり、前後の比較には使えない。
 - ECSの統計（Entity数など）は記録されないフレームがあるため、件数に含めない。
-- 結果には計測の条件も入れる。構成、シーンのパス、ワーカー数、物理コア数と論理コア数、Game・Sceneのビューの大きさ、集計したフレームの範囲。
+- 結果には計測の条件も入れる。構成、シーンのパス、ワーカー数、物理コア数と論理コア数、Game・Sceneのビューの大きさ、集計したフレームの範囲。Debug Layerの有無は、起動引数を決める`RunBenchmark.ps1`が加える。
 
 ## 起動引数
 
-ワーカー数は起動時にしか決められないため、起動引数で指定する。
+ワーカー数とD3D12のDebug Layerは起動時にしか決められないため、起動引数で指定する。
 
 ```
-App.exe -workers 4
+App.exe -workers 4 -nodebuglayer
 ```
 
-- Engineが`GetCommandLineW`から読み、`JobSystemConfig::workerCount`に渡す。指定がなければ今と同じ自動決定とする。解析できない値はWarningを記録して自動決定にする。
-- JobSystemはすべての構成にあるため、この引数もすべての構成で受け付ける。
+- Engineが`GetCommandLineW`から読む。
+- `-workers N`は`JobSystemConfig::workerCount`に渡す。指定がなければ自動決定とする。解析できない値はWarningを記録して自動決定にする。JobSystemはすべての構成にあるため、すべての構成で受け付ける。
+- `-nodebuglayer`は、Debug Layerを有効にしないで`GraphicsSystem`を初期化する。Debug Layerは記録のCPU時間を大きく伸ばす（1ワーカーで約10倍）ため、描画のCPU時間を測るときに使う。Debug Layerを持たないShipping構成では何もしない。
 
 ## クライアント
 
@@ -109,6 +110,7 @@ Tools\Editor\HestiaCtl.ps1 -Command profiler.result -ProcessId 1234
 5. `-Baseline <前回の実行ID>`を渡すと、時間の平均の差分（%）を表に加え、件数が一致しない項目を表の下に列挙する。
 
 - ワーカー数を変えた比較は、ワーカー数ごとに起動し直す。
+- 既定では`-nodebuglayer`を付けて起動する。`-DebugLayer`を渡すとDebug Layerを有効にしたまま測る。Debug Layerの有無は結果の条件（`debugLayer`）に記録し、前回の実行と違うときは表の下に警告を書く。この項目がない前回の実行は、Debug Layerを有効にして測ったものとみなす。
 - 起動中のEditorが閉じる確認で止まった場合は、30秒待ってから強制終了し、その旨を表示する。
 - フレームレートの上限（`Application::m_unlimitedFrameRate`が`false`のとき）があるとフレーム時間が頭打ちになるため、上限なしで計測する。
 - 計測する条件の一覧（シーン、ウォームアップと計測のフレーム数、`script.set`で切り替える値）は、スクリプトの中に表として持つ。

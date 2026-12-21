@@ -52,7 +52,7 @@ namespace Hestia
     };
 
     /// @brief Breakdown のグラフの一覧。表示する順に並べる。グラフを足す時は系列の配列とこの表の 1 行だけを足す
-    extern const std::array<ProfilerGraph, 8> PROFILER_GRAPHS;
+    extern const std::array<ProfilerGraph, 9> PROFILER_GRAPHS;
 
     /// @brief グラフごとの表示状態。ProfilerWindow が表と同じ数だけ持つ
     struct ProfilerGraphState

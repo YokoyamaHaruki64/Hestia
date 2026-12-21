@@ -59,13 +59,26 @@ namespace Hestia
             { "Render Wait", IM_COL32(91, 128, 131, 255), ReadMain<MainBreakdownCategory::RenderWait> },
         };
         constexpr ProfilerSeries RENDER_SERIES[] = {
-            { "Sync Commands", IM_COL32(85, 166, 220, 255), ReadRender<RenderBreakdownCategory::SyncCommands> },
-            { "Culling", IM_COL32(246, 172, 84, 255), ReadRender<RenderBreakdownCategory::Culling> },
-            { "Build / Sort", IM_COL32(197, 151, 227, 255), ReadRender<RenderBreakdownCategory::BuildSort> },
-            { "Record / Submit", IM_COL32(82, 200, 142, 255), ReadRender<RenderBreakdownCategory::RecordSubmit> },
+            { "Frame Setup", IM_COL32(85, 166, 220, 255), ReadRender<RenderBreakdownCategory::FrameSetup> },
+            { "Own Pass", IM_COL32(246, 172, 84, 255), ReadRender<RenderBreakdownCategory::OwnPass> },
+            { "Submit", IM_COL32(82, 200, 142, 255), ReadRender<RenderBreakdownCategory::Submit> },
             { "Overlay Render", IM_COL32(170, 204, 93, 255), ReadRender<RenderBreakdownCategory::OverlayRender> },
             { "Others", IM_COL32(165, 175, 186, 255), ReadRender<RenderBreakdownCategory::Others> },
+            { "Pass Wait", IM_COL32(197, 151, 227, 255), ReadRender<RenderBreakdownCategory::PassWait> },
             { "GPU Wait", IM_COL32(165, 106, 106, 255), ReadRender<RenderBreakdownCategory::GPUWait> },
+        };
+
+        template<RenderPassStage Stage>
+        double ReadRenderPass(const FrameRecord& frame)
+        {
+            return frame.renderPasses[static_cast<std::size_t>(Stage)];
+        }
+
+        // 全スレッドの合計のため、Render Thread の時間を超えることがある
+        constexpr ProfilerSeries RENDER_PASS_SERIES[] = {
+            { "Build", IM_COL32(246, 172, 84, 255), ReadRenderPass<RenderPassStage::Build> },
+            { "Sort", IM_COL32(197, 151, 227, 255), ReadRenderPass<RenderPassStage::Sort> },
+            { "Record", IM_COL32(82, 200, 142, 255), ReadRenderPass<RenderPassStage::Record> },
         };
         template<GpuBreakdownCategory Category>
         double ReadGpu(const FrameRecord& frame)
@@ -253,9 +266,10 @@ namespace Hestia
         }
     }
 
-    const std::array<ProfilerGraph, 8> PROFILER_GRAPHS{ {
+    const std::array<ProfilerGraph, 9> PROFILER_GRAPHS{ {
         { "Main Thread", ProfilerGraphStyle::StackedBars, MAIN_SERIES, ProfilerDetailsTab::None },
         { "Render Thread", ProfilerGraphStyle::StackedBars, RENDER_SERIES, ProfilerDetailsTab::None },
+        { "Render Passes", ProfilerGraphStyle::StackedBars, RENDER_PASS_SERIES, ProfilerDetailsTab::Timeline },
         { "GPU", ProfilerGraphStyle::StackedBars, GPU_SERIES, ProfilerDetailsTab::Gpu },
         { "Rendering", ProfilerGraphStyle::IndependentLines, RENDERING_SERIES, ProfilerDetailsTab::None },
         { "Culling", ProfilerGraphStyle::CullingLines, CULLING_SERIES, ProfilerDetailsTab::None },

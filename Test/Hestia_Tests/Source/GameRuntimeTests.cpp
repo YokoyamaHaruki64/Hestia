@@ -41,6 +41,7 @@
 #include "GameCore/Include/ECSFacade/MeshRenderer.h"
 #include "GameCore/Include/ECSFacade/Transform.h"
 #include "Engine/Include/Graphics/GraphicsSystem.h"
+#include "Engine/Include/Job/JobSystem.h"
 #include "Engine/Include/ECSComponents/Rendering/MeshRenderer.h"
 #include "Engine/Include/ECSProcess/Rendering/MeshRendererProcess.h"
 #include "Engine/Include/Input/InputSystem.h"
@@ -1018,7 +1019,9 @@ namespace
             if (HasFatalFailure())
                 return;
 
-            // Engine::Initialize と同じく、レンダースレッドを起動してから Asset の索引を作る
+            // Engine::Initialize と同じく、描画のパスが使う JobSystem を先に起動し、
+            // レンダースレッドを起動してから Asset の索引を作る
+            m_jobs.Initialize(Hestia::JobSystemConfig{ .workerCount = 2 });
             m_graphics.Initialize(m_window.Get(), 640, 360);
             m_graphics.StartRenderThread();
             m_assets.Initialize(TEST_ASSETS_ROOT, BUILTIN_ASSETS_ROOT);
@@ -1032,8 +1035,10 @@ namespace
             m_graphics.StopRenderThread();
             m_graphics.Finalize();
             m_assets.Finalize();
+            m_jobs.Finalize();
         }
 
+        Hestia::JobSystem m_jobs;
         HiddenWindow m_window{ L"HestiaGameRuntimeTestWindow", 640, 360 };
         Hestia::GraphicsSystem m_graphics;
         Hestia::AssetSystem m_assets;

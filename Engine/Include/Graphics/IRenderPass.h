@@ -1,7 +1,7 @@
 ﻿/*=============================================================================
 
  File   : IRenderPass.h
- Desc   : 描画Passの処理段階と共通コマンドを定義する
+ Desc   : 描画Passの実行の契約と、パスが共有する描画データを定義する
 
 ------------------------------------------------------------------------------
 
@@ -17,6 +17,7 @@
 #include "Graphics/Camera.h"
 
 #include "Profiler/ProfilerConfig.h"
+#include "Profiler/ProfilerTypes.h"
 
 #include <array>
 #include <cstdint>
@@ -27,6 +28,7 @@
 
 namespace Hestia
 {
+    class DX12CommandRecorder;
     class DX12Frames;
     class DX12Resources;
     class DX12Descriptors;
@@ -79,6 +81,7 @@ namespace Hestia
         CameraClearMode clearMode;
         const DXMaterial* backgroundMaterial = nullptr; // clearMode が Material のビューで全画面に描く。未同期なら null
         bool renderUI = false;
+        bool drawsShadow = false;                       // ShadowMap があり、カスケード数分の DSV がそろっている
 #if HESTIA_PROFILE_COUNTERS
         std::string name;
 #endif
@@ -86,22 +89,47 @@ namespace Hestia
         D3D12_GPU_VIRTUAL_ADDRESS lightAddress = 0;                         // Forward 用のライト定数
         std::array<D3D12_GPU_VIRTUAL_ADDRESS, 4> shadowLightAddresses{};    // cascadeIndex だけ変えたカスケードごとのライト定数
         std::array<Matrix4x4_SIMD, 4> shadowViewProjections{};             // カリングと Shader で共用する光源側の行列
+        std::uint16_t gpuShadowScope = NO_PARENT_SCOPE; // Shadow の GPU 区間。カスケードの区間の親。計測しない場合は NO_PARENT_SCOPE
     };
 
     /// @brief パスの実行が読む、Frame Setup で確定したフレームの資源と計画
-    /// @note PSO と Material 定数は Frame Setup で解決済み。記録先の frames だけは書き込む（記録器への分離は後の段階）
+    /// @note PSO と Material 定数は Frame Setup で解決済み。frames はスレッドセーフな操作（BeginRecord など）にだけ使う
     struct PassExecuteContext
     {
-        ID3D12Device* device;
         DX12Frames& frames;
         const DX12Resources& resources;
         const DX12Descriptors& descriptors;
         const DX12Pipelines& pipelines;
         const RenderWorld& world;
         std::span<const RenderView> views;
-#if HESTIA_PROFILE_COUNTERS
-        std::string_view lightName;
-#endif
+        std::string_view lightName;                     // 影の統計の項目名。件数を数えない構成では空
+        bool countStats = false;                        // 描画件数とカリング件数を数えて出力に書く
+    };
+
+    /// @brief パスが件数を足す描画統計の項目。Submit でレンダースレッドが Profiler へ提出し直す
+    struct PassStatsEntry
+    {
+        std::string_view name;                          // Submit まで生存する文字列
+        RenderStatsKind kind = RenderStatsKind::Pass;
+        std::uint32_t depth = 0;                        // パスの出力の中での入れ子の深さ。直前の浅い項目が親
+        RenderCounters render;
+        CullingCounters culling;
+    };
+
+    /// @brief パスの 1 ビュー分の出力。そのジョブだけが書き、Submit でレンダースレッドが読む
+    struct PassOutput
+    {
+        std::vector<ID3D12CommandList*> commandLists;   // Close 済み。提出する順に並べる
+        std::vector<PassStatsEntry> stats;              // 深さ優先の順。countStats のときだけ書く
+        RenderPassTimes times{};                        // 段階ごとの CPU 時間。分割したジョブの分も合計する
+
+        /// @brief 容量を残して空にする
+        void Clear()
+        {
+            commandLists.clear();
+            stats.clear();
+            times.fill(0.0f);
+        }
     };
 
     /// @brief 種類ごとに 1 つ持つ描画パス。ビューは引数で受け取る
@@ -110,16 +138,19 @@ namespace Hestia
     public:
         virtual ~IRenderPass() = default;
 
-        /// @brief 1 ビュー分を準備して記録する
+        /// @brief 1 ビュー分を準備して記録する。ジョブの中で呼ばれる
         /// @param viewIndex context.views の添字。パスはビューごとの作業データをこの添字で選ぶ
-        /// @note 読むのは context だけで、書くのは自分のビューごとの作業データと記録先だけ
-        virtual void Execute(const PassExecuteContext& context, std::uint32_t viewIndex) = 0;
+        /// @note 読むのは context だけで、書くのは自分のビューごとの作業データと output だけ。
+        /// 状態遷移とクリアはパス間でレンダースレッドが行うため、パスは描画先の設定と描画だけを記録する。
+        /// 中で分割したジョブは HelpWait で待ち、戻る時点で全作業を終える
+        virtual void Execute(const PassExecuteContext& context, std::uint32_t viewIndex, PassOutput& output) = 0;
     };
 
     /// @brief 確定済みバッチごとに PSO・Material・インスタンスを設定して描画を記録する
+    /// @return 記録した描画件数。context.countStats が false なら空
     /// @note PSO・Material・インスタンスのいずれかを設定できないバッチは記録しない
-    void RecordDrawBatches(const VisibleSet& visible, std::span<const DrawBatch> batches,
-        const PassExecuteContext& context);
+    RenderCounters RecordDrawBatches(DX12CommandRecorder& recorder, const VisibleSet& visible,
+        std::span<const DrawBatch> batches, const PassExecuteContext& context);
 }
 
 #endif // _I_RENDER_PASS_H_

@@ -30,7 +30,7 @@ namespace Hestia
         Finalize();
     }
 
-    void GraphicsSystem::Initialize(HWND hWnd, int width, int height, Vector2 initialGameSize)
+    void GraphicsSystem::Initialize(HWND hWnd, int width, int height, Vector2 initialGameSize, bool debugLayer)
     {
         assert(s_instance == nullptr);
 
@@ -42,7 +42,7 @@ namespace Hestia
         m_cameraClearMode = CameraClearMode::ClearColor;
         m_gameTarget.SetInitialSize(static_cast<int>(screenSize.x), static_cast<int>(screenSize.y));
         backend->SetGameTarget(&m_gameTarget);
-        backend->Initialize(hWnd, width, height, initialGameSize);
+        backend->Initialize(hWnd, width, height, initialGameSize, debugLayer);
 
         // ゲームカメラが提出される前の正射影を用意する
         const CameraProjection projection{ .type = CameraProjection::Type::Orthographic,
@@ -423,7 +423,7 @@ namespace Hestia
             auto& slot = m_slots[readIndex];
             Profiler::BeginRenderFrame(slot.packet.frameNumber, slot.packet.profileMode);
             {
-                HE_PROFILE_BREAKDOWN(RenderBreakdownCategory::SyncCommands);
+                HE_PROFILE_BREAKDOWN(RenderBreakdownCategory::FrameSetup);
                 m_dx12Backend->Update();
 
                 // 資源と Material を先に確定し、同種の更新は発行順に適用する

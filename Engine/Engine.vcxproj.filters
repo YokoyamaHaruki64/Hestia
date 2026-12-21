@@ -188,6 +188,9 @@
     <ClCompile Include="Source\Graphics\ForwardRenderPass.cpp">
       <Filter>_Source\Graphics</Filter>
     </ClCompile>
+    <ClCompile Include="Source\Graphics\RenderPassUtility.cpp">
+      <Filter>_Source\Graphics</Filter>
+    </ClCompile>
     <ClCompile Include="Source\Graphics\UIRenderPass.cpp">
       <Filter>_Source\Graphics</Filter>
     </ClCompile>
@@ -461,6 +464,9 @@
       <Filter>_Include\Graphics</Filter>
     </ClInclude>
     <ClInclude Include="Include\Graphics\ForwardRenderPass.h">
+      <Filter>_Include\Graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\Graphics\RenderPassUtility.h">
       <Filter>_Include\Graphics</Filter>
     </ClInclude>
     <ClInclude Include="Include\Graphics\UIRenderPass.h">

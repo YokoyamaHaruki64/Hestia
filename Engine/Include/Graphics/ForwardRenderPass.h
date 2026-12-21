@@ -26,23 +26,27 @@ namespace Hestia
         void PrepareViews(std::size_t viewCount) { m_views.resize(viewCount); }
 
         /// @brief Build（カリング・コマンドの構築・キー）→ Sort（並べ替え・バッチ化）→ Record の順に処理する
-        void Execute(const PassExecuteContext& context, std::uint32_t viewIndex) override;
+        /// @note Build と Record は件数が多ければ範囲に分けて並列に処理する。Sort は直列
+        void Execute(const PassExecuteContext& context, std::uint32_t viewIndex, PassOutput& output) override;
 
     private:
         // ビューごとの作業データ。同じパスの別ビューと共有しない
         struct PerView
         {
             VisibleSet visible;
+            std::vector<VisibleSet> parts;              // 範囲カリングの範囲ごとの収集先
             std::vector<DrawBatch> batches;             // Sort で確定し、同じビューの Record まで保持する
             std::size_t firstTransparentBatch = 0;      // 背景の後に描く最初のバッチ。これより前は RenderQueue 2500 以下
         };
 
-        // 並べ替えキーを書く。透明側は同じ Queue 内の提出順を保つ
-        static void Build(std::span<DrawCommand> commands, std::span<const RenderItem> items);
+        // [first, last) のコマンドに並べ替えキーを書く。透明側は同じ Queue 内の提出順を保つ
+        static void Build(std::span<DrawCommand> commands, std::span<const RenderItem> items,
+            std::size_t first, std::size_t last);
         // キーで並べ替えてバッチにまとめる
         static void Sort(PerView& work);
-        // 不透明、背景、透明の順に記録する
-        static void Record(const PerView& work, const PassExecuteContext& context, const RenderView& view);
+        // ビューの背景 Material を、不透明物と透明物の間に描くリストを足す
+        // @return 背景を記録した: true
+        static bool RecordBackground(const PassExecuteContext& context, const RenderView& view, PassOutput& output);
 
         std::vector<PerView> m_views;                   // ビューの添字で引く。容量はフレームをまたいで残す
     };

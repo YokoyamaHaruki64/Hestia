@@ -14,6 +14,7 @@
 #define _SHADOW_PASS_H_
 
 #include "Graphics/IRenderPass.h"
+#include <array>
 #include <vector>
 
 namespace Hestia
@@ -35,23 +36,36 @@ namespace Hestia
         /// @brief ビューごとの作業データをビュー数に合わせる。Frame Setup で呼ぶ
         void PrepareViews(std::size_t viewCount) { m_views.resize(viewCount); }
 
-        /// @brief 影を描くビューなら、カスケードの順に収集・バッチ化・記録する
-        /// @note カメラの外から落ちる影も拾えるよう、カメラではなく光源の視錐台で収集する
-        void Execute(const PassExecuteContext& context, std::uint32_t viewIndex) override;
+        /// @brief 影を描くビューなら、カスケードを並列に収集・バッチ化・記録し、カスケードの順にリストを出力する
+        /// @note カメラの外から落ちる影も拾えるよう、カメラではなく光源の視錐台で収集する。
+        /// ShadowMap の遷移と各スライスのクリアは、パス間のリストでレンダースレッドが行う
+        void Execute(const PassExecuteContext& context, std::uint32_t viewIndex, PassOutput& output) override;
 
     private:
-        // ビューごとの作業データ。カスケードは順に処理するので、同じビューの中で使い回す
-        struct PerView
+        static constexpr std::size_t MAX_CASCADES = 4;
+
+        // カスケードごとの作業データ。カスケードは並列に処理するため、互いに共有しない
+        struct PerCascade
         {
             VisibleSet visible;
-            std::vector<DrawBatch> batches;             // カスケードごとに Sort で作り直す
+            std::vector<VisibleSet> parts;              // 範囲カリングの範囲ごとの収集先
+            std::vector<DrawBatch> batches;             // Sort で確定し、同じカスケードの Record まで保持する
+            PassOutput output;                          // このカスケードのリストと時間。Execute がカスケードの順に集める
+            RenderCounters render;
+            CullingCounters culling;
         };
 
+        // ビューごとの作業データ
+        struct PerView
+        {
+            std::array<PerCascade, MAX_CASCADES> cascades;
+        };
+
+        // 1 カスケード分を収集・バッチ化・記録する
+        static void ExecuteCascade(const PassExecuteContext& context, const RenderView& view, std::size_t cascade,
+            PerCascade& work);
         // このカスケード内の可視コマンドをバッチ化する
-        static void Sort(PerView& work);
-        // 可視コマンドがない場合も対象スライスの深度をクリアする
-        static void RecordCascade(std::size_t cascade, const PerView& work, const PassExecuteContext& context,
-            const RenderView& view);
+        static void Sort(PerCascade& work);
 
         std::vector<PerView> m_views;                   // ビューの添字で引く。容量はフレームをまたいで残す
     };

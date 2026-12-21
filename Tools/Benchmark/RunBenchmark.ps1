@@ -5,6 +5,7 @@ Editor 構成の App を起動し、ベンチマークシーンを順に計測�
 .DESCRIPTION
 事前に Editor 構成をビルドしておく（Tools\Verify\BuildSolution.cmd -Configuration Editor）。
 ワーカー数ごとに App を起動し直し、条件ごとに Scene を開いて Play し、ウォームアップの後で Profiler の値を集計する。
+既定では D3D12 の Debug Layer を切って起動する（-DebugLayer で有効のまま測る）。
 結果は条件ごとの JSON と Summary.md に保存する。-Baseline を渡すと、前回の実行との差分と件数の不一致を表に加える。
 仕組みは Docs/Design/Editor/EditorRemote.md を参照。
 
@@ -28,6 +29,9 @@ param(
 
     # 比べる前回の実行ID（Build/Benchmark/ の下のフォルダ名）
     [string]$Baseline = '',
+
+    # D3D12 の Debug Layer を有効にしたまま測る。既定は -nodebuglayer で切る（記録の CPU 時間が大きく伸びるため）
+    [switch]$DebugLayer,
 
     # 1 つの待ち（Play の確定、ウォームアップ、集計など）の上限
     [ValidateRange(10, 3600)]
@@ -70,9 +74,10 @@ $timeColumns = @(
     @{ Label = 'ECS'; Key = 'Main/ECS' },
     @{ Label = 'Script'; Key = 'Main/Script' },
     @{ Label = 'Render Work'; Key = 'Render Work' },
-    @{ Label = 'Culling'; Key = 'Render/Culling' },
-    @{ Label = 'Build/Sort'; Key = 'Render/Build / Sort' },
-    @{ Label = 'Record/Submit'; Key = 'Render/Record / Submit' },
+    @{ Label = 'Pass Wait'; Key = 'Render/Pass Wait' },
+    @{ Label = 'Build'; Key = 'Render Passes/Build' },
+    @{ Label = 'Sort'; Key = 'Render Passes/Sort' },
+    @{ Label = 'Record'; Key = 'Render Passes/Record' },
     @{ Label = 'GPU Work'; Key = 'GPU Work' },
     @{ Label = 'Worker Util %'; Key = 'Worker Utilization %' },
     @{ Label = 'Main Job Wait'; Key = 'Main Job Wait' }
@@ -124,8 +129,15 @@ function Measure-Workers {
 
     $started = Get-Date
     $launch = @{ FilePath = $executable; WorkingDirectory = $binaryDirectory; PassThru = $true }
+    $arguments = @()
     if ($WorkerCount -gt 0) {
-        $launch.ArgumentList = @('-workers', "$WorkerCount")
+        $arguments += @('-workers', "$WorkerCount")
+    }
+    if (-not $DebugLayer) {
+        $arguments += '-nodebuglayer'
+    }
+    if ($arguments.Count -gt 0) {
+        $launch.ArgumentList = $arguments
     }
     $process = Start-Process @launch
     $null = $process.Handle
@@ -176,6 +188,8 @@ function Measure-Workers {
             if ($result.status -ne 'done') {
                 throw "Sample failed: $($result.error)"
             }
+            # 起動引数で決めた条件は、ここで結果に加える
+            $result.conditions | Add-Member -NotePropertyName debugLayer -NotePropertyValue ([bool]$DebugLayer)
             ConvertTo-Json $result -Depth 8 | Set-Content -LiteralPath (Join-Path $Directory "$($item.Name).json") -Encoding UTF8
         }
 
@@ -255,6 +269,7 @@ foreach ($workerCount in $Workers) {
     $summary.Add('|' + (' --- |' * ($timeColumns.Count + $countColumns.Count + 1)))
     $mismatches = New-Object System.Collections.Generic.List[string]
     $conditions = $null
+    $baselineDebugLayer = $null
     foreach ($item in $cases) {
         $path = Join-Path $directory "$($item.Name).json"
         if (-not (Test-Path -LiteralPath $path)) {
@@ -267,6 +282,9 @@ foreach ($workerCount in $Workers) {
             $beforePath = Join-Path $repositoryRoot "Build\Benchmark\$Baseline\$label\$($item.Name).json"
             if (Test-Path -LiteralPath $beforePath) {
                 $before = Get-Content -LiteralPath $beforePath -Raw | ConvertFrom-Json
+                # 項目のない前回の実行は、Debug Layer を有効にしたまま測っていた
+                $property = $before.conditions.PSObject.Properties['debugLayer']
+                $baselineDebugLayer = if ($null -eq $property) { $true } else { [bool]$property.Value }
             }
         }
 
@@ -294,9 +312,15 @@ foreach ($workerCount in $Workers) {
 
     if ($conditions) {
         $summary.Add('')
-        $summary.Add(("Conditions: workers {0}, physical cores {1}, logical cores {2}, Game view {3}x{4}, Scene view {5}x{6}" -f
+        $summary.Add(("Conditions: workers {0}, physical cores {1}, logical cores {2}, Game view {3}x{4}, Scene view {5}x{6}, debug layer {7}" -f
             $conditions.workers, $conditions.physicalCores, $conditions.logicalCores,
-            $conditions.gameView[0], $conditions.gameView[1], $conditions.sceneView[0], $conditions.sceneView[1]))
+            $conditions.gameView[0], $conditions.gameView[1], $conditions.sceneView[0], $conditions.sceneView[1],
+            $(if ($DebugLayer) { 'on' } else { 'off' })))
+    }
+    # Debug Layer の有無が違うと描画の CPU 時間は比べられないため、表の下に明示する
+    if ($null -ne $baselineDebugLayer -and $baselineDebugLayer -ne [bool]$DebugLayer) {
+        $summary.Add('')
+        $summary.Add("Warning: the baseline ran with debug layer $(if ($baselineDebugLayer) { 'on' } else { 'off' }). Render times are not comparable.")
     }
     if ($mismatches.Count -gt 0) {
         $summary.Add('')

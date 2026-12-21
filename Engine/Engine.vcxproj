@@ -135,6 +135,7 @@
     <ClCompile Include="Source\Graphics\DX12Resources.cpp" />
     <ClCompile Include="Source\Graphics\DX12Frames.cpp" />
     <ClCompile Include="Source\Graphics\ForwardRenderPass.cpp" />
+    <ClCompile Include="Source\Graphics\RenderPassUtility.cpp" />
     <ClCompile Include="Source\Graphics\UIRenderPass.cpp" />
     <ClCompile Include="Source\Graphics\DX12Backend.cpp" />
     <ClCompile Include="Source\Graphics\DX12MaterialPipeline.cpp" />
@@ -222,6 +223,7 @@
     <ClInclude Include="Include\Graphics\OverlayHook.h" />
     <ClInclude Include="Include\Graphics\RenderCommand.h" />
     <ClInclude Include="Include\Graphics\ForwardRenderPass.h" />
+    <ClInclude Include="Include\Graphics\RenderPassUtility.h" />
     <ClInclude Include="Include\Graphics\UIRenderPass.h" />
     <ClInclude Include="Include\Graphics\DX12Backend.h" />
     <ClInclude Include="Include\Graphics\DX12Types.h" />

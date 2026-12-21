@@ -81,31 +81,43 @@ namespace Hestia
             }
         }
 
-        // 起動引数の -workers N から JobSystem の構成を作る。比較の計測でワーカー数を変えるため
-        JobSystemConfig ReadJobSystemConfig()
+        // 計測の条件を変えるための起動引数
+        struct LaunchOptions
         {
-            JobSystemConfig config;
+            JobSystemConfig jobs;       // -workers N：ワーカー数。省けば自動決定
+            bool debugLayer = true;     // -nodebuglayer：D3D12 の Debug Layer を切る。記録の CPU 時間を測るため
+        };
+
+        LaunchOptions ReadLaunchOptions()
+        {
+            LaunchOptions options;
             int count = 0;
             const auto arguments = CommandLineToArgvW(GetCommandLineW(), &count);
             if (!arguments)
-                return config;
+                return options;
 
-            for (int index = 1; index + 1 < count; ++index)
+            for (int index = 1; index < count; ++index)
             {
-                if (std::wstring_view(arguments[index]) != L"-workers")
+                const std::wstring_view argument = arguments[index];
+                if (argument == L"-nodebuglayer")
+                {
+                    options.debugLayer = false;
+                    continue;
+                }
+                if (argument != L"-workers" || index + 1 >= count)
                     continue;
 
                 // 解析できない値は自動決定のまま続ける
-                const auto text = PathToUtf8(arguments[index + 1]);
+                const auto text = PathToUtf8(arguments[++index]);
                 std::uint32_t workers = 0;
                 const auto result = std::from_chars(text.data(), text.data() + text.size(), workers);
                 if (result.ec == std::errc{} && result.ptr == text.data() + text.size() && workers > 0)
-                    config.workerCount = workers;
+                    options.jobs.workerCount = workers;
                 else
                     Logger::Warning("Ignored the invalid -workers value '" + text + "'");
             }
             LocalFree(arguments);
-            return config;
+            return options;
         }
     }
 
@@ -123,7 +135,8 @@ namespace Hestia
         Profiler::Initialize();
 
         // ワーカーの計測の記録先がProfilerの寿命に収まるよう、Profilerの直後、JobSystemを使う各Systemより前に起動する
-        m_jobs.Initialize(ReadJobSystemConfig());
+        const auto options = ReadLaunchOptions();
+        m_jobs.Initialize(options.jobs);
         m_applicationAPI = applicationAPI;
 
         // AssetDB と DXC が共有するルートを、System 初期化前に確定する
@@ -145,7 +158,7 @@ namespace Hestia
 #if HESTIA_EDITOR
         initialGameSize = m_editor.GetGameScreenSize();
 #endif
-        m_graphics.Initialize(window, client.right, client.bottom, initialGameSize);
+        m_graphics.Initialize(window, client.right, client.bottom, initialGameSize, options.debugLayer);
 
 #if HESTIA_EDITOR
         m_editor.Initialize(window, m_graphics.GetInitDevice(), m_graphics.GetInitCommandQueue(),

@@ -108,8 +108,9 @@ namespace Hestia
         /// @param width ウィンドウのクライアント幅
         /// @param height ウィンドウのクライアント高さ
         /// @param initialGameSize ゲーム描画先の初期寸法（未指定時はクライアント寸法）
+        /// @param debugLayer Development 構成で D3D12 の Debug Layer を有効にするか
         /// @note D3D12／DXGI の失敗やクライアント領域が空の場合は Fatal で終了する
-        void Initialize(HWND hWnd, int width, int height, Vector2 initialGameSize = {});
+        void Initialize(HWND hWnd, int width, int height, Vector2 initialGameSize = {}, bool debugLayer = true);
         /// @brief 常駐レンダースレッドを起動する。以後の転送・Resize・コマンドはすべてフレーム先頭で消化する
         /// @pre 外部初期化（Editor の ImGui）が Device と Queue の借用を終えている。一度だけ呼ぶ
         void StartRenderThread();

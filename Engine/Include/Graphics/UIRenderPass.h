@@ -25,10 +25,14 @@ namespace Hestia
         /// @pre items と GPU 資源は全ビューの Execute 終了まで有効
         void Prepare(std::span<const UIDrawItem> items, const DX12Resources& resources, const Material* missingMaterial);
 
-        /// @brief 現在の描画先に準備済みの UI を重ねる。描くビューかどうかは呼び出し側が決める
-        void Execute(const PassExecuteContext& context, std::uint32_t viewIndex) override;
+        /// @brief ビューの描画先に準備済みの UI を 1 本のリストで重ねる。描くビューかどうかは呼び出し側が決める
+        /// @note 件数が少ないため分割しない。Prepare の結果は全ビューで読むだけにする
+        void Execute(const PassExecuteContext& context, std::uint32_t viewIndex, PassOutput& output) override;
 
     private:
+        // 準備済みの UI を Priority 順に記録し、描画件数を返す
+        RenderCounters Record(DX12CommandRecorder& recorder, const PassExecuteContext& context) const;
+
         // SubMesh と Shader Pass の組ごとに展開した 1 Draw 分の解決結果
         struct PreparedDraw
         {

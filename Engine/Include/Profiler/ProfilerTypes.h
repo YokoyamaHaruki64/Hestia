@@ -36,10 +36,14 @@ namespace Hestia
     {
         FixedUpdate, ECS, Script, EditorUI, FrameEnd, Others, RenderWait, Count
     };
+    /// @note 末尾の GPUWait だけを workMs から除く。PassWait はフレームの完成までの経路にあるため workMs に含める
     enum class RenderBreakdownCategory : std::uint8_t
     {
-        SyncCommands, Culling, BuildSort, RecordSubmit, OverlayRender, Others, GPUWait, Count
+        FrameSetup, OwnPass, Submit, OverlayRender, Others, PassWait, GPUWait, Count
     };
+    /// @brief 描画パスの中の段階。全スレッドで処理した時間を合計する
+    enum class RenderPassStage : std::uint8_t { Build, Sort, Record, Count };
+    using RenderPassTimes = std::array<float, static_cast<std::size_t>(RenderPassStage::Count)>;  // ms
     enum class GpuBreakdownCategory : std::uint8_t
     {
         Shadow, ForwardOpaque, Background, ForwardTransparent, UI, Overlay, Others, Count
@@ -234,6 +238,7 @@ namespace Hestia
         float frameTimeMs = 0.0f;       // 次のAppフレームで確定する開始間隔
         ThreadFrameRecord<MainBreakdownCategory> main;
         ThreadFrameRecord<RenderBreakdownCategory> render;
+        RenderPassTimes renderPasses{};             // 描画パスの段階ごとの時間。ワーカーで処理した分を含む
         GpuFrameRecord gpu;
         MemoryStats memory;
         EcsStats ecs;

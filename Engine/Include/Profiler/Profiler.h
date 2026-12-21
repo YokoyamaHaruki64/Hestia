@@ -225,6 +225,10 @@ namespace Hestia
         static void SubmitRenderCounters(const RenderCounters& counters);
         /// @brief 現在の描画統計項目へカリング件数を加える
         static void SubmitCullingCounters(const CullingCounters& counters);
+
+        /// @brief 記録中の Render Frame へ、描画パスの段階ごとの時間を加える
+        /// @note Render Thread からだけ呼ぶ。パスのジョブは自分の出力に書き、Submit でまとめて提出する
+        static void SubmitRenderPassTimes(const RenderPassTimes& times);
 #else
         static void Initialize() {}
         static void Shutdown() {}

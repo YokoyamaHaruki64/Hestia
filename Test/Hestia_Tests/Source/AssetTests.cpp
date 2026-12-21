@@ -51,6 +51,7 @@
 #include "Editor/Command/MaterialCommands.h"
 #include "Graphics/DXMaterialShaderCompiler.h"
 #include "Graphics/GraphicsSystem.h"
+#include "Job/JobSystem.h"
 #include "Log/LogSystem.h"
 #include "Serialize/EntitySnapshot.h"
 #include "Serialize/EntityYamlReader.h"
@@ -128,18 +129,21 @@ namespace
             m_directory = std::filesystem::temp_directory_path() / ("HestiaMeshAsset-" + suffix);
             ASSERT_TRUE(std::filesystem::create_directories(m_directory));
 
+            // Engine::Initialize と同じく、描画のパスが使う JobSystem を Graphics より先に起動する
+            m_jobs.Initialize(Hestia::JobSystemConfig{ .workerCount = 2 });
             m_time.Initialize();
             StartGraphicsAndAssets();
             m_ecs.Initialize();
         }
 
-        // Engine::Finalize と同じく、描画を静止させてから ECS、Graphics、Asset の順に終了する
+        // Engine::Finalize と同じく、描画を静止させてから ECS、Graphics、Asset の順に終了し、最後に JobSystem を止める
         void TearDown() override
         {
             m_graphics.Flush(true);
             m_ecs.Finalize();
             StopGraphicsAndAssets();
             m_time.Finalize();
+            m_jobs.Finalize();
             std::filesystem::remove_all(m_directory);
         }
 
@@ -153,6 +157,7 @@ namespace
         }
 
         std::filesystem::path m_directory;
+        Hestia::JobSystem m_jobs;
         HiddenWindow m_window{ L"HestiaAssetTestWindow", 640, 360 };
         Hestia::TimeSystem m_time;
         Hestia::GraphicsSystem m_graphics;

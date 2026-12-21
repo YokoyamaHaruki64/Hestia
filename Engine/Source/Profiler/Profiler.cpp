@@ -56,6 +56,7 @@ namespace Hestia
             std::uint8_t section = NO_BREAKDOWN_SECTION;    // 計測中のBreakdown区間
             std::vector<RenderStats> renderStats;
             std::size_t currentStats = NO_RENDER_STATS;     // 開いている最内のrenderStats添字
+            RenderPassTimes passTimes{};                    // Render：描画パスの段階ごとの時間
             std::optional<MemoryStats> memory;              // Render Frameでだけ提出する
             std::optional<EcsStats> ecs;                    // Main FrameのFullHistoryでだけ提出する
             float jobWaitMs = 0.0f;                         // Main：Waitの時間と、HelpWaitでジョブを実行していなかった時間
@@ -172,6 +173,7 @@ namespace Hestia
             context.section = NO_BREAKDOWN_SECTION;
             context.renderStats.clear();
             context.currentStats = NO_RENDER_STATS;
+            context.passTimes.fill(0.0f);
             context.memory.reset();
             context.ecs.reset();
             context.jobWaitMs = 0.0f;
@@ -272,6 +274,7 @@ namespace Hestia
             {
                 StoreThread(*context, record.render, end);
                 StoreRenderStats(*context, record);
+                record.renderPasses = context->passTimes;
                 if (context->memory)
                 {
                     record.memory = *context->memory;
@@ -307,8 +310,8 @@ namespace Hestia
         // Breakdown区間のScope表示名。各Categoryの並びと一致させる
         constexpr const char* MAIN_NAMES[] = { "Fixed Update", "ECS", "Script",
             "Editor UI", "Frame End", "Others", "Render Wait" };
-        constexpr const char* RENDER_NAMES[] = { "Sync Commands", "Culling", "Build / Sort",
-            "Record / Submit", "Overlay Render", "Others", "GPU Wait" };
+        constexpr const char* RENDER_NAMES[] = { "Frame Setup", "Own Pass", "Submit",
+            "Overlay Render", "Others", "Pass Wait", "GPU Wait" };
         static_assert(std::size(MAIN_NAMES) == static_cast<std::size_t>(MainBreakdownCategory::Count));
         static_assert(std::size(RENDER_NAMES) == static_cast<std::size_t>(RenderBreakdownCategory::Count));
         static_assert(std::size(MAIN_NAMES) <= std::size(RENDER_NAMES));
@@ -910,6 +913,16 @@ namespace Hestia
         auto* context = ActiveContext();
         if (context && context->currentStats != NO_RENDER_STATS)
             Accumulate(context->renderStats[context->currentStats].culling, counters);
+    }
+
+    void Profiler::SubmitRenderPassTimes(const RenderPassTimes& times)
+    {
+        auto* context = ActiveContext();
+        if (!context || context->thread != ProfileThreadKind::Render)
+            return;
+
+        for (std::size_t stage = 0; stage < times.size(); ++stage)
+            context->passTimes[stage] += times[stage];
     }
 }
 #endif

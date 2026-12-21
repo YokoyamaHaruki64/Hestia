@@ -103,8 +103,16 @@ namespace Hestia
 
     void BoundsSoA::CullFrustum(const FrustumPlanes& frustum, std::vector<uint32_t>& outIndices) const
     {
+        CullFrustum(frustum, 0, m_size, outIndices);
+    }
+
+    void BoundsSoA::CullFrustum(const FrustumPlanes& frustum, std::size_t begin, std::size_t end,
+        std::vector<uint32_t>& outIndices) const
+    {
+        // 4 件単位のブロックを途中から読まないよう、範囲の先頭はブロック境界に揃っている
+        assert(begin % 4 == 0 && end <= m_size);
         outIndices.clear();
-        outIndices.reserve(m_size);
+        outIndices.reserve(end - begin);
 
         // 4 件同時の演算を式として読めるよう、SSE 命令を短い名前で包む
         const auto Add = [](__m128 a, __m128 b) {
@@ -149,7 +157,7 @@ namespace Hestia
                 _mm_set1_ps(Math::Abs(z))
             };
         }
-        for (size_t first = 0; first < m_size; first += 4)
+        for (size_t first = begin; first < end; first += 4)
         {
             // 同じ 4 体を 6 平面で判定する。1 平面でも完全に外なら除外する
             const size_t block = first / 4;
@@ -170,8 +178,8 @@ namespace Hestia
                 mask &= _mm_movemask_ps(_mm_cmpge_ps(Add(distance, radius), _mm_setzero_ps()));
             }
 
-            // 末尾の未使用レーンは前回の座標を保持しているため必ず落とす
-            const auto remain = m_size - first;
+            // 範囲の外と末尾の未使用レーン（前回の座標を保持している）は必ず落とす
+            const auto remain = end - first;
             if (remain < 4)
                 mask &= (1u << remain) - 1u;
             while (mask)
@@ -374,16 +382,37 @@ namespace Hestia
         }
     }
 
-    void RenderWorld::CollectVisible(const FrustumPlanes& frustum, RenderType targetRenderType, VisibleSet& out) const
+    CullingCounters RenderWorld::CollectVisible(const FrustumPlanes& frustum, RenderType targetRenderType,
+        VisibleSet& out) const
     {
-        // 前のビューやカスケードの添字は引き継がない
+        // 前のビューやカスケードの添字は引き継がず、Static、Dynamic の順に積む
+        out.worldMatrices.clear();
+        out.items.clear();
+        out.commands.clear();
+        CullingCounters counters;
+        AppendVisible(frustum, targetRenderType, { false, 0, m_staticBounds.Size() }, out, counters);
+        AppendVisible(frustum, targetRenderType, { true, 0, m_dynamicBounds.Size() }, out, counters);
+        return counters;
+    }
+
+    CullingCounters RenderWorld::CollectVisible(const FrustumPlanes& frustum, RenderType targetRenderType,
+        const CollectRange& range, VisibleSet& out) const
+    {
+        out.worldMatrices.clear();
+        out.items.clear();
+        out.commands.clear();
+        CullingCounters counters;
+        AppendVisible(frustum, targetRenderType, range, out, counters);
+        return counters;
+    }
+
+    void RenderWorld::AppendVisible(const FrustumPlanes& frustum, RenderType targetRenderType,
+        const CollectRange& range, VisibleSet& out, CullingCounters& counters) const
+    {
         auto& outWorldMatrices = out.worldMatrices;
         auto& outItems = out.items;
         auto& outCommands = out.commands;
         auto& visibleIndices = out.indices;
-        outWorldMatrices.clear();
-        outItems.clear();
-        outCommands.clear();
 
         // RenderItem へ渡すインスタンスデータの供給元。packed と overrides の一方だけを使う
         struct ResolvedInstance
@@ -425,11 +454,31 @@ namespace Hestia
                 outWorldMatrices.push_back(worldMatrix);
         };
 
-        // 可視な行だけから描画情報を読み出す
-        m_staticBounds.CullFrustum(frustum, visibleIndices);
-#if HESTIA_PROFILE_COUNTERS
-        const auto staticVisible = visibleIndices.size();
-#endif
+        // Dynamic は登録順の範囲で判定し、可視な行だけから描画情報を読み出す
+        if (range.dynamic)
+        {
+            m_dynamicBounds.CullFrustum(frustum, range.first, range.last, visibleIndices);
+            counters.dynamicCandidates += range.last - range.first;
+            counters.dynamicVisible += visibleIndices.size();
+            for (const auto index : visibleIndices)
+            {
+                const auto& entry = m_dynamicEntries[index];
+                append(entry.mesh, std::span(m_dynamicMaterials).subspan(entry.materialOffset, entry.materialCount),
+                    m_dynamicWorldMatrices[index], [&](std::size_t, const MaterialShader& shader) -> ResolvedInstance
+                    {
+                        // Dynamic はカリング通過分のみ BindInstances で直接パックする
+                        const auto overrides = (!shader.GetInstanceLayout().fields.empty() && !entry.overrides.empty())
+                            ? entry.overrides : std::span<const InstancePropertyOverride>{};
+                        return { nullptr, overrides };
+                    });
+            }
+            return;
+        }
+
+        // Static も同じく、可視な行だけから描画情報を読み出す
+        m_staticBounds.CullFrustum(frustum, range.first, range.last, visibleIndices);
+        counters.staticCandidates += range.last - range.first;
+        counters.staticVisible += visibleIndices.size();
         for (const auto index : visibleIndices)
         {
             append(m_staticMeshes[index], m_staticMaterials[index], m_staticWorldMatrices[index],
@@ -444,23 +493,5 @@ namespace Hestia
                     return { cache.bytes.empty() ? nullptr : cache.bytes.data(), {} };
                 });
         }
-
-        // 同じ作業配列を Dynamic のカリングに再利用する
-        m_dynamicBounds.CullFrustum(frustum, visibleIndices);
-        for (const auto index : visibleIndices)
-        {
-            const auto& entry = m_dynamicEntries[index];
-            append(entry.mesh, std::span(m_dynamicMaterials).subspan(entry.materialOffset, entry.materialCount),
-                m_dynamicWorldMatrices[index], [&](std::size_t, const MaterialShader& shader) -> ResolvedInstance
-                {
-                    // Dynamic はカリング通過分のみ BindInstances で直接パックする
-                    const auto overrides = (!shader.GetInstanceLayout().fields.empty() && !entry.overrides.empty())
-                        ? entry.overrides : std::span<const InstancePropertyOverride>{};
-                    return { nullptr, overrides };
-                });
-        }
-
-        HE_PROFILE_SUBMIT_CULLING((CullingCounters{ m_staticBounds.Size(), staticVisible,
-            m_dynamicBounds.Size(), visibleIndices.size() }));
     }
 }

@@ -19,6 +19,7 @@
 #include "Graphics/DX12Pipelines.h"
 #include "Graphics/DX12Support.h"
 #include "Graphics/IRenderPass.h"
+#include "Graphics/RenderPassUtility.h"
 #include "Graphics/RenderWorld.h"
 #include "Asset/MaterialShader.h"
 #include <algorithm>
@@ -31,78 +32,60 @@ namespace Hestia
         constexpr unsigned int RENDER_QUEUE_SHIFT = 64 - 13;                    // 上位 13 ビットに RenderQueue
         constexpr unsigned int MATERIAL_SHIFT = RENDER_QUEUE_SHIFT - 32;        // 続く 32 ビットに Material の Handle の index
         constexpr SortKey DRAW_STATE_MASK = (SortKey{1} << MATERIAL_SHIFT) - 1; // 下位 19 ビットに Mesh・SubMesh・Pass の比較用の値
+        constexpr std::size_t KEY_COMMANDS_PER_RANGE = 16384;                  // キーを書く範囲の最小のコマンド数
         static_assert(static_cast<unsigned int>(RenderQueue::Max) < (1u << 13));
-
-        // ビューの背景 Material を全画面三角形で最奥に描く
-        void RecordBackground(const PassExecuteContext& context, const RenderView& view)
-        {
-            HE_PROFILE_SCOPE("Background");
-
-            // Texture を使わない背景 Material も描けるよう、描画の可否は Material から判断する
-            if (view.clearMode != CameraClearMode::Material)
-                return;
-
-            // 同期済みの背景 Material を使う
-            const auto* material = view.backgroundMaterial;
-            const auto* shader = material ? material->shader : nullptr;
-            if (!shader || shader->GetPasses().empty() || shader->UsesInstances())
-                return;
-
-            // 全画面三角形を記録するPassでは、メッシュ入力を要求するPipelineを使えない
-            const auto& pass = shader->GetPasses().front();
-            const auto& desc = pass.pipeline;
-            if (pass.info.renderType != RenderType::Forward ||
-                !desc.requiredVertexStreams.empty() || desc.topology != PrimitiveTopologyType::Triangle)
-                return;
-
-            auto* pipeline = context.pipelines.FindMaterialPipeline(pass);
-            if (!pipeline || !context.frames.BindMaterial(*material))
-                return;
-
-            // Full-screen triangle は SV_VertexID で生成し、最遠深度で不透明物の後ろへ置く
-            auto* commandList = context.frames.GetCommandList();
-            commandList->SetPipelineState(pipeline);
-            commandList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-            commandList->DrawInstanced(3, 1, 0, 0);
-
-            HE_PROFILE_RENDER_STATS("Background", RenderStatsKind::Pass);
-            HE_PROFILE_SUBMIT_RENDER((RenderCounters{ 1, 1, 1, 1, 3 }));
-        }
     }
 
-
-    void ForwardRenderPass::Execute(const PassExecuteContext& context, std::uint32_t viewIndex)
+    void ForwardRenderPass::Execute(const PassExecuteContext& context, std::uint32_t viewIndex, PassOutput& output)
     {
+        HE_PROFILE_SCOPE("Forward");
         const auto& view = context.views[viewIndex];
         auto& work = m_views[viewIndex];
+        auto& times = output.times;
 
-        // カメラの視錐台で可視物を集める。不透明・透明共通なので、どちらの描画件数にも重ねて提出しない
-        {
-            HE_PROFILE_RENDER_STATS("Forward Visibility", RenderStatsKind::Pass);
-            HE_PROFILE_BREAKDOWN(RenderBreakdownCategory::Culling);
-            Matrix4x4_SIMD viewProjection;
-            Matrix4x4_SIMD::Multiply(view.camera.view, view.camera.projection, viewProjection);
-            context.world.CollectVisible(FrustumPlanes::FromViewProjection(viewProjection), RenderType::Forward,
-                work.visible);
-        }
+        // Build：カメラの視錐台で可視物を集め、並べ替えキーを書く。不透明・透明で共通の収集
+        Matrix4x4_SIMD viewProjection;
+        Matrix4x4_SIMD::Multiply(view.camera.view, view.camera.projection, viewProjection);
+        auto& buildMs = times[static_cast<std::size_t>(RenderPassStage::Build)];
+        const auto culling = CollectVisibleRanges(context.world, FrustumPlanes::FromViewProjection(viewProjection),
+            RenderType::Forward, work.visible, work.parts, buildMs);
+        buildMs += ParallelRanges(JobName("Forward Keys"), work.visible.commands.size(), KEY_COMMANDS_PER_RANGE,
+            [&work](std::size_t first, std::size_t last)
+            {
+                Build(work.visible.commands, work.visible.items, first, last);
+            });
 
-        // 並べ替えキーを書いてからバッチにまとめる
+        // Sort：キーで並べ替えてバッチにまとめる
         {
-            HE_PROFILE_BREAKDOWN(RenderBreakdownCategory::BuildSort);
-            Build(work.visible.commands, work.visible.items);
+            const auto start = ProfileClock::now();
             Sort(work);
+            times[static_cast<std::size_t>(RenderPassStage::Sort)] += ElapsedMs(start);
         }
 
-        // ビューのライト定数を接続して記録する
-        HE_PROFILE_BREAKDOWN(RenderBreakdownCategory::RecordSubmit);
-        context.frames.BindLight(view.lightAddress);
-        HE_PROFILE_SCOPE("Forward");
-        Record(work, context, view);
+        // Record：不透明物で背景を遮り、透明物は背景を含む Color に重ねる。リストはこの順に提出する
+        const std::span<const DrawBatch> batches = work.batches;
+        const auto setup = [&context, &view](DX12CommandRecorder& recorder) { SetViewTarget(recorder, context, view); };
+        const auto opaque = RecordBatchRanges(context, work.visible, batches.first(work.firstTransparentBatch),
+            { JobName("Forward Opaque"), "Forward Opaque", GpuBreakdownCategory::ForwardOpaque }, setup, output);
+        const bool background = RecordBackground(context, view, output);
+        const auto transparent = RecordBatchRanges(context, work.visible, batches.subspan(work.firstTransparentBatch),
+            { JobName("Forward Transparent"), "Forward Transparent", GpuBreakdownCategory::ForwardTransparent },
+            setup, output);
+
+        // 可視の件数は不透明・透明で共通なので、どちらの描画件数にも重ねず別の項目にする
+        if (!context.countStats)
+            return;
+        output.stats.push_back({ "Forward Visibility", RenderStatsKind::Pass, 0, {}, culling });
+        output.stats.push_back({ "Forward Opaque", RenderStatsKind::Pass, 0, opaque, {} });
+        if (background)
+            output.stats.push_back({ "Background", RenderStatsKind::Pass, 0, RenderCounters{ 1, 1, 1, 1, 3 }, {} });
+        output.stats.push_back({ "Forward Transparent", RenderStatsKind::Pass, 0, transparent, {} });
     }
 
-    void ForwardRenderPass::Build(std::span<DrawCommand> commands, std::span<const RenderItem> items)
+    void ForwardRenderPass::Build(std::span<DrawCommand> commands, std::span<const RenderItem> items,
+        std::size_t first, std::size_t last)
     {
-        for (std::size_t index = 0; index < commands.size(); ++index)
+        for (std::size_t index = first; index < last; ++index)
         {
             // 上位13ビットには Queue を入れ、透明側は同じ Queue 内の提出順を保つ
             auto& command = commands[index];
@@ -171,69 +154,45 @@ namespace Hestia
         }
     }
 
-    void ForwardRenderPass::Record(const PerView& work, const PassExecuteContext& context, const RenderView& view)
+    bool ForwardRenderPass::RecordBackground(const PassExecuteContext& context, const RenderView& view,
+        PassOutput& output)
     {
-        // 不透明物で背景を遮り、透明物は背景を含む Color に重ねる
-        const std::span<const DrawBatch> batches = work.batches;
+        // Texture を使わない背景 Material も描けるよう、描画の可否は Material から判断する
+        if (view.clearMode != CameraClearMode::Material)
+            return false;
+
+        // 同期済みの背景 Material を使う
+        const auto* material = view.backgroundMaterial;
+        const auto* shader = material ? material->shader : nullptr;
+        if (!shader || shader->GetPasses().empty() || shader->UsesInstances())
+            return false;
+
+        // 全画面三角形を記録するPassでは、メッシュ入力を要求するPipelineを使えない
+        const auto& pass = shader->GetPasses().front();
+        const auto& desc = pass.pipeline;
+        if (pass.info.renderType != RenderType::Forward ||
+            !desc.requiredVertexStreams.empty() || desc.topology != PrimitiveTopologyType::Triangle)
+            return false;
+
+        // 空のリストを作らないよう、記録できることを確かめてから借りる
+        auto* pipeline = context.pipelines.FindMaterialPipeline(pass);
+        if (!pipeline || context.frames.FindMaterial(*material) == 0)
+            return false;
+
+        const auto start = ProfileClock::now();
+        auto recorder = context.frames.BeginRecord();
+        SetViewTarget(recorder, context, view);
         {
-            HE_PROFILE_RENDER_STATS("Forward Opaque", RenderStatsKind::Pass);
-            HE_PROFILE_SCOPE("Forward Opaque");
-            HE_PROFILE_GPU_SCOPE(context.frames, "Forward Opaque", GpuBreakdownCategory::ForwardOpaque);
-            RecordDrawBatches(work.visible, batches.first(work.firstTransparentBatch), context);
+            // Full-screen triangle は SV_VertexID で生成し、最遠深度で不透明物の後ろへ置く
+            HE_PROFILE_GPU_SCOPE(recorder, "Background", GpuBreakdownCategory::Background);
+            recorder.BindMaterial(*material);
+            auto* commandList = recorder.GetCommandList();
+            commandList->SetPipelineState(pipeline);
+            commandList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+            commandList->DrawInstanced(3, 1, 0, 0);
         }
-        {
-            HE_PROFILE_GPU_SCOPE(context.frames, "Background", GpuBreakdownCategory::Background);
-            RecordBackground(context, view);
-        }
-        {
-            HE_PROFILE_RENDER_STATS("Forward Transparent", RenderStatsKind::Pass);
-            HE_PROFILE_SCOPE("Forward Transparent");
-            HE_PROFILE_GPU_SCOPE(context.frames, "Forward Transparent", GpuBreakdownCategory::ForwardTransparent);
-            RecordDrawBatches(work.visible, batches.subspan(work.firstTransparentBatch), context);
-        }
-    }
-
-    void RecordDrawBatches(const VisibleSet& visible, std::span<const DrawBatch> batches,
-        const PassExecuteContext& context)
-    {
-        auto& frames = context.frames;
-        const auto& resources = context.resources;
-        const std::span<const DrawCommand> commands = visible.commands;
-
-#if HESTIA_PROFILE_COUNTERS
-        RenderCounters counters;
-        const bool countDraws = Profiler::IsRecordingRenderStats();
-#endif
-
-        // 指定された範囲の確定済みバッチを順番に記録
-        for (const auto& batch : batches)
-        {
-            // バッチ共通のPSOとMaterialを設定
-            const auto& draw = commands[batch.first];
-            const auto& item = visible.items[draw.renderItemIndex];
-            const auto& pass = *draw.shaderPass;
-            auto* pipeline = context.pipelines.FindMaterialPipeline(pass);
-            if (!pipeline || !frames.BindMaterial(*item.material))
-                continue;
-
-            // 全バッチを Shader 共通の Instances に接続する
-            if (!frames.BindInstances(context.device, item.shader->GetInstanceLayout(),
-                commands.subspan(batch.first, batch.count), visible.items, visible.worldMatrices))
-                continue;
-            frames.GetCommandList()->SetPipelineState(pipeline);
-
-            // Pass のトポロジと Stream で SubMesh の範囲を描画する
-            const auto& subMesh = item.mesh->subMeshes[item.subMeshIndex];
-            frames.DrawMesh(resources, *item.mesh, subMesh, pass.pipeline.topology,
-                pass.pipeline.requiredVertexStreams, static_cast<UINT>(batch.count));
-#if HESTIA_PROFILE_COUNTERS
-            if (countDraws)
-                counters.AddIndexedDraw(item.mesh->subMeshUniqueVertexCounts[item.subMeshIndex],
-                    subMesh.indexCount, pass.pipeline.topology == PrimitiveTopologyType::Triangle,
-                    static_cast<std::uint32_t>(batch.count));
-#endif
-        }
-
-        HE_PROFILE_SUBMIT_RENDER(counters);
+        output.commandLists.push_back(recorder.Close());
+        output.times[static_cast<std::size_t>(RenderPassStage::Record)] += ElapsedMs(start);
+        return true;
     }
 }
