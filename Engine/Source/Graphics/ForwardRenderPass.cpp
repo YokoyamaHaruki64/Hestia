@@ -23,7 +23,6 @@
 #include "Graphics/RenderWorld.h"
 #include "Asset/MaterialShader.h"
 #include <algorithm>
-#include <functional>
 
 namespace Hestia
 {
@@ -111,20 +110,14 @@ namespace Hestia
     void ForwardRenderPass::Sort(PerView& work)
     {
         constexpr std::size_t maxInstancesPerDraw = 1024; // 連続Upload領域に収まる件数で分割
-        const std::span<DrawCommand> commands = work.visible.commands;
-        const std::span<const RenderItem> items = work.visible.items;
         work.batches.clear();
         work.firstTransparentBatch = 0;
 
-        // Queue と Queue 内の優先順を一度に並べ替える
-        std::ranges::sort(commands, [](const DrawCommand& left, const DrawCommand& right)
-        {
-            if (left.sortKey != right.sortKey)
-                return left.sortKey < right.sortKey;
-            if (left.renderItemIndex != right.renderItemIndex)
-                return left.renderItemIndex < right.renderItemIndex;
-            return std::less<>{}(left.shaderPass, right.shaderPass);
-        });
+        // Queue と Queue 内の優先順を一度に並べ替える。同じキーは集めた順（renderItemIndex の昇順）を保つ
+        // 配列を交換するため、コマンドのスパンは並べ替えの後に取る
+        SortCommandsByKey(work.visible.commands, work.sortScratch);
+        const std::span<const DrawCommand> commands = work.visible.commands;
+        const std::span<const RenderItem> items = work.visible.items;
 
         // 背景の前に描くバッチだけを数え、圧縮キーが一致しても実際の描画状態を確認する
         for (std::size_t next = 0; next < commands.size();)

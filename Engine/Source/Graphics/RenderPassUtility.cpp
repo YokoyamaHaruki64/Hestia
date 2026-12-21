@@ -22,6 +22,8 @@
 #include "Graphics/DX12Resources.h"
 #include "Graphics/RenderWorld.h"
 #include <algorithm>
+#include <limits>
+#include <utility>
 
 namespace Hestia
 {
@@ -242,6 +244,47 @@ namespace Hestia
 #endif
         }
         return counters;
+    }
+
+    void SortCommandsByKey(std::vector<DrawCommand>& commands, std::vector<DrawCommand>& scratch)
+    {
+        constexpr unsigned int DIGIT_BITS = 8;
+        constexpr std::size_t DIGIT_COUNT = sizeof(SortKey) * 8 / DIGIT_BITS;
+        constexpr std::size_t BUCKET_COUNT = std::size_t{1} << DIGIT_BITS;
+        constexpr SortKey DIGIT_MASK = BUCKET_COUNT - 1;
+        const auto count = commands.size();
+        if (count < 2)
+            return;
+        assert(count <= std::numeric_limits<std::uint32_t>::max());
+
+        // 全桁の値の数を 1 回の走査で数える
+        std::array<std::array<std::uint32_t, BUCKET_COUNT>, DIGIT_COUNT> histograms{};
+        for (const auto& command : commands)
+        {
+            for (std::size_t digit = 0; digit < DIGIT_COUNT; ++digit)
+                ++histograms[digit][(command.sortKey >> (digit * DIGIT_BITS)) & DIGIT_MASK];
+        }
+
+        // 下位の桁から振り分ける。振り分けは同じ値の中の並びを保つので、上位の桁の振り分けが下位の桁の順を崩さない
+        scratch.resize(count);
+        for (std::size_t digit = 0; digit < DIGIT_COUNT; ++digit)
+        {
+            // 全件が同じ値の桁は並びが変わらないので飛ばす
+            const auto shift = static_cast<unsigned int>(digit * DIGIT_BITS);
+            auto& histogram = histograms[digit];
+            if (histogram[(commands.front().sortKey >> shift) & DIGIT_MASK] == count)
+                continue;
+
+            // 値ごとの書き込み開始位置に置き換えてから、元の並びの順に書き込む
+            std::uint32_t offset = 0;
+            for (auto& bucket : histogram)
+                bucket = std::exchange(offset, offset + bucket);
+            for (const auto& command : commands)
+                scratch[histogram[(command.sortKey >> shift) & DIGIT_MASK]++] = command;
+
+            // 次の桁は振り分けた結果から読む。最後に結果のある方が commands になる
+            commands.swap(scratch);
+        }
     }
 
     void SubmitPassStats([[maybe_unused]] std::span<const PassStatsEntry> stats)

@@ -129,6 +129,11 @@ namespace Hestia
         std::span<const DrawBatch> batches, const RecordRangeDesc& desc,
         const std::function<void(DX12CommandRecorder&)>& setup, PassOutput& output);
 
+    /// @brief コマンド列を sortKey の昇順に基数ソートする。同じキーのコマンドは元の並びを保つ
+    /// @param scratch 振り分けの作業配列。呼び出し側が持ち、容量をフレームをまたいで残す。終了後の中身は不定
+    /// @note 結果のある配列を commands と交換するため、commands の要素を指すポインタやスパンは無効になる
+    void SortCommandsByKey(std::vector<DrawCommand>& commands, std::vector<DrawCommand>& scratch);
+
     /// @brief パスの出力の統計を、深さ優先の順に現在の描画統計の項目の子として提出し直す
     /// @note レンダースレッドから呼ぶ。件数を数えない構成では何もしない
     void SubmitPassStats(std::span<const PassStatsEntry> stats);

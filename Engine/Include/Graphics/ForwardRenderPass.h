@@ -35,6 +35,7 @@ namespace Hestia
         {
             VisibleSet visible;
             std::vector<VisibleSet> parts;              // 範囲カリングの範囲ごとの収集先
+            std::vector<DrawCommand> sortScratch;       // 基数ソートの振り分け先。visible.commands と交互に使う
             std::vector<DrawBatch> batches;             // Sort で確定し、同じビューの Record まで保持する
             std::size_t firstTransparentBatch = 0;      // 背景の後に描く最初のバッチ。これより前は RenderQueue 2500 以下
         };
