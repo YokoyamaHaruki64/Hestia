@@ -14,7 +14,8 @@ Tools\Benchmark\RunBenchmark.ps1 -Workers 1,4 -Case DynamicFlat,Shadow -Baseline
 #>
 param(
     # ワーカー数。0 は起動引数を付けず自動決定にする。複数を渡すとワーカー数ごとに起動し直す
-    [int[]]$Workers = @(0),
+    # 既定は 1・4・自動。運用は自動なので、並列の効き方を少ない数と比べられるようにする
+    [int[]]$Workers = @(1, 4, 0),
 
     # 計測する条件の名前。省くと全条件
     [string[]]$Case = @(),
