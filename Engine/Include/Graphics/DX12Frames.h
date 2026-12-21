@@ -98,7 +98,8 @@ namespace Hestia
 
     private:
 #if HESTIA_PROFILE_GPU
-        static constexpr UINT TIMESTAMP_QUERY_COUNT = 128;
+        // パス×ビューと分割記録の区間を収めるため、区間511個分を確保する
+        static constexpr UINT TIMESTAMP_QUERY_COUNT = 1024;
 #endif
 
         // 同じ Fence 値で保護される 1 フレーム分の記録資源

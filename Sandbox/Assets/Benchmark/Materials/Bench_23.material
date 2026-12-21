@@ -1,0 +1,4 @@
+version: 2
+shader: {guid: "1aab739d-1d62-4041-b04b-f208997c1df9"}
+properties:
+  "_BaseColor": [0.311, 0.180, 0.600, 1.0]
