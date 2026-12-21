@@ -53,6 +53,13 @@ namespace Hestia
         uint32_t ResolveTextureIndex(AssetHandle<Texture> handle, const DXTexture& fallback) const;
         void SyncMaterial(const MaterialSyncData& data);
         const DXMaterial* GetMaterial(const Material* key) const;
+        /// @brief 同期済みの全 Material を順に渡す。Frame Setup で PSO と定数を解決するために使う
+        template<class Function>
+        void ForEachMaterial(Function&& function) const
+        {
+            for (const auto& [key, material] : m_gpuMaterials)
+                function(*material);
+        }
         static MaterialSyncData BuildMaterialSyncData(const Material& material);
         const DXTexture& WhiteTexture() const { return m_whiteTexture; }
         const DXTexture& BlackTexture() const { return m_blackTexture; }

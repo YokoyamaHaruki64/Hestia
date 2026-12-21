@@ -63,9 +63,13 @@ namespace Hestia
         std::uint64_t GetDrawDataUploadBytes() const;
 #endif
 
-        /// @brief フレーム内で共有する Material の Root CBV をバインドする
-        /// @return 成功: true / 初回の Upload に失敗: false
-        bool BindMaterial(ID3D12Device* device, const DXMaterial& material);
+        /// @brief Material 定数を今フレームの Upload 領域へ転送する。転送済みなら何もしない
+        /// @note Frame Setup でだけ呼ぶ。記録中は BindMaterial で読むだけにする
+        void PrepareMaterial(ID3D12Device* device, const DXMaterial& material);
+
+        /// @brief Frame Setup で転送済みの Material 定数を Root CBV にバインドする
+        /// @return 成功: true / 未転送または転送に失敗: false
+        bool BindMaterial(const DXMaterial& material);
 
         /// @brief バッチのインスタンスを Shader のストライドで連続転送する
         bool BindInstances(ID3D12Device* device, const InstanceLayout& layout, std::span<const DrawCommand> commands,

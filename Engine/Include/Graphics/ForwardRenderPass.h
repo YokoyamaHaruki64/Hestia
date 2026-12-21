@@ -18,17 +18,33 @@
 
 namespace Hestia
 {
-    /// @brief Forward の描画をソートし、不透明描画、背景、透明描画の順に記録する
-    class ForwardRenderPass final
+    /// @brief カメラから見える物体を集めてソートし、不透明描画、背景、透明描画の順に記録する
+    class ForwardRenderPass final : public IRenderPass
     {
     public:
-        void Build(std::span<DrawCommand> commands, std::span<const RenderItem> items);
-        void Sort(std::span<DrawCommand> commands, std::span<const RenderItem> items);
-        void Record(std::span<const DrawCommand> commands, const RenderPassRecordContext& context);
+        /// @brief ビューごとの作業データをビュー数に合わせる。Frame Setup で呼ぶ
+        void PrepareViews(std::size_t viewCount) { m_views.resize(viewCount); }
+
+        /// @brief Build（カリング・コマンドの構築・キー）→ Sort（並べ替え・バッチ化）→ Record の順に処理する
+        void Execute(const PassExecuteContext& context, std::uint32_t viewIndex) override;
 
     private:
-        std::vector<DrawBatch> m_batches;               // Sort で確定し、同じビューの Record まで保持する
-        std::size_t m_firstTransparentBatch = 0;        // 背景の後に描く最初のバッチ。これより前は RenderQueue 2500 以下
+        // ビューごとの作業データ。同じパスの別ビューと共有しない
+        struct PerView
+        {
+            VisibleSet visible;
+            std::vector<DrawBatch> batches;             // Sort で確定し、同じビューの Record まで保持する
+            std::size_t firstTransparentBatch = 0;      // 背景の後に描く最初のバッチ。これより前は RenderQueue 2500 以下
+        };
+
+        // 並べ替えキーを書く。透明側は同じ Queue 内の提出順を保つ
+        static void Build(std::span<DrawCommand> commands, std::span<const RenderItem> items);
+        // キーで並べ替えてバッチにまとめる
+        static void Sort(PerView& work);
+        // 不透明、背景、透明の順に記録する
+        static void Record(const PerView& work, const PassExecuteContext& context, const RenderView& view);
+
+        std::vector<PerView> m_views;                   // ビューの添字で引く。容量はフレームをまたいで残す
     };
 }
 

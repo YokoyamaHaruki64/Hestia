@@ -18,8 +18,8 @@
 
 namespace Hestia
 {
-    /// @brief 振り分け済みの ShadowCaster を現在のビューの深度配列へ描画する
-    class ShadowPass final
+    /// @brief カスケードごとに光源の視錐台で ShadowCaster を集め、ビューの深度配列へ描画する
+    class ShadowPass final : public IRenderPass
     {
     public:
         /// @brief カメラの影範囲を光の進行方向から見た正射影に収める
@@ -32,18 +32,28 @@ namespace Hestia
         /// @return 照明定数。光が弱い・影の距離が 0 以下・投影を計算できない場合は cascadeCount = 0（影なし）
         static LightConstants BuildLightConstants(const CameraConstants& camera, const DirectionalLightData& light);
 
-        /// @brief 深度配列を描画可能にする。false ならこのビューの影をスキップする
-        bool BeginView(const RenderPassRecordContext& context);
-        /// @brief このカスケード内の可視コマンドをバッチ化する
-        void Sort(std::span<DrawCommand> commands, std::span<const RenderItem> items);
-        /// @brief 可視コマンドがない場合も対象スライスの深度をクリアする
-        void RecordCascade(std::size_t cascade, std::span<const DrawCommand> commands,
-            const RenderPassRecordContext& context);
-        /// @brief 深度配列を Forward から参照可能に戻す
-        void EndView(const RenderPassRecordContext& context);
+        /// @brief ビューごとの作業データをビュー数に合わせる。Frame Setup で呼ぶ
+        void PrepareViews(std::size_t viewCount) { m_views.resize(viewCount); }
+
+        /// @brief 影を描くビューなら、カスケードの順に収集・バッチ化・記録する
+        /// @note カメラの外から落ちる影も拾えるよう、カメラではなく光源の視錐台で収集する
+        void Execute(const PassExecuteContext& context, std::uint32_t viewIndex) override;
 
     private:
-        std::vector<DrawBatch> m_batches;               // カスケードごとに Sort で作り直す
+        // ビューごとの作業データ。カスケードは順に処理するので、同じビューの中で使い回す
+        struct PerView
+        {
+            VisibleSet visible;
+            std::vector<DrawBatch> batches;             // カスケードごとに Sort で作り直す
+        };
+
+        // このカスケード内の可視コマンドをバッチ化する
+        static void Sort(PerView& work);
+        // 可視コマンドがない場合も対象スライスの深度をクリアする
+        static void RecordCascade(std::size_t cascade, const PerView& work, const PassExecuteContext& context,
+            const RenderView& view);
+
+        std::vector<PerView> m_views;                   // ビューの添字で引く。容量はフレームをまたいで残す
     };
 }
 

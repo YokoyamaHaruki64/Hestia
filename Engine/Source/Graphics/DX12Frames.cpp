@@ -486,26 +486,30 @@ namespace Hestia
         m_frameIndex = 0;
     }
 
-    bool DX12Frames::BindMaterial(ID3D12Device* device, const DXMaterial& material)
+    void DX12Frames::PrepareMaterial(ID3D12Device* device, const DXMaterial& material)
     {
-        // このフレームでの初回利用時に Material 定数を確保する
+        // 失敗も 0 として記録し、同じフレームで転送を繰り返さない
         auto& frame = Current();
-        auto binding = frame.materialBindings.find(&material);
-        if (binding == frame.materialBindings.end())
+        const auto [binding, inserted] = frame.materialBindings.try_emplace(&material, 0);
+        if (!inserted)
+            return;
+
+        const std::span<const std::byte> bytes = material.constantBuffer;
+        if (bytes.size() > D3D12_REQ_CONSTANT_BUFFER_ELEMENT_COUNT * 16u)
         {
-            const std::span<const std::byte> bytes = material.constantBuffer;
-            if (bytes.size() > D3D12_REQ_CONSTANT_BUFFER_ELEMENT_COUNT * 16u)
-            {
-                Logger::Error("Material constant buffer exceeds the DX12 limit");
-                return false;
-            }
-
-            const auto address = UploadDrawData(device, bytes);
-            if (address == 0)
-                return false;
-
-            binding = frame.materialBindings.emplace(&material, address).first;
+            Logger::Error("Material constant buffer exceeds the DX12 limit");
+            return;
         }
+        binding->second = UploadDrawData(device, bytes);
+    }
+
+    bool DX12Frames::BindMaterial(const DXMaterial& material)
+    {
+        // 記録中は転送済みの番地を引くだけにし、Upload 領域と表を書き換えない
+        auto& frame = Current();
+        const auto binding = frame.materialBindings.find(&material);
+        if (binding == frame.materialBindings.end() || binding->second == 0)
+            return false;
 
         // SRV インデックスを含む定数を全 Pass で同じ Root CBV から読む
         frame.commandList->SetGraphicsRootConstantBufferView(

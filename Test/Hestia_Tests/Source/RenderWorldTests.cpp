@@ -130,13 +130,14 @@ namespace
         DXMesh mesh;
         mesh.subMeshes.resize(1);
         RenderWorld world;
-        std::vector<Matrix4x4_SIMD> objects;
-        std::vector<RenderItem> items;
-        std::vector<DrawCommand> commands;
+        VisibleSet visible;
+        const auto& objects = visible.worldMatrices;
+        const auto& items = visible.items;
+        const auto& commands = visible.commands;
         const auto collect = [&]
         {
             world.CollectVisible(FrustumPlanes::FromViewProjection(Matrix4x4_SIMD::Identity()),
-                RenderType::Forward, objects, items, commands);
+                RenderType::Forward, visible);
         };
         // 半幅 (0.5, 0.5, 0) の Mesh を平行移動したワールド AABB を渡す
         const auto upsert = [&](EntityHandle entity, const Matrix4x4_SIMD& matrix)
@@ -197,12 +198,13 @@ namespace
         world.PushDynamic(&mesh, slots, Matrix4x4_SIMD::Translation(5, 0, 0), { 5, 0, 0 }, Vector3::Zero());
         world.PushDynamic(&mesh, slots, identity, Vector3::Zero(), Vector3::Zero());
 
-        std::vector<Matrix4x4_SIMD> objects;
-        std::vector<RenderItem> items;
-        std::vector<DrawCommand> commands;
+        VisibleSet visible;
+        const auto& objects = visible.worldMatrices;
+        const auto& items = visible.items;
+        const auto& commands = visible.commands;
         const auto collect = [&](RenderType type, const Matrix4x4_SIMD& view)
         {
-            world.CollectVisible(FrustumPlanes::FromViewProjection(view), type, objects, items, commands);
+            world.CollectVisible(FrustumPlanes::FromViewProjection(view), type, visible);
         };
 
         // 同じ SubMesh の複数 Pass と、異なるビューの可視範囲を区別する
@@ -422,13 +424,13 @@ namespace
         const std::array<const DXMaterial*, 2> slots{ &plainMaterial, &material };
         world.PushDynamic(&mesh, slots, dynamicMatrix, { 0, 0.5f, 0 }, Vector3::Zero(), properties.GetOverrides());
 
-        std::vector<Matrix4x4_SIMD> matrices;
-        std::vector<RenderItem> items;
-        std::vector<DrawCommand> commands;
+        VisibleSet visible;
+        const auto& matrices = visible.worldMatrices;
+        const auto& items = visible.items;
         const auto collect = [&]
         {
             world.CollectVisible(FrustumPlanes::FromViewProjection(Matrix4x4_SIMD::Identity()), RenderType::Forward,
-                matrices, items, commands);
+                visible);
         };
         const auto readFloat = [](const std::byte* bytes, std::size_t offset)
         {
@@ -458,9 +460,10 @@ namespace
         EXPECT_EQ(readFloat(dynamicPacked.data(), 52), 0.5f);
         EXPECT_EQ(readFloat(dynamicPacked.data(), 64), 0.25f);
 
-        // 同じ Material ポインタのまま Shader を交換すると Static 側が再パックされる
+        // 同じ Material ポインタのまま Shader を交換すると、Frame Setup の再パックで Static 側が詰め直される
         world.ClearDynamic();
         material.shader = swapped.get();
+        world.RefreshStaticInstances();
         collect();
         ASSERT_EQ(items.size(), 4u);
         ASSERT_NE(items[0].packedInstance, nullptr);

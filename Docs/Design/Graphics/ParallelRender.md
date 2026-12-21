@@ -52,7 +52,7 @@ public:
 
 | 型 | 中身 |
 | --- | --- |
-| `PassExecuteContext`（読むだけ） | `RenderWorldView`、計画（ビューごとのCamera・Lightの定数のアドレス、描画先、ShadowのライトのVP）、解決済みのPSOとMaterialのアドレス、`DX12Resources`・`DX12Descriptors`、CommandListのプールとInstanceデータの確保器（どちらもスレッドセーフな操作だけを公開する）、Timestampの添字の範囲 |
+| `PassExecuteContext`（読むだけ） | `const RenderWorld&`、計画（ビューごとのCamera・Lightの定数のアドレス、描画先、ShadowのライトのVP）、解決済みのPSOとMaterialのアドレス、`DX12Resources`・`DX12Descriptors`、CommandListのプールとInstanceデータの確保器（どちらもスレッドセーフな操作だけを公開する）、Timestampの添字の範囲 |
 | `PassOutput`（そのジョブだけが書く） | 記録済みのCommandListの並び、描画件数とカリング件数の木（下の「計測」）、段階ごとのCPU時間、GPUの区間 |
 
 ## 共有して読むだけのものと、ジョブ単位で持つもの
@@ -69,22 +69,14 @@ public:
 | ジョブ単位（記録ごと） | プールから借りたCommandList、予約したInstanceデータの領域 |
 | レンダースレッドだけが書く | Frame Setupでの上記の確定、Submitでのパス間のリストの記録、描画先の状態の追跡、統計の提出、`ExecuteCommandLists` |
 
-### RenderWorldView
+### RenderWorldの読み取り
 
-`RenderWorld`は、StaticとDynamicのSoAを配列ごとのポインタと件数にまとめた読み取り専用のビューを渡す。パスはこのビューのAABB配列を範囲で区切ってカリングする。
+パスは`const RenderWorld&`を受け取り、`RenderWorld::CollectVisible`（`const`）でカリングとコマンドの構築を行う。別の読み取り用の型は作らない。`CollectVisible`は呼び出し側の`VisibleSet`（作業配列・行列・`RenderItem`・`DrawCommand`）にだけ書き、`RenderWorld`は書き換えない。範囲で分ける段階では、`CollectVisible`に範囲を渡す。
 
-```cpp
-struct RenderWorldView
-{
-    StaticView statics;     // AABB(SoA)・Mesh・Material・World行列・パック済みInstance・件数
-    DynamicView dynamics;   // AABB(SoA)・Mesh・Materialの範囲・World行列・上書き値・件数
-};
-```
+`RenderWorld`を書き換えるのはFrame Setupだけとする。収集中に行っていた2つの書き換えは、次のように移した。
 
-`RenderWorld`を書き換えるのはFrame Setupだけとする。今の`CollectVisible`が収集中に行っている2つの書き換えは、次のように移す。
-
-- **見える添字の作業配列**（`m_visibleIndices`）：`RenderWorld`には持たせず、パスの作業データに置く。
-- **Staticの再パック**（`m_staticSubMeshCaches`）：MaterialのShaderが差し替えられたフレームだけ印を立て、Frame Setupで上書き値を持つStatic物体を見直して再パックする。差し替えのないフレームは何もしない。
+- **見える添字の作業配列**：`VisibleSet::indices`として、パスのビューごとの作業データに置く。
+- **Staticの再パック**：`DX12Backend::SyncMaterial`でMaterialのShaderの差し替えを検出したフレームだけ印を立て、Frame Setupで`RenderWorld::RefreshStaticInstances`を呼ぶ。差し替えのないフレームは何もしない。
 
 ### パス内の範囲ごとの出力
 
@@ -100,7 +92,7 @@ struct RenderWorldView
 
 | 処理 | 内容 |
 | --- | --- |
-| 範囲カリング | `RenderWorldView`を範囲に分け、範囲ごとのバッファへ見える物体とコマンドを書く |
+| 範囲カリング | `RenderWorld`の登録を範囲に分け、範囲ごとのバッファへ見える物体とコマンドを書く |
 | 範囲の結合 | 範囲ごとのバッファを範囲の順に1列へまとめる |
 | 並列記録 | バッチ列を範囲に分け、範囲ごとにCommandListを借りて共通の状態を設定し、記録して`Close`する |
 
@@ -175,7 +167,7 @@ struct RenderWorldView
 
 | 今の実装 | 変更後 |
 | --- | --- |
-| `DX12Backend::RecordView`が`CollectVisible`を呼び、カリングとコマンドの構築をパスの外で行う | パスの`Execute`の中のBuildで、`RenderWorldView`からカリングとコマンドの構築を行う |
+| `DX12Backend::RecordView`が`CollectVisible`を呼び、カリングとコマンドの構築をパスの外で行う | パスの`Execute`の中のBuildで、`const RenderWorld&`からカリングとコマンドの構築を行う |
 | `ForwardRenderPass::Build`は並べ替えキーを書くだけ。`ShadowPass`にはBuildがない | 各パスがBuild（カリング・コマンドの構築・キー）→Sort（並べ替え・バッチ化）→Recordを中で持つ |
 | `IRenderPass`（設計上はBuild・Sort・Record・ClearFrame） | `Execute`だけの契約にし、段階はパスに任せる |
 | パスのメンバ（`m_batches`など）と`DX12Backend`の作業配列を、ビュー・カスケードをまたいで使い回す | パスのビューごとの作業データとして持つ |

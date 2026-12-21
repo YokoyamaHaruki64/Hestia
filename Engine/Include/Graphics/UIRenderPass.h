@@ -18,15 +18,15 @@
 namespace Hestia
 {
     /// @brief フレームで一度だけ解決した矩形を UI 有効ビューで共有する
-    class UIRenderPass final
+    class UIRenderPass final : public IRenderPass
     {
     public:
-        /// @brief 同じ優先度は提出順、SubMesh 順、Pass 順を保つ
-        /// @pre items と GPU 資源は全ビューの Record 終了まで有効
+        /// @brief 同じ優先度は提出順、SubMesh 順、Pass 順を保つ。Frame Setup で呼ぶ
+        /// @pre items と GPU 資源は全ビューの Execute 終了まで有効
         void Prepare(std::span<const UIDrawItem> items, const DX12Resources& resources, const Material* missingMaterial);
 
-        /// @brief 現在の描画先に準備済みの UI を重ねる
-        void Record(const RenderPassRecordContext& context) const;
+        /// @brief 現在の描画先に準備済みの UI を重ねる。描くビューかどうかは呼び出し側が決める
+        void Execute(const PassExecuteContext& context, std::uint32_t viewIndex) override;
 
     private:
         // SubMesh と Shader Pass の組ごとに展開した 1 Draw 分の解決結果

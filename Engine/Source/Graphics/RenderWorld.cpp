@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <cassert>
 #include <cmath>
 #include <cstring>
 #include <immintrin.h>
@@ -342,14 +343,44 @@ namespace Hestia
     {
         ClearStatic();
         ClearDynamic();
-        m_visibleIndices.clear();
     }
 
-    void RenderWorld::CollectVisible(const FrustumPlanes& frustum, RenderType targetRenderType,
-        std::vector<Matrix4x4_SIMD>& outWorldMatrices, std::vector<RenderItem>& outItems,
-        std::vector<DrawCommand>& outCommands) const
+    void RenderWorld::RefreshStaticInstances()
+    {
+        // 上書き値を持つ個体だけキャッシュを持つので、それ以外は SubMesh を見ずに飛ばす
+        for (std::size_t dense = 0; dense < m_staticSubMeshCaches.size(); ++dense)
+        {
+            auto& caches = m_staticSubMeshCaches[dense];
+            for (std::size_t subMesh = 0; subMesh < caches.size(); ++subMesh)
+            {
+                // パック時の Shader と今の Shader が同じなら、レイアウトも同じなので詰め直さない
+                const auto* material = m_staticMaterials[dense][subMesh];
+                const auto* shader = material ? material->shader : nullptr;
+                auto& cache = caches[subMesh];
+                if (cache.shader == shader)
+                    continue;
+
+                cache.shader = shader;
+                if (!shader || shader->GetInstanceLayout().fields.empty())
+                {
+                    cache.bytes.clear();
+                    continue;
+                }
+
+                const auto& layout = shader->GetInstanceLayout();
+                cache.bytes.resize(layout.stride);
+                PackInstance(cache.bytes.data(), layout, m_staticWorldMatrices[dense], m_staticOverrides[dense]);
+            }
+        }
+    }
+
+    void RenderWorld::CollectVisible(const FrustumPlanes& frustum, RenderType targetRenderType, VisibleSet& out) const
     {
         // 前のビューやカスケードの添字は引き継がない
+        auto& outWorldMatrices = out.worldMatrices;
+        auto& outItems = out.items;
+        auto& outCommands = out.commands;
+        auto& visibleIndices = out.indices;
         outWorldMatrices.clear();
         outItems.clear();
         outCommands.clear();
@@ -395,40 +426,28 @@ namespace Hestia
         };
 
         // 可視な行だけから描画情報を読み出す
-        m_staticBounds.CullFrustum(frustum, m_visibleIndices);
+        m_staticBounds.CullFrustum(frustum, visibleIndices);
 #if HESTIA_PROFILE_COUNTERS
-        const auto staticVisible = m_visibleIndices.size();
+        const auto staticVisible = visibleIndices.size();
 #endif
-        for (const auto index : m_visibleIndices)
+        for (const auto index : visibleIndices)
         {
-            const auto& worldMatrix = m_staticWorldMatrices[index];
-            append(m_staticMeshes[index], m_staticMaterials[index], worldMatrix,
+            append(m_staticMeshes[index], m_staticMaterials[index], m_staticWorldMatrices[index],
                 [&](std::size_t subMesh, const MaterialShader& shader) -> ResolvedInstance
                 {
-                    auto& caches = m_staticSubMeshCaches[index];
+                    // キャッシュは Frame Setup の RefreshStaticInstances で今の Shader に揃っている
+                    const auto& caches = m_staticSubMeshCaches[index];
                     if (caches.empty())
                         return {};
-                    auto& cache = caches[subMesh];
-                    if (cache.shader != &shader)
-                    {
-                        // Material の差し替えがあった SubMesh だけ再パックする
-                        cache.shader = &shader;
-                        const auto& layout = shader.GetInstanceLayout();
-                        if (layout.fields.empty())
-                            cache.bytes.clear();
-                        else
-                        {
-                            cache.bytes.resize(layout.stride);
-                            PackInstance(cache.bytes.data(), layout, worldMatrix, m_staticOverrides[index]);
-                        }
-                    }
+                    const auto& cache = caches[subMesh];
+                    assert(cache.shader == &shader);
                     return { cache.bytes.empty() ? nullptr : cache.bytes.data(), {} };
                 });
         }
 
         // 同じ作業配列を Dynamic のカリングに再利用する
-        m_dynamicBounds.CullFrustum(frustum, m_visibleIndices);
-        for (const auto index : m_visibleIndices)
+        m_dynamicBounds.CullFrustum(frustum, visibleIndices);
+        for (const auto index : visibleIndices)
         {
             const auto& entry = m_dynamicEntries[index];
             append(entry.mesh, std::span(m_dynamicMaterials).subspan(entry.materialOffset, entry.materialCount),
@@ -442,6 +461,6 @@ namespace Hestia
         }
 
         HE_PROFILE_SUBMIT_CULLING((CullingCounters{ m_staticBounds.Size(), staticVisible,
-            m_dynamicBounds.Size(), m_visibleIndices.size() }));
+            m_dynamicBounds.Size(), visibleIndices.size() }));
     }
 }

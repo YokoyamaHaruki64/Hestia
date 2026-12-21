@@ -62,8 +62,11 @@ namespace Hestia
         std::ranges::stable_sort(m_draws, {}, [](const PreparedDraw& draw) { return draw.ui->priority; });
     }
 
-    void UIRenderPass::Record(const RenderPassRecordContext& context) const
+    void UIRenderPass::Execute(const PassExecuteContext& context, [[maybe_unused]] std::uint32_t viewIndex)
     {
+        HE_PROFILE_BREAKDOWN(RenderBreakdownCategory::RecordSubmit);
+        HE_PROFILE_SCOPE("UI");
+        HE_PROFILE_GPU_SCOPE(context.frames, "UI", GpuBreakdownCategory::UI);
         auto& frames = context.frames;
         auto* commandList = frames.GetCommandList();
         Matrix4x4_SIMD lastProjection;
@@ -93,7 +96,7 @@ namespace Hestia
             }
 
             // Material 定数と Draw 固有の MainImage インデックスを渡す
-            if (!frames.BindMaterial(context.device, *item.material))
+            if (!frames.BindMaterial(*item.material))
                 continue;
 
             commandList->SetGraphicsRoot32BitConstant(
@@ -120,7 +123,7 @@ namespace Hestia
 
             // SubMesh の範囲を 1 インスタンスで描画する
             const auto& subMesh = item.mesh->subMeshes[item.subMeshIndex];
-            auto* pipeline = context.pipelines.GetMaterialPipeline(context.device, pass);
+            auto* pipeline = context.pipelines.FindMaterialPipeline(pass);
             if (pipeline == nullptr)
                 continue;
 

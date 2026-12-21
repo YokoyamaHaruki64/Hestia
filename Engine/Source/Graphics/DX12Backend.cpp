@@ -92,13 +92,13 @@ namespace Hestia
 
         // 資源を借用する作業列とフックを先に捨て、所有資源は依存される側を後に解放する
         ClearOverlayHooks();
+        m_shadowPass = {};
+        m_forwardPass = {};
         m_uiPass = {};
         m_world.Clear();
         m_resolvedMaterials.clear();
-        m_commands.clear();
         m_views.clear();
-        m_renderItems.clear();
-        m_worldMatrices.clear();
+        m_staticInstancesStale = false;
         m_resources.Finalize();
         m_frames.Finalize();
         m_presentation.Finalize();
@@ -170,9 +170,17 @@ namespace Hestia
         if (!BeginFrameInternal(packet))
             return;
 
+        // Frame Setup で確定した資源と計画を、パスは読むだけにする
+        const PassExecuteContext context{
+            m_device.GetDevice(), m_frames, m_resources, m_descriptors, m_pipelines, m_world, m_views,
+#if HESTIA_PROFILE_COUNTERS
+            m_lightName,
+#endif
+        };
+
         // 確定したビューごとに描画先とカメラを切り替える
-        for (const auto& view : m_views)
-            RecordView(view);
+        for (std::uint32_t viewIndex = 0; viewIndex < m_views.size(); ++viewIndex)
+            RecordView(context, viewIndex);
 
         EndFrameInternal(slotIndex);
     }
@@ -207,7 +215,7 @@ namespace Hestia
                 continue;
 
             m_views.push_back({
-                submission.target, colorTarget, nullptr,
+                submission.target, { colorTarget, nullptr },
                 submission.camera, submission.clearMode, m_resources.GetMaterial(submission.backgroundMaterial),
                 submission.renderUI
             });
@@ -238,12 +246,12 @@ namespace Hestia
         {
             // ビュー単位で光源定数を作り、影を描くビューだけ描画先の ShadowMap を確保する
             auto constants = ShadowPass::BuildLightConstants(view.camera, light);
+            auto& shadowMap = view.targets.shadowMap;
             if (constants.cascadeCount != 0)
-                view.shadowMap = m_presentation.EnsureShadowMap(device, m_descriptors, view.target);
+                shadowMap = m_presentation.EnsureShadowMap(device, m_descriptors, view.target);
 
             // 影を描かないビューには共用 null SRV を渡す
-            constants.shadowMapIndex = view.shadowMap
-                ? view.shadowMap->depthSrvIndex : m_descriptors.GetNullShadowMapIndex();
+            constants.shadowMapIndex = shadowMap ? shadowMap->depthSrvIndex : m_descriptors.GetNullShadowMapIndex();
             // カメラ定数、Forward 用ライト定数、カスケードごとのライト定数を今フレームの Upload 領域へ書く
             const CameraShaderConstants camera{ view.camera.view, view.camera.projection, view.camera.position };
             view.cameraAddress = m_frames.UploadDrawData(device, std::as_bytes(std::span(&camera, 1)));
@@ -263,9 +271,45 @@ namespace Hestia
         {
             ResolveSubmissions(packet);
             m_uiPass.Prepare(packet.uiItems, m_resources, m_missingMaterial);
+            PrepareFrame();
         }
 
         return true;
+    }
+
+    void DX12Backend::PrepareFrame()
+    {
+        // Shader の差し替えがあったフレームだけ、上書き値を持つ Static を詰め直す
+        if (m_staticInstancesStale)
+        {
+            m_world.RefreshStaticInstances();
+            m_staticInstancesStale = false;
+        }
+
+        // 記録中に PSO の作成と定数の転送が起きないよう、同期済みの全 Material を先に解決する
+        auto* device = m_device.GetDevice();
+        m_resources.ForEachMaterial([&](const DXMaterial& material)
+        {
+            if (!material.shader)
+                return;
+
+            for (const auto& pass : material.shader->GetPasses())
+                m_pipelines.PrepareMaterialPipeline(device, pass);
+            m_frames.PrepareMaterial(device, material);
+        });
+
+        // パスのビューごとの作業データをビュー数に合わせる
+        m_shadowPass.PrepareViews(m_views.size());
+        m_forwardPass.PrepareViews(m_views.size());
+    }
+
+    void DX12Backend::SyncMaterial(const MaterialSyncData& data)
+    {
+        // 既存の Material の Shader が変わると、上書き値を持つ Static のパック済みデータのレイアウトが古くなる
+        const auto* existing = m_resources.GetMaterial(data.key);
+        if (existing && existing->shader != data.shader)
+            m_staticInstancesStale = true;
+        m_resources.SyncMaterial(data);
     }
 
     void DX12Backend::ResolveMaterials(const DXMesh& mesh, std::span<const Material* const> slots,
@@ -339,101 +383,33 @@ namespace Hestia
         }
     }
 
-    void DX12Backend::RecordView(const FrameView& view)
+    void DX12Backend::RecordView(const PassExecuteContext& context, std::uint32_t viewIndex)
     {
+        const auto& view = m_views[viewIndex];
         HE_PROFILE_RENDER_STATS_TARGET(view.name, RenderStatsKind::Camera,
             reinterpret_cast<std::uintptr_t>(view.target));
 
-        // CollectVisible ごとに配列のアドレスと件数が変わるので、収集後に span を張り直す
+        // ビューのカメラ定数を全パスで共有する
         m_frames.BindCamera(view.cameraAddress);
-        RenderPassRecordContext context{
-            m_device.GetDevice(), m_frames, m_resources, m_descriptors, m_pipelines,
-            { view.colorTarget, view.shadowMap }, view.camera, view.clearMode,
-            view.backgroundMaterial, {}, {}, view.shadowLightAddresses };
-        const auto collect = [&](const Matrix4x4_SIMD& viewProjection, RenderType type)
-        {
-            HE_PROFILE_BREAKDOWN(RenderBreakdownCategory::Culling);
-            m_world.CollectVisible(FrustumPlanes::FromViewProjection(viewProjection), type,
-                m_worldMatrices, m_renderItems, m_commands);
-            context.worldMatrices = m_worldMatrices;
-            context.renderItems = m_renderItems;
-        };
+        m_shadowPass.Execute(context, viewIndex);
 
-        // カメラの外から落ちる影も拾えるよう、光源の視錐台で独立に収集する
+        // 影の後に、描画先を Forward 用へ切り替えてクリアする
         {
-            HE_PROFILE_GPU_SCOPE(m_frames, "Shadow", GpuBreakdownCategory::Shadow);
-            bool hasShadow = false;
-            {
-                HE_PROFILE_BREAKDOWN(RenderBreakdownCategory::RecordSubmit);
-                hasShadow = m_shadowPass.BeginView(context);
-            }
-            if (hasShadow)
-            {
-                HE_PROFILE_RENDER_STATS(m_lightName, RenderStatsKind::LightShadow);
-#if HESTIA_PROFILE_COUNTERS || HESTIA_PROFILE_GPU
-                static constexpr const char* CASCADE_NAMES[] = { "Cascade 0", "Cascade 1", "Cascade 2", "Cascade 3" };
-#endif
-                for (std::size_t cascade = 0; cascade < view.camera.cascadeCount; ++cascade)
-                {
-                    HE_PROFILE_RENDER_STATS(CASCADE_NAMES[cascade], RenderStatsKind::Pass);
-                    collect(view.shadowViewProjections[cascade], RenderType::ShadowCaster);
-                    {
-                        HE_PROFILE_BREAKDOWN(RenderBreakdownCategory::BuildSort);
-                        m_shadowPass.Sort(m_commands, m_renderItems);
-                    }
-                    {
-                        HE_PROFILE_BREAKDOWN(RenderBreakdownCategory::RecordSubmit);
-                        HE_PROFILE_SCOPE("Shadow Cascade");
-                        HE_PROFILE_GPU_SCOPE(m_frames, CASCADE_NAMES[cascade], GpuBreakdownCategory::Shadow);
-                        m_shadowPass.RecordCascade(cascade, m_commands, context);
-                    }
-                }
-                HE_PROFILE_BREAKDOWN(RenderBreakdownCategory::RecordSubmit);
-                m_shadowPass.EndView(context);
-            }
+            HE_PROFILE_BREAKDOWN(RenderBreakdownCategory::RecordSubmit);
+            m_presentation.BeginDraw(m_frames.GetCommandList(), m_descriptors, *view.targets.color);
         }
-
-        // ビュー固有の可視列を作り直してから Forward と UI を記録する
-        Matrix4x4_SIMD viewProjection;
-        Matrix4x4_SIMD::Multiply(view.camera.view, view.camera.projection, viewProjection);
-        {
-            // 収集は不透明・透明共通なので、どちらの描画件数にも重ねて提出しない
-            HE_PROFILE_RENDER_STATS("Forward Visibility", RenderStatsKind::Pass);
-            collect(viewProjection, RenderType::Forward);
-        }
-        {
-            HE_PROFILE_BREAKDOWN(RenderBreakdownCategory::BuildSort);
-            m_forwardPass.Build(m_commands, m_renderItems);
-            m_forwardPass.Sort(m_commands, m_renderItems);
-        }
-
-        HE_PROFILE_BREAKDOWN(RenderBreakdownCategory::RecordSubmit);
-        m_presentation.BeginDraw(m_frames.GetCommandList(), m_descriptors, *view.colorTarget);
-        m_frames.BindLight(view.lightAddress);
-        {
-            HE_PROFILE_SCOPE("Forward");
-            m_forwardPass.Record(m_commands, context);
-        }
+        m_forwardPass.Execute(context, viewIndex);
         if (view.renderUI)
-        {
-            HE_PROFILE_SCOPE("UI");
-            HE_PROFILE_GPU_SCOPE(m_frames, "UI", GpuBreakdownCategory::UI);
-            m_uiPass.Record(context);
-        }
+            m_uiPass.Execute(context, viewIndex);
     }
 
     void DX12Backend::EndFrameInternal(std::size_t slotIndex)
     {
-        // 全ビューの記録が済んだので、フレーム内だけで使う作業列を空にする
-        m_commands.clear();
-        m_renderItems.clear();
-        m_worldMatrices.clear();
-
         // 描画したビューの描画先を、オーバーレイ用の状態遷移と BackBuffer コピーへ渡す
         std::vector<DXRenderTarget*> drawnTargets;
         drawnTargets.reserve(m_views.size());
         for (const auto& view : m_views)
-            drawnTargets.push_back(view.colorTarget);
+            drawnTargets.push_back(view.targets.color);
 
         auto* presentTarget = m_presentTarget ? m_presentation.FindTarget(m_presentTarget) : nullptr;
         m_frames.EndDraw(m_device, m_presentation, m_descriptors,

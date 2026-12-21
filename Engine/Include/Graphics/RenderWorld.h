@@ -96,10 +96,13 @@ namespace Hestia
         static void PackInstance(std::byte* out, const InstanceLayout& layout, const Matrix4x4_SIMD& worldMatrix,
             std::span<const InstancePropertyOverride> overrides);
 
+        /// @brief Material の Shader が差し替わった Static の SubMesh だけ、インスタンスデータを詰め直す
+        /// @note Frame Setup で、差し替えがあったフレームだけ呼ぶ。CollectVisible は詰め直さない
+        void RefreshStaticInstances();
+
         /// @brief 指定視錐台と Pass に対応する密な描画列で出力を置き換える
-        void CollectVisible(const FrustumPlanes& frustum, RenderType targetRenderType,
-            std::vector<Matrix4x4_SIMD>& outWorldMatrices, std::vector<RenderItem>& outItems,
-            std::vector<DrawCommand>& outCommands) const;
+        /// @note RenderWorld は書き換えない。作業配列も含めて out だけに書く
+        void CollectVisible(const FrustumPlanes& frustum, RenderType targetRenderType, VisibleSet& out) const;
 
         std::size_t StaticCount() const { return m_staticBounds.Size(); }
         std::size_t DynamicCount() const { return m_dynamicBounds.Size(); }
@@ -131,16 +134,13 @@ namespace Hestia
         std::vector<std::vector<const DXMaterial*>> m_staticMaterials; // SubMesh 順
         std::vector<Matrix4x4_SIMD> m_staticWorldMatrices;
         std::vector<std::vector<InstancePropertyOverride>> m_staticOverrides; // 上書き値のコピー。Shader 差し替え時の再パックに使う
-        mutable std::vector<std::vector<StaticSubMeshCache>> m_staticSubMeshCaches; // 上書きがない個体は空。CollectVisible で再パックするため mutable
+        std::vector<std::vector<StaticSubMeshCache>> m_staticSubMeshCaches; // 上書きがない個体は空。Shader の差し替えは RefreshStaticInstances で詰め直す
 
         // Dynamic は BeginDynamicFrame で毎フレーム作り直す
         BoundsSoA m_dynamicBounds;
         std::vector<DynamicEntry> m_dynamicEntries;
         std::vector<const DXMaterial*> m_dynamicMaterials; // 全 Dynamic の Material を SubMesh 順に連結した列
         std::vector<Matrix4x4_SIMD> m_dynamicWorldMatrices;
-
-        // 同じスレッドから順次処理する全ビューとカスケードで再利用する
-        mutable std::vector<uint32_t> m_visibleIndices;
     };
 }
 
