@@ -71,7 +71,7 @@ ECSとGraphicsの相互依存を防ぐため、既存の`m_entityActiveChanged`�
 
 ```text
 ECSWorld / ECSSystem ──(汎用コールバック通知)──▶ Engineで配線 ──▶ StaticRenderSync
-TransformProcess     ──(worldDirty更新時)──────┘                        │
+TransformProcess     ──(Staticの確定時)────────┘                        │
 MeshRenderer         ──(Setterから直接)─────────────────────────────────┘
                                                                         ▼
                                                           PreRender末尾でECSから読み取り
@@ -79,7 +79,7 @@ MeshRenderer         ──(Setterから直接)───────────
 ```
 
 - **`ECSWorld` / `ECSSystem`**：`MeshRenderer`・`GraphicsSystem`へ依存せず、汎用コールバック`SetStaticEntityChangedCallback(void* context, void (*callback)(void*, EntityHandle))`を持つ。`SetStatic`・`SetActive`・`DestroyEntity`・Component着脱で対象がStatic（またはStatic解除直後）の時に発火する。
-- **`TransformProcess::UpdateWorld`**：実際に`worldDirty`を再計算したEntityが`StaticTag`を持つ時のみ同コールバックを発火する（通常フレームは`worldDirty == false`で追加コストなし）。
+- **`TransformProcess`**：StaticのWorld行列は、変更したその場（`SettleStatic`）か遅延取得（`EnsureWorld`）で確定し、そのときに同コールバックを発火する。PreRenderの`Run`はDynamicの行だけを走査し、通知しない。 [Transformの並列更新](../Transform.md#並列更新)
 - **`MeshRenderer`**：`SetMeshReference`・`SetMaterialReferences`・色・Active等の変更入口から`StaticRenderSync::MarkDirty(entity)`を呼ぶ。
 - **`Engine`**：初期化時にECSコールバックを`StaticRenderSync::MarkDirty`へ配線し、Scene切替・クリア時に`StaticRenderSync::MarkWorldReset()`を呼ぶ。
 - **`StaticRenderSync`**：Dirtyな`EntityHandle`を重複除去して保持し、`PreRender`（`TransformProcess`直後・`GraphicsSystem::Render()`前）に1回だけDirtyな集合をループして`ECSWorld`から最新状態を読み取る。そこで追加・更新（`std::vector<StaticRenderableData>`）、削除（`std::vector<EntityHandle>`）、Clearの有無を集め、`GraphicsSystem`経由で1フレーム1つの`SyncStaticRenderablesCommand`として送る（`GraphicsSystem`もECS非依存）。変化がないフレームはコマンドを積まない。

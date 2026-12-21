@@ -34,7 +34,7 @@ ECSの外（Transform、UI、Serialize、Scene、Editor、DLL境界のAPI）は�
 - **0バイトTag Component**：`std::is_empty_v<T>`を満たすComponentは0バイトTagとして扱い、`ArchetypeSignature`のみに保持してChunk領域は0バイト（列確保なし）とする。この最適化はECS内部に閉じ、Tag専用のAPIは持たない。付与・剥奪・有無確認は通常のComponentと同じ`AddComponent<T>`・`RemoveComponent`・`HasComponent<T>`で行う。Tagは列を持たないため、`GetComponent`では有無を判定できない。
 - **`StaticTag`**：ECSは`StaticTag`の型と、付け外しの通知だけを持つ。`StaticTag`により静的EntityをArchetype単位で分離する（Scene / Prefabシリアライズ対応）。Staticかどうかは`HasComponent<StaticTag>`で確認する。「Staticな親の下にだけStaticな子を置ける」という親子不変条件と、それを守る波及を伴う付け外しはTransformが持つ（`TransformProcess::SetStatic`）。`AddComponent<StaticTag>`を直接使ってよいのは、不変条件を満たすと保証できる経路（保存データの展開とUndoの復元）だけとする。 [TransformのStatic](Transform.md#staticの親子不変条件)
 - **所属を持たない内部Process**：`using Components = ComponentList<>;`で所属を空にしたProcessは、どのEntityにも属さない（`IsIncludedIn`が常に`false`）。Process削除時の共有判定に加わらず、Inspectorにも表示されない。`ECSSystem`は`Add Process`の一覧に出さないよう`ECSWorld`へ直接登録する。他のProcessに従うCacheの更新（`WorldBoundsProcess`）に使う。
-- `TransformProcess`はEditor操作や親の移動に追従するため当面`Without<StaticTag>`を付けず`worldDirty`判定を維持し、`Without<StaticTag>`はまず`MeshRendererProcess`へ適用する。 [RenderWorldとカリングの設計](Graphics/RenderWorld.md)
+- `MeshRendererProcess`と`TransformProcess`は`Without<StaticTag>`でDynamicの行だけを実行する。`TransformProcess`はStaticの行を走査せず、Editor操作や親の移動によるStaticの変更は、変更したその場で確定する。所属（`Components`）にはStaticも含め、StaticでもInspectorに出す。 [RenderWorldとカリングの設計](Graphics/RenderWorld.md) ・ [Transformの並列更新](Transform.md#並列更新)
 
 ### Archetypeクエリ
 
@@ -128,7 +128,7 @@ using ECSProcessInvoke = void (*)(const ECSChunkCall&);
 
 - 構造変更の要求は、`ECSWorld`が`Run`を呼んだスレッドのIDを覚え、Process実行中にそれ以外のスレッドから来たら`assert`で止める。対象は生成・破棄・Tagの変更・`AddProcess`・`RemoveProcess`の入口。他の項目は検出せず、契約とする。
 - Loggerはmutexで守られているため、ジョブから呼んでよい。
-- Transformは、親を参照して子孫を更新するため、他のChunkの行に書く例外を持つ。状態の手順で競合を防ぐ。 [Transformの並列更新](Transform.md#並列更新)
+- Transformは、親を参照して子孫を更新するため、他のChunkの行に書く例外を持つ。状態の手順で競合を防ぐ。並列に走査するのはDynamicの行だけで、Staticの行は変更したその場で直列に確定して通知する。 [Transformの並列更新](Transform.md#並列更新)
 
 ### ジョブごとの出力
 

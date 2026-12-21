@@ -20,11 +20,13 @@ namespace Hestia
     class TransformProcess
     {
     public:
+        // Dynamicの行だけを並列に更新する。Staticの行は変更時にSettleStaticで確定する
         static void Run(size_t count, const Entity* entities, Write<Transform> transforms,
             Write<TransformCache> caches, Write<TransformVersion> versions,
-            Read<TransformHierarchy> hierarchies);
+            Read<TransformHierarchy> hierarchies, Without<StaticTag>);
+        static void SettleStatic(EntityHandle entity);
 
-        static bool SetLocalTRS(Transform& transform, const TransformHierarchy& hierarchy,
+        static bool SetLocalTRS(EntityHandle entity, Transform& transform, const TransformHierarchy& hierarchy,
             const Vector3& position, const Quaternion& rotation, const Vector3& scale);
 
         // Handle指定の操作。TransformAPI・SERIALIZE_FIELDS・Editorが同じ関数を使う
@@ -75,14 +77,14 @@ namespace Hestia
         Vector3 localScale = Vector3::One();
         Matrix4x4_SIMD localMatrix = Matrix4x4_SIMD::Identity();
         bool localDirty = false;
-        bool worldDirty = false;
+        TransformState state = TransformState::Clean;
     };
 }
 ```
 
 [TransformProcess](#transformprocess) ・ [数学型の演算規約](../Implementation/Utility/README.md)
 
-並列更新の導入時に、`worldDirty`を3状態の`TransformState`へ置き換える（草案）。 [並列更新](#並列更新)
+World行列の更新状態は3状態の`TransformState`で持つ。 [並列更新](#並列更新)
 
 **座標系**
 
@@ -192,15 +194,31 @@ Staticは「ワールド変換が変わらない」というTransformの性質�
 
 ### 並列更新
 
-> 状態：草案（未実装）
+> 状態：草案（実装済み。計測でGrainと状態の置き場所を確かめてから確定する）
 
-PreRenderの`TransformProcess`を、[ECSのProcessの並列実行](ECS.md#processの並列実行)でChunk単位に並列化する。全Chunkを1回だけ並列に走査し、Dirtyの起点の判定、サブツリーのWorld行列の更新、Dirtyの解除までを完結させる。起点を探すための別の走査や、解除のための再走査は設けない。
+PreRenderの`TransformProcess`はDynamicの行だけを走査し、[ECSのProcessの並列実行](ECS.md#processの並列実行)でChunk単位に並列化する。全Chunkを1回だけ並列に走査し、Dirtyの起点の判定、サブツリーのWorld行列の更新、Dirtyの解除までを完結させる。起点を探すための別の走査や、解除のための再走査は設けない。Staticの行は走査せず、変更したその場で確定する。
+
+**DynamicとStaticの分担**
+
+| 行 | 更新の契機 | 更新する場所 | Staticの変更通知 |
+| --- | --- | --- | --- |
+| Dynamic | 毎フレームの走査 | `Run`（`Without<StaticTag>`、並列） | しない |
+| Static | Transformを変える操作 | その操作の中（直列） | 更新した行ごとに直接呼ぶ |
+
+- `Run`は`Without<StaticTag>`を条件にし、Dynamicの行だけを受け取る。Dynamicの行は通知の対象ではないので、`NotifyStaticEntityChanged`を呼ばない。今の行ごとのStaticの判定（Handleからの`HasTag`）はなくなる。
+- Staticの行は「ワールド変換が変わらない」ため、Transformが変わるのはEditorの編集・Undo、`SetParent`、`SetStatic`、保存データの展開に限られる。この頻度のために毎フレーム走査せず、一覧に溜めて後でまとめる仕組みも持たない。
+- Staticの行のLocal TRSや親を変える操作は、子孫へDirtyを伝えた後、その場で自分とStaticの子孫のWorld行列を確定し、`TransformVersion`を進めて`NotifyStaticEntityChanged`を呼ぶ。Dynamicの子はDirtyのまま残し、次の`Run`に任せる。今の遅延取得（`EnsureWorld`）も任意の時点で確定して通知しているので、それと同じ扱いになる。
+- Staticかどうかは、操作の中でHandleから行を引くときにArchetypeから判定し、Handleからの検索を増やさない。そのためのECSの内部の操作を足す。Dynamicの行を動かす操作（Scriptの毎フレームの移動）には、この判定だけが加わる。
+- StaticTagを付けた時点でも確定する。`SetStatic`に加え、StaticTagを直接付ける経路（保存データの展開、Undoの復元）も、付けた後にその場で確定する。親子がまだつながっていない展開の途中で確定した行は、親子をつないだときに`SetParent`の経路で確定し直される。
+- 1回の編集でLocal TRSの項目を順に設定すると、項目ごとに確定し直す。Staticの変更はまれなので、まとめる仕組みは持たない。
+- Dynamicの親の下にStaticの子を置かない不変条件により、Staticの行の親はStaticか、親なしである。Staticの行はすべて変更の時点で`Clean`になるため、Staticの親を持つDynamicの行は、`Run`の手順3で親を`Clean`と見て起点になる。DirtyなStaticの行が`Run`の時点で残ることは想定しない。
 
 **前提**
 
 - 親がDirtyになったら、子孫までDirtyを伝播し終えてから並列の更新を始める。今の`MarkWorldDirty`は、Dirtyを立てるときに子孫まで再帰で伝えており、ScriptによるLocalの変更はUpdate・LateUpdateで済むため、PreRenderの前に伝播は終わっている。
 - 更新中は、新しいDirtyの設定、親子の付け替え、Entityの破棄、Chunkの移動をしない（Processの実行中は構造変更を止めている）。
 - 各Chunkは1つのジョブだけが走査する。Chunkをまたぐ親子はあってよい。
+- `TransformProcess`はGameのAPIを持つProcessなので、GameのAPIを持つProcessを並列に登録する手段を足す（`REGISTER_PARALLEL_GAME_PROCESS`）。
 
 **状態**
 
@@ -213,15 +231,17 @@ enum class TransformState : std::uint8_t
 };
 ```
 
-`Transform::worldDirty`をこの`state`に置き換える。`localDirty`は、その行を更新するジョブだけが触るため今のままとする。通常の変更では`Clean → Dirty`、更新では`Dirty → Updating → Clean`と遷移する。`Dirty`と`Updating`はどちらも、他のジョブから見て「親の側が処理するので飛ばす」状態である。
+`Transform`はこの`state`を持つ。`localDirty`は、その行を更新するジョブだけが触るため今のままとする。通常の変更では`Clean → Dirty`、更新では`Dirty → Updating → Clean`と遷移する。`Dirty`と`Updating`はどちらも、他のジョブから見て「親の側が処理するので飛ばす」状態である。
 
 **各行の手順**
+
+`Run`が受け取るDynamicの各行で、次の手順を行う。
 
 1. 破棄予約済みなら飛ばす。
 2. 自分が`Dirty`でなければ飛ばす。自分のChunkの列を読むだけで決まる判定を先に置き、ふだんのフレームで大半を占める`Clean`の行では親を引かない。
 3. 親があり、親の状態が`Clean`でなければ飛ばす（親を受け持つジョブが下る再帰で処理する）。
 4. 自分の状態をもう一度読み、`Dirty`でなければ飛ばす。
-5. 自分を`Updating`にし、親のWorld行列と合成して`TransformCache`を書き、`TransformVersion`を進める。生存している3Dの子（`Transform`を持つ子）へ下り、子を`Updating`にしてから同じ更新を行う。
+5. 自分を`Updating`にし、親のWorld行列と合成して`TransformCache`を書き、`TransformVersion`を進める。生存している3Dの子（`Transform`を持つ子）へ下り、子を`Updating`にしてから同じ更新を行う。Dynamicの行の子はすべてDynamicである。
 6. 帰りがけに、子→親の順で`Clean`にする。
 
 4が要るのは、2と3の間に祖先を受け持つ別のジョブが自分のサブツリーを処理し終えることがあるためである。この場合、別のジョブは子→親の順で`Clean`にするので、親の`Clean`が見えた時点で自分の処理も終えており、同時に書く競合は起きない。ただし読み直さないと、自分を起点として二重に更新し、行列の再計算・`TransformVersion`の余計な進み・Staticの重複通知が起きる。親の`Clean`を`acquire`で読んでいるので、読み直せば自分の`Clean`も見える。
@@ -236,16 +256,18 @@ enum class TransformState : std::uint8_t
 **例外とジョブごとの出力**
 
 - 起点を受け持つジョブは、子孫の`Transform`・`TransformCache`・`TransformVersion`を、他のジョブのChunkの行であっても書く。並列のProcessの契約（自分の行だけを書く）に対するTransformだけの例外とする。他のジョブはその行に触れる前に親の状態を確かめて飛ばすため、競合しない。
-- 更新した行ごとの`NotifyStaticEntityChanged`は、`TransformProcess`が持つジョブごとのバッファに溜め、`EndJobs`でまとめて通知する。サブツリーの子孫も、起点を受け持ったジョブのバッファに入る。
+- `Run`はDynamicの行だけを更新して通知しないため、ジョブごとの出力は持たない。
 
 **遅延取得**
 
-Scriptなどからの`GetWorldMatrix`（`EnsureWorld`）は、今の上向きの再帰（親を先に確定する）のまま、直列だけで使う。親から自分までを確定して`Clean`にし、子孫は`Dirty`のまま残す。次のPreRenderでは、親が`Clean`で自分が`Dirty`な子が起点になるため、手順と矛盾しない。並列の更新中には呼ばれない（PreRenderの間にScriptは動かない）ことを契約とする。
+Scriptなどからの`GetWorldMatrix`（`EnsureWorld`）は、今の上向きの再帰（親を先に確定する）のまま、直列だけで使う。親から自分までを確定して`Clean`にし、子孫は`Dirty`のまま残す。Staticの行を確定したときは、今と同じくその場で通知する。次のPreRenderでは、親が`Clean`で自分が`Dirty`な子が起点になるため、手順と矛盾しない。並列の更新中には呼ばれない（PreRenderの間にScriptは動かない）ことを契約とする。
 
 **注意と計測**
 
 - 1つの巨大なサブツリーは1つのジョブが受け持つため、並列の効果が伸びにくい。
-- ワーカー数（1・2・4・8）、Dirtyの割合（0%・10%・100%）、階層なしと深い階層で比べる。Chunkをまたぐ親子で、二重更新と更新漏れがないことを重点的に確かめる。
+- Staticの行を走査しないため、動かないStaticだけのシーンでは`TransformProcess`の時間はほぼなくなる見込み（今はStatic 10万個で約1.8ms）。
+- Dirtyの少ないDynamicの行の走査は残る。状態を読むために約128バイトの`Transform`の行を1行ずつ読むため、走査が目立つ場合は、状態を小さな別の列に移すことを計測で判断する。
+- ワーカー数（1・4・自動）、Dirtyの割合（0%・10%・100%）、階層なしと深い階層で比べる。Chunkをまたぐ親子で、二重更新と更新漏れがないことを重点的に確かめる。Staticの親を持つDynamicの子、Staticの編集・Undo・展開の直後で、更新と通知の漏れがないことも確かめる。
 
 ### HestiaGame::Transform
 ---

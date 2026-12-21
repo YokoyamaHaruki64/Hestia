@@ -95,6 +95,10 @@ namespace Hestia
     if (!RegisterGameProcess<API, Type>(Phase, Name)) \
         Logger::Fatal("ECS: Failed to register the Game Process " #Type);
 
+#define REGISTER_PARALLEL_GAME_PROCESS(API, Type, Phase, Name, Grain) \
+    if (!RegisterGameProcess<API, Type>(Phase, Name, MakeParallel<Type>(Grain))) \
+        Logger::Fatal("ECS: Failed to register the Game Process " #Type);
+
         // Component登録
         REGISTER_COMPONENT(Name);
         REGISTER_COMPONENT(Tag);
@@ -113,7 +117,8 @@ namespace Hestia
         REGISTER_COMPONENT(UIImage);
 
         // World 行列とワールド AABB を確定し、視点を更新してから描画を収集する
-        REGISTER_GAME_PROCESS(TransformAPI, TransformProcess, PreRender, "Transform");
+        // TransformはDynamicの行だけを並列に走査する。Staticの行は変更時にその場で確定する
+        REGISTER_PARALLEL_GAME_PROCESS(TransformAPI, TransformProcess, PreRender, "Transform", TransformProcess::PARALLEL_GRAIN);
 
         // WorldBounds は MeshRenderer に従う Cache のため所属を持たせない（Add Process の一覧にも出ない）
         REGISTER_PARALLEL_PROCESS(WorldBoundsProcess, PreRender, "World Bounds", WorldBoundsProcess::PARALLEL_GRAIN);
@@ -131,6 +136,7 @@ namespace Hestia
 #undef REGISTER_PROCESS
 #undef REGISTER_PARALLEL_PROCESS
 #undef REGISTER_GAME_PROCESS
+#undef REGISTER_PARALLEL_GAME_PROCESS
     }
 
     void ECSSystem::Finalize()

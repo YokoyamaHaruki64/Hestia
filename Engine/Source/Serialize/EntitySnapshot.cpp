@@ -277,7 +277,7 @@ namespace Hestia
                 return FailNode(handle, "could not attach child");
             EntityHierarchy::LinkParent(handle, parent);
             if (auto* transform = ECSSystem::GetComponent<Transform>(handle))
-                transform->worldDirty = true;
+                transform->state = TransformState::Dirty;
         }
 
         // コンポーネントのフィールドを保存値で上書きする
@@ -317,10 +317,13 @@ namespace Hestia
         if (position)
         {
             auto* transform = ECSSystem::GetComponent<Transform>(handle);
-            if (transform == nullptr || !TransformProcess::SetLocalTRS(*transform,
+            if (transform == nullptr || !TransformProcess::SetLocalTRS(handle, *transform,
                 *ECSSystem::GetComponent<TransformHierarchy>(handle), *position, *rotation, *scale))
                 return FailNode(handle, "invalid root Local TRS");
         }
+
+        // 保存したStaticは生成時からStaticTagを持ち、Runで走査されない。保存値がなくDirtyのまま残る行もここで確定する
+        TransformProcess::SettleStatic(handle);
 
         // SceneのActiveを適用してから、後で追加するScriptの対応を記録する
         if (sceneScripts)

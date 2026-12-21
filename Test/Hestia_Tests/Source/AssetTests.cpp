@@ -762,7 +762,7 @@ MaterialShader "Tests/Alternate"
         const auto meshRef = AssetSystem::GetReference(renderer->mesh->handle);
         ASSERT_TRUE(meshRef);
         ECSSystem::GetComponent<Name>(child)->value = "Saved Triangle";
-        ASSERT_TRUE(TransformProcess::SetLocalTRS(*ECSSystem::GetComponent<Transform>(child),
+        ASSERT_TRUE(TransformProcess::SetLocalTRS(child, *ECSSystem::GetComponent<Transform>(child),
             *ECSSystem::GetComponent<TransformHierarchy>(child), Vector3(4, 5, 6),
             Quaternion::Identity(), Vector3::One()));
 

@@ -637,7 +637,7 @@ namespace
         Transform parent = World::GetProcess<Transform>(handle);
         Transform child = Create();
         ASSERT_TRUE(child.SetParent(parent));
-        ASSERT_TRUE(Hestia::TransformProcess::SetLocalTRS(
+        ASSERT_TRUE(Hestia::TransformProcess::SetLocalTRS(handle,
             *ECSSystem::GetComponent<Hestia::Transform>(handle),
             *ECSSystem::GetComponent<Hestia::TransformHierarchy>(handle),
             { 9, 8, 7 }, Quaternion::Identity(), Vector3::One()));

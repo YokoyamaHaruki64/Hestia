@@ -142,20 +142,32 @@ namespace Hestia
         template<class T>
         T* GetComponent(EntityHandle handle) noexcept
         {
-            if (m_isApplyingChanges)
-                return nullptr;
+            const EntitySlot* slot = m_isApplyingChanges ? nullptr : FindAliveSlot(handle);
+            return slot != nullptr ? GetComponent<T>(*slot) : nullptr;
+        }
 
+        /// @brief 解決済みの行からComponentへの非所有ポインタを取得する。Handleを引き直さない
+        /// @param slot FindAliveSlot・FindLiveSlotで得た、生存中のEntityの行
+        /// @return Component不在・Tag・構造変更中はnullptr
+        template<class T>
+        T* GetComponent(const EntitySlot& slot) noexcept
+        {
             using Component = std::remove_const_t<T>;
             const auto id = m_registry->GetId<Component>();
-            EntitySlot* slot = FindAliveSlot(handle);
-            if (!id || slot == nullptr)
+            if (m_isApplyingChanges || !id)
                 return nullptr;
 
-            const size_t column = slot->archetype->FindColumn(*id);
-            if (column >= slot->archetype->GetLayout().components.size())
+            const size_t column = slot.archetype->FindColumn(*id);
+            if (column >= slot.archetype->GetLayout().components.size())
                 return nullptr;
 
-            return static_cast<T*>(slot->chunk->GetElement(column, slot->row));
+            return static_cast<T*>(slot.chunk->GetElement(column, slot.row));
+        }
+
+        /// @brief 解決済みの行のArchetypeがStaticTagを持てばtrue。構造変更中はfalse
+        bool IsStatic(const EntitySlot& slot) const noexcept
+        {
+            return !m_isApplyingChanges && HasStaticTag(*slot.archetype);
         }
 
         /// @brief 生存中のEntityの署名にTagが含まれていればtrue

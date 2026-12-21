@@ -13,8 +13,10 @@
 #ifndef _TRANSFORM_PROCESS_H_
 #define _TRANSFORM_PROCESS_H_
 
+#include "ECS/Component.h"
 #include "ECS/ECSProcessExecution.h"
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <span>
 
@@ -37,16 +39,28 @@ namespace Hestia
     {
 
     public:
-        /// @brief PreRenderでdirtyな行を更新する。inactiveも対象
+        // RunはWithout<StaticTag>で実行対象をDynamicに絞るが、所属はStaticも含める（StaticでもInspectorに出す）
+        using Components = ComponentList<Transform, TransformCache, TransformVersion, TransformHierarchy>;
+
+        static constexpr std::uint32_t PARALLEL_GRAIN = 16;    // 1ジョブあたりのChunk数
+
+        /// @brief PreRenderでDynamicのdirtyな行を更新する。inactiveも対象。Chunk単位で並列に呼ばれる
+        /// @details 親がCleanでDirtyな行を起点に、子孫を他のChunkの行も含めて更新する。Staticの行は変更時に確定済み
         static void Run(size_t count, const Entity* entities, Write<Transform> transforms,
-            Write<TransformCache> caches, Write<TransformVersion> versions, Read<TransformHierarchy> hierarchies);
+            Write<TransformCache> caches, Write<TransformVersion> versions, Read<TransformHierarchy> hierarchies,
+            Without<StaticTag>);
+
+        /// @brief Staticの行なら、自分とStaticの子孫のWorld行列をその場で確定して通知する。Dynamicなら何もしない
+        /// @details Dynamicの子はDirtyのまま残し、次のRunに任せる。StaticTagを直接付ける経路（展開・Undo）も付けた後に呼ぶ
+        static void SettleStatic(EntityHandle entity);
 
 #if HESTIA_EDITOR
         /// @brief 親基準の Local TRS を編集する Inspector を定義する
         static InspectorLayout BuildInspector(InspectorBuilder builder);
 #endif
 
-        /// @brief Processが借用した列へTRSを書き込み、子孫へdirtyを伝播する
+        /// @brief 借用した列へTRSを書き込み、子孫へdirtyを伝播する。Staticならその場で確定する
+        /// @param entity transformとhierarchyを持つEntity
         /// @param transform 単一ECSSystemから現在借用中のTransform
         /// @param hierarchy 同じEntityの現在の親子関係
         /// @param position 有限なLocal位置
@@ -54,7 +68,7 @@ namespace Hestia
         /// @param scale 有限なLocal拡縮
         /// @return 成功: true / ECS未接続・入力が無効: false
         /// @pre 参照は同じEntityに属し、構造変更をまたいで保持していない
-        static bool SetLocalTRS(Transform& transform, const TransformHierarchy& hierarchy,
+        static bool SetLocalTRS(EntityHandle entity, Transform& transform, const TransformHierarchy& hierarchy,
             const Vector3& position, const Quaternion& rotation, const Vector3& scale);
 
         // 以下は Game の Transform テーブル（CreateTransformAPI）と保存・Editor が共有する Entity 単位の操作
@@ -95,18 +109,29 @@ namespace Hestia
         static bool SetParent(EntityHandle entity, EntityHandle parent, ParentMode mode);
 
     private:
+        // Setterが1回のHandle検索で解決した、生存中の3Dの行。構造変更をまたいで保持しない
+        struct Row
+        {
+            Transform* transform;
+            const TransformHierarchy* hierarchy;
+            bool isStatic;
+        };
+
         // 生存中で破棄予約されていないEntityならtrue
         static bool Resolve(EntityHandle handle) noexcept;
         // Getter用に生存を確かめる。不在時は記録してassertで止める
         static bool ResolveForGet(EntityHandle entity);
-        // Setter用に生存を確かめる。不在時は記録してfalseを返す
-        static bool ResolveForSet(EntityHandle entity);
+        // Setter用に、生存中の行を1回のHandle検索で解決する。不在時は記録して空を返す
+        static std::optional<Row> ResolveForSet(EntityHandle entity);
         // 自身と生存中の3D子孫のWorld Cacheを無効にする
         static void MarkWorldDirty(Transform& transform,
             const TransformHierarchy& hierarchy);
-        // dirtyなら親のWorldを先に確定し、Local行列と合成してCacheを更新し世代を進める
+        // dirtyなら親のWorldを先に確定し、Local行列と合成してCacheを更新し世代を進める。直列でだけ使う
         static void UpdateWorld(EntityHandle handle, Transform& transform,
             TransformCache& cache, TransformVersion& version, const TransformHierarchy& hierarchy);
+        // Runの起点から、自分と子孫を親のWorldと合成して更新し、子→親の順にCleanにする
+        static void UpdateSubtree(Transform& transform, TransformCache& cache, TransformVersion& version,
+            const TransformHierarchy& hierarchy, const Matrix4x4_SIMD* parentWorld);
         // HandleのWorld行列を必要に応じて更新して返す。Transformがなければ単位行列
         static const Matrix4x4_SIMD& EnsureWorld(EntityHandle handle);
         // 拡縮の影響を受けないよう、Local回転を親まで合成したWorld回転を返す
@@ -119,14 +144,12 @@ namespace Hestia
         // 親のWorld行列でWorld位置をLocal位置へ逆変換する。不安定・格納不能ならfalse
         static bool TryLocalPosition(const Matrix4x4_SIMD& parentWorld,
             const Vector3& worldPosition, Vector3& localPosition);
-        // TRS一式を検証してLocalの正本へ書き込み、子孫までdirtyにする
-        static bool WriteLocal(Transform& transform,
-            const TransformHierarchy& hierarchy, const Vector3& position,
+        // TRS一式を検証してLocalの正本へ書き込み、子孫までdirtyにする。Staticならその場で確定する
+        static bool WriteLocal(EntityHandle entity, const Row& row, const Vector3& position,
             const Quaternion& rotation, const Vector3& scale);
         // 指定した親を基準にWorld TRSをLocal TRSへ変換して書き込む。変換不能なら何も変えない
-        static bool WriteWorld(EntityHandle parent, Transform& transform,
-            const TransformHierarchy& hierarchy, const Vector3& position,
-            const Quaternion& rotation, const Vector3& scale);
+        static bool WriteWorld(EntityHandle entity, const Row& row, EntityHandle parent,
+            const Vector3& position, const Quaternion& rotation, const Vector3& scale);
         // アフィン行列をWorld TRSへ近似分解する。潰れた軸はfallbackの回転から補う
         static bool DecomposeWorld(const Matrix4x4_SIMD& matrix,
             const Quaternion& fallback, Vector3& position, Quaternion& rotation, Vector3& scale);
