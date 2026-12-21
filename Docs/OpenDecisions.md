@@ -10,6 +10,7 @@
 | Input の拡張 | ゲームパッドと操作割り当ての公開範囲を決める。キーボードとマウスは [InputSystem の設計](Design/InputSystem.md) に定める |
 | Asset の拡張 | GameからのMaterial作成と、Property操作の公開範囲を決める。GameからMaterialのShaderを差し替える操作は認める。Scriptに見えるFacadeのAPIは型別にし、DLLのテーブルでは値を`MaterialPropertyValue`（variant）のまま渡す。個別アンロード時のHandleとCPU／GPU資源の寿命は、Assetのアンロードを導入する時点で、`AssetStorage`の`generation`の更新、GPU側のMaterialとPSOキャッシュのHandleを使うキーへの置き換え、Fenceの完了を待つ遅延解放を合わせて入れる。[Asset Facade](Design/Asset/AssetFacade.md)・[アンロードの段階導入](DesignPrinciples.md#asset) |
 | 描画の拡張 | RenderGraph、描画スレッド、Record の分割を機能要件と計測結果から決める。初期 Pass は [RenderPass](Design/RenderPass.md) に定める |
+| JobSystem の拡張 | ジョブ間の依存関係、優先度、`HelpWait`での対象ジョブの優先実行、MainとRenderが同時に使う場合のスケジューリングを、計測結果と利用側の設計から決める。初版は [JobSystem](Design/JobSystem.md) に定め、候補は[今後の検討事項](Design/JobSystem.md#今後の検討事項)に挙げる |
 | Transform の並列化 | 更新起点、親子間の順序、書き込みと描画参照の同期点を決める。現行設計は [Transform](Design/Transform.md) に定める |
 | ProjectSettings | [Sceneの起動設定](Design/SceneSystem.md#起動scene)を移す段階で、設定ファイルの形式と読み込む境界を決める |
 | Script の増分ビルド | `GameSetup.generated.cpp` が全 Script の生成ヘッダーを取り込むため、1つのヘッダーを変更するたびに全 Script のヘッダーを再解析する。Script 数が増えた段階で増分ビルド時間を計測し、型登録コードの分割が必要か判断する。[Script 登録の設計](Design/GameRuntime/CppScript.md#生成物とscript登録) |

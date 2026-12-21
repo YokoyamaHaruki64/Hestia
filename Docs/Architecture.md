@@ -36,6 +36,7 @@ Hestia とゲームのリポジトリ・Solution を分ける。ゲームは `Ed
 | Scene | Engineから受けた保存・切り替え要求をフレーム末尾で処理する。 [SceneSystemの設計](Design/SceneSystem.md) |
 | Asset | Asset参照の解決とCPU Assetの寿命を管理する。GPU資源はGraphicsが所有する。 [AssetSystem設計](Design/AssetSystem.md) ・ [AssetDB設計](Design/Asset/AssetDB.md) |
 | Graphics | ECS の描画提出を受け、Backend で記録して表示する |
+| Job | Engine内部の処理をワーカースレッドで並列に実行し、登録単位の`JobHandle`で完了を管理する。ECSと描画には依存しない。 [JobSystemの設計](Design/JobSystem.md) |
 | Log | Engine と Game のログを受け、System 終了中も利用できる |
 
 System ごとに必要な初期化・終了処理を持つ。System間は各Systemの`static`窓口で参照し、窓口を使えるのはEngineがそのSystemを初期化してから終了するまでの間に限る。この寿命はEngineの起動・終了の順序で保証するため、窓口の中では`assert`だけで確かめる。Game に公開する操作は境界 API に置き、ログ付きの実行時確認はDLL境界（API表とGameCoreのFacade）だけで行う。Worldは1つだけとし、複数Worldには対応しない。 [ECS](Design/ECS.md) ・ [実装仕様書](Implementation/README.md)
