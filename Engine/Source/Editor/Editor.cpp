@@ -72,6 +72,9 @@ namespace Hestia
         m_imgui = std::make_unique<EditorImGuiBackend>(window, device, queue, format, framesInFlight, *graphics, m_sceneTarget);
         m_window = window;
         DragAcceptFiles(m_window, TRUE);
+
+        // 外部からの命令の受け口を開く。失敗してもリモート操作なしで続ける
+        m_remote.Start();
     }
 
     void Editor::LoadAssetBrowserIcons(const std::filesystem::path& path)
@@ -127,7 +130,8 @@ namespace Hestia
 
     void Editor::Finalize()
     {
-        // パネルと履歴を先に片付け、最後に ImGui を決まった順で終了する
+        // 新しい命令が届かないよう受け口を先に閉じ、パネルと履歴を片付け、最後に ImGui を決まった順で終了する
+        m_remote.Stop();
         if (m_window)
             DragAcceptFiles(std::exchange(m_window, nullptr), FALSE);
         m_session.Finalize();
@@ -267,6 +271,9 @@ namespace Hestia
 
         UpdateWindowFocus();
         CheckShortcutKey();
+
+        // 外部からの命令は、UI の操作と同じくこのフレームの要求として後段で処理させる
+        m_remote.Process(*this);
         m_imgui->Render();
 
         // メッセージ配送とゲームの更新に、今フレームの入力所有を引き継ぐ

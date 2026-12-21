@@ -17,17 +17,20 @@ private:
     SERIALIZE() float m_spacing = 10.0f;
     SERIALIZE() float m_scale = 5.5f;
     SERIALIZE() bool m_isStatic = false;            // trueなら全CubeをStaticにし、回さない
-    SERIALIZE() float m_movingRatio = 1.0f;         // 毎フレーム回す木の割合（0〜1）。回した木は全体がDirtyになる
+    SERIALIZE() float m_movingRatio = 1.0f;         // 毎フレーム回す木の割合（0〜1）。回した木は全体がDirtyになる。Play中の変更も反映する
     SERIALIZE() int m_treeDepth = 1;                // 木の段数。1なら親子なし
     SERIALIZE() int m_treeFanout = 1;               // 1つの親が持つ子の数。1なら鎖
     SERIALIZE() int m_materialCount = 1;            // 不透明Materialの種類数（1〜32）
     SERIALIZE() float m_transparentRatio = 0.0f;    // 透明Materialにする割合（0〜1）
+    std::vector<Transform> m_roots;                 // 生成した木の根。Staticなら空
     std::vector<Transform> m_movingRoots;
+    float m_appliedMovingRatio = -1.0f;             // m_movingRootsを選んだときの割合。負は未選択
 };
 HEADER_END
 
 SOURCE_BEGIN
 #include <string>
+#include <utility>
 
 namespace
 {
@@ -118,10 +121,11 @@ void BenchmarkGenerator::OnStart(EntityHandle self)
         created.push_back(transform);
     }
 
-    // Staticは木ごとに切り替え、Dynamicなら回す木だけを残す
-    for (int index = 0; index < static_cast<int>(roots.size()); ++index)
+    // Staticは木ごとに切り替える。Dynamicなら根を残し、回す木はUpdateで割合から選ぶ
+    const auto treeCount = roots.size();
+    if (m_isStatic)
     {
-        if (m_isStatic)
+        for (int index = 0; index < static_cast<int>(roots.size()); ++index)
         {
             if (!roots[index].SetStatic(true))
             {
@@ -129,16 +133,29 @@ void BenchmarkGenerator::OnStart(EntityHandle self)
                 return;
             }
         }
-        else if (IsPicked(index, m_movingRatio))
-            m_movingRoots.push_back(roots[index]);
     }
+    else
+        m_roots = std::move(roots);
 
-    Logger::Log("BenchmarkGenerator spawned " + std::to_string(m_count) + " cubes in " + std::to_string(roots.size()) +
-        " trees, moving " + std::to_string(m_movingRoots.size()) + " trees");
+    Logger::Log("BenchmarkGenerator spawned " + std::to_string(m_count) + " cubes in " + std::to_string(treeCount) + " trees");
 }
 
 void BenchmarkGenerator::Update(EntityHandle)
 {
+    // 割合がInspectorやリモート操作で変わったら、回す木を選び直す
+    if (m_movingRatio != m_appliedMovingRatio)
+    {
+        m_movingRoots.clear();
+        for (int index = 0; index < static_cast<int>(m_roots.size()); ++index)
+        {
+            if (IsPicked(index, m_movingRatio))
+                m_movingRoots.push_back(m_roots[index]);
+        }
+        m_appliedMovingRatio = m_movingRatio;
+        Logger::Log("BenchmarkGenerator: moving " + std::to_string(m_movingRoots.size()) + " of " +
+            std::to_string(m_roots.size()) + " trees");
+    }
+
     for (auto& root : m_movingRoots)
         root.Rotate(ROTATION_PER_UPDATE, Hestia::Space::Self);
 }

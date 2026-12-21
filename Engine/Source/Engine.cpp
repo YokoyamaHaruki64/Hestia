@@ -14,9 +14,12 @@
 #include "Engine.h"
 #include "Profiler/Profiler.h"
 
+#include <charconv>
 #include <exception>
 #include <filesystem>
 #include <fstream>
+#include <shellapi.h>
+#include <string_view>
 
 #include "API/SceneAPI.h"
 #include "Graphics/Camera.h"
@@ -78,6 +81,32 @@ namespace Hestia
             }
         }
 
+        // 起動引数の -workers N から JobSystem の構成を作る。比較の計測でワーカー数を変えるため
+        JobSystemConfig ReadJobSystemConfig()
+        {
+            JobSystemConfig config;
+            int count = 0;
+            const auto arguments = CommandLineToArgvW(GetCommandLineW(), &count);
+            if (!arguments)
+                return config;
+
+            for (int index = 1; index + 1 < count; ++index)
+            {
+                if (std::wstring_view(arguments[index]) != L"-workers")
+                    continue;
+
+                // 解析できない値は自動決定のまま続ける
+                const auto text = PathToUtf8(arguments[index + 1]);
+                std::uint32_t workers = 0;
+                const auto result = std::from_chars(text.data(), text.data() + text.size(), workers);
+                if (result.ec == std::errc{} && result.ptr == text.data() + text.size() && workers > 0)
+                    config.workerCount = workers;
+                else
+                    Logger::Warning("Ignored the invalid -workers value '" + text + "'");
+            }
+            LocalFree(arguments);
+            return config;
+        }
     }
 
     Engine::~Engine()
@@ -94,7 +123,7 @@ namespace Hestia
         Profiler::Initialize();
 
         // ワーカーの計測の記録先がProfilerの寿命に収まるよう、Profilerの直後、JobSystemを使う各Systemより前に起動する
-        m_jobs.Initialize();
+        m_jobs.Initialize(ReadJobSystemConfig());
         m_applicationAPI = applicationAPI;
 
         // AssetDB と DXC が共有するルートを、System 初期化前に確定する
