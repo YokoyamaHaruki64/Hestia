@@ -59,13 +59,26 @@ namespace Hestia
             { "Render Wait", IM_COL32(91, 128, 131, 255), ReadMain<MainBreakdownCategory::RenderWait> },
         };
         constexpr ProfilerSeries RENDER_SERIES[] = {
-            { "Sync Commands", IM_COL32(85, 166, 220, 255), ReadRender<RenderBreakdownCategory::SyncCommands> },
-            { "Culling", IM_COL32(246, 172, 84, 255), ReadRender<RenderBreakdownCategory::Culling> },
-            { "Build / Sort", IM_COL32(197, 151, 227, 255), ReadRender<RenderBreakdownCategory::BuildSort> },
-            { "Record / Submit", IM_COL32(82, 200, 142, 255), ReadRender<RenderBreakdownCategory::RecordSubmit> },
+            { "Frame Setup", IM_COL32(85, 166, 220, 255), ReadRender<RenderBreakdownCategory::FrameSetup> },
+            { "Own Pass", IM_COL32(246, 172, 84, 255), ReadRender<RenderBreakdownCategory::OwnPass> },
+            { "Submit", IM_COL32(82, 200, 142, 255), ReadRender<RenderBreakdownCategory::Submit> },
             { "Overlay Render", IM_COL32(170, 204, 93, 255), ReadRender<RenderBreakdownCategory::OverlayRender> },
             { "Others", IM_COL32(165, 175, 186, 255), ReadRender<RenderBreakdownCategory::Others> },
+            { "Pass Wait", IM_COL32(197, 151, 227, 255), ReadRender<RenderBreakdownCategory::PassWait> },
             { "GPU Wait", IM_COL32(165, 106, 106, 255), ReadRender<RenderBreakdownCategory::GPUWait> },
+        };
+
+        template<RenderPassStage Stage>
+        double ReadRenderPass(const FrameRecord& frame)
+        {
+            return frame.renderPasses[static_cast<std::size_t>(Stage)];
+        }
+
+        // 全スレッドの合計のため、Render Thread の時間を超えることがある
+        constexpr ProfilerSeries RENDER_PASS_SERIES[] = {
+            { "Build", IM_COL32(246, 172, 84, 255), ReadRenderPass<RenderPassStage::Build> },
+            { "Sort", IM_COL32(197, 151, 227, 255), ReadRenderPass<RenderPassStage::Sort> },
+            { "Record", IM_COL32(82, 200, 142, 255), ReadRenderPass<RenderPassStage::Record> },
         };
         template<GpuBreakdownCategory Category>
         double ReadGpu(const FrameRecord& frame)
@@ -136,6 +149,42 @@ namespace Hestia
             { "Dynamic Visible", IM_COL32(232, 133, 181, 255), ReadCulling<&CullingCounters::dynamicVisible> },
         };
 
+        // フレームに帰属するジョブの実行時間 ÷（ワーカー数 × フレーム時間）。前後のフレームと重なると超え得るため100%で切る
+        double ReadWorkerUtilization(const FrameRecord& frame)
+        {
+            if (frame.workers.empty() || frame.frameTimeMs <= 0.0f)
+                return std::numeric_limits<double>::quiet_NaN();
+
+            double busyMs = 0.0;
+            for (const auto& worker : frame.workers)
+                busyMs += worker.busyMs;
+            return std::min(100.0, 100.0 * busyMs / (static_cast<double>(frame.workers.size()) * frame.frameTimeMs));
+        }
+
+        // 凡例は整数で表示されるため、待ち時間はマイクロ秒で出す
+        constexpr ProfilerSeries JOBS_SERIES[] = {
+            { "Worker Utilization %", IM_COL32(105, 207, 147, 255), ReadWorkerUtilization },
+            { "Main Job Wait (us)", IM_COL32(232, 133, 181, 255), [](const FrameRecord& frame) -> double
+                {
+                    return frame.jobs.mainJobWaitMs * 1000.0;
+                } },
+            { "Jobs", IM_COL32(91, 184, 240, 255), [](const FrameRecord& frame) -> double
+                {
+                    return static_cast<double>(frame.jobs.jobCount);
+                } },
+        };
+
+        // JobSystemの構成を、比べる計測の条件として見出しに出す
+        void DrawJobSystemCaption(const Profiler::ReadHistory& history)
+        {
+            const auto info = history.GetJobSystemInfo();
+            ImGui::TextDisabled("Workers %u  |  Physical cores %u  |  Logical cores %u",
+                info.workerCount, info.physicalCores, info.logicalCores);
+        }
+
+        constexpr ImU32 WORKER_JOB_COLOR = IM_COL32(105, 207, 147, 255);
+        constexpr ImU32 WORKER_OTHER_FRAME_COLOR = IM_COL32(105, 207, 147, 90);  // 選択フレーム以外に帰属するジョブ
+
         constexpr auto TABLE_FLAGS = ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV |
             ImGuiTableFlags_Resizable | ImGuiTableFlags_SizingStretchProp;
 
@@ -162,6 +211,10 @@ namespace Hestia
             ImGui::Text("%.1f", selfMs * percent);
             ImGui::TableNextColumn();
             ImGui::Text("%u", node.calls);
+            ImGui::TableNextColumn();
+            ImGui::Text("%.3f", node.calls ? node.totalMs / node.calls : 0.0);
+            ImGui::TableNextColumn();
+            ImGui::Text("%.3f", node.maxMs);
             ImGui::TableNextColumn();
             ImGui::TextDisabled("%s", threadName);
 
@@ -213,14 +266,16 @@ namespace Hestia
         }
     }
 
-    const std::array<ProfilerGraph, 7> PROFILER_GRAPHS{ {
+    const std::array<ProfilerGraph, 9> PROFILER_GRAPHS{ {
         { "Main Thread", ProfilerGraphStyle::StackedBars, MAIN_SERIES, ProfilerDetailsTab::None },
         { "Render Thread", ProfilerGraphStyle::StackedBars, RENDER_SERIES, ProfilerDetailsTab::None },
+        { "Render Passes", ProfilerGraphStyle::StackedBars, RENDER_PASS_SERIES, ProfilerDetailsTab::Timeline },
         { "GPU", ProfilerGraphStyle::StackedBars, GPU_SERIES, ProfilerDetailsTab::Gpu },
         { "Rendering", ProfilerGraphStyle::IndependentLines, RENDERING_SERIES, ProfilerDetailsTab::None },
         { "Culling", ProfilerGraphStyle::CullingLines, CULLING_SERIES, ProfilerDetailsTab::None },
         { "Memory", ProfilerGraphStyle::IndependentLines, MEMORY_SERIES, ProfilerDetailsTab::Memory },
         { "ECS", ProfilerGraphStyle::IndependentLines, ECS_SERIES, ProfilerDetailsTab::Ecs },
+        { "Jobs", ProfilerGraphStyle::IndependentLines, JOBS_SERIES, ProfilerDetailsTab::Timeline, DrawJobSystemCaption },
     } };
 
     bool DrawProfilerGraph(const ProfilerGraph& definition, ProfilerGraphState& state,
@@ -243,6 +298,9 @@ namespace Hestia
             ImGui::PopID();
             return false;
         }
+
+        if (definition.drawCaption)
+            definition.drawCaption(history);
 
         // 凡例はフレームの実値を表示し、数値が変わってもチェックボックスのIDを維持する
         const float right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
@@ -503,7 +561,8 @@ namespace Hestia
 
     void ProfilerCpuDetails::DrawHierarchy(ProfilerDetailsBuilder& details)
     {
-        if (!ImGui::BeginTable("##Hierarchy", 7, TABLE_FLAGS | ImGuiTableFlags_Sortable))
+        // 列の並びはProfilerDetailsBuilder::SortColumnと一致させる
+        if (!ImGui::BeginTable("##Hierarchy", 9, TABLE_FLAGS | ImGuiTableFlags_Sortable))
             return;
 
         ImGui::TableSetupColumn("Scope", ImGuiTableColumnFlags_WidthStretch, 2.5f);
@@ -512,6 +571,8 @@ namespace Hestia
         ImGui::TableSetupColumn("Total %", ImGuiTableColumnFlags_PreferSortDescending);
         ImGui::TableSetupColumn("Self %", ImGuiTableColumnFlags_PreferSortDescending);
         ImGui::TableSetupColumn("Calls", ImGuiTableColumnFlags_PreferSortDescending);
+        ImGui::TableSetupColumn("Avg ms", ImGuiTableColumnFlags_PreferSortDescending);
+        ImGui::TableSetupColumn("Max ms", ImGuiTableColumnFlags_PreferSortDescending);
         ImGui::TableSetupColumn("Thread", ImGuiTableColumnFlags_NoSort | ImGuiTableColumnFlags_WidthFixed);
         ImGui::TableHeadersRow();
 
@@ -529,7 +590,7 @@ namespace Hestia
         for (const auto& root : details.GetResult().hierarchyRoots)
         {
             const auto index = static_cast<std::size_t>(root.thread);
-            constexpr const char* threadNames[]{ "Main", "Render", "GPU" };
+            constexpr const char* threadNames[]{ "Main", "Render", "GPU", "Workers" };
             const char* name = threadNames[index];
             ImGui::PushID(static_cast<int>(index));
             DrawHierarchyNode(details.GetResult().threads[index], name, root.nodeIndex);
@@ -570,14 +631,21 @@ namespace Hestia
         const double viewSpan = m_timelineSpanMs;
         details.UpdateTimelineView(viewStart, viewStart + viewSpan, history);
 
-        const auto mainLanes = std::max(1u, details.GetResult().timelineLaneCounts[0]);
-        const auto renderLanes = std::max(1u, details.GetResult().timelineLaneCounts[1]);
-        const auto mainRows = mainLanes + 1;
-        const auto renderRows = renderLanes + 1;
+        // スレッドごとに見出しの1行と深さの分の行を取り、ワーカーはRenderの下に1人ずつ並べる
+        const auto& result = details.GetResult();
+        const auto mainRows = std::max(1u, result.timelineLaneCounts[0]) + 1;
+        const auto renderRows = std::max(1u, result.timelineLaneCounts[1]) + 1;
+        std::vector<std::uint32_t> workerRowStarts(result.workerLaneCounts.size());
+        auto totalRows = mainRows + renderRows;
+        for (std::size_t i = 0; i < workerRowStarts.size(); ++i)
+        {
+            workerRowStarts[i] = totalRows;
+            totalRows += std::max(1u, result.workerLaneCounts[i]) + 1;
+        }
         const float rowHeight = ImGui::GetTextLineHeightWithSpacing();
         const auto origin = ImGui::GetCursorScreenPos();
         const float width = std::max(1.0f, ImGui::GetContentRegionAvail().x);
-        const float height = rowHeight * static_cast<float>(mainRows + renderRows);
+        const float height = rowHeight * static_cast<float>(totalRows);
         ImGui::InvisibleButton("##Timeline", { width, height });
 
         // 通常のホイールはDetailsの縦スクロールに使い、Ctrlを押したときだけ拡大縮小する
@@ -604,19 +672,36 @@ namespace Hestia
         };
         draw.AddText(origin, ImGui::GetColorU32(ImGuiCol_Text), "Main");
         draw.AddText({ origin.x, origin.y + rowHeight * mainRows }, ImGui::GetColorU32(ImGuiCol_Text), "Render");
+        for (std::size_t i = 0; i < workerRowStarts.size(); ++i)
+        {
+            char label[32];
+            std::snprintf(label, sizeof(label), "Worker %zu", i + 1);
+            draw.AddText({ origin.x, origin.y + rowHeight * workerRowStarts[i] }, ImGui::GetColorU32(ImGuiCol_Text), label);
+        }
 
         const ProfilerDetailsBuilder::TimelineItem* tooltip = nullptr;
-        for (const auto& item : details.GetResult().timeline)
+        for (const auto& item : result.timeline)
         {
             const float x1 = std::max(origin.x, toX(item.startMs));
             const float x2 = std::min(origin.x + width, toX(item.endMs));
             if (x2 <= x1)
                 continue;
 
-            const auto row = item.thread == ProfileThreadKind::Main ? 0u : mainRows;
+            // ワーカーは前後のフレームのジョブも並ぶため、選択フレーム以外に帰属するジョブを薄く描く
+            std::uint32_t row = 0;
+            ImU32 color = 0;
+            if (item.thread == ProfileThreadKind::Worker)
+            {
+                row = workerRowStarts[item.worker];
+                color = item.frameId == frame.frameId ? WORKER_JOB_COLOR : WORKER_OTHER_FRAME_COLOR;
+            }
+            else
+            {
+                row = item.thread == ProfileThreadKind::Main ? 0u : mainRows;
+                const auto& series = item.thread == ProfileThreadKind::Main ? MAIN_SERIES : RENDER_SERIES;
+                color = item.section < std::size(series) ? series[item.section].color : IM_COL32(115, 135, 154, 255);
+            }
             const float y = origin.y + (row + item.depth + 1) * rowHeight;
-            const auto& series = item.thread == ProfileThreadKind::Main ? MAIN_SERIES : RENDER_SERIES;
-            const ImU32 color = item.section < std::size(series) ? series[item.section].color : IM_COL32(115, 135, 154, 255);
             draw.AddRectFilled({ x1, y }, { x2, y + rowHeight - 2.0f }, color);
             if (x2 - x1 > ImGui::CalcTextSize(item.name.data()).x + 6.0f)
                 draw.AddText({ x1 + 3.0f, y }, IM_COL32(15, 23, 32, 255), item.name.data());
@@ -632,6 +717,11 @@ namespace Hestia
             ImGui::Text("Frame %llu", static_cast<unsigned long long>(tooltip->frameId));
             ImGui::Text("%.3f – %.3f ms (%.3f ms)", tooltip->startMs, tooltip->endMs,
                 tooltip->endMs - tooltip->startMs);
+            if (tooltip->hasJobInfo)
+            {
+                ImGui::Text("Queue wait %.3f ms", tooltip->queueWaitMs);
+                ImGui::TextUnformatted(tooltip->stolen ? "Stolen from another worker" : "From own queue");
+            }
             ImGui::EndTooltip();
         }
         ImGui::Text("%.3f – %.3f ms", viewStart, viewStart + viewSpan);

@@ -50,7 +50,12 @@ namespace Hestia
         std::size_t Size() const { return m_size; }
 
         /// @brief 境界に接する AABB を含む可視候補の添字で出力を置き換える
-        void CullFrustum(const FrustumPlanes& frustum, std::vector<uint32_t>& outIndices) const;
+        void IntersectFrustum(const FrustumPlanes& frustum, std::vector<uint32_t>& outIndices) const;
+
+        /// @brief [first, last) の範囲だけを判定し、可視候補の添字で出力を置き換える
+        /// @pre first は 4 の倍数、last <= Size()
+        void IntersectFrustum(const FrustumPlanes& frustum, std::size_t first, std::size_t last,
+            std::vector<uint32_t>& outIndices) const;
 
     private:
         // SSE で 1 回にロードする 4 件分の同じ成分
@@ -62,6 +67,14 @@ namespace Hestia
         std::size_t m_size = 0;                         // 有効な AABB の件数。末尾ブロックの余りレーンは無効
         std::vector<Block> m_centerX, m_centerY, m_centerZ;
         std::vector<Block> m_extentX, m_extentY, m_extentZ; // 中心からの半幅
+    };
+
+    /// @brief カリングの対象にする登録の範囲。Static と Dynamic の一方の [first, last)
+    struct CullRange
+    {
+        bool dynamic = false;
+        std::size_t first = 0;                          // 4 の倍数
+        std::size_t last = 0;
     };
 
     /// @brief GPU 資源を借用し、可視な SubMesh だけを Pass ごとに展開する
@@ -96,10 +109,19 @@ namespace Hestia
         static void PackInstance(std::byte* out, const InstanceLayout& layout, const Matrix4x4_SIMD& worldMatrix,
             std::span<const InstancePropertyOverride> overrides);
 
-        /// @brief 指定視錐台と Pass に対応する密な描画列で出力を置き換える
-        void CollectVisible(const FrustumPlanes& frustum, RenderType targetRenderType,
-            std::vector<Matrix4x4_SIMD>& outWorldMatrices, std::vector<RenderItem>& outItems,
-            std::vector<DrawCommand>& outCommands) const;
+        /// @brief Material の Shader が差し替わった Static の SubMesh だけ、インスタンスデータを詰め直す
+        /// @note Frame Setup で、差し替えがあったフレームだけ呼ぶ。CullFrustum は詰め直さない
+        void RefreshStaticInstances();
+
+        /// @brief 指定視錐台と Pass に対応する密な描画列で出力を置き換える。Static、Dynamic の順に並べる
+        /// @return 判定した候補と可視の件数
+        /// @note RenderWorld は書き換えない。作業配列も含めて out だけに書くため、別の out なら同時に呼べる
+        CullingCounters CullFrustum(const FrustumPlanes& frustum, RenderType targetRenderType, VisibleSet& out) const;
+
+        /// @brief range の登録だけを対象に、密な描画列で出力を置き換える
+        /// @return range の中で判定した候補と可視の件数
+        CullingCounters CullFrustum(const FrustumPlanes& frustum, RenderType targetRenderType,
+            const CullRange& range, VisibleSet& out) const;
 
         std::size_t StaticCount() const { return m_staticBounds.Size(); }
         std::size_t DynamicCount() const { return m_dynamicBounds.Size(); }
@@ -123,6 +145,10 @@ namespace Hestia
             std::span<const InstancePropertyOverride> overrides{}; // フレームの提出列を借用する
         };
 
+        // range の可視物を out の末尾へ足し、件数を counters へ加える
+        void AppendVisible(const FrustumPlanes& frustum, RenderType targetRenderType, const CullRange& range,
+            VisibleSet& out, CullingCounters& counters) const;
+
         // Static は以下の密配列を同じ添字で対応させ、削除時は末尾と入れ替えて詰める
         BoundsSoA m_staticBounds;
         std::vector<uint32_t> m_staticSparse;           // Entity の index から密配列の添字への逆引き。UINT32_MAX は未登録
@@ -131,16 +157,13 @@ namespace Hestia
         std::vector<std::vector<const DXMaterial*>> m_staticMaterials; // SubMesh 順
         std::vector<Matrix4x4_SIMD> m_staticWorldMatrices;
         std::vector<std::vector<InstancePropertyOverride>> m_staticOverrides; // 上書き値のコピー。Shader 差し替え時の再パックに使う
-        mutable std::vector<std::vector<StaticSubMeshCache>> m_staticSubMeshCaches; // 上書きがない個体は空。CollectVisible で再パックするため mutable
+        std::vector<std::vector<StaticSubMeshCache>> m_staticSubMeshCaches; // 上書きがない個体は空。Shader の差し替えは RefreshStaticInstances で詰め直す
 
         // Dynamic は BeginDynamicFrame で毎フレーム作り直す
         BoundsSoA m_dynamicBounds;
         std::vector<DynamicEntry> m_dynamicEntries;
         std::vector<const DXMaterial*> m_dynamicMaterials; // 全 Dynamic の Material を SubMesh 順に連結した列
         std::vector<Matrix4x4_SIMD> m_dynamicWorldMatrices;
-
-        // 同じスレッドから順次処理する全ビューとカスケードで再利用する
-        mutable std::vector<uint32_t> m_visibleIndices;
     };
 }
 

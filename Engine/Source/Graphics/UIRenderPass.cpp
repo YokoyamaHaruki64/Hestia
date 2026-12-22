@@ -22,6 +22,7 @@
 #include "Graphics/DX12Pipelines.h"
 #include "Graphics/DX12Resources.h"
 #include "Graphics/DX12Support.h"
+#include "Graphics/RenderPassUtility.h"
 
 namespace Hestia
 {
@@ -62,18 +63,38 @@ namespace Hestia
         std::ranges::stable_sort(m_draws, {}, [](const PreparedDraw& draw) { return draw.ui->priority; });
     }
 
-    void UIRenderPass::Record(const RenderPassRecordContext& context) const
+    void UIRenderPass::Execute(const PassExecuteContext& context, std::uint32_t viewIndex, PassOutput& output)
     {
-        auto& frames = context.frames;
-        auto* commandList = frames.GetCommandList();
+        // 描くものがなくても、統計の項目はビューごとに残す
+        HE_PROFILE_SCOPE("UI");
+        RenderCounters counters;
+        if (m_draws.empty())
+        {
+            if (context.countStats)
+                output.stats.push_back({ "UI", RenderStatsKind::Pass, 0, counters, {} });
+            return;
+        }
+
+        // ビューの描画先へ重ねる。GPU 区間はリストを閉じる前に終える
+        const auto start = ProfileClock::now();
+        auto recorder = context.frames.BeginRecord();
+        SetViewTarget(recorder, context, context.views[viewIndex]);
+        {
+            HE_PROFILE_GPU_SCOPE(recorder, "UI", GpuBreakdownCategory::UI);
+            counters = Record(recorder, context);
+        }
+        output.commandLists.push_back(recorder.Close());
+        output.times[static_cast<std::size_t>(RenderPassStage::Record)] += ElapsedMs(start);
+        if (context.countStats)
+            output.stats.push_back({ "UI", RenderStatsKind::Pass, 0, counters, {} });
+    }
+
+    RenderCounters UIRenderPass::Record(DX12CommandRecorder& recorder, const PassExecuteContext& context) const
+    {
+        auto* commandList = recorder.GetCommandList();
         Matrix4x4_SIMD lastProjection;
         D3D12_GPU_VIRTUAL_ADDRESS cameraAddress = 0;
-
-        HE_PROFILE_RENDER_STATS("UI", RenderStatsKind::Pass);
-#if HESTIA_PROFILE_COUNTERS
         RenderCounters counters;
-        const bool countDraws = Profiler::IsRecordingRenderStats();
-#endif
 
         for (const auto& item : m_draws)
         {
@@ -84,16 +105,15 @@ namespace Hestia
             if (cameraAddress == 0 || std::memcmp(&lastProjection, &ui.projection, sizeof(lastProjection)) != 0)
             {
                 const CameraShaderConstants camera{ Matrix4x4_SIMD::Identity(), ui.projection, {} };
-                cameraAddress = frames.UploadDrawData(context.device, std::as_bytes(std::span(&camera, 1)));
+                cameraAddress = recorder.Upload(std::as_bytes(std::span(&camera, 1)));
                 if (cameraAddress == 0)
                     continue;
                 lastProjection = ui.projection;
-                commandList->SetGraphicsRootConstantBufferView(
-                    static_cast<UINT>(DX12RootParameterIndex::CameraCBV), cameraAddress);
+                recorder.BindCamera(cameraAddress);
             }
 
             // Material 定数と Draw 固有の MainImage インデックスを渡す
-            if (!frames.BindMaterial(context.device, *item.material))
+            if (!recorder.BindMaterial(*item.material))
                 continue;
 
             commandList->SetGraphicsRoot32BitConstant(
@@ -104,7 +124,7 @@ namespace Hestia
             constants.colors.fill(ColorVertex{{
                 ui.color.x, ui.color.y, ui.color.z, ui.color.w
             }});
-            const auto address = frames.UploadDrawData(context.device, std::as_bytes(std::span(&constants, 1)));
+            const auto address = recorder.Upload(std::as_bytes(std::span(&constants, 1)));
             if (address == 0)
                 continue;
 
@@ -120,7 +140,7 @@ namespace Hestia
 
             // SubMesh の範囲を 1 インスタンスで描画する
             const auto& subMesh = item.mesh->subMeshes[item.subMeshIndex];
-            auto* pipeline = context.pipelines.GetMaterialPipeline(context.device, pass);
+            auto* pipeline = context.pipelines.FindMaterialPipeline(pass);
             if (pipeline == nullptr)
                 continue;
 
@@ -131,12 +151,11 @@ namespace Hestia
             commandList->DrawIndexedInstanced(
                 subMesh.indexCount, 1, subMesh.firstIndex, 0, 0);
 #if HESTIA_PROFILE_COUNTERS
-            if (countDraws)
+            if (context.countStats)
                 counters.AddIndexedDraw(item.mesh->subMeshUniqueVertexCounts[item.subMeshIndex],
                     subMesh.indexCount, pass.pipeline.topology == PrimitiveTopologyType::Triangle, 1);
 #endif
         }
-
-        HE_PROFILE_SUBMIT_RENDER(counters);
+        return counters;
     }
 }

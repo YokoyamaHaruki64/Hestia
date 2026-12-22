@@ -30,7 +30,7 @@ namespace Hestia
         Finalize();
     }
 
-    void GraphicsSystem::Initialize(HWND hWnd, int width, int height, Vector2 initialGameSize)
+    void GraphicsSystem::Initialize(HWND hWnd, int width, int height, Vector2 initialGameSize, bool debugLayer)
     {
         assert(s_instance == nullptr);
 
@@ -42,7 +42,7 @@ namespace Hestia
         m_cameraClearMode = CameraClearMode::ClearColor;
         m_gameTarget.SetInitialSize(static_cast<int>(screenSize.x), static_cast<int>(screenSize.y));
         backend->SetGameTarget(&m_gameTarget);
-        backend->Initialize(hWnd, width, height, initialGameSize);
+        backend->Initialize(hWnd, width, height, initialGameSize, debugLayer);
 
         // ゲームカメラが提出される前の正射影を用意する
         const CameraProjection projection{ .type = CameraProjection::Type::Orthographic,
@@ -53,8 +53,6 @@ namespace Hestia
         // 受け渡し枠の提出列を予約し、序盤のフレームでの再確保を減らす
         for (auto& slot : m_slots)
         {
-            slot.packet.dynamicSubmissions.reserve(1024);
-            slot.packet.dynamicMaterials.reserve(1024);
             slot.packet.uiItems.reserve(128);
         }
 
@@ -186,28 +184,17 @@ namespace Hestia
         return m_dx12Backend ? m_dx12Backend->GetCommandQueue() : nullptr;
     }
 
-    bool GraphicsSystem::SubmitDynamic(const Matrix4x4_SIMD& worldMatrix, const Vector3& boundsCenter,
-        const Vector3& boundsExtents, AssetHandle<Mesh> mesh, std::span<const Material* const> materials,
-        std::span<const InstancePropertyOverride> overrides)
+    std::span<DynamicSubmissionBuffer> GraphicsSystem::BeginDynamic(std::size_t count)
     {
-        assert(s_instance);
-        if (!mesh.IsValid())
-            return false;
+        // Graphicsなしで ECS を動かす場合は提出先がない
+        if (!s_instance)
+            return {};
 
-        // 共有列が再確保されても参照できるよう、先頭位置と個数を記録する
-        auto& packet = s_instance->m_slots[s_instance->m_writeIndex].packet;
-        if (packet.dynamicSubmissions.size() + packet.uiItems.size() >= DX12Backend::MAX_DRAW_COUNT ||
-            materials.size() > UINT32_MAX - packet.dynamicMaterials.size() ||
-            overrides.size() > UINT32_MAX - packet.dynamicOverrides.size())
-            return false;
-
-        packet.dynamicSubmissions.push_back({ worldMatrix, boundsCenter, boundsExtents, mesh,
-            static_cast<uint32_t>(packet.dynamicMaterials.size()), static_cast<uint32_t>(materials.size()),
-            static_cast<uint32_t>(packet.dynamicOverrides.size()), static_cast<uint32_t>(overrides.size()) });
-        packet.dynamicMaterials.insert(packet.dynamicMaterials.end(), materials.begin(), materials.end());
-        if (!overrides.empty())
-            packet.dynamicOverrides.insert(packet.dynamicOverrides.end(), overrides.begin(), overrides.end());
-        return true;
+        // 外側は縮めない。縮めると区画の容量が失われ、次のフレームで確保し直すため
+        auto& segments = s_instance->m_slots[s_instance->m_writeIndex].packet.dynamic;
+        if (segments.size() < count)
+            segments.resize(count);
+        return segments;
     }
 
     bool GraphicsSystem::SubmitUI(const UIDrawItem& item)
@@ -216,11 +203,7 @@ namespace Hestia
         if (!item.mesh.IsValid())
             return false;
 
-        auto& packet = s_instance->m_slots[s_instance->m_writeIndex].packet;
-        if (packet.dynamicSubmissions.size() + packet.uiItems.size() >= DX12Backend::MAX_DRAW_COUNT)
-            return false;
-
-        packet.uiItems.push_back(item);
+        s_instance->m_slots[s_instance->m_writeIndex].packet.uiItems.push_back(item);
         return true;
     }
 
@@ -423,7 +406,7 @@ namespace Hestia
             auto& slot = m_slots[readIndex];
             Profiler::BeginRenderFrame(slot.packet.frameNumber, slot.packet.profileMode);
             {
-                HE_PROFILE_BREAKDOWN(RenderBreakdownCategory::SyncCommands);
+                HE_PROFILE_BREAKDOWN(RenderBreakdownCategory::FrameSetup);
                 m_dx12Backend->Update();
 
                 // 資源と Material を先に確定し、同種の更新は発行順に適用する

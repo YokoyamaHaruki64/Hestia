@@ -10,6 +10,8 @@ Asset Browser のフォルダツリー、グリッド、フォルダ移動とタ
 
 Material の Shader と Property は専用の MaterialEditor で編集する。 [Material Editor の設計](Editor/MaterialEditor.md)
 
+外部のプロセスからの命令（シーンの切り替え、Play、Scriptの値の変更、Profilerの計測）は、UIと同じ入口で実行する。 [Editor のリモート操作](Editor/EditorRemote.md)
+
 ## 初期化と所有
 
 Engine（Engine.dllの最上位のホスト）が`Editor`を生成して所有する。Editorの実装は`Engine/Source/Editor/`に置き、Editor構成でだけビルドする。Engineの`#if HESTIA_EDITOR`は、Editorの生成とフレームの中継に限る。Game.dllとGameRuntimeのHandleの所有者はEngineとし、EditorにはEngineの汎用の操作を非所有の参照として渡す。 [Edit／Playの責務の分担](EditorPlayMode.md#責務の分担)

@@ -17,6 +17,7 @@
 #include <cassert>
 
 #include "ECS/Archetype.h"
+#include "Job/JobSystem.h"
 
 namespace Hestia
 {
@@ -68,6 +69,12 @@ namespace Hestia
 
     void ECSProcess::Run()
     {
+        if (m_parallel.grain != 0)
+        {
+            RunParallel();
+            return;
+        }
+
         // ArchetypeごとにChunkを順次処理する
         for (const ECSProcessArchetype& target : m_archetypes)
         {
@@ -79,8 +86,58 @@ namespace Hestia
                     continue;
 
                 // Chunk単位の実行
-                m_invoke(chunk, target.columnIndices);
+                m_invoke({ chunk, target.columnIndices, {} });
             }
         }
+    }
+
+    void ECSProcess::RunParallel()
+    {
+        // 直列と同じ走査順で空でないChunkを並べ、ジョブの番号と並びを直列の順に対応させる
+        m_chunkTargets.clear();
+        for (const ECSProcessArchetype& target : m_archetypes)
+        {
+            Archetype* archetype = target.archetype;
+            for (size_t chunkIndex = 0; chunkIndex < archetype->GetChunkCount(); ++chunkIndex)
+            {
+                Chunk& chunk = archetype->GetChunk(chunkIndex);
+                if (chunk.GetEntityCount() != 0)
+                    m_chunkTargets.push_back({ &chunk, target.columnIndices });
+            }
+        }
+
+        // Grain以下は分けても得がないため、1ジョブとして呼び出しスレッドで処理する
+        const auto targetCount = static_cast<std::uint32_t>(m_chunkTargets.size());
+        const std::uint32_t grain = m_parallel.grain;
+        const std::uint32_t jobCount = targetCount <= grain ? 1 : (targetCount + grain - 1) / grain;
+
+        // ジョブごとの出力を持つProcessは、直列で処理するときもジョブ1つ分を用意して転送する
+        if (m_parallel.beginJobs)
+            m_parallel.beginJobs(jobCount);
+
+        if (jobCount == 1)
+        {
+            for (const ChunkTarget& target : m_chunkTargets)
+                m_invoke({ *target.chunk, target.columns, {} });
+        }
+        else
+        {
+#if HESTIA_PROFILE_SCOPES
+            const JobName name(m_name);
+#else
+            const JobName name(nullptr);
+#endif
+            // 範囲の先頭からジョブの番号が決まる。Mainも待つ間にジョブを処理する
+            JobSystem::ParallelFor(name, 0, targetCount, grain, [this, grain, jobCount](std::uint32_t first, std::uint32_t last)
+            {
+                const ECSJobContext job{ first / grain, jobCount };
+                for (std::uint32_t index = first; index < last; ++index)
+                    m_invoke({ *m_chunkTargets[index].chunk, m_chunkTargets[index].columns, job });
+            }).HelpWait();
+        }
+
+        // 全ジョブの書き込みが見えてから、ジョブの順に転送させる
+        if (m_parallel.endJobs)
+            m_parallel.endJobs();
     }
 }

@@ -14,12 +14,13 @@
 #define _SHADOW_PASS_H_
 
 #include "Graphics/IRenderPass.h"
+#include <array>
 #include <vector>
 
 namespace Hestia
 {
-    /// @brief 振り分け済みの ShadowCaster を現在のビューの深度配列へ描画する
-    class ShadowPass final
+    /// @brief カスケードごとに光源の視錐台で ShadowCaster を集め、ビューの深度配列へ描画する
+    class ShadowPass final : public IRenderPass
     {
     public:
         /// @brief カメラの影範囲を光の進行方向から見た正射影に収める
@@ -32,18 +33,41 @@ namespace Hestia
         /// @return 照明定数。光が弱い・影の距離が 0 以下・投影を計算できない場合は cascadeCount = 0（影なし）
         static LightConstants BuildLightConstants(const CameraConstants& camera, const DirectionalLightData& light);
 
-        /// @brief 深度配列を描画可能にする。false ならこのビューの影をスキップする
-        bool BeginView(const RenderPassRecordContext& context);
-        /// @brief このカスケード内の可視コマンドをバッチ化する
-        void Sort(std::span<DrawCommand> commands, std::span<const RenderItem> items);
-        /// @brief 可視コマンドがない場合も対象スライスの深度をクリアする
-        void RecordCascade(std::size_t cascade, std::span<const DrawCommand> commands,
-            const RenderPassRecordContext& context);
-        /// @brief 深度配列を Forward から参照可能に戻す
-        void EndView(const RenderPassRecordContext& context);
+        /// @brief ビューごとの作業データをビュー数に合わせる。Frame Setup で呼ぶ
+        void PrepareViews(std::size_t viewCount) { m_views.resize(viewCount); }
+
+        /// @brief 影を描くビューなら、カスケードを並列に収集・バッチ化・記録し、カスケードの順にリストを出力する
+        /// @note カメラの外から落ちる影も拾えるよう、カメラではなく光源の視錐台で収集する。
+        /// ShadowMap の遷移と各スライスのクリアは、パス間のリストでレンダースレッドが行う
+        void Execute(const PassExecuteContext& context, std::uint32_t viewIndex, PassOutput& output) override;
 
     private:
-        std::vector<DrawBatch> m_batches;               // カスケードごとに Sort で作り直す
+        static constexpr std::size_t MAX_CASCADES = 4;
+
+        // カスケードごとの作業データ。カスケードは並列に処理するため、互いに共有しない
+        struct PerCascade
+        {
+            VisibleSet visible;
+            std::vector<VisibleSet> parts;              // 範囲カリングの範囲ごとの収集先
+            std::vector<DrawBatch> batches;             // Sort で確定し、同じカスケードの Record まで保持する
+            PassOutput output;                          // このカスケードのリストと時間。Execute がカスケードの順に集める
+            RenderCounters render;
+            CullingCounters culling;
+        };
+
+        // ビューごとの作業データ
+        struct PerView
+        {
+            std::array<PerCascade, MAX_CASCADES> cascades;
+        };
+
+        // 1 カスケード分を収集・バッチ化・記録する
+        static void ExecuteCascade(const PassExecuteContext& context, const RenderView& view, std::size_t cascade,
+            PerCascade& work);
+        // このカスケード内の可視コマンドをバッチ化する
+        static void Sort(PerCascade& work);
+
+        std::vector<PerView> m_views;                   // ビューの添字で引く。容量はフレームをまたいで残す
     };
 }
 

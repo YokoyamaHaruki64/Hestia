@@ -23,7 +23,8 @@
 
 - Frame Pacer連携（バックグラウンドFPS制限、VSync待機計測）
 - Status Bar常時表示
-- Physics・Job Systemモジュール
+- Job Systemモジュール（ワーカーのTimeline・Hierarchy・`Jobs`グラフ。[Job Systemモジュール](#job-systemモジュールphase-3)に定める）
+- Physicsモジュール
 - 必要に応じたグローバル`new` / `delete`等のAllocationフック
 
 ## 配置・所有・依存方向とビルド構成
@@ -96,7 +97,7 @@ Breakdown（2000フレームの俯瞰）とDetails（選択1フレームの深�
 - **`HE_PROFILE_BREAKDOWN`と`ScopeEvent`の連携**：`HE_PROFILE_BREAKDOWN(category)`はトップレベルの重複しない区間のみに配置する。`HESTIA_PROFILE_SCOPES == 1`かつ`FullHistory`モードのときは同じ1回の開始・終了クロック計測でDetails側の親`ScopeEvent`も同時に記録する。
 - **`HE_PROFILE_SCOPE(name)`**：Shutdownまで生存する終端付き文字列`const char*`（静的文字列リテラルや`Profiler::RegisterScopeName`登録済みポインタ）を受け取り、ネスト可能な`ScopeEvent`を記録する。EntityやSubMesh単位の内側ループには配置しない。
 - **`ECSProcess`の自動計測**：`ECSSystem::RegisterProcess`で渡されるProcess名を`ECSProcess`に保持し、`ECSWorld::Run`内で各`ECSProcess`実行時に`HE_PROFILE_SCOPE`と同等のスコープ記録を行う。[ECSの設計](ECS.md)
-- **描画・カリング統計計測（`HESTIA_PROFILE_COUNTERS`）**：View／Light開始時に`RenderStats`の記録枠を開く`HE_PROFILE_RENDER_STATS(name, kind)`（またはターゲットキー付き開始API）と、各Passおよび`RenderWorld::CollectVisible`の終了時にローカル集計値を一括提出する`HE_PROFILE_SUBMIT_RENDER` / `HE_PROFILE_SUBMIT_CULLING`を提供する。
+- **描画・カリング統計計測（`HESTIA_PROFILE_COUNTERS`）**：View／Light開始時に`RenderStats`の記録枠を開く`HE_PROFILE_RENDER_STATS(name, kind)`（またはターゲットキー付き開始API）と、集計値を一括提出する`HE_PROFILE_SUBMIT_RENDER` / `HE_PROFILE_SUBMIT_CULLING`を提供する。各パスは件数を`PassOutput`のローカルな木（`PassStatsEntry`）に足すだけにし、Submitでレンダースレッドがパスの順に`HE_PROFILE_RENDER_STATS`のScopeを開き直して提出する（Camera→LightShadow→Cascade、Forward、UI）。パスのジョブはProfilerの記録枠に触れない。
 
 ## Breakdownカテゴリ定義とFrameTime
 
@@ -120,15 +121,23 @@ $$
 
 ### Render Thread
 
+レンダースレッドの仕事は、準備・発行・自分の分のパス・待機・結合になる。描画パスの重さは、下の「Render Passes」グラフとワーカーのTimelineで見る。 [並列描画のフレームの流れ](Graphics/ParallelRender.md#フレームの流れ)
+
 | 種別 | カテゴリ | 対象 |
 | --- | --- | --- |
-| 実処理 | `Sync / Commands` | `DX12Backend::Update`、コマンド実行、`BeginFrame`の資源・Upload・`ResolveSubmissions`・`UIPrepare` |
-| 実処理 | `Culling` | `RenderWorld::CollectVisible`（各View・Shadow Cascadeのフラスタムカリングと可視展開） |
-| 実処理 | `Build & Sort` | `ShadowPass::Sort`、`ForwardRenderPass::Build` / `Sort` |
-| 実処理 | `Record & Submit` | 各Passのコマンド記録、`Close`、`ExecuteCommandLists` |
+| 実処理 | `Frame Setup` | `DX12Backend::Update`、コマンドの消化、転送、`ResolveSubmissions`、PSOとMaterialの解決、ビューの設定、計画 |
+| 実処理 | `Own Pass` | レンダースレッドが自分で処理したパス（最初のビューのForward） |
+| 実処理 | `Submit` | パス間のリストの記録、統計の合流、`ExecuteCommandLists` |
 | 実処理 | `Overlay Render` | `IOverlayHook::RecordMain`、`PostExecute`、`Present` |
-| 実処理 | `Others` | Render総時間から上記および`GPU Wait`を除いた残り時間 |
+| 実処理 | `Others` | Render総時間から上記および待機を除いた残り時間 |
+| 待機（低彩度） | `Pass Wait` | ワーカーで実行したパスのジョブの完了待ち |
 | 待機（低彩度） | `GPU Wait` | `DX12Frames::BeginDraw`のFence完了待ち |
+
+`workMs`は「合計 − 末尾の待機区間（`GPU Wait`）」とする。`Pass Wait`はフレームの完成までの経路にあるため`workMs`に含め、OverviewのRender Workと推定FPSの意味を保つ。
+
+### Render Passes（全スレッドの合計）
+
+Breakdownのグラフとして、`Build`・`Sort`・`Record`の積み上げ棒を持つ。各パスは段階ごとのCPU時間（分割ジョブの分は範囲ごとに測って合計する）を`PassOutput`に書き、Submitでレンダーフレームへ提出する（`HE_PROFILE_SUBMIT_PASS_TIMES`）。どのパスが重いかは、ワーカーのTimelineとHierarchyのジョブ名（パス名）で見る。
 
 ### GPU（Phase 2 / Step 2-A）
 
@@ -139,10 +148,17 @@ $$
 | `Background` | 背景の記録区間（`ForwardRenderPass`内で、カメラの背景Materialを全画面に描く処理） |
 | `Forward Transparent` | `ForwardRenderPass`の透明バッチ記録区間 |
 | `UI` | `UIRenderPass`記録区間 |
-| `Overlay` | メインCommandList内の`OverlayHook::RecordMain`（BackBufferコピー／遷移・メインImGui描画） |
-| `Others` | メインCommandList全体のGPU時間（先頭〜`Close`直前）から上記6区間の合計を引いた残り時間（ターゲット遷移・クリア等） |
+| `Overlay` | 最後のリスト（オーバーレイ）の`OverlayHook::RecordMain`（BackBufferコピー／遷移・メインImGui描画） |
+| `Others` | フレーム全体のGPU時間から上記6区間の合計を引いた残り時間（パス間のリストの遷移・クリア等） |
 
-※`PostExecuteOverlay`（切り離しマルチビューポート描画）はImGui DX12バックエンド内部の別CommandListを使用するため、メインCommandListのTimestamp計測対象外とする。将来Render Passが増えた場合はカテゴリ構成を見直す。
+※`PostExecuteOverlay`（切り離しマルチビューポート描画）はImGui DX12バックエンド内部の別CommandListを使用するため、Timestamp計測対象外とする。将来Render Passが増えた場合はカテゴリ構成を見直す。
+
+**複数のCommandListでの区間**
+
+- 区間の添字は、予約のたびに原子的な加算で1つずつ取る（`DX12Frames::AllocateGpuScope`）。記録範囲の数は実行時に決まるため、先に数を決めない。
+- 記録器のリストの中の区間は、そのリストの中で開いて閉じる（`HE_PROFILE_GPU_SCOPE(recorder, ...)`）。範囲に分けて記録したパスは、リストごとに同じ名前の区間を持つ。Breakdownは最上位の区間の合計なので、パスの時間はリストの区間の合計になる。
+- リストをまたぐShadowの区間は、Frame Setupで予約し、開始と終了をパス間のリストに記録する。カスケードの区間は親にShadowの区間を指定する。親は子より先に予約するため、親の添字は子より小さい。
+- フレーム全体の区間（添字0と1）は、開始だけを記録した先頭のリストと、最後のリスト（オーバーレイ）の末尾で記録する。同じキュー上のTimestampなので、リストをまたいでも比べられる。
 
 `FrameTime`は`Application`が`Engine::FrameExecute`へ渡す`deltaTime`を使用する。
 
@@ -225,7 +241,7 @@ struct RenderStats
 ```
 
 - **`vertices`の計測方法**：メッシュ固有頂点数基準を採用する。`UploadMesh`（`DXMesh`構築時）に各`SubMesh`のインデックス範囲が参照する固有頂点数を1回だけ事前計算して`DXMesh`へ保持し、描画時は実行時コストなしで`subMeshUniqueVertexCount * instanceCount`を計上する。
-- **`CullingCounters`の計測方法**：[RenderWorld.cpp](../../Engine/Source/Graphics/RenderWorld.cpp)の`CollectVisible`末尾で、`m_staticBounds.Size()`・`m_dynamicBounds.Size()`をCandidates、`CullFrustum`通過数をVisibleとして1回だけ一括提出する。
+- **`CullingCounters`の計測方法**：[RenderWorld.cpp](../../Engine/Source/Graphics/RenderWorld.cpp)の`CullFrustum`が、判定した登録数をCandidates、`IntersectFrustum`通過数をVisibleとして戻り値で返す。範囲に分けて集めたときは範囲の件数を合計し、パスが`PassOutput`の項目に足す。
 - **Light側のカリング**：Shadow Cascadeごとのカリングは`LightShadow`（配下のCascade `Pass`）エントリの`CullingCounters`として記録する。
 
 ## Phase 2各サブシステムの計測設計
@@ -269,11 +285,13 @@ Profiler [FPS] [Estimated FPS]
 ├─ Breakdown    グラフを縦に配置（展開・折りたたみ・非表示・高さ変更）
 │  ├─ Main Thread    積み上げ棒（待機は低彩度）
 │  ├─ Render Thread  積み上げ棒（待機は低彩度）
+│  ├─ Render Passes  積み上げ棒（全スレッド合計の Build / Sort / Record）
 │  ├─ GPU            積み上げ棒（Phase 2）
 │  ├─ Rendering      折れ線（全View合計の Draw Calls / Batches / Instances / Triangles / Vertices）
 │  ├─ Culling        折れ線（全View合計の Candidates / Visible / Culled / Culling Rate）
 │  ├─ Memory         折れ線（RAM Working Set / RAM Private / VRAM Usage / GPU Resources）（Phase 2）
-│  └─ ECS            折れ線（Entities / Archetypes / Chunks / Chunk Memory / Created / Destroyed / Moves）（Phase 2）
+│  ├─ ECS            折れ線（Entities / Archetypes / Chunks / Chunk Memory / Created / Destroyed / Moves）（Phase 2）
+│  └─ Jobs           折れ線（Worker Utilization % / Main Job Wait (us) / Jobs）（Phase 3）
 └─ Details      選択フレームの詳細をタブで表示（Splitterで高さ変更）
 ```
 
@@ -285,10 +303,10 @@ Profiler [FPS] [Estimated FPS]
   - 折れ線は系列ごとに独立したスケール（Y軸の数値表記なし、表示範囲内でスケール固定）とし、右側に色付き凡例・実数値・系列ON/OFFチェックボックスを配置する。Live時の凡例数値テキスト更新は200〜250ms間隔でスロットリングする。
 - **Details（タブで切替）**：
   - 詳細タブは表にせず、ウィンドウの`DrawDetails`で順に描く。状態を持つCPU（Main Thread / Render Thread）・GPU・ECSの表示はウィンドウのメンバー、状態を持たないRendering（Cullingを含む）・Memoryの表示は自由関数にする。タブごとの組み合わせや状態の型が異なり、呼び出し側で名指しすることになるため、共通の`DrawDetails()`のインターフェースは作らない。
-  - `Timeline` / `Hierarchy`（CPU）：`Main Thread` / `Render Thread`の`Timeline`（時間軸バー表示、ズーム・パン、Main＋Render同時表示）または`Hierarchy`（`Name` | `Total ms` | `Self ms` | `Total %` | `Self %` | `Calls`、列ソート対応）を描き、続けてRenderingとCullingのテーブルを並べる。
+  - `Timeline` / `Hierarchy`（CPU）：`Main Thread` / `Render Thread`の`Timeline`（時間軸バー表示、ズーム・パン、Main＋Render同時表示）または`Hierarchy`（`Name` | `Total ms` | `Self ms` | `Total %` | `Self %` | `Calls` | `Avg ms` | `Max ms` | `Thread`、列ソート対応。Phase 3でWorker行と`Workers`を追加）を描き、続けてRenderingとCullingのテーブルを並べる。
   - Rendering：選択フレームの`m_renderStats`階層テーブル（Camera / Pass別の描画統計）。
   - Culling：選択フレームの`m_renderStats`階層テーブル（Camera / Light / Cascade別のStatic・Dynamic候補数・可視数・カリング数・カリング率）。CullingのVisibleの数がRenderingのInstances・Draw Calls・Trianglesの量を決めるため、ボトルネックを判断しやすいよう**RenderingとCullingは同じタブに並べる**。
-  - `GPU`（Phase 2）：ドロップダウンで`Pass Hierarchy`（`Total ms` | `Self ms` | `Total %` | `Self %` | `Calls`）と`GPU Timeline`を切り替える。
+  - `GPU`（Phase 2）：ドロップダウンで`Pass Hierarchy`（`Total ms` | `Self ms` | `Total %` | `Self %` | `Calls` | `Avg ms` | `Max ms`）と`GPU Timeline`を切り替える。
   - `Memory`（Phase 2）：RAM / VRAM（Usage / Budget）サマリー＋GPUリソース種別ごとの件数・概算サイズ一覧テーブル。
   - `ECS`（Phase 2）：総数・全体充填率・構造変更イベントサマリー＋Archetype一覧テーブル（`Components` | `Entities` | `Chunks` | `Capacity` | `Fill Rate %` | `Memory`、列ソート対応）。
   - 選択フレームのHierarchyとTimelineの配置は`ProfilerDetailsBuilder`が構築する。計算結果は`Result`構造体にまとめ、`const Result& GetResult() const`で読み取りだけを公開する。外から結果へ書き込む経路は持たない。
@@ -329,6 +347,86 @@ Profiler [FPS] [Estimated FPS]
   - **Global**：`FPS`、`Frame Time`、`Main / Render / GPU`、`Estimated FPS`、`RAM`、`VRAM`
   - **View別**（対象`RenderTarget`キーに一致する`RenderStats`とその配下Shadow）：`Draw Calls`、`Batches`、`Instances`、`Triangles`、`Vertices`、`Visible / Culled`、`Shadow Draw Calls`
 
+## Job Systemモジュール（Phase 3）
+
+[JobSystem](JobSystem.md)のジョブ実行を、ワーカーごとの時間軸と2000フレームの推移で確かめられるようにする。表示で答える問いは、並列化が効いているか、ワーカー間で負荷が偏っていないか、Mainがジョブ待ちで止まっていないか、ジョブが細かすぎないか、どのジョブが重いか、の5つとする。ワーカー数や分割粒度による違いはUIの中では比べず、設定を変えて起動したそれぞれの計測を比べる。
+
+記録するデータは、以下の表示に使うものだけに限る。
+
+### 表示
+
+| 場所 | 内容 |
+| --- | --- |
+| Breakdown `Jobs` | 折れ線で`Worker Utilization %`・`Main Job Wait (us)`・`Jobs`を表示する。凡例は整数で表示するため、待ち時間はマイクロ秒で出す。見出しにワーカー数・物理コア数・論理コア数を出し、グラフ定義の`drawCaption`（凡例の前に描く補足、他のグラフは`nullptr`）で描く。`opensTab`は`Timeline`とし、選んだフレームのTimelineを確かめられるようにする |
+| Details Timeline | Main Thread・Render Threadの下に`Worker 1`～`Worker N`の行を足す。Main行には`Job Wait`・`Job HelpWait`のScopeと、`HelpWait`の中で実行したジョブ（子のScope）を表示する |
+| Details Hierarchy | Main・Renderと同じ1つの表に、`Workers`（全ワーカーの合算。同じ名前のジョブはワーカーをまたいで集約する）のルートを並べ、`Thread`列で区別する。全スレッドに`Avg ms`・`Max ms`の列を足す。`Workers`の割合の分母は、そのフレームに帰属するジョブの実行時間の合計とする |
+
+- **Timelineの時間範囲**：選んだフレームNの時間範囲を、Main・Renderの開始の早い方から終了の遅い方までとする。ワーカーはこの範囲の中で前後のフレームのジョブも実行するため、Main・Renderと同じく、保持している全フレームの`workers`から表示範囲に重なるジョブを集めて描く。フレームN以外に帰属するジョブは低彩度で描く。
+- **Timelineのツールチップ**：ワーカーで実行したジョブには、ジョブ名・実行時間・キュー待機時間・他のワーカーのキューから取ったか（Steal）を出す。Mainが`HelpWait`の中で実行したジョブは通常のScopeとして記録するため、名前と時間だけを出す。
+- **`Worker Utilization`**：フレームNに帰属する全ワーカーの`busyMs`の合計 ÷（ワーカー数 × `frameTimeMs`）とする。帰属フレーム単位の近似で、眠っていた時間を記録して時刻で厳密に測ることはしない。前後のフレームのジョブが重なると100%を超え得るため、表示は100%で上限を切る。
+- **`Main Job Wait`**：Mainの`Wait`の時間と、`HelpWait`のうちジョブを実行していなかった時間の合計。Renderの待ち時間は表示せず、記録もしない。
+- **`Jobs`**：フレームNに帰属して実行されたジョブの数。
+
+### 記録データ
+
+```cpp
+enum class ProfileThreadKind : std::uint8_t { Main, Render, Gpu, Worker };
+
+/// @brief ジョブの帰属先。登録したスレッドが記録中だったフレーム
+struct ProfileFrameRef
+{
+    std::uint64_t frameId = 0;                      // 0は記録しない
+    ProfileRecordMode mode = ProfileRecordMode::Off;
+};
+
+struct WorkerJobInfo                    // Timelineのツールチップ用。ジョブを表す根のScopeと1対1
+{
+    std::uint16_t scopeIndex;           // WorkerFrameRecord::scopes内の根のScopeの添字
+    float queueWaitMs;                  // 実行開始時刻 − 登録時刻
+    bool stolen;                        // 他のワーカーのキューから取った
+};
+
+struct WorkerFrameRecord                // ワーカー1人がフレームに帰属するジョブを実行した記録
+{
+    std::vector<ScopeEvent> scopes;     // ジョブが根、ジョブ内のHE_PROFILE_SCOPEが子
+    std::vector<WorkerJobInfo> jobs;
+    float busyMs = 0.0f;                // 根のScopeの時間の合計
+};
+
+struct JobFrameStats
+{
+    std::uint32_t jobCount = 0;         // フレームに帰属して実行されたジョブの数
+    float mainJobWaitMs = 0.0f;
+};
+
+// FrameRecordに追加する
+std::vector<WorkerFrameRecord> workers;     // 要素数はワーカー数
+JobFrameStats jobs;
+```
+
+- `ScopeEvent`は変えない。ジョブだけが持つ情報は`WorkerJobInfo`に分け、Main・Renderの記録を大きくしない。
+- Scope（`scopes`と、それに対応する`jobs`）は`HESTIA_PROFILE_SCOPES`のときだけ記録する。`busyMs`と`JobFrameStats`は`HESTIA_PROFILER_ENABLED`のときに記録する（既定では`HESTIA_PROFILE_TIMING`と同じ値のため、別のフラグでは分けない）。
+- ワーカーの提出済みを表す`FrameValidFlags`は持たない。いつ全部届いたかは判定できないため、届いた分を表示する。
+
+### 記録の流れ
+
+1. **帰属先**：`JobSystem::Add`・`AddBatch`は`Profiler::GetCurrentFrame()`で、登録したスレッドが記録中のフレームを`ProfileFrameRef`として`JobSlot`に保存する。ジョブの中からの登録は、実行中のジョブのフレームを引き継ぐ。記録するのは`FullHistory`のフレームだけとし、`LiveStatsOnly`のフレームでは記録しない。
+2. **ワーカーでの実行**：ジョブの実行中は、ワーカーの`ThreadContext`の記録中フレームをジョブの帰属先にする。ジョブの中の`HE_PROFILE_SCOPE`は、ジョブの根のScopeの子として記録される。`HelpWait`の中で入れ子に実行したジョブは、一番外側のジョブのフレームに記録する。`BreakdownScope`はワーカーでは何もしない。ジョブの中からの描画統計の提出（`HE_PROFILE_SUBMIT_CULLING`など）は初版では扱わない。
+3. **Mainでの実行**：`HelpWait`の中で実行したジョブは、Mainが記録中のフレームに通常の`ScopeEvent`として記録し、そのフレームの`jobCount`に数える。
+4. **待ち時間**：`JobHandle::Wait`は`Job Wait`、`HelpWait`は`Job HelpWait`という名前のScopeで記録する。Mainでは、`Wait`の時間と`HelpWait`でジョブを実行していなかった時間を`ThreadContext`に足し込み、`EndMainFrame`で`JobFrameStats::mainJobWaitMs`へ移す。Scopeから後で計算しないのは、`HESTIA_PROFILE_SCOPES`が無効な構成でもグラフを出すためである。
+5. **ワーカーからの提出**：終わったジョブは、ワーカーの`ThreadContext`に帰属先と一緒に溜める。眠る直前は`lock`、溜めたジョブ数が閾値（仮に64）に達したときは`try_lock`で`ProfilerCore`のmutexを取り、取れなければ溜め続ける。`ReadHistory`がUIの描画中にmutexを持つため、実行中のワーカーを止めないよう`try_lock`にする。提出では帰属先の`frameId`ごとに`FindFrame`で記録先を探し、ないもの（上書き・Reset済み）は捨てる。Scopeの親の添字をフレームの配列での位置に付け替えて追記し、`busyMs`・`jobCount`を足して、`scopeRevision`と`revision`を進める。
+6. **寿命**：`JobSystem::Initialize`がワーカーの起動前に`Profiler::SetJobSystemInfo`を呼び、以後に予約するフレームの`FrameRecord::workers`の要素数を決める。ワーカーは起動時に`Profiler::BeginWorkerThread`で`ThreadContext`を登録し、眠る直前に必ず`Profiler::FlushWorker(true)`で提出するため、終了時に残る記録はない。`Profiler::Shutdown`は`JobSystem::Finalize`の後に呼ぶ。
+
+| API | 役割 |
+| --- | --- |
+| `Profiler::SetJobSystemInfo(const JobSystemInfo&)` | ワーカー数とコア数を記録する |
+| `Profiler::GetCurrentFrame()` | 呼び出しスレッドが記録中の`FullHistory`のフレームを`ProfileFrameRef`で返す。それ以外は`frameId`が0 |
+| `Profiler::BeginWorkerThread(workerIndex)` | ワーカーの`ThreadContext`を登録する |
+| `Profiler::FlushWorker(wait)` | 溜めたジョブの記録を提出する。`wait`が`false`なら、ロックが取れなければ溜めたままにする |
+| `Profiler::JobScope` | ジョブ1つの実行を記録するRAII |
+| `Profiler::JobWaitScope` | `Wait`・`HelpWait`の待ち時間を記録するRAII |
+| `ReadHistory::GetJobSystemInfo()` | UIが見出しとTimelineの行数に使う |
+
 ## 段階的実装順序
 
 1. **Phase 1（実装済み：Step 1-A〜1-C）**
@@ -338,6 +436,9 @@ Profiler [FPS] [Estimated FPS]
    - **Step 2-B**：OS RAM・DXGI VRAM（`IDXGIAdapter4`保持）・GPUリソース統計収集、Memoryモジュール（Breakdown / Details）
    - **Step 2-C**：ECS構造スナップショット（`Entities` / `Archetypes` / `Chunks` / `Chunk Memory`）＋構造変更イベント（`Created` / `Destroyed` / `Archetype Moves`）、ECSモジュール（Breakdown / Details）
    - **Step 2-D**：`LiveStatsOnly` 3モード対応、`RenderStats::targetKey`追加、`SceneWindow` / `GameWindow`ツールバー新設とStatsオーバーレイ描画
+
+3. **Phase 3：Job Systemモジュール**
+   - `ProfileThreadKind::Worker`・`ProfileFrameRef`・`WorkerFrameRecord`・`JobFrameStats`の記録と提出、Breakdown `Jobs`グラフ、TimelineのWorker行、Hierarchyの`Workers`
 
 ## 成立条件
 

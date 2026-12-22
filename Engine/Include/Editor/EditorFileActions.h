@@ -56,6 +56,8 @@ namespace Hestia
         bool ProcessFileActions(const ApplicationAPI& application);
 
         void MarkSceneDirty() noexcept { m_sceneDirty = true; }
+        /// @brief 今の Scene に未保存の変更があるか。あれば別の Scene を開くときに確認のダイアログが出る
+        bool IsSceneDirty() const noexcept { return m_sceneDirty; }
         void MarkAssetDirty(AssetGuid guid) { m_unsavedAssets.insert(guid); }
         /// @brief Scene の再構築で、未保存の印を外す
         void ClearSceneDirty() noexcept { m_sceneDirty = false; }

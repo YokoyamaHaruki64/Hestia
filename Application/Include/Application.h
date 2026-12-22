@@ -41,7 +41,7 @@ class Application
     double m_fixedDeltaTime = 1.0 / 60.0;               // 固定更新の刻み（秒）
     double m_accumulatedTime = 0.0;                     // 固定更新で未消化の経過時間（秒）
 
-    bool m_unlimitedFrameRate = false;
+    bool m_unlimitedFrameRate = true;
     bool m_running = false;
 
     Clock::time_point m_lastFrameTime;                  // 前フレームの計測時刻。メニューコマンドの処理時間だけ後ろへずらす

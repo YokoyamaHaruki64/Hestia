@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <span>
 #include <type_traits>
@@ -87,8 +88,31 @@ namespace Hestia
         ECSComponentAccess access;
     };
 
-    /// @brief ProcessをChunkとRun引数順の列番号で呼び出す共通入口
-    using ECSProcessInvoke = void (*)(Chunk&, std::span<const size_t>);
+    /// @brief 並列のProcessで、呼び出しを受け持つジョブを表す
+    struct ECSJobContext
+    {
+        std::uint32_t index = 0;    // ジョブの番号。0～count - 1
+        std::uint32_t count = 1;    // ジョブ数。直列で呼ぶときは{0, 1}
+    };
+
+    /// @brief 共通入口へ渡すChunk 1つ分の呼び出し
+    struct ECSChunkCall
+    {
+        Chunk& chunk;
+        std::span<const size_t> columns;    // そのChunkのArchetypeでのRun引数順の列番号
+        ECSJobContext job;
+    };
+
+    /// @brief ProcessをChunk単位で呼び出す共通入口
+    using ECSProcessInvoke = void (*)(const ECSChunkCall&);
+
+    /// @brief 並列実行の登録設定。grainが0なら直列
+    struct ECSProcessParallel
+    {
+        std::uint32_t grain = 0;                            // 1ジョブあたりのChunk数
+        void (*beginJobs)(std::uint32_t jobCount) = nullptr;// 任意。ジョブの前にMainで呼ぶ
+        void (*endJobs)() = nullptr;                        // 任意。全ジョブの後にMainで呼ぶ
+    };
 
     namespace ECSDetail
     {
@@ -145,6 +169,70 @@ namespace Hestia
         {
             using Type = typename Process::Components;
         };
+
+        // Runの形ごとの特殊化が共有する本体。PassJobならentitiesの直後にECSJobContextを渡す
+        template<bool PassJob, class... Args>
+        struct ProcessFunctionTraits
+        {
+            /// @note Inactiveや破棄予約中を含む全行を渡す
+            template<auto Function>
+            static void Invoke(const ECSChunkCall& call)
+            {
+                assert(call.columns.size() == sizeof...(Args));
+                InvokeImpl<Function>(call, std::index_sequence_for<Args...>{});
+            }
+
+            /// @brief Runの引数順にComponentの実行条件を取得する
+            /// @return 未登録型、重複、またはTag列の要求があれば空
+            static std::optional<std::vector<ECSProcessComponent>> BuildRequirements(
+                const ComponentRegistry& registry)
+            {
+                std::vector<ECSProcessComponent> result;
+                result.reserve(sizeof...(Args));
+                if (!(AppendRequirement<Args>(registry, result) && ...))
+                    return std::nullopt;
+
+                return result;
+            }
+
+        private:
+            // 1引数分の実行条件を検証して追加する
+            template<class Arg>
+            static bool AppendRequirement(const ComponentRegistry& registry,
+                std::vector<ECSProcessComponent>& requirements)
+            {
+                using Argument = QueryArgument<Arg>;
+                const auto id = registry.GetId<typename Argument::Component>();
+                if (!id || (Argument::USES_COLUMN && registry.GetInfo(*id)->size == 0))
+                {
+                    Logger::Error("ECS Process requires an unregistered Component or a Tag column");
+                    return false;
+                }
+
+                // WithとWithoutの矛盾も、同一型への重複要求として拒否する
+                if (std::ranges::find(requirements, *id, &ECSProcessComponent::type) != requirements.end())
+                {
+                    Logger::Error("ECS Process has a duplicate Component requirement");
+                    return false;
+                }
+
+                requirements.push_back({ *id, Argument::ACCESS });
+                return true;
+            }
+
+            // 各引数を列番号から解決し、Chunkの全行を一度にFunctionへ渡す
+            template<auto Function, size_t... Indices>
+            static void InvokeImpl(const ECSChunkCall& call, std::index_sequence<Indices...>)
+            {
+                const std::span<const Entity> entities = call.chunk.GetEntities();
+                if constexpr (PassJob)
+                    Function(entities.size(), entities.data(), call.job,
+                        QueryArgument<Args>::Resolve(call.chunk, call.columns[Indices])...);
+                else
+                    Function(entities.size(), entities.data(),
+                        QueryArgument<Args>::Resolve(call.chunk, call.columns[Indices])...);
+            }
+        };
     }
 
     /// @brief RunのRead / Write / With / WithoutをChunk単位の呼び出しに接続する
@@ -153,67 +241,26 @@ namespace Hestia
 
     template<ECSDetail::QueryParameter... Args>
     struct ECSProcessFunctionTraits<void (*)(size_t, const Entity*, Args...)>
+        : ECSDetail::ProcessFunctionTraits<false, Args...>
     {
-        /// @note Inactiveや破棄予約中を含む全行を渡す
-        template<auto Function>
-        static void Invoke(Chunk& chunk, std::span<const size_t> columnIndices)
-        {
-            assert(columnIndices.size() == sizeof...(Args));
-            InvokeImpl<Function>(chunk, columnIndices, std::index_sequence_for<Args...>{});
-        }
-
-        /// @brief Runの引数順にComponentの実行条件を取得する
-        /// @return 未登録型、重複、またはTag列の要求があれば空
-        static std::optional<std::vector<ECSProcessComponent>> BuildRequirements(
-            const ComponentRegistry& registry)
-        {
-            std::vector<ECSProcessComponent> result;
-            result.reserve(sizeof...(Args));
-            if (!(AppendRequirement<Args>(registry, result) && ...))
-                return std::nullopt;
-
-            return result;
-        }
-
-    private:
-        // 1引数分の実行条件を検証して追加する
-        template<class Arg>
-        static bool AppendRequirement(const ComponentRegistry& registry,
-            std::vector<ECSProcessComponent>& requirements)
-        {
-            using Argument = ECSDetail::QueryArgument<Arg>;
-            const auto id = registry.GetId<typename Argument::Component>();
-            if (!id || (Argument::USES_COLUMN && registry.GetInfo(*id)->size == 0))
-            {
-                Logger::Error("ECS Process requires an unregistered Component or a Tag column");
-                return false;
-            }
-
-            // WithとWithoutの矛盾も、同一型への重複要求として拒否する
-            if (std::ranges::find(requirements, *id, &ECSProcessComponent::type) != requirements.end())
-            {
-                Logger::Error("ECS Process has a duplicate Component requirement");
-                return false;
-            }
-
-            requirements.push_back({ *id, Argument::ACCESS });
-            return true;
-        }
-
-        // 各引数を列番号から解決し、Chunkの全行を一度にFunctionへ渡す
-        template<auto Function, size_t... Indices>
-        static void InvokeImpl(Chunk& chunk, std::span<const size_t> columnIndices,
-            std::index_sequence<Indices...>)
-        {
-            const std::span<const Entity> entities = chunk.GetEntities();
-            Function(entities.size(), entities.data(),
-                ECSDetail::QueryArgument<Args>::Resolve(chunk, columnIndices[Indices])...);
-        }
     };
 
     template<ECSDetail::QueryParameter... Args>
     struct ECSProcessFunctionTraits<void (*)(size_t, const Entity*, Args...) noexcept>
-        : ECSProcessFunctionTraits<void (*)(size_t, const Entity*, Args...)>
+        : ECSDetail::ProcessFunctionTraits<false, Args...>
+    {
+    };
+
+    // ジョブの番号を受け取るRun。ECSJobContextはComponentの条件に含めない
+    template<ECSDetail::QueryParameter... Args>
+    struct ECSProcessFunctionTraits<void (*)(size_t, const Entity*, ECSJobContext, Args...)>
+        : ECSDetail::ProcessFunctionTraits<true, Args...>
+    {
+    };
+
+    template<ECSDetail::QueryParameter... Args>
+    struct ECSProcessFunctionTraits<void (*)(size_t, const Entity*, ECSJobContext, Args...) noexcept>
+        : ECSDetail::ProcessFunctionTraits<true, Args...>
     {
     };
 

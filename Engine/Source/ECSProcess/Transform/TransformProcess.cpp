@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <limits>
 
@@ -66,6 +67,23 @@ namespace Hestia
             return { values[0], values[1], values[2] };
         }
 
+        // Local TRSが変わっていればLocal行列を作り直す。親だけが変わった場合は再利用する
+        void RefreshLocalMatrix(Transform& transform)
+        {
+            if (!transform.localDirty)
+                return;
+
+            const Vector3& scale = transform.localScale;
+            const Vector3& position = transform.localPosition;
+            transform.localMatrix = Matrix4x4_SIMD::Scaling(scale.x, scale.y, scale.z);
+            transform.localMatrix *= RotationMatrix(transform.localRotation);
+            transform.localMatrix.Translate(position.x, position.y, position.z);
+            transform.localDirty = false;
+        }
+
+        // Runの並列の更新中だけ、状態を原子的に読み書きする。Chunkの移動やコピーには影響しない
+        using StateRef = std::atomic_ref<TransformState>;
+        static_assert(StateRef::is_always_lock_free);
     }
 
     bool TransformProcess::Resolve(EntityHandle handle) noexcept
@@ -115,8 +133,8 @@ namespace Hestia
             const auto& oldWorld = EnsureWorld(entity);
             previous = transform;
             const Vector3 position{ oldWorld[3][0], oldWorld[3][1], oldWorld[3][2] };
-            if (!WriteWorld(parent, transform, hierarchy, position, WorldRotation(entity),
-                WorldScale(entity)))
+            const Row row{ &transform, &hierarchy, ECSSystem::HasComponent<StaticTag>(entity) };
+            if (!WriteWorld(entity, row, parent, position, WorldRotation(entity), WorldScale(entity)))
                 return false;
         }
 
@@ -129,6 +147,9 @@ namespace Hestia
         }
         MarkWorldDirty(*ECSSystem::GetComponent<Transform>(entity),
             *ECSSystem::GetComponent<TransformHierarchy>(entity));
+
+        // 新しい親の下でStaticのままなら、Runを待たずにその場で確定する
+        SettleStatic(entity);
         return true;
     }
 
@@ -136,11 +157,11 @@ namespace Hestia
         const TransformHierarchy& hierarchy)
     {
         // dirtyな枝は伝播済みで、再計算も親が先なので再通知は不要
-        if (transform.worldDirty)
+        if (transform.state != TransformState::Clean)
             return;
 
         // 自身のCacheを無効化し、生存中の子へ通知を伝える
-        transform.worldDirty = true;
+        transform.state = TransformState::Dirty;
         for (EntityHandle child : hierarchy.children)
         {
             if (!ECSSystem::IsLive(child))
@@ -158,7 +179,7 @@ namespace Hestia
         TransformCache& cache, TransformVersion& version, const TransformHierarchy& hierarchy)
     {
         // Cacheが有効なら、親を検索せずに済む
-        if (!transform.worldDirty)
+        if (transform.state == TransformState::Clean)
             return;
 
         // Chunkの走査順に関係なく、合成に使う親のWorldを先に確定する
@@ -166,22 +187,12 @@ namespace Hestia
         if (hierarchy.parent.IsValid())
             parentWorld = &EnsureWorld(hierarchy.parent);
 
-        // 親だけが変わった場合はLocal行列を再利用する
-        if (transform.localDirty)
-        {
-            const Vector3& scale = transform.localScale;
-            const Vector3& position = transform.localPosition;
-            transform.localMatrix = Matrix4x4_SIMD::Scaling(scale.x, scale.y, scale.z);
-            transform.localMatrix *= RotationMatrix(transform.localRotation);
-            transform.localMatrix.Translate(position.x, position.y, position.z);
-            transform.localDirty = false;
-        }
-
         // Localを親のWorldと合成し、書き込みが済んでからCacheを有効にする
+        RefreshLocalMatrix(transform);
         cache.worldMatrix = transform.localMatrix;
         if (parentWorld != nullptr)
             cache.worldMatrix *= *parentWorld;
-        transform.worldDirty = false;
+        transform.state = TransformState::Clean;
 
         // 後続Cacheは世代の不一致だけで変化を知る。Transform側からは後続の型を参照しない
         ++version.value;
@@ -208,7 +219,8 @@ namespace Hestia
     }
 
     void TransformProcess::Run(size_t count, const Entity* entities, Write<Transform> transforms,
-        Write<TransformCache> caches, Write<TransformVersion> versions, Read<TransformHierarchy> hierarchies)
+        Write<TransformCache> caches, Write<TransformVersion> versions, Read<TransformHierarchy> hierarchies,
+        Without<StaticTag>)
     {
         // activeにかかわらず列を走査し、破棄予約済みの行だけを除く
         for (size_t index = 0; index < count; ++index)
@@ -216,13 +228,85 @@ namespace Hestia
             if (entities[index].IsDestroy())
                 continue;
 
-            UpdateWorld(entities[index].GetHandle(), transforms[index],
-                caches[index], versions[index], hierarchies[index]);
+            // ふだん大半を占めるCleanの行は、自分の列を読むだけで飛ばし、親を引かない
+            auto& transform = transforms[index];
+            const StateRef state(transform.state);
+            if (state.load(std::memory_order_relaxed) != TransformState::Dirty)
+                continue;
+
+            // 親がCleanでなければ、親の側の起点が下る更新で処理するので飛ばす
+            // Staticの親は変更時に確定済みなので常にCleanで、その下のDynamicの子はここで起点になる
+            const auto& hierarchy = hierarchies[index];
+            const Matrix4x4_SIMD* parentWorld = nullptr;
+            if (hierarchy.parent.IsValid())
+            {
+                // 3DとUIの境界では親の座標系を合成しない
+                auto* parent = ECSSystem::GetComponent<Transform>(hierarchy.parent);
+                if (parent != nullptr)
+                {
+                    if (StateRef(parent->state).load(std::memory_order_acquire) != TransformState::Clean)
+                        continue;
+                    parentWorld = &ECSSystem::GetComponent<TransformCache>(hierarchy.parent)->worldMatrix;
+                }
+            }
+
+            // 親を確かめる間に、祖先の起点が自分のサブツリーを処理し終えていることがある。読み直して二重に更新しない
+            if (state.load(std::memory_order_acquire) != TransformState::Dirty)
+                continue;
+            UpdateSubtree(transform, caches[index], versions[index], hierarchy, parentWorld);
         }
     }
 
-    bool TransformProcess::WriteLocal(Transform& transform,
-        const TransformHierarchy& hierarchy, const Vector3& position,
+    void TransformProcess::UpdateSubtree(Transform& transform, TransformCache& cache, TransformVersion& version,
+        const TransformHierarchy& hierarchy, const Matrix4x4_SIMD* parentWorld)
+    {
+        // 更新中の印を立てる。この行や子孫に来た他のジョブは、自分か親がCleanでないので飛ばす
+        const StateRef state(transform.state);
+        state.store(TransformState::Updating, std::memory_order_relaxed);
+
+        // Localを親のWorldと合成し、後続Cacheへは世代の不一致で変化を伝える
+        RefreshLocalMatrix(transform);
+        cache.worldMatrix = transform.localMatrix;
+        if (parentWorld != nullptr)
+            cache.worldMatrix *= *parentWorld;
+        ++version.value;
+
+        // Dirtyは子孫まで伝播済みなので、生存中の3Dの子はすべて未更新。他のChunkの行でもここで書く
+        // Dynamicの行の子はすべてDynamicで、Staticの変更通知は要らない
+        for (const EntityHandle child : hierarchy.children)
+        {
+            if (!ECSSystem::IsLive(child))
+                continue;
+
+            auto* childTransform = ECSSystem::GetComponent<Transform>(child);
+            if (childTransform == nullptr)
+                continue;
+            UpdateSubtree(*childTransform, *ECSSystem::GetComponent<TransformCache>(child),
+                *ECSSystem::GetComponent<TransformVersion>(child),
+                *ECSSystem::GetComponent<TransformHierarchy>(child), &cache.worldMatrix);
+        }
+
+        // 子孫の書き込みを終えてから公開する。子→親の順にCleanになるので、親のCleanを見たジョブには子孫の更新も見える
+        state.store(TransformState::Clean, std::memory_order_release);
+    }
+
+    void TransformProcess::SettleStatic(EntityHandle entity)
+    {
+        // Dynamicの行は次のRunで更新するので、ここでは確定しない。破棄予約済みの行も除く
+        const auto* slot = ECSSystem::GetLiveEntitySlot(entity);
+        if (slot == nullptr || !ECSSystem::IsStatic(*slot) || ECSSystem::GetComponent<Transform>(*slot) == nullptr)
+            return;
+
+        // Staticの親はStaticか親なしで確定済みなので、遅延取得と同じ経路で自分を確定して通知する
+        const auto& hierarchy = *ECSSystem::GetComponent<TransformHierarchy>(*slot);
+        EnsureWorld(entity);
+
+        // 遅延取得は子孫をDirtyのまま残すので、Staticの子孫へ下る。Dynamicの子は次のRunに任せる
+        for (const EntityHandle child : hierarchy.children)
+            SettleStatic(child);
+    }
+
+    bool TransformProcess::WriteLocal(EntityHandle entity, const Row& row, const Vector3& position,
         const Quaternion& rotation, const Vector3& scale)
     {
         // 途中まで書き換わらないよう、TRS一式を先に検証する
@@ -233,20 +317,27 @@ namespace Hestia
         }
 
         // 回転を正規化してLocalの正本を確定する
+        auto& transform = *row.transform;
         transform.localPosition = position;
         transform.localRotation = rotation.Normalized();
         transform.localScale = scale;
 
         // 行列の再計算は遅延させ、子孫のWorldまで無効化する
         transform.localDirty = true;
-        MarkWorldDirty(transform, hierarchy);
+        MarkWorldDirty(transform, *row.hierarchy);
+
+        // Staticの行はRunで走査しないため、変更したその場で子孫まで確定する。Dynamicは判定済みなので引き直さない
+        if (row.isStatic)
+            SettleStatic(entity);
         return true;
     }
 
-    bool TransformProcess::SetLocalTRS(Transform& transform, const TransformHierarchy& hierarchy,
+    bool TransformProcess::SetLocalTRS(EntityHandle entity, Transform& transform, const TransformHierarchy& hierarchy,
         const Vector3& position, const Quaternion& rotation, const Vector3& scale)
     {
-        return WriteLocal(transform, hierarchy, position, rotation, scale);
+        // 借用済みの列を使う経路はまれなので、Staticかどうかだけを引く
+        const Row row{ &transform, &hierarchy, ECSSystem::HasComponent<StaticTag>(entity) };
+        return WriteLocal(entity, row, position, rotation, scale);
     }
 
     Quaternion TransformProcess::WorldRotation(EntityHandle handle)
@@ -337,9 +428,8 @@ namespace Hestia
         return true;
     }
 
-    bool TransformProcess::WriteWorld(EntityHandle parent, Transform& transform,
-        const TransformHierarchy& hierarchy, const Vector3& position,
-        const Quaternion& rotation, const Vector3& scale)
+    bool TransformProcess::WriteWorld(EntityHandle entity, const Row& row, EntityHandle parent,
+        const Vector3& position, const Quaternion& rotation, const Vector3& scale)
     {
         const auto warnAndFail = []
         {
@@ -352,7 +442,7 @@ namespace Hestia
             return warnAndFail();
 
         if (!parent.IsValid())
-            return WriteLocal(transform, hierarchy, position, rotation, scale);
+            return WriteLocal(entity, row, position, rotation, scale);
 
         // 親の変換を逆算できない場合は、どのLocal成分も変更しない
         Vector3 localPosition;
@@ -372,7 +462,7 @@ namespace Hestia
         if (!IsFinite(localRotation) || !IsFinite(localScale))
             return warnAndFail();
 
-        return WriteLocal(transform, hierarchy, localPosition, localRotation, localScale);
+        return WriteLocal(entity, row, localPosition, localRotation, localScale);
     }
 
     bool TransformProcess::DecomposeWorld(const Matrix4x4_SIMD& matrix,
@@ -441,12 +531,18 @@ namespace Hestia
         return live;
     }
 
-    bool TransformProcess::ResolveForSet(EntityHandle entity)
+    std::optional<TransformProcess::Row> TransformProcess::ResolveForSet(EntityHandle entity)
     {
-        const bool live = Resolve(entity);
-        if (!live)
+        // Handleは1回だけ引き、同じ行から列とStaticかどうかを読む。Scriptが毎フレーム大量に呼ぶため
+        const auto* slot = ECSSystem::GetLiveEntitySlot(entity);
+        auto* transform = slot != nullptr ? ECSSystem::GetComponent<Transform>(*slot) : nullptr;
+        const auto* hierarchy = slot != nullptr ? ECSSystem::GetComponent<const TransformHierarchy>(*slot) : nullptr;
+        if (transform == nullptr || hierarchy == nullptr)
+        {
             Logger::Error("Transform Set requires a live Entity");
-        return live;
+            return std::nullopt;
+        }
+        return Row{ transform, hierarchy, ECSSystem::IsStatic(*slot) };
     }
 
     Vector3 TransformProcess::GetLocalPosition(EntityHandle entity)
@@ -472,35 +568,32 @@ namespace Hestia
 
     bool TransformProcess::SetLocalPosition(EntityHandle entity, const Vector3& position)
     {
-        const bool live = ResolveForSet(entity);
-        if (!live)
+        const auto row = ResolveForSet(entity);
+        if (!row)
             return false;
 
-        auto& transform = *ECSSystem::GetComponent<Transform>(entity);
-        return TransformProcess::SetLocalTRS(transform, *ECSSystem::GetComponent<TransformHierarchy>(entity),
-            position, transform.localRotation, transform.localScale);
+        const auto& transform = *row->transform;
+        return WriteLocal(entity, *row, position, transform.localRotation, transform.localScale);
     }
 
     bool TransformProcess::SetLocalRotation(EntityHandle entity, const Quaternion& rotation)
     {
-        const bool live = ResolveForSet(entity);
-        if (!live)
+        const auto row = ResolveForSet(entity);
+        if (!row)
             return false;
 
-        auto& transform = *ECSSystem::GetComponent<Transform>(entity);
-        return TransformProcess::SetLocalTRS(transform, *ECSSystem::GetComponent<TransformHierarchy>(entity),
-            transform.localPosition, rotation, transform.localScale);
+        const auto& transform = *row->transform;
+        return WriteLocal(entity, *row, transform.localPosition, rotation, transform.localScale);
     }
 
     bool TransformProcess::SetLocalScale(EntityHandle entity, const Vector3& scale)
     {
-        const bool live = ResolveForSet(entity);
-        if (!live)
+        const auto row = ResolveForSet(entity);
+        if (!row)
             return false;
 
-        auto& transform = *ECSSystem::GetComponent<Transform>(entity);
-        return TransformProcess::SetLocalTRS(transform, *ECSSystem::GetComponent<TransformHierarchy>(entity),
-            transform.localPosition, transform.localRotation, scale);
+        const auto& transform = *row->transform;
+        return WriteLocal(entity, *row, transform.localPosition, transform.localRotation, scale);
     }
 
     Matrix4x4_SIMD TransformProcess::GetWorldMatrix(EntityHandle entity)
@@ -556,8 +649,8 @@ namespace Hestia
     bool TransformProcess::SetWorldPosition(EntityHandle entity, const Vector3& position)
     {
         // 有効な対象と有限な入力だけを座標変換へ渡す
-        const bool live = ResolveForSet(entity);
-        if (!live)
+        const auto row = ResolveForSet(entity);
+        if (!row)
             return false;
 
         if (!std::isfinite(position.x) || !std::isfinite(position.y) || !std::isfinite(position.z))
@@ -567,8 +660,8 @@ namespace Hestia
         }
 
         // 親なしなら World と Local は同じ。親があれば座標全体を逆算する
-        auto& transform = *ECSSystem::GetComponent<Transform>(entity);
-        const auto& hierarchy = *ECSSystem::GetComponent<TransformHierarchy>(entity);
+        const auto& transform = *row->transform;
+        const auto& hierarchy = *row->hierarchy;
         Vector3 local = position;
         if (hierarchy.parent.IsValid() &&
             !TransformProcess::TryLocalPosition(TransformProcess::EnsureWorld(hierarchy.parent), position, local))
@@ -578,15 +671,14 @@ namespace Hestia
             return false;
         }
 
-        return TransformProcess::WriteLocal(transform, hierarchy, local,
-            transform.localRotation, transform.localScale);
+        return WriteLocal(entity, *row, local, transform.localRotation, transform.localScale);
     }
 
     bool TransformProcess::SetWorldRotation(EntityHandle entity, const Quaternion& rotation)
     {
         // 対象と入力を検証してから、Quaternionを正規化する
-        const bool live = ResolveForSet(entity);
-        if (!live)
+        const auto row = ResolveForSet(entity);
+        if (!row)
             return false;
 
         if (!std::isfinite(rotation.x) || !std::isfinite(rotation.y) ||
@@ -597,19 +689,19 @@ namespace Hestia
         }
 
         // 親の回転を取り除き、Localの位置と拡縮を保持する
-        auto& transform = *ECSSystem::GetComponent<Transform>(entity);
-        const auto& hierarchy = *ECSSystem::GetComponent<TransformHierarchy>(entity);
+        const auto& transform = *row->transform;
+        const auto& hierarchy = *row->hierarchy;
         const Quaternion parent = hierarchy.parent.IsValid() ?
             TransformProcess::WorldRotation(hierarchy.parent) : Quaternion::Identity();
-        return TransformProcess::WriteLocal(transform, hierarchy, transform.localPosition,
+        return WriteLocal(entity, *row, transform.localPosition,
             rotation.Normalized() * parent.Inversed(), transform.localScale);
     }
 
     bool TransformProcess::SetWorldScale(EntityHandle entity, const Vector3& scale)
     {
         // 非有限値がLocalへ伝わらないよう、変換前に入力を検証する
-        const bool live = ResolveForSet(entity);
-        if (!live)
+        const auto row = ResolveForSet(entity);
+        if (!row)
             return false;
 
         if (!std::isfinite(scale.x) || !std::isfinite(scale.y) || !std::isfinite(scale.z))
@@ -619,9 +711,8 @@ namespace Hestia
         }
 
         // 現在の回転を基準に、親の変換が各軸に与える倍率を求める
-        auto& transform = *ECSSystem::GetComponent< Transform>(entity);
-        const auto& hierarchy = *ECSSystem::GetComponent<TransformHierarchy>(entity);
-        const Vector3 factors = TransformProcess::ScaleFactors(hierarchy.parent,
+        const auto& transform = *row->transform;
+        const Vector3 factors = TransformProcess::ScaleFactors(row->hierarchy->parent,
             transform.localRotation, TransformProcess::WorldRotation(entity));
 
         // 親の拡縮が戻ったときに使えるよう、逆算できない軸のLocal値を残す
@@ -629,14 +720,13 @@ namespace Hestia
             factors.x == 0.0f ? transform.localScale.x : scale.x / factors.x,
             factors.y == 0.0f ? transform.localScale.y : scale.y / factors.y,
             factors.z == 0.0f ? transform.localScale.z : scale.z / factors.z };
-        return TransformProcess::WriteLocal(transform, hierarchy, transform.localPosition,
-            transform.localRotation, local);
+        return WriteLocal(entity, *row, transform.localPosition, transform.localRotation, local);
     }
 
     bool TransformProcess::SetWorldMatrix(EntityHandle entity, const Matrix4x4_SIMD& matrix)
     {
-        const bool live = ResolveForSet(entity);
-        if (!live)
+        const auto row = ResolveForSet(entity);
+        if (!row)
             return false;
 
         // 入力をWorld TRSへ近似し、座標変換に使えない行列は書き込み前に拒否する
@@ -651,16 +741,12 @@ namespace Hestia
         }
 
         // 現在の親を基準にLocalへ変換して、TRSの正本を確定する
-        auto& transform = *ECSSystem::GetComponent<Transform>(entity);
-        const auto& hierarchy = *ECSSystem::GetComponent<TransformHierarchy>(entity);
-        return TransformProcess::WriteWorld(hierarchy.parent, transform, hierarchy,
-            position, rotation, scale);
+        return WriteWorld(entity, *row, row->hierarchy->parent, position, rotation, scale);
     }
 
     bool TransformProcess::Translate(EntityHandle entity, const Vector3& delta, Space space)
     {
-        const bool live = ResolveForSet(entity);
-        if (!live)
+        if (!ResolveForSet(entity))
             return false;
 
         if ((space != Space::World && space != Space::Self) ||
@@ -682,8 +768,8 @@ namespace Hestia
 
     bool TransformProcess::Rotate(EntityHandle entity, const Quaternion& delta, Space space)
     {
-        const bool live = ResolveForSet(entity);
-        if (!live)
+        const auto row = ResolveForSet(entity);
+        if (!row)
             return false;
 
         if ((space != Space::World && space != Space::Self) ||
@@ -694,8 +780,8 @@ namespace Hestia
             return false;
         }
 
-        auto& transform = *ECSSystem::GetComponent<Transform>(entity);
-        const auto& hierarchy = *ECSSystem::GetComponent<TransformHierarchy>(entity);
+        const auto& transform = *row->transform;
+        const auto& hierarchy = *row->hierarchy;
         Quaternion localDelta = delta.Normalized();
 
         // World の差分を親の座標系へ移し、Local 回転の後に適用する
@@ -708,22 +794,19 @@ namespace Hestia
         // Self の差分は、元の Local 回転より先に適用して自身の軸を使う
         const Quaternion rotation = space == Space::Self ?
             localDelta * transform.localRotation : transform.localRotation * localDelta;
-        return TransformProcess::WriteLocal(transform, hierarchy, transform.localPosition,
-            rotation, transform.localScale);
+        return WriteLocal(entity, *row, transform.localPosition, rotation, transform.localScale);
     }
 
     bool TransformProcess::Scale(EntityHandle entity, const Vector3& factor)
     {
-        const bool live = ResolveForSet(entity);
-        if (!live)
+        const auto row = ResolveForSet(entity);
+        if (!row)
             return false;
 
         // 成分ごとに倍率を掛け、既存の TRS 書き込みで結果を検証する
-        auto& transform = *ECSSystem::GetComponent<Transform>(entity);
-        const auto& hierarchy = *ECSSystem::GetComponent<TransformHierarchy>(entity);
+        const auto& transform = *row->transform;
         const Vector3 scale = transform.localScale * factor;
-        return TransformProcess::WriteLocal(transform, hierarchy, transform.localPosition,
-            transform.localRotation, scale);
+        return WriteLocal(entity, *row, transform.localPosition, transform.localRotation, scale);
     }
 
     std::vector<EntityHandle> TransformProcess::GetChildren(EntityHandle entity)
@@ -790,6 +873,16 @@ namespace Hestia
             [[maybe_unused]] const bool applied = isStatic ? ECSSystem::AddComponent<StaticTag>(entity) :
                 ECSSystem::RemoveComponent<StaticTag>(entity);
             assert(applied);
+        }
+
+        // Staticになった行はRunで走査されないため、Dirtyのまま残らないよう変更した部分木の最上位から確定する
+        if (isStatic)
+        {
+            for (const auto entity : entities)
+            {
+                if (!changed.contains(EntityHierarchy::GetParent(entity)))
+                    SettleStatic(entity);
+            }
         }
         return true;
     }

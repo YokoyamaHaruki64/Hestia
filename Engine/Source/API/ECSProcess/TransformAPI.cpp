@@ -46,6 +46,8 @@ namespace Hestia
             .GetParent = &EntityHierarchy::GetParent,
             .SetParent = &TransformProcess::SetParent,
             .GetChildren = &TransformProcess::GetChildren,
+            // Game は変更した Entity の一覧を使わないため、成否だけを返す
+            .SetStatic = [](EntityHandle entity, bool isStatic) { return TransformProcess::SetStatic(entity, isStatic).has_value(); },
         };
     }
 }

@@ -36,26 +36,7 @@ namespace Hestia
     /// @brief GraphicsSystem からの要求を受け、各機能クラスの初期化順と連携を管理する。
     class DX12Backend
     {
-        // BeginFrameInternal で確定し、EndFrameInternal まで保持する 1 ビュー分の描画設定
-        struct FrameView
-        {
-            const RenderTarget* target = nullptr;       // 描画先の識別キー。メインスレッド所有のため値は読まない
-            DXRenderTarget* colorTarget = nullptr;      // m_presentation が所有する描画先。確保できたビューだけを積むため非 null
-            DXRenderTarget* shadowMap = nullptr;        // 影を描かないビューでは null
-            CameraConstants camera;
-            CameraClearMode clearMode;
-            const DXMaterial* backgroundMaterial = nullptr; // 提出された背景 Material の同期済み表現。未同期なら null
-            bool renderUI = false;
-#if HESTIA_PROFILE_COUNTERS
-            std::string name;
-#endif
-            D3D12_GPU_VIRTUAL_ADDRESS cameraAddress = 0;                        // 今フレームの Upload 領域に書いたカメラ定数
-            D3D12_GPU_VIRTUAL_ADDRESS lightAddress = 0;                         // Forward 用のライト定数
-            std::array<D3D12_GPU_VIRTUAL_ADDRESS, 4> shadowLightAddresses{};    // cascadeIndex だけ変えたカスケードごとのライト定数
-            std::array<Matrix4x4_SIMD, 4> shadowViewProjections{};             // カリングと Shader で共用する光源側の行列
-        };
-
-        bool m_isInitialized = false;                   // Initialize から Finalize まで true。未初期化の Graphics での Upload・描画を断る
+        bool m_isInitialized = false;                  // Initialize から Finalize まで true。未初期化の Graphics での Upload・描画を断る
         SIZE m_clientSize{};                            // BackBuffer の寸法。最小化中は {0, 0}
         bool m_presentMain = false;                     // 今フレームでメイン SwapChain へ出力するか
         const RenderTarget* m_gameTarget = nullptr;     // メインスレッド所有のゲーム描画先。識別キーとして借用する
@@ -73,14 +54,22 @@ namespace Hestia
         UIRenderPass m_uiPass;
         RenderWorld m_world;
         std::vector<const DXMaterial*> m_resolvedMaterials; // 同じ Mesh と Slot 列が続く間だけ再利用する解決結果
-        std::vector<DrawCommand> m_commands;            // ビューやカスケードごとに CollectVisible で作り直す
-        std::vector<FrameView> m_views;
-        std::vector<Matrix4x4_SIMD> m_worldMatrices;    // m_renderItems の objectIndex が指す可視オブジェクトの行列
-        std::vector<RenderItem> m_renderItems;          // m_commands の renderItemIndex が指す解決済み SubMesh
+        std::vector<RenderView> m_views;                // BeginFrameInternal で確定し、EndFrameInternal まで保持する
+        bool m_staticInstancesStale = false;            // Material の Shader が差し替わり、Static の再パックが要る
+
+        // パス×ビューの 1 件。出力はビューとパスで決まる位置に置き、ジョブの終わった順に依らない
+        struct PassJob
+        {
+            IRenderPass* pass;
+            std::uint32_t viewIndex;
+            PassOutput* output;
+        };
+        enum class PassSlot : std::size_t { Shadow, Forward, UI, Count };  // ビューごとの出力の並び
+        std::vector<PassOutput> m_passOutputs;          // ビュー × PassSlot::Count。容量をフレームをまたいで残す
+        std::vector<PassJob> m_passJobs;                // 今フレームに実行するパス。先頭をレンダースレッドが自分で処理する
+        std::vector<ID3D12CommandList*> m_submitLists;  // パス間とパスのリストを提出順に並べたもの
 
     public:
-        static constexpr size_t MAX_DRAW_COUNT = 1000000;
-
         DX12Backend() = default;
         ~DX12Backend()
         {
@@ -95,7 +84,8 @@ namespace Hestia
         }
         void SetPresentTarget(const RenderTarget* target) { m_presentTarget = target; }
         void SetMissingMaterial(const Material* material) { m_missingMaterial = material; }
-        void SyncMaterial(const MaterialSyncData& data) { m_resources.SyncMaterial(data); }
+        /// @brief Material を同期し、Shader が差し替わったら次の Frame Setup で Static を詰め直す
+        void SyncMaterial(const MaterialSyncData& data);
         /// @brief 資源と Material の同期後に、Clear・削除・追加と更新の順で永続描画列を更新する
         void SyncStatic(const StaticRenderableChanges& changes);
         void AddOverlayHook(std::unique_ptr<IOverlayHook> hook);
@@ -103,7 +93,7 @@ namespace Hestia
 
         /// @pre SetGameTarget でゲーム描画先を設定済み
         /// @note D3D12／DXGI の失敗やクライアント領域が空の場合は Fatal で終了する
-        void Initialize(HWND hWnd, int width, int height, Vector2 initialGameSize = {});
+        void Initialize(HWND hWnd, int width, int height, Vector2 initialGameSize = {}, bool debugLayer = true);
 #if HESTIA_TEST
         /// @brief 初期化前に、GPU 計測のスモークテストで使うアダプタを WARP に固定するかを指定する
         void ForceWarpAdapterForTest(bool forceWarp)
@@ -165,8 +155,16 @@ namespace Hestia
             std::vector<const DXMaterial*>& materials) const;
         // Dynamic の提出を GPU 資源へ解決して RenderWorld へ積む
         void ResolveSubmissions(const RenderFramePacket& packet);
-        // 1 ビュー分の影・Forward・UI を記録する
-        void RecordView(const FrameView& view);
+        // パスが読むだけで済むよう、Static の再パック、PSO の作成、Material 定数の転送、作業データの用意を済ませる
+        void PrepareFrame();
+        // パス×ビューをワーカーへ発行し、先頭の 1 件を自分で処理して残りの完了を待つ
+        void ExecutePasses(const PassExecuteContext& context);
+        // ビューごとにパス間のリスト（遷移とクリア）を挟んでパスのリストを並べ、統計と時間を提出する
+        void SubmitPasses();
+        PassOutput& GetPassOutput(std::uint32_t viewIndex, PassSlot slot)
+        {
+            return m_passOutputs[viewIndex * static_cast<std::size_t>(PassSlot::Count) + static_cast<std::size_t>(slot)];
+        }
 #if HESTIA_PROFILE_COUNTERS
         std::string m_lightName;
 #endif

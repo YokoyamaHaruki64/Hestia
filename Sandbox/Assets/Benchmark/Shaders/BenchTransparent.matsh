@@ -1,0 +1,51 @@
+// ベンチマーク用の透明物。透明物の並び順と記録の負荷を確かめるため、面ごとに陰影を付けてアルファ合成する。
+MaterialShader "Sandbox/BenchTransparent"
+{
+    RenderType = Forward;
+
+    Properties
+    {
+        _BaseColor ("Base Color", Color) = (1, 1, 1, 0.4)
+    }
+
+    SHARED_HLSL_BEGIN
+    #include "Shaders/Common.hlsl"
+    SHARED_HLSL_END
+
+    Pass "BenchTransparent"
+    {
+        RenderQueue = Transparent;
+        Cull = Back;
+        Blend = Alpha;
+        ZTest = Less;
+        ZWrite = Off;
+
+        HLSL_BEGIN
+        #pragma vertex VSMain
+        #pragma pixel PSMain
+
+        struct VertexOutput
+        {
+            float4 position : SV_POSITION;
+            float3 worldPosition : TEXCOORD0;
+        };
+
+        VertexOutput VSMain(float3 position : POSITION)
+        {
+            const float4 worldPosition = TransformLocalToWorld(position);
+
+            VertexOutput output;
+            output.position = mul(mul(worldPosition, view), proj);
+            output.worldPosition = worldPosition.xyz;
+            return output;
+        }
+
+        float4 PSMain(VertexOutput input) : SV_Target0
+        {
+            float3 normal = normalize(cross(ddx(input.worldPosition), ddy(input.worldPosition)));
+            float shade = 0.45f + 0.55f * abs(dot(normal, normalize(float3(-0.4f, 0.7f, -0.6f))));
+            return float4(_BaseColor.rgb * shade, _BaseColor.a);
+        }
+        HLSL_END
+    }
+}

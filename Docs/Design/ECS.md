@@ -34,7 +34,7 @@ ECSの外（Transform、UI、Serialize、Scene、Editor、DLL境界のAPI）は�
 - **0バイトTag Component**：`std::is_empty_v<T>`を満たすComponentは0バイトTagとして扱い、`ArchetypeSignature`のみに保持してChunk領域は0バイト（列確保なし）とする。この最適化はECS内部に閉じ、Tag専用のAPIは持たない。付与・剥奪・有無確認は通常のComponentと同じ`AddComponent<T>`・`RemoveComponent`・`HasComponent<T>`で行う。Tagは列を持たないため、`GetComponent`では有無を判定できない。
 - **`StaticTag`**：ECSは`StaticTag`の型と、付け外しの通知だけを持つ。`StaticTag`により静的EntityをArchetype単位で分離する（Scene / Prefabシリアライズ対応）。Staticかどうかは`HasComponent<StaticTag>`で確認する。「Staticな親の下にだけStaticな子を置ける」という親子不変条件と、それを守る波及を伴う付け外しはTransformが持つ（`TransformProcess::SetStatic`）。`AddComponent<StaticTag>`を直接使ってよいのは、不変条件を満たすと保証できる経路（保存データの展開とUndoの復元）だけとする。 [TransformのStatic](Transform.md#staticの親子不変条件)
 - **所属を持たない内部Process**：`using Components = ComponentList<>;`で所属を空にしたProcessは、どのEntityにも属さない（`IsIncludedIn`が常に`false`）。Process削除時の共有判定に加わらず、Inspectorにも表示されない。`ECSSystem`は`Add Process`の一覧に出さないよう`ECSWorld`へ直接登録する。他のProcessに従うCacheの更新（`WorldBoundsProcess`）に使う。
-- `TransformProcess`はEditor操作や親の移動に追従するため当面`Without<StaticTag>`を付けず`worldDirty`判定を維持し、`Without<StaticTag>`はまず`MeshRendererProcess`へ適用する。 [RenderWorldとカリングの設計](Graphics/RenderWorld.md)
+- `MeshRendererProcess`と`TransformProcess`は`Without<StaticTag>`でDynamicの行だけを実行する。`TransformProcess`はStaticの行を走査せず、Editor操作や親の移動によるStaticの変更は、変更したその場で確定する。所属（`Components`）にはStaticも含め、StaticでもInspectorに出す。 [RenderWorldとカリングの設計](Graphics/RenderWorld.md) ・ [Transformの並列更新](Transform.md#並列更新)
 
 ### Archetypeクエリ
 
@@ -57,6 +57,108 @@ Process 実行中は生成と Component 構成変更を予約し、その Proces
 全構成で、`IsIncludedIn`で一致する`ProcessHandle`の一覧をArchetypeごとに持つため、`StaticTag`を付与してもInspector項目が消えない。Process登録時とArchetype作成時に一覧を更新し、構成が変わったEntityは移動先のArchetypeの一覧を使う。
 
 Editorは`IsLive`で選択Entityの生存を確認し、現在のArchetypeの一覧を読み取り専用で借用する（非ActiveのEntityでも取得できる）。`Active`・`Static`（`TransformProcess::SetStatic`で親子不変条件に従い関連Entity群へ波及し、変更されたEntity一覧を専用コマンドが一括Undo / Redoに使う）・`Name`・`Tag`・`Layer`のEntity基本情報はProcessを介さずInspector先頭へ直接構築する。 [Process 単位の Inspector](Editor/Inspector.md#定義と登録)
+
+## Processの並列実行
+
+Processを[JobSystem](JobSystem.md)でChunk単位に並列実行する。既定は今までどおり直列で、並列にしてよいProcessだけを登録時に明示する。Processの順番と、Processごとに構造変更を反映するという意味は変えない。
+
+### 登録
+
+並列は登録時に明示する。`REGISTER_PARALLEL_PROCESS`に渡したGrain（1ジョブあたりのChunk数、1以上）だけで決まり、クラスの構成からは判断しない。Processクラスの定数に置くのは可読性のためで、マクロに値を直接書いてもよい。
+
+```cpp
+struct WorldBoundsProcess
+{
+    static constexpr std::uint32_t PARALLEL_GRAIN = 32; // 1ジョブあたりのChunk数（仮）
+    static void Run(...);
+};
+
+REGISTER_PARALLEL_PROCESS(WorldBoundsProcess, PreRender, "World Bounds", WorldBoundsProcess::PARALLEL_GRAIN);
+```
+
+マクロは`ECSWorld::RegisterProcess`へ`ECSProcessParallel`（Grainと、`BeginJobs`・`EndJobs`の関数ポインタ）を渡す。`BeginJobs`・`EndJobs`は、並列で登録したProcessが持つときだけ使う。直列の`REGISTER_PROCESS`は今のままとする。
+
+所属が空の内部Process（World Boundsなど）は、Entityへ追加しても意味がないため、Add Processの一覧（`ECSSystem::GetProcesses`）に載せない。
+
+### 呼び出しの形
+
+全Processを同じ引数の型消去の入口で呼ぶ。型消去（`Run`の引数の並びがProcessごとに違っても同じ配列に入れる）と、Archetypeごとの列の位置のキャッシュ（`RegisterArchetype`で解決した`columnIndices`）は今の仕組みのまま使う。
+
+```cpp
+struct ECSJobContext
+{
+    std::uint32_t index = 0;    // ジョブの番号
+    std::uint32_t count = 1;    // ジョブ数。直列で実行するときは{0, 1}
+};
+
+struct ECSChunkCall
+{
+    Chunk& chunk;
+    std::span<const size_t> columns;    // そのChunkのArchetypeの列対応
+    ECSJobContext job;
+};
+
+using ECSProcessInvoke = void (*)(const ECSChunkCall&);
+```
+
+`Run`の`entities`の直後に`ECSJobContext`を書いたProcessだけが、ジョブの番号を受け取る（`Run(count, entities, ECSJobContext job, Read<…>…)`）。`ECSJobContext`はComponentの条件に含めない。書かないProcessの`Run`は今のままとする。直列で登録したProcessが`ECSJobContext`を書いた場合は、常に`{0, 1}`を受け取る。
+
+### 実行
+
+- **直列のProcess**：今と同じくArchetype→Chunkの順に、空でないChunkへ`{0, 1}`を渡して呼ぶ。
+- **並列のProcess**：
+  1. 空でないChunkを走査順に並べた`ChunkTarget`（Chunkと列対応の組）の配列を作る。配列はProcessが持ち、毎フレーム作り直す（容量は残す）。並列のProcessだけが作る。
+  2. ジョブ数を決め、`BeginJobs(jobCount)`があればMainで呼ぶ。配列の大きさがGrain以下ならジョブ数は1とする。
+  3. ジョブ数が1なら、Mainがその場で`{0, 1}`を渡して直列に呼ぶ。それ以外は`JobSystem::ParallelFor(JobName(Process名), 0, 件数, Grain, ...)`で各範囲のChunkを呼び（ジョブの番号は`first / Grain`）、Mainは`HelpWait`する。
+  4. 全ジョブの後に、`EndJobs()`があればMainで呼び、その後で構造変更を反映する。
+
+ジョブごとの出力を持つProcessは、ジョブ数が1のときも同じ`BeginJobs`・`EndJobs`を通るため、経路で分岐しない。並列のProcessは、Run中にJobSystemが初期化されていることを前提とする（EngineはECSより先にJobSystemを初期化する）。
+
+`ChunkTarget`の構築はChunk数に比例する小さな処理で、毎フレーム作り直す。Chunkは空になってもScene解放まで残り、ポインタは安定しているので、構造の版数によるキャッシュもできる。ただし版数を漏れなく進める保守が要るため、計測で目立った場合だけ入れる。
+
+### 並列のProcessの契約
+
+| 分類 | 対象 |
+| --- | --- |
+| 共有して読むだけ | Archetype・Chunk・Entityのスロットの構造、ComponentRegistry、`Read`列、Assetのデータ |
+| ジョブ単位で書く | `Write`列の自分の行（1つのChunkは1つのジョブだけが受け持つ）、ジョブごとに借りた区画、Processが持つジョブごとの出力バッファ |
+| してはいけない | 構造変更、他のEntityのComponentの読み書き、共有状態への直接の書き込み（フレームの共有の提出列、Staticの変更通知など。ジョブごとに借りた区画は除く） |
+
+- 構造変更の要求は、`ECSWorld`が`Run`を呼んだスレッドのIDを覚え、Process実行中にそれ以外のスレッドから来たら`assert`で止める。対象は生成・破棄・Tagの変更・`AddProcess`・`RemoveProcess`の入口。他の項目は検出せず、契約とする。
+- Loggerはmutexで守られているため、ジョブから呼んでよい。
+- Transformは、親を参照して子孫を更新するため、他のChunkの行に書く例外を持つ。状態の手順で競合を防ぐ。並列に走査するのはDynamicの行だけで、Staticの行は変更したその場で直列に確定して通知する。 [Transformの並列更新](Transform.md#並列更新)
+
+### ジョブごとの出力
+
+書き込み先へ直接書けない出力（提出、通知）は、ジョブごとに分けた区画に書く。
+
+- **書き込み先が区画の配列を持てる場合**：`BeginJobs`で書き込み先から区画をジョブの数だけ借り、ジョブは`job.index`の区画へ直接書く。書き込み先は区画の配列を順に読むだけで、並列もジョブ数も知らない。
+- **持てない場合**：Processがジョブごとのバッファを持ち、`EndJobs`で書き込み先へジョブの順に転送する。
+
+```cpp
+struct MeshRendererProcess
+{
+    static constexpr std::uint32_t PARALLEL_GRAIN = 16;
+
+    static void BeginJobs(std::uint32_t jobCount);  // GraphicsSystem::BeginDynamic(jobCount)で今フレームの区画を借りる
+    static void Run(std::size_t count, const Entity* entities, ECSJobContext job, ...);  // s_segments[job.index]にだけ書く
+
+private:
+    static std::span<DynamicSubmissionBuffer> s_segments;   // 持ち主はGraphicsSystemのフレーム。Runの間だけ使う
+};
+```
+
+- `BeginJobs`・`EndJobs`は任意で、持たないProcessは何もしない。
+- 区画とバッファは縮めずに容量を残す。
+- 区画の順はジョブの順なので、結果は直列で実行したときと同じ並びになる。
+
+**Mesh Renderer**：ジョブは、World行列、AABB、Mesh、Materialの列、上書き値の列を、自分の区画（`DynamicSubmissionBuffer`）へ追加する。Materialと上書き値は区画内の平らな配列にコピーし、各件はその区画内の範囲を持つ。コピーはジョブの中の1回だけで、`EndJobs`は持たない。`GraphicsSystem`が未初期化（Graphicsなしで動かすテスト）のときは区画が空で、何も書かない。
+
+ジョブのバッファに組み立てて`EndJobs`でフレームの列へまとめてコピーする形は、10万件で約11MBのコピーが組み立てと同じくらいかかり、直列より遅くなったため採らない。
+
+### 最初の対象
+
+PreRenderのTransform・World Bounds・Mesh Rendererを候補とし、副作用のないWorld Boundsから並列にする。`PARALLEL_GRAIN`は仮の値で始め、ワーカーのTimelineで調整する。Process間の並列実行（`Read`・`Write`の宣言から競合しないProcessを同時に走らせる）は扱わない。
 
 ## 破棄と Game との受け渡し
 

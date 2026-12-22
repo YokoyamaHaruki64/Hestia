@@ -35,8 +35,9 @@ namespace Hestia
 
 1. Local Setterと内部の `SetLocalTRS` は、TRS一式の有限性を確認し、Quaternionを正規化してからLocal値を保存する。ゼロQuaternionはIdentityになる。自身の `localDirty` を立て、`MarkWorldDirty` で自身と子孫を無効化する。 [TransformProcess.cpp](../../../Engine/Source/ECSProcess/Transform/TransformProcess.cpp) ・ [Quaternion.h](../../../Utility/Include/Math/Quaternion.h)
 2. `MarkWorldDirty` は既にWorld dirtyの枝で再帰を打ち切る。新たにdirtyにした場合は子Handleを解決し、取得できない子や破棄予約済みの子を除いて伝播する。 [TransformProcess.cpp](../../../Engine/Source/ECSProcess/Transform/TransformProcess.cpp)
-3. `Run` はChunkの列を走査する。Entityのactiveは判定に使わず、`IsDestroy()` がtrueの行だけを除外する。World Getterも `EnsureWorld` を経由し、`Run` と同じ `UpdateWorld` を使う。 [TransformProcess.cpp](../../../Engine/Source/ECSProcess/Transform/TransformProcess.cpp) ・ [TransformFacade.cpp](../../../Engine/Source/API/ECSProcess/TransformAPI.cpp)
-4. `UpdateWorld` はWorldがcleanなら親を辿らずに戻る。dirtyなら親を先に更新し、自身のLocalがdirtyの場合だけLocal行列を作り直す。Worldを書き込んでから `worldDirty` を落とすため、Chunkや行の並び順に依存しない。 [TransformProcess.cpp](../../../Engine/Source/ECSProcess/Transform/TransformProcess.cpp)
+3. `Run` は`Without<StaticTag>`でDynamicの行だけを、Chunk単位で並列に走査する（`REGISTER_PARALLEL_GAME_PROCESS`、`PARALLEL_GRAIN`）。Entityのactiveは判定に使わず、`IsDestroy()` がtrueの行だけを除外する。親がCleanで自分がDirtyな行を起点に、`UpdateSubtree`で子孫まで下って更新し、子→親の順にCleanにする。手順とメモリオーダーは[Transformの並列更新](../../Design/Transform.md#並列更新)に従う。 [TransformProcess.cpp](../../../Engine/Source/ECSProcess/Transform/TransformProcess.cpp)
+4. Staticの行は、Local TRSや親を変えた操作、`ApplyStaticChanges`でStaticにした直後、保存データの展開の後に`SettleStatic`で確定し、Staticの子孫まで下って通知する。 [TransformProcess.cpp](../../../Engine/Source/ECSProcess/Transform/TransformProcess.cpp) ・ [EntitySnapshot.cpp](../../../Engine/Source/Serialize/EntitySnapshot.cpp)
+5. World Getterは `EnsureWorld` を経由し、直列の `UpdateWorld` を使う。WorldがCleanなら親を辿らずに戻る。Dirtyなら親を先に確定し、自身のLocalがdirtyの場合だけLocal行列を作り直す。Worldを書き込んでから `state` を `Clean` にし、Staticなら通知する。 [TransformProcess.cpp](../../../Engine/Source/ECSProcess/Transform/TransformProcess.cpp) ・ [TransformFacade.cpp](../../../Engine/Source/API/ECSProcess/TransformAPI.cpp)
 
 ### Transform
 ---
@@ -52,7 +53,7 @@ struct Transform
     Vector3 localScale = Vector3::One();
     Matrix4x4_SIMD localMatrix = Matrix4x4_SIMD::Identity();
     bool localDirty = false;
-    bool worldDirty = false;
+    TransformState state = TransformState::Clean;   // Clean・Dirty・Updating
 };
 ```
 

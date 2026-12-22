@@ -40,6 +40,7 @@
 #include "Editor/Panel/MaterialEditor.h"
 #include "Editor/Profiler/ProfilerWindow.h"
 #include "Editor/Panel/SceneWindow.h"
+#include "Editor/Remote/EditorRemote.h"
 #include "Graphics/OverlayHook.h"
 #include "Graphics/RenderTarget.h"
 #include "Serialize/SerializedEntity.h"
@@ -194,6 +195,10 @@ namespace Hestia
         std::string m_actionMessage;
         bool m_building = false;
         bool m_canBuildGame = false;
+        EditorRemote m_remote;                          // 外部からの命令の受け口。命令は UI と同じ入口へ流す
+
+        // 命令を UI と同じ入口（状態、File の操作、編集コマンドのキュー）へ流すため、内部を参照させる
+        friend class EditorRemote;
     };
 }
 

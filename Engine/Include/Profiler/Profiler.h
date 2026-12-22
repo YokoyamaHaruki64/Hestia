@@ -73,6 +73,23 @@ namespace Hestia
         /// @brief Game DLLの解放後もShutdownまで参照できる名前を登録する
         static const char* RegisterScopeName(std::string_view name);
 
+        /// @brief JobSystemの構成を記録する。以後に予約するフレームはワーカー数分の記録先を持つ
+        /// @pre ワーカーの起動前に呼ぶ
+        static void SetJobSystemInfo(const JobSystemInfo& info);
+
+        /// @brief 呼び出しスレッドが記録中のフレームを、ジョブの帰属先として返す
+        /// @return FullHistoryで記録中ならそのフレーム / それ以外はframeIdが0
+        static ProfileFrameRef GetCurrentFrame();
+
+        /// @brief 呼び出したワーカースレッドの記録先を登録する
+        /// @param workerIndex FrameRecord::workersの添字
+        static void BeginWorkerThread(std::uint32_t workerIndex);
+
+        /// @brief ワーカーが溜めたジョブの記録を、帰属先のフレームへ提出する
+        /// @param wait true: 履歴のロックを待つ / false: 取れなければ溜めたままにする
+        /// @note ワーカースレッド以外では何もしない
+        static void FlushWorker(bool wait);
+
         /// @brief 履歴への書き込みを止めて直接参照する
         /// @note Findの戻り値はReadHistoryの生存中のみ有効
         class ReadHistory
@@ -88,6 +105,9 @@ namespace Hestia
             /// @brief 提出済みScopeの追加や破棄を検知するための世代を返す
             std::uint64_t GetScopeRevision() const;
 
+            /// @brief SetJobSystemInfoで記録した構成を返す。未記録ならworkerCountが0
+            JobSystemInfo GetJobSystemInfo() const;
+
             std::uint64_t GetOldestFrameId() const;
             std::uint64_t GetNewestFrameId() const;
             std::uint64_t GetRevision() const;
@@ -98,6 +118,8 @@ namespace Hestia
         };
 
         class BreakdownScope;
+        class JobScope;
+        class JobWaitScope;
 
         /// @brief ネスト可能な詳細区間を記録する
         /// @param name Shutdownまで生存する終端付き文字列
@@ -111,7 +133,9 @@ namespace Hestia
 
         private:
             friend class BreakdownScope;
-            // BreakdownScopeが同じ開始時刻で開くための未開始Scope
+            friend class JobScope;
+            friend class JobWaitScope;
+            // BreakdownScope・JobScope・JobWaitScopeが同じ開始時刻で開くための未開始Scope
             Scope() = default;
             // 現在のScopeを親としてイベントを追加し、最内のScopeにする
             void Begin(const char* name, ProfileClock::time_point start, std::uint8_t section);
@@ -140,6 +164,47 @@ namespace Hestia
             Scope m_scope;                                  // FullHistoryでだけ開く詳細区間
         };
 
+        /// @brief ジョブ1つの実行を記録する
+        /// @note ワーカーでは帰属先のフレームへ溜め、Main・Renderでは記録中のフレームに通常のScopeとして記録する
+        class JobScope
+        {
+        public:
+            /// @param name Shutdownまで生存する終端付き文字列。nullptrは"Job"
+            /// @param frame 登録時にGetCurrentFrameで得た帰属先
+            /// @param enqueueTime 登録時刻。キュー待機時間の起点
+            /// @param stolen 他のワーカーのキューから取った
+            JobScope(const char* name, ProfileFrameRef frame, ProfileClock::time_point enqueueTime, bool stolen);
+            ~JobScope();
+            JobScope(const JobScope&) = delete;
+            JobScope& operator=(const JobScope&) = delete;
+
+        private:
+            Scope m_scope;
+            ProfileClock::time_point m_start{};
+            std::size_t m_firstScope = 0;   // ワーカーの記録先で、このジョブの根のScopeが入る添字
+            float m_queueWaitMs = 0.0f;
+            bool m_stolen = false;
+            bool m_outermost = false;       // ワーカーで帰属先のフレームを開いた。入れ子のジョブはfalse
+            bool m_active = false;          // falseは記録しない
+        };
+
+        /// @brief JobHandleのWait・HelpWaitの待ち時間を記録する
+        class JobWaitScope
+        {
+        public:
+            /// @param help HelpWaitならtrue
+            explicit JobWaitScope(bool help);
+            ~JobWaitScope();
+            JobWaitScope(const JobWaitScope&) = delete;
+            JobWaitScope& operator=(const JobWaitScope&) = delete;
+
+        private:
+            Scope m_scope;
+            ProfileClock::time_point m_start{};
+            double m_helpJobMs = 0.0;       // 開始時点の、Mainがジョブを実行した時間の累計
+            bool m_active = false;          // falseは記録しない
+        };
+
         /// @brief 描画統計項目を追加し、スコープ内の提出をこの添字に対応付ける
         class RenderStatsScope
         {
@@ -160,6 +225,10 @@ namespace Hestia
         static void SubmitRenderCounters(const RenderCounters& counters);
         /// @brief 現在の描画統計項目へカリング件数を加える
         static void SubmitCullingCounters(const CullingCounters& counters);
+
+        /// @brief 記録中の Render Frame へ、描画パスの段階ごとの時間を加える
+        /// @note Render Thread からだけ呼ぶ。パスのジョブは自分の出力に書き、Submit でまとめて提出する
+        static void SubmitRenderPassTimes(const RenderPassTimes& times);
 #else
         static void Initialize() {}
         static void Shutdown() {}

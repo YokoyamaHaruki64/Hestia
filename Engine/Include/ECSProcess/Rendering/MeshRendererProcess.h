@@ -14,12 +14,15 @@
 #define _MESH_RENDERER_PROCESS_H_
 
 #include <cstddef>
+#include <cstdint>
+#include <span>
 #include <vector>
 
 #include "ECS/Component.h"
 #include "ECS/ECSProcessExecution.h"
 #include "ECSComponents/Rendering/MeshRenderer.h"
 #include "ECSComponents/Rendering/WorldBounds.h"
+#include "Graphics/RenderSubmission.h"
 
 namespace Hestia
 {
@@ -36,14 +39,20 @@ namespace Hestia
         // WorldBounds は AddProcess / RemoveProcess で MeshRenderer と一緒に着脱する
         using Components = ComponentList<MeshRenderer, WorldBounds>;
 
-        /// @brief 計算済みの World 行列を使い、Dynamic の Mesh だけを提出する
+        static constexpr std::uint32_t PARALLEL_GRAIN = 16;    // 1ジョブあたりのChunk数
+
+        /// @brief 今フレームの提出区画をジョブの数だけ借りる
+        static void BeginJobs(std::uint32_t jobCount);
+
+        /// @brief 計算済みの World 行列を使い、Dynamic の Mesh だけをジョブの提出区画へ書く
         /// @param count Chunk内の行数
         /// @param entities Entity列
+        /// @param job 受け持つジョブ。job.index の区画にだけ書く
         /// @param caches TransformCache列
         /// @param renderers MeshRenderer列
         /// @param bounds 計算済みのワールドAABB列
         /// @note PreRenderでTransformProcessとWorldBoundsProcessの後に実行する
-        static void Run(std::size_t count, const Entity* entities,
+        static void Run(std::size_t count, const Entity* entities, ECSJobContext job,
             Read<TransformCache> caches, Read<MeshRenderer> renderers, Read<WorldBounds> bounds, Without<StaticTag>);
 
         // 以下は Game の MeshRenderer テーブル（CreateMeshRendererAPI）へ渡す Entity 単位の操作
@@ -71,6 +80,10 @@ namespace Hestia
         // 保存済みの Material 参照に、Mesh が参照する未割り当ての Slot を補った列を返す
         static std::vector<AssetGuid> GetInspectorMaterials(EntityHandle entity);
 #endif
+
+    private:
+        // BeginJobsで借りた今フレームの提出区画。区画の持ち主はGraphicsSystemのフレームで、Runの間だけ使う
+        static std::span<DynamicSubmissionBuffer> s_segments;
     };
 }
 

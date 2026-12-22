@@ -14,6 +14,7 @@
 #define _WORLD_BOUNDS_PROCESS_H_
 
 #include <cstddef>
+#include <cstdint>
 
 #include "ECS/ECSProcessExecution.h"
 #include "ECSComponents/Rendering/WorldBounds.h"
@@ -30,6 +31,9 @@ namespace Hestia
     public:
         // 内部 Process。所属を持たないため、MeshRenderer の着脱を妨げない
         using Components = ComponentList<>;
+
+        // 登録時に渡す1ジョブあたりのChunk数。行ごとに自分の列だけを書くため並列にできる（仮の値）
+        static constexpr std::uint32_t PARALLEL_GRAIN = 32;
 
         /// @brief Transform の世代か Mesh が変わった行だけワールド AABB を再計算する
         /// @note PreRender で TransformProcess の直後に実行する。Static / Dynamic、inactive も対象

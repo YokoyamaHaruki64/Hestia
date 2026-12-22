@@ -226,9 +226,23 @@ namespace Hestia
         return true;
     }
 
-    void MeshRendererProcess::Run(std::size_t count, const Entity* entities,
+    std::span<DynamicSubmissionBuffer> MeshRendererProcess::s_segments;
+
+    void MeshRendererProcess::BeginJobs(std::uint32_t jobCount)
+    {
+        // ジョブごとに別の区画へ直接書き、Mainでのまとめたコピーをなくす。区画の順はジョブの順で、直列と同じ並びになる
+        s_segments = GraphicsSystem::BeginDynamic(jobCount);
+    }
+
+    void MeshRendererProcess::Run(std::size_t count, const Entity* entities, ECSJobContext job,
         Read<TransformCache> caches, Read<MeshRenderer> renderers, Read<WorldBounds> bounds, Without<StaticTag>)
     {
+        // Graphicsなしで ECS を動かす場合は提出先がないので、何も書かない
+        if (s_segments.empty())
+            return;
+
+        // 共有の提出列には書けないため、受け持つジョブの区画にだけ書く
+        auto& buffer = s_segments[job.index];
         for (std::size_t index = 0; index < count; ++index)
         {
             // 描画可能なMeshだけを提出する。Materialの代替は描画パスが決める
@@ -236,9 +250,9 @@ namespace Hestia
             if (!entities[index].IsActive() || !renderer.active || !renderer.mesh)
                 continue;
 
-            // Chunkの移動後も記録できるよう、行列・AABB・Slot配列は描画キューへコピー
+            // Chunkの移動後も記録できるよう、行列・AABB・Slot配列は区画へコピー
             // AABB は同じ PreRender で先に走る WorldBoundsProcess が確定済み
-            GraphicsSystem::SubmitDynamic(caches[index].worldMatrix, bounds[index].center, bounds[index].extents,
+            buffer.Add(caches[index].worldMatrix, bounds[index].center, bounds[index].extents,
                 renderer.mesh->handle, renderer.materials, renderer.instanceProperties.GetOverrides());
         }
     }

@@ -16,6 +16,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -87,10 +88,43 @@ namespace Hestia
         Vector3 boundsCenter{};                         // ECS の WorldBounds で計算済みのワールド AABB
         Vector3 boundsExtents{};
         AssetHandle<Mesh> mesh;
-        uint32_t materialOffset = 0;                    // RenderFramePacket::dynamicMaterials 内の先頭
+        uint32_t materialOffset = 0;                    // 同じ DynamicSubmissionBuffer の materials 内の先頭
         uint32_t materialCount = 0;
-        uint32_t overrideOffset = 0;                    // RenderFramePacket::dynamicOverrides 内の先頭
+        uint32_t overrideOffset = 0;                    // 同じ DynamicSubmissionBuffer の overrides 内の先頭
         uint32_t overrideCount = 0;
+    };
+
+    /// @brief Dynamic の提出列の 1 区画。フレームは区画の配列を持ち、並列の Process はジョブごとに 1 区画へ書く
+    /// @note Material と上書き値は区画内の全提出を連結した列に持ち、各提出はこの区画内の範囲を指す
+    struct DynamicSubmissionBuffer
+    {
+        std::vector<DynamicRenderSubmission> submissions;
+        std::vector<const Material*> materials;
+        std::vector<InstancePropertyOverride> overrides;
+
+        /// @brief 1 件をコピーして追加する
+        /// @return 無効な Mesh は追加せず false
+        bool Add(const Matrix4x4_SIMD& worldMatrix, const Vector3& boundsCenter, const Vector3& boundsExtents,
+            AssetHandle<Mesh> mesh, std::span<const Material* const> slotMaterials,
+            std::span<const InstancePropertyOverride> slotOverrides)
+        {
+            if (!mesh.IsValid())
+                return false;
+
+            submissions.push_back({ worldMatrix, boundsCenter, boundsExtents, mesh,
+                static_cast<uint32_t>(materials.size()), static_cast<uint32_t>(slotMaterials.size()),
+                static_cast<uint32_t>(overrides.size()), static_cast<uint32_t>(slotOverrides.size()) });
+            materials.insert(materials.end(), slotMaterials.begin(), slotMaterials.end());
+            overrides.insert(overrides.end(), slotOverrides.begin(), slotOverrides.end());
+            return true;
+        }
+
+        void Clear()
+        {
+            submissions.clear();
+            materials.clear();
+            overrides.clear();
+        }
     };
 
     /// @brief ECS の構造変更に依存しない Static の更新値。Material は AssetSystem から借用
@@ -136,9 +170,8 @@ namespace Hestia
         float totalTime = 0.0f;
         std::vector<CameraSubmission> cameras;
         std::optional<DirectionalLightData> light;      // 未提出時は Backend の確認用ライトを影なしで使う
-        std::vector<DynamicRenderSubmission> dynamicSubmissions;
-        std::vector<const Material*> dynamicMaterials;  // 全提出の Material Slot を連結した列
-        std::vector<InstancePropertyOverride> dynamicOverrides; // 全提出の上書き値を連結した列
+        // Dynamic の提出を区画の順に並べたもの。区画の数は書き手が決め、縮めずに容量を残す
+        std::vector<DynamicSubmissionBuffer> dynamic;
         std::vector<UIDrawItem> uiItems;
 
         void Clear()
@@ -148,9 +181,9 @@ namespace Hestia
             totalTime = 0.0f;
             cameras.clear();
             light.reset();
-            dynamicSubmissions.clear();
-            dynamicMaterials.clear();
-            dynamicOverrides.clear();
+            // 区画の数と各区画の容量は残し、次のフレームの書き手が再確保せずに使えるようにする
+            for (auto& segment : dynamic)
+                segment.Clear();
             uiItems.clear();
         }
     };

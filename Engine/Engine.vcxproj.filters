@@ -19,6 +19,12 @@
     <Filter Include="_Source\Editor\Panel">
       <UniqueIdentifier>{49BB096F-840F-4145-AEBB-15BB713B6AC3}</UniqueIdentifier>
     </Filter>
+    <Filter Include="_Include\Editor\Remote">
+      <UniqueIdentifier>{8E46671F-A71F-4B93-9CFA-C8D6F611BDEC}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="_Source\Editor\Remote">
+      <UniqueIdentifier>{B1E35242-F0B3-4DC6-9F3F-786DFFBC93E0}</UniqueIdentifier>
+    </Filter>
     <Filter Include="ThirdParty">
       <UniqueIdentifier>{2BC3C0D8-6BC4-4923-9652-0BE22F288A52}</UniqueIdentifier>
     </Filter>
@@ -180,6 +186,9 @@
       <Filter>_Source\Graphics</Filter>
     </ClCompile>
     <ClCompile Include="Source\Graphics\ForwardRenderPass.cpp">
+      <Filter>_Source\Graphics</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Graphics\RenderPassUtility.cpp">
       <Filter>_Source\Graphics</Filter>
     </ClCompile>
     <ClCompile Include="Source\Graphics\UIRenderPass.cpp">
@@ -457,6 +466,9 @@
     <ClInclude Include="Include\Graphics\ForwardRenderPass.h">
       <Filter>_Include\Graphics</Filter>
     </ClInclude>
+    <ClInclude Include="Include\Graphics\RenderPassUtility.h">
+      <Filter>_Include\Graphics</Filter>
+    </ClInclude>
     <ClInclude Include="Include\Graphics\UIRenderPass.h">
       <Filter>_Include\Graphics</Filter>
     </ClInclude>
@@ -724,6 +736,9 @@
     <ClInclude Include="Include\Editor\GameBuildController.h">
       <Filter>_Include\Editor</Filter>
     </ClInclude>
+    <ClInclude Include="Include\Editor\Remote\EditorRemote.h">
+      <Filter>_Include\Editor\Remote</Filter>
+    </ClInclude>
     <ClInclude Include="Include\Editor\EditorState.h">
       <Filter>_Include\Editor</Filter>
     </ClInclude>
@@ -766,6 +781,9 @@
     <ClCompile Include="Source\Editor\GameBuildController.cpp">
       <Filter>_Source\Editor</Filter>
     </ClCompile>
+    <ClCompile Include="Source\Editor\Remote\EditorRemote.cpp">
+      <Filter>_Source\Editor\Remote</Filter>
+    </ClCompile>
     <ClCompile Include="Source\Profiler\Profiler.cpp">
       <Filter>_Source\Profiler</Filter>
     </ClCompile>
@@ -791,6 +809,16 @@
   <ItemGroup>
     <Filter Include="_Include\Profiler" />
     <Filter Include="_Source\Profiler" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="Include\Job\JobSystem.h">
+      <Filter>_Include\Job</Filter>
+    </ClInclude>
+    <ClCompile Include="Source\Job\JobSystem.cpp">
+      <Filter>_Source\Job</Filter>
+    </ClCompile>
+    <Filter Include="_Include\Job" />
+    <Filter Include="_Source\Job" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Include\Editor\Profiler\ProfilerDetailsBuilder.h">

@@ -49,9 +49,11 @@ namespace Hestia
 
         /// @brief 関数型から条件・共通入口を作成する
         /// @return 作成成功時はProcess、要求Componentが未登録または重複する場合は空
+        /// @param parallel grainが0なら直列。並列で呼ぶ場合は、Run中にJobSystemが初期化されている
         template<auto Function, class Components = void>
         static std::optional<ECSProcess> Create(const ComponentRegistry& registry,
-            ECSProcessPhase phase, [[maybe_unused]] std::string_view name = {})
+            ECSProcessPhase phase, [[maybe_unused]] std::string_view name = {},
+            const ECSProcessParallel& parallel = {})
         {
 #if HESTIA_PROFILE_SCOPES
             const auto* scopeName = Profiler::RegisterScopeName(name);
@@ -63,6 +65,7 @@ namespace Hestia
 
             ECSProcess process;
             process.m_phase = phase;
+            process.m_parallel = parallel;
 #if HESTIA_PROFILE_SCOPES
             process.m_name = scopeName;
 #endif
@@ -112,10 +115,21 @@ namespace Hestia
         /// @pre CanExecuteがtrueを返すArchetypeを渡す
         void RegisterArchetype(Archetype& archetype);
 
-        /// @brief 登録済みChunkを順次処理する。
+        /// @brief 登録済みの空でないChunkを処理する。並列のProcessはChunkを分けてジョブで実行し、終わるまで待つ
+        /// @note 並列でもArchetype→Chunkの走査順でジョブの番号を振る。Grain以下の件数は呼び出しスレッドで直列に呼ぶ
         void Run();
 
     private:
+        // 並列のProcessが毎フレーム集める、呼び出し対象のChunk
+        struct ChunkTarget
+        {
+            Chunk* chunk = nullptr;             // 非所有。Worldが所有し、Scene解放まで移動しない
+            std::span<const size_t> columns;    // m_archetypesの列対応を借用する
+        };
+
+        // 並列のProcessの実行。ChunkTargetを作り直してからジョブに分ける
+        void RunParallel();
+
         // 明示指定された所属Componentを登録する。未登録・重複があればfalse
         template<class... Ts>
         bool SetComponents(const ComponentRegistry& registry, ComponentList<Ts...>)
@@ -140,6 +154,8 @@ namespace Hestia
         std::vector<ECSProcessComponent> m_requirements;    // Run引数順の実行条件。CanExecuteで使う
         std::vector<ComponentTypeId> m_components;          // AddProcess・RemoveProcessで着脱する所属Component
         std::vector<ECSProcessArchetype> m_archetypes;      // Processが実行対象とするArchetypeと列対応のキャッシュ
+        std::vector<ChunkTarget> m_chunkTargets;            // 並列のProcessだけが使う。毎フレーム作り直し、容量は残す
+        ECSProcessParallel m_parallel;                      // grainが0なら直列
         ECSProcessInvoke m_invoke = nullptr;                // 実行関数の共通入口
     };
 

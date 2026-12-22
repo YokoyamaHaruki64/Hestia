@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <cassert>
 #include <cmath>
 #include <cstring>
 #include <immintrin.h>
@@ -100,10 +101,18 @@ namespace Hestia
             (*column)[index / 4].values[index % 4] = (*column)[last / 4].values[last % 4];
     }
 
-    void BoundsSoA::CullFrustum(const FrustumPlanes& frustum, std::vector<uint32_t>& outIndices) const
+    void BoundsSoA::IntersectFrustum(const FrustumPlanes& frustum, std::vector<uint32_t>& outIndices) const
     {
+        IntersectFrustum(frustum, 0, m_size, outIndices);
+    }
+
+    void BoundsSoA::IntersectFrustum(const FrustumPlanes& frustum, std::size_t begin, std::size_t end,
+        std::vector<uint32_t>& outIndices) const
+    {
+        // 4 件単位のブロックを途中から読まないよう、範囲の先頭はブロック境界に揃っている
+        assert(begin % 4 == 0 && end <= m_size);
         outIndices.clear();
-        outIndices.reserve(m_size);
+        outIndices.reserve(end - begin);
 
         // 4 件同時の演算を式として読めるよう、SSE 命令を短い名前で包む
         const auto Add = [](__m128 a, __m128 b) {
@@ -148,7 +157,7 @@ namespace Hestia
                 _mm_set1_ps(Math::Abs(z))
             };
         }
-        for (size_t first = 0; first < m_size; first += 4)
+        for (size_t first = begin; first < end; first += 4)
         {
             // 同じ 4 体を 6 平面で判定する。1 平面でも完全に外なら除外する
             const size_t block = first / 4;
@@ -169,8 +178,8 @@ namespace Hestia
                 mask &= _mm_movemask_ps(_mm_cmpge_ps(Add(distance, radius), _mm_setzero_ps()));
             }
 
-            // 末尾の未使用レーンは前回の座標を保持しているため必ず落とす
-            const auto remain = m_size - first;
+            // 範囲の外と末尾の未使用レーン（前回の座標を保持している）は必ず落とす
+            const auto remain = end - first;
             if (remain < 4)
                 mask &= (1u << remain) - 1u;
             while (mask)
@@ -342,17 +351,68 @@ namespace Hestia
     {
         ClearStatic();
         ClearDynamic();
-        m_visibleIndices.clear();
     }
 
-    void RenderWorld::CollectVisible(const FrustumPlanes& frustum, RenderType targetRenderType,
-        std::vector<Matrix4x4_SIMD>& outWorldMatrices, std::vector<RenderItem>& outItems,
-        std::vector<DrawCommand>& outCommands) const
+    void RenderWorld::RefreshStaticInstances()
     {
-        // 前のビューやカスケードの添字は引き継がない
-        outWorldMatrices.clear();
-        outItems.clear();
-        outCommands.clear();
+        // 上書き値を持つ個体だけキャッシュを持つので、それ以外は SubMesh を見ずに飛ばす
+        for (std::size_t dense = 0; dense < m_staticSubMeshCaches.size(); ++dense)
+        {
+            auto& caches = m_staticSubMeshCaches[dense];
+            for (std::size_t subMesh = 0; subMesh < caches.size(); ++subMesh)
+            {
+                // パック時の Shader と今の Shader が同じなら、レイアウトも同じなので詰め直さない
+                const auto* material = m_staticMaterials[dense][subMesh];
+                const auto* shader = material ? material->shader : nullptr;
+                auto& cache = caches[subMesh];
+                if (cache.shader == shader)
+                    continue;
+
+                cache.shader = shader;
+                if (!shader || shader->GetInstanceLayout().fields.empty())
+                {
+                    cache.bytes.clear();
+                    continue;
+                }
+
+                const auto& layout = shader->GetInstanceLayout();
+                cache.bytes.resize(layout.stride);
+                PackInstance(cache.bytes.data(), layout, m_staticWorldMatrices[dense], m_staticOverrides[dense]);
+            }
+        }
+    }
+
+    CullingCounters RenderWorld::CullFrustum(const FrustumPlanes& frustum, RenderType targetRenderType,
+        VisibleSet& out) const
+    {
+        // 前のビューやカスケードの添字は引き継がず、Static、Dynamic の順に積む
+        out.worldMatrices.clear();
+        out.items.clear();
+        out.commands.clear();
+        CullingCounters counters;
+        AppendVisible(frustum, targetRenderType, { false, 0, m_staticBounds.Size() }, out, counters);
+        AppendVisible(frustum, targetRenderType, { true, 0, m_dynamicBounds.Size() }, out, counters);
+        return counters;
+    }
+
+    CullingCounters RenderWorld::CullFrustum(const FrustumPlanes& frustum, RenderType targetRenderType,
+        const CullRange& range, VisibleSet& out) const
+    {
+        out.worldMatrices.clear();
+        out.items.clear();
+        out.commands.clear();
+        CullingCounters counters;
+        AppendVisible(frustum, targetRenderType, range, out, counters);
+        return counters;
+    }
+
+    void RenderWorld::AppendVisible(const FrustumPlanes& frustum, RenderType targetRenderType,
+        const CullRange& range, VisibleSet& out, CullingCounters& counters) const
+    {
+        auto& outWorldMatrices = out.worldMatrices;
+        auto& outItems = out.items;
+        auto& outCommands = out.commands;
+        auto& visibleIndices = out.indices;
 
         // RenderItem へ渡すインスタンスデータの供給元。packed と overrides の一方だけを使う
         struct ResolvedInstance
@@ -394,54 +454,44 @@ namespace Hestia
                 outWorldMatrices.push_back(worldMatrix);
         };
 
-        // 可視な行だけから描画情報を読み出す
-        m_staticBounds.CullFrustum(frustum, m_visibleIndices);
-#if HESTIA_PROFILE_COUNTERS
-        const auto staticVisible = m_visibleIndices.size();
-#endif
-        for (const auto index : m_visibleIndices)
+        // Dynamic は登録順の範囲で判定し、可視な行だけから描画情報を読み出す
+        if (range.dynamic)
         {
-            const auto& worldMatrix = m_staticWorldMatrices[index];
-            append(m_staticMeshes[index], m_staticMaterials[index], worldMatrix,
+            m_dynamicBounds.IntersectFrustum(frustum, range.first, range.last, visibleIndices);
+            counters.dynamicCandidates += range.last - range.first;
+            counters.dynamicVisible += visibleIndices.size();
+            for (const auto index : visibleIndices)
+            {
+                const auto& entry = m_dynamicEntries[index];
+                append(entry.mesh, std::span(m_dynamicMaterials).subspan(entry.materialOffset, entry.materialCount),
+                    m_dynamicWorldMatrices[index], [&](std::size_t, const MaterialShader& shader) -> ResolvedInstance
+                    {
+                        // Dynamic はカリング通過分のみ BindInstances で直接パックする
+                        const auto overrides = (!shader.GetInstanceLayout().fields.empty() && !entry.overrides.empty())
+                            ? entry.overrides : std::span<const InstancePropertyOverride>{};
+                        return { nullptr, overrides };
+                    });
+            }
+            return;
+        }
+
+        // Static も同じく、可視な行だけから描画情報を読み出す
+        m_staticBounds.IntersectFrustum(frustum, range.first, range.last, visibleIndices);
+        counters.staticCandidates += range.last - range.first;
+        counters.staticVisible += visibleIndices.size();
+        for (const auto index : visibleIndices)
+        {
+            append(m_staticMeshes[index], m_staticMaterials[index], m_staticWorldMatrices[index],
                 [&](std::size_t subMesh, const MaterialShader& shader) -> ResolvedInstance
                 {
-                    auto& caches = m_staticSubMeshCaches[index];
+                    // キャッシュは Frame Setup の RefreshStaticInstances で今の Shader に揃っている
+                    const auto& caches = m_staticSubMeshCaches[index];
                     if (caches.empty())
                         return {};
-                    auto& cache = caches[subMesh];
-                    if (cache.shader != &shader)
-                    {
-                        // Material の差し替えがあった SubMesh だけ再パックする
-                        cache.shader = &shader;
-                        const auto& layout = shader.GetInstanceLayout();
-                        if (layout.fields.empty())
-                            cache.bytes.clear();
-                        else
-                        {
-                            cache.bytes.resize(layout.stride);
-                            PackInstance(cache.bytes.data(), layout, worldMatrix, m_staticOverrides[index]);
-                        }
-                    }
+                    const auto& cache = caches[subMesh];
+                    assert(cache.shader == &shader);
                     return { cache.bytes.empty() ? nullptr : cache.bytes.data(), {} };
                 });
         }
-
-        // 同じ作業配列を Dynamic のカリングに再利用する
-        m_dynamicBounds.CullFrustum(frustum, m_visibleIndices);
-        for (const auto index : m_visibleIndices)
-        {
-            const auto& entry = m_dynamicEntries[index];
-            append(entry.mesh, std::span(m_dynamicMaterials).subspan(entry.materialOffset, entry.materialCount),
-                m_dynamicWorldMatrices[index], [&](std::size_t, const MaterialShader& shader) -> ResolvedInstance
-                {
-                    // Dynamic はカリング通過分のみ BindInstances で直接パックする
-                    const auto overrides = (!shader.GetInstanceLayout().fields.empty() && !entry.overrides.empty())
-                        ? entry.overrides : std::span<const InstancePropertyOverride>{};
-                    return { nullptr, overrides };
-                });
-        }
-
-        HE_PROFILE_SUBMIT_CULLING((CullingCounters{ m_staticBounds.Size(), staticVisible,
-            m_dynamicBounds.Size(), m_visibleIndices.size() }));
     }
 }

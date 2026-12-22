@@ -245,7 +245,7 @@ namespace Hestia
         CreateBackBufferViews(device, descriptors);
     }
 
-    void DX12Presentation::BeginDraw(ID3D12GraphicsCommandList* cmd, const DX12Descriptors& descriptors,
+    void DX12Presentation::PrepareTarget(ID3D12GraphicsCommandList* cmd, const DX12Descriptors& descriptors,
         DXRenderTarget& target)
     {
         if (!target.color || !target.depth || target.rtv < 0 || target.dsvs.empty())
@@ -255,16 +255,9 @@ namespace Hestia
         target.TransitionColor(cmd, D3D12_RESOURCE_STATE_RENDER_TARGET);
         target.TransitionDepth(cmd, D3D12_RESOURCE_STATE_DEPTH_WRITE);
 
-        // Viewport と ScissorRect の設定
-        cmd->RSSetViewports(1, &target.viewport);
-        cmd->RSSetScissorRects(1, &target.scissor);
-
-        // RenderTarget と DepthStencil の設定
+        // このビューの Color と Depth をクリアする。クリアには描画先の設定が要らない
         const auto rtvHandle = descriptors.GetRTVHandle(target.rtv);
         const auto dsvHandle = descriptors.GetDSVHandle(target.dsvs[0]);
-        cmd->OMSetRenderTargets(1, &rtvHandle, FALSE, &dsvHandle);
-
-        // このビューの Color と Depth をクリアする
         cmd->ClearRenderTargetView(rtvHandle, CLEAR_COLOR, 0, nullptr);
         cmd->ClearDepthStencilView(dsvHandle, D3D12_CLEAR_FLAG_DEPTH, 1.0f, 0, 0, nullptr);
     }

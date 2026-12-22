@@ -42,14 +42,14 @@ namespace Hestia
     {
     public:
 
-        /// @brief Dynamic の行列、ワールド AABB、Material Slot 列をフレームへコピーする
-        /// @return 未初期化・無効な Mesh・提出上限超過の場合は false
-        static bool SubmitDynamic(const Matrix4x4_SIMD& worldMatrix, const Vector3& boundsCenter,
-            const Vector3& boundsExtents, AssetHandle<Mesh> mesh, std::span<const Material* const> materials,
-            std::span<const InstancePropertyOverride> overrides = {});
+        /// @brief 今フレームの Dynamic の提出区画を、少なくとも count 個にして借用する
+        /// @return 区画の配列。描画は区画の順、区画内は追加の順に並ぶ。未初期化の場合は空
+        /// @note 区画は Main で取得する。異なる区画へは別々のスレッドから書いてよい。
+        /// 返す区画は次の Render までに書き終え、Render をまたいで保持しない
+        static std::span<DynamicSubmissionBuffer> BeginDynamic(std::size_t count);
 
         /// @brief UI を 3D と独立した提出列にコピーする
-        /// @return 未初期化・無効な Mesh・提出上限超過の場合は false
+        /// @return 無効な Mesh の場合は false
         static bool SubmitUI(const UIDrawItem& item);
 
         /// @brief 1 フレーム分の Static の変化を、次のフレーム先頭の 1 つのコマンドで反映させる
@@ -108,8 +108,9 @@ namespace Hestia
         /// @param width ウィンドウのクライアント幅
         /// @param height ウィンドウのクライアント高さ
         /// @param initialGameSize ゲーム描画先の初期寸法（未指定時はクライアント寸法）
+        /// @param debugLayer Development 構成で D3D12 の Debug Layer を有効にするか
         /// @note D3D12／DXGI の失敗やクライアント領域が空の場合は Fatal で終了する
-        void Initialize(HWND hWnd, int width, int height, Vector2 initialGameSize = {});
+        void Initialize(HWND hWnd, int width, int height, Vector2 initialGameSize = {}, bool debugLayer = true);
         /// @brief 常駐レンダースレッドを起動する。以後の転送・Resize・コマンドはすべてフレーム先頭で消化する
         /// @pre 外部初期化（Editor の ImGui）が Device と Queue の借用を終えている。一度だけ呼ぶ
         void StartRenderThread();

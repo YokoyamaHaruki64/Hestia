@@ -20,6 +20,7 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <thread>
 #include <type_traits>
 #include <unordered_map>
 #include <utility>
@@ -84,15 +85,17 @@ namespace Hestia
         void Finalize();
 
         /// @brief World初期化後、実行開始前にProcessを登録する。
+        /// @param parallel grainを1以上にするとChunk単位で並列に実行する。既定は直列
         /// @note 同じFunctionはphaseに関係なく一度だけ登録でき、同phase内は登録順に実行する
         template<auto Function, class Components = void>
-        bool RegisterProcess(ECSProcessPhase phase, std::string_view name = {})
+        bool RegisterProcess(ECSProcessPhase phase, std::string_view name = {},
+            const ECSProcessParallel& parallel = {})
         {
             const ECSProcessInvoke key = ProcessKey<Function>;
             if (!CanRegisterProcess(key))
                 return false;
 
-            auto created = ECSProcess::Create<Function, Components>(*m_registry, phase, name);
+            auto created = ECSProcess::Create<Function, Components>(*m_registry, phase, name, parallel);
             if (!created)
             {
                 Logger::Error("ECS Process registration failed: invalid or duplicate Component requirements");
@@ -139,20 +142,32 @@ namespace Hestia
         template<class T>
         T* GetComponent(EntityHandle handle) noexcept
         {
-            if (m_isApplyingChanges)
-                return nullptr;
+            const EntitySlot* slot = m_isApplyingChanges ? nullptr : FindAliveSlot(handle);
+            return slot != nullptr ? GetComponent<T>(*slot) : nullptr;
+        }
 
+        /// @brief 解決済みの行からComponentへの非所有ポインタを取得する。Handleを引き直さない
+        /// @param slot FindAliveSlot・FindLiveSlotで得た、生存中のEntityの行
+        /// @return Component不在・Tag・構造変更中はnullptr
+        template<class T>
+        T* GetComponent(const EntitySlot& slot) noexcept
+        {
             using Component = std::remove_const_t<T>;
             const auto id = m_registry->GetId<Component>();
-            EntitySlot* slot = FindAliveSlot(handle);
-            if (!id || slot == nullptr)
+            if (m_isApplyingChanges || !id)
                 return nullptr;
 
-            const size_t column = slot->archetype->FindColumn(*id);
-            if (column >= slot->archetype->GetLayout().components.size())
+            const size_t column = slot.archetype->FindColumn(*id);
+            if (column >= slot.archetype->GetLayout().components.size())
                 return nullptr;
 
-            return static_cast<T*>(slot->chunk->GetElement(column, slot->row));
+            return static_cast<T*>(slot.chunk->GetElement(column, slot.row));
+        }
+
+        /// @brief 解決済みの行のArchetypeがStaticTagを持てばtrue。構造変更中はfalse
+        bool IsStatic(const EntitySlot& slot) const noexcept
+        {
+            return !m_isApplyingChanges && HasStaticTag(*slot.archetype);
         }
 
         /// @brief 生存中のEntityの署名にTagが含まれていればtrue
@@ -234,6 +249,11 @@ namespace Hestia
         const EntitySlot* FindLiveSlot(EntityHandle handle) const noexcept;
         // Process実行・変更反映・フレーム終了のいずれかの最中で、構造変更を受け付けないか
         bool IsStructureLocked() const noexcept { return m_isRunningProcess || m_isApplyingChanges || m_isEndingFrame; }
+        // Process実行中の構造変更の要求が、Runを呼んだスレッドから来ているか。並列のジョブからの要求を検出する
+        bool IsOnProcessThread() const noexcept
+        {
+            return !m_isRunningProcess || std::this_thread::get_id() == m_processThread;
+        }
 
         EntitySlot* FindSlot(EntityHandle handle) noexcept;                // 指定Handleに対応するSlotを返す。無効Handleはnullptr
         const EntitySlot* FindSlot(EntityHandle handle) const noexcept;    // 指定Handleに対応するSlotを返す。無効Handleはnullptr
@@ -337,6 +357,7 @@ namespace Hestia
         bool m_isRunningProcess = false;            // trueの間は構造変更をm_pendingChangesへ保留する
         bool m_isApplyingChanges = false;           // trueの間はGetEntity・GetComponentがnullptrを返す
         bool m_isEndingFrame = false;               // trueの間は生成・破棄・構成変更を拒否する
+        std::thread::id m_processThread;            // Runを呼んだスレッド。m_isRunningProcessの間だけ意味を持つ
     };
 }
 

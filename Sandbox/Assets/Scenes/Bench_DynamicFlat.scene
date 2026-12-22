@@ -1,0 +1,64 @@
+version: 2
+entities:
+  - id: 1
+    active: true
+    components:
+      "TransformHierarchy": {}
+      "DirectionalLight":
+        "color": [1e+00,1e+00,1e+00]
+        "intensity": 2.5e+00
+      "Tag":
+        "value": ""
+      "Layer":
+        "value": 0
+      "Transform":
+        "position": [0e+00,0e+00,0e+00]
+        "rotation": [4.0820857882499695e-01,-2.3460492491722107e-01,1.0940229892730713e-01,8.754184246063232e-01]
+        "scale": [1e+00,1e+00,1e+00]
+      "TransformCache": {}
+      "Name":
+        "value": "Directional Light"
+      "TransformVersion": {}
+  - id: 2
+    active: true
+    components:
+      "TransformHierarchy": {}
+      "Camera":
+        "clearMode": 0
+        "backgroundMaterial": null
+        "fov": 4.583662414550781e+01
+        "nearZ": 2.0000000298023224e-01
+        "farZ": 2e+03
+        "shadowDistance": 5e+01
+        "cascadeCount": 1
+        "cascadeSplits": [2.5e-01,2.5e-01,2.5e-01,2.5e-01]
+      "Tag":
+        "value": ""
+      "Layer":
+        "value": 0
+      "Transform":
+        "position": [4.4e+02,2.75e+02,-8.2e+02]
+        "rotation": [1.3885420560836792e-01,-2.4125058948993683e-01,3.490012511610985e-02,9.598435759544373e-01]
+        "scale": [1e+00,1e+00,1e+00]
+      "TransformCache": {}
+      "Name":
+        "value": "Camera"
+      "TransformVersion": {}
+  - id: 3
+    active: true
+    scripts:
+      - guid: 9676a020-37fe-40fb-aa34-2a751d3c6534
+    components:
+      "TransformHierarchy": {}
+      "Tag":
+        "value": ""
+      "Layer":
+        "value": 0
+      "Transform":
+        "position": [0e+00,0e+00,0e+00]
+        "rotation": [0e+00,0e+00,0e+00,1e+00]
+        "scale": [1e+00,1e+00,1e+00]
+      "TransformCache": {}
+      "Name":
+        "value": "Benchmark Generator"
+      "TransformVersion": {}

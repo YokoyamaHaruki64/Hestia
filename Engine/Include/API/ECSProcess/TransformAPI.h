@@ -64,6 +64,7 @@ namespace Hestia
         EntityHandle (*GetParent)(EntityHandle entity);
         bool (*SetParent)(EntityHandle entity, EntityHandle parent, ParentMode mode);
         std::vector<EntityHandle> (*GetChildren)(EntityHandle entity) = nullptr;
+        bool (*SetStatic)(EntityHandle entity, bool isStatic) = nullptr;
     };
 
 #if defined(HESTIA_ENGINE_INTERNAL)

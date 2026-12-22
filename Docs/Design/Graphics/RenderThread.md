@@ -60,7 +60,7 @@
 | **`Flush(waitForGpu)`** | `m_readIndex == DX12_FRAME_COUNT`まで待機 | 提出済み枠の全消化を待つ（`waitForGpu`時は`WaitForGPU()`も実行） | 低頻度イベントのみ |
 
 - **イベント駆動コマンド（変化時のみ投入）**：`WM_SIZE`（最小化は`0, 0`）→`ResizeBackBufferCommand`、`RenderTarget::Resize`→`ResizeRenderTargetCommand`、Material変更→`SyncMaterialCommand`、Upload→`UploadMeshCommand` / `UploadTextureCommand`、Staticの変化→1フレーム1つの`SyncStaticRenderablesCommand`（[RenderWorld](RenderWorld.md#static-dirty集約と依存方向コールバック配線)）。空のTextureは背景Materialのプロパティとして`SyncMaterialCommand`に乗るため、専用のコマンドは持たない。
-- **`RenderFramePacket`（毎フレーム値のみ・コピー0回）**：`frameNumber`、`totalTime`、`cameras`（背景Materialを含む）、`light`、`dynamicSubmissions`・`dynamicMaterials`・`dynamicOverrides`、`uiItems`。構造の詳細は[RenderWorld](RenderWorld.md#主要ヘッダ契約)に定める。
+- **`RenderFramePacket`（毎フレーム値のみ・コピー0回）**：`frameNumber`、`totalTime`、`cameras`（背景Materialを含む）、`light`、`dynamic`（区画ごとの提出・Material・上書き値の列）、`uiItems`。構造の詳細は[RenderWorld](RenderWorld.md#主要ヘッダ契約)に定める。
 
 ## リソース同期
 

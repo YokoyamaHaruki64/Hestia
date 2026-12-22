@@ -73,7 +73,7 @@ namespace
             bounds.PushBack(point, Vector3::Zero());
         }
         std::vector<uint32_t> visible;
-        bounds.CullFrustum(planes, visible);
+        bounds.IntersectFrustum(planes, visible);
         EXPECT_EQ(visible, (std::vector<uint32_t>{ 0, 2, 4, 6, 8, 10 }));
     }
 
@@ -93,7 +93,7 @@ namespace
         bounds.PushBack({ 10, 0, 10 }, {});
         bounds.PushBack({ 10, 0, 10 }, { 0, 0, 1 });
         std::vector<uint32_t> visible;
-        bounds.CullFrustum(planes, visible);
+        bounds.IntersectFrustum(planes, visible);
         EXPECT_EQ(visible, (std::vector<uint32_t>{ 1, 3, 5 }));
     }
 
@@ -108,15 +108,15 @@ namespace
         const auto frustum = FrustumPlanes::FromViewProjection(Matrix4x4_SIMD::Identity());
         while (bounds.Size() > 0)
         {
-            bounds.CullFrustum(frustum, visible);
+            bounds.IntersectFrustum(frustum, visible);
             ASSERT_EQ(visible.size(), bounds.Size());
             EXPECT_EQ(visible.back(), bounds.Size() - 1);
             bounds.SwapAndPop(0);
         }
-        bounds.CullFrustum(frustum, visible);
+        bounds.IntersectFrustum(frustum, visible);
         EXPECT_TRUE(visible.empty());
         bounds.PushBack({ 3, 0, 0 }, {});
-        bounds.CullFrustum(frustum, visible);
+        bounds.IntersectFrustum(frustum, visible);
         EXPECT_TRUE(visible.empty());
     }
 
@@ -130,13 +130,14 @@ namespace
         DXMesh mesh;
         mesh.subMeshes.resize(1);
         RenderWorld world;
-        std::vector<Matrix4x4_SIMD> objects;
-        std::vector<RenderItem> items;
-        std::vector<DrawCommand> commands;
+        VisibleSet visible;
+        const auto& objects = visible.worldMatrices;
+        const auto& items = visible.items;
+        const auto& commands = visible.commands;
         const auto collect = [&]
         {
-            world.CollectVisible(FrustumPlanes::FromViewProjection(Matrix4x4_SIMD::Identity()),
-                RenderType::Forward, objects, items, commands);
+            world.CullFrustum(FrustumPlanes::FromViewProjection(Matrix4x4_SIMD::Identity()),
+                RenderType::Forward, visible);
         };
         // 半幅 (0.5, 0.5, 0) の Mesh を平行移動したワールド AABB を渡す
         const auto upsert = [&](EntityHandle entity, const Matrix4x4_SIMD& matrix)
@@ -197,12 +198,13 @@ namespace
         world.PushDynamic(&mesh, slots, Matrix4x4_SIMD::Translation(5, 0, 0), { 5, 0, 0 }, Vector3::Zero());
         world.PushDynamic(&mesh, slots, identity, Vector3::Zero(), Vector3::Zero());
 
-        std::vector<Matrix4x4_SIMD> objects;
-        std::vector<RenderItem> items;
-        std::vector<DrawCommand> commands;
+        VisibleSet visible;
+        const auto& objects = visible.worldMatrices;
+        const auto& items = visible.items;
+        const auto& commands = visible.commands;
         const auto collect = [&](RenderType type, const Matrix4x4_SIMD& view)
         {
-            world.CollectVisible(FrustumPlanes::FromViewProjection(view), type, objects, items, commands);
+            world.CullFrustum(FrustumPlanes::FromViewProjection(view), type, visible);
         };
 
         // 同じ SubMesh の複数 Pass と、異なるビューの可視範囲を区別する
@@ -422,13 +424,13 @@ namespace
         const std::array<const DXMaterial*, 2> slots{ &plainMaterial, &material };
         world.PushDynamic(&mesh, slots, dynamicMatrix, { 0, 0.5f, 0 }, Vector3::Zero(), properties.GetOverrides());
 
-        std::vector<Matrix4x4_SIMD> matrices;
-        std::vector<RenderItem> items;
-        std::vector<DrawCommand> commands;
+        VisibleSet visible;
+        const auto& matrices = visible.worldMatrices;
+        const auto& items = visible.items;
         const auto collect = [&]
         {
-            world.CollectVisible(FrustumPlanes::FromViewProjection(Matrix4x4_SIMD::Identity()), RenderType::Forward,
-                matrices, items, commands);
+            world.CullFrustum(FrustumPlanes::FromViewProjection(Matrix4x4_SIMD::Identity()), RenderType::Forward,
+                visible);
         };
         const auto readFloat = [](const std::byte* bytes, std::size_t offset)
         {
@@ -458,9 +460,10 @@ namespace
         EXPECT_EQ(readFloat(dynamicPacked.data(), 52), 0.5f);
         EXPECT_EQ(readFloat(dynamicPacked.data(), 64), 0.25f);
 
-        // 同じ Material ポインタのまま Shader を交換すると Static 側が再パックされる
+        // 同じ Material ポインタのまま Shader を交換すると、Frame Setup の再パックで Static 側が詰め直される
         world.ClearDynamic();
         material.shader = swapped.get();
+        world.RefreshStaticInstances();
         collect();
         ASSERT_EQ(items.size(), 4u);
         ASSERT_NE(items[0].packedInstance, nullptr);

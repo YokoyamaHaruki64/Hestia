@@ -15,7 +15,9 @@
 
 #include <algorithm>
 #include <array>
+#include <cassert>
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -196,6 +198,23 @@ namespace Hestia
             return s_instance->m_world.GetComponent<T>(handle);
         }
 
+        /// @brief GetLiveEntitySlotで解決した行からComponentを借用する
+        /// @note 同じEntityの複数の列とStaticかどうかを、Handleを1回だけ引いて読むときに使う
+        template<class T>
+        static T* GetComponent(const EntitySlot& slot) noexcept
+        {
+            assert(s_instance);
+            return s_instance->m_world.GetComponent<T>(slot);
+        }
+
+        /// @brief GetLiveEntitySlotで解決した行のArchetypeがStaticTagを持てばtrue
+        /// @note HasComponent<StaticTag>と同じ判定を、Handleを引き直さずに行う
+        static bool IsStatic(const EntitySlot& slot) noexcept
+        {
+            assert(s_instance);
+            return s_instance->m_world.IsStatic(slot);
+        }
+
         /// @brief 生存中の Entity が指定 Component（0バイトの Tag を含む）を持てば true
         /// @note Tag は列を持たないため GetComponent では判定できない
         template<class T>
@@ -276,14 +295,19 @@ namespace Hestia
             {
                 ECSProcessFunctionTraits<decltype(&Process::Run)>::BuildRequirements(registry);
             }
-        bool RegisterProcess(ECSProcessPhase phase, std::string_view name)
+        bool RegisterProcess(ECSProcessPhase phase, std::string_view name, const ECSProcessParallel& parallel = {})
         {
             // 型付きの Run を既存の Chunk 単位の実行経路へ登録する
-            if (!m_world.RegisterProcess<&Process::Run, typename ECSDetail::ProcessComponents<Process>::Type>(phase, name))
+            if (!m_world.RegisterProcess<&Process::Run, typename ECSDetail::ProcessComponents<Process>::Type>(phase, name, parallel))
                 return false;
 
+            // 所属が空の内部 Process は、Entity へ追加しても意味がないため Add Process の一覧に出さない
+            const ProcessHandle handle{ m_world.m_processes.size() - 1 };
+            if (m_world.m_processes.back()->GetComponents().empty())
+                return true;
+
             // 一覧には全構成で登録する。Inspector の構築関数だけは Editor 構成で渡す
-            RegisteredProcess registered{ { m_world.m_processes.size() - 1 }, name };
+            RegisteredProcess registered{ handle, name };
 #if HESTIA_EDITOR
             if constexpr (requires { &Process::BuildInspector; })
                 registered.buildInspector = &Process::BuildInspector;
@@ -292,11 +316,24 @@ namespace Hestia
             return true;
         }
 
+        /// @brief 並列の登録設定を作る。BeginJobs・EndJobsは並列で登録するProcessが持つときだけ使う
+        template<class Process>
+        static ECSProcessParallel MakeParallel(std::uint32_t grain) noexcept
+        {
+            assert(grain > 0);
+            ECSProcessParallel parallel{ grain };
+            if constexpr (requires { &Process::BeginJobs; })
+                parallel.beginJobs = &Process::BeginJobs;
+            if constexpr (requires { &Process::EndJobs; })
+                parallel.endJobs = &Process::EndJobs;
+            return parallel;
+        }
+
         template<class API, class Process>
-        bool RegisterGameProcess(ECSProcessPhase phase, std::string_view name)
+        bool RegisterGameProcess(ECSProcessPhase phase, std::string_view name, const ECSProcessParallel& parallel = {})
         {
             auto& binding = m_processAPI.Get<API>();
-            if (binding.process.IsValid() || !RegisterProcess<Process>(phase, name))
+            if (binding.process.IsValid() || !RegisterProcess<Process>(phase, name, parallel))
                 return false;
 
             // ECS の登録が成功してから、追加・検索に使うインデックスを公開する

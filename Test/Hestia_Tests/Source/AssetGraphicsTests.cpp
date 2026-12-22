@@ -30,6 +30,7 @@
 #include "Graphics/DX12Backend.h"
 #include "Graphics/GraphicsSystem.h"
 #include "Graphics/RenderCommand.h"
+#include "Job/JobSystem.h"
 #include "Profiler/Profiler.h"
 #include "Time/TimeSystem.h"
 
@@ -91,6 +92,8 @@ namespace
         void SetUp() override
         {
             ASSERT_NE(m_window.Get(), nullptr);
+            // Engine::Initialize と同じく、描画のパスが使う JobSystem を Graphics より先に起動する
+            m_jobs.Initialize(Hestia::JobSystemConfig{ .workerCount = 2 });
             m_time.Initialize();
             m_graphics.Initialize(m_window.Get(), 1600, 900);
             m_graphics.StartRenderThread();
@@ -98,7 +101,7 @@ namespace
             m_assetAPI = Hestia::CreateAssetAPI();
         }
 
-        // Engine::Finalize と同じく、描画を静止させてから Graphics、Asset の順に終了する
+        // Engine::Finalize と同じく、描画を静止させてから Graphics、Asset の順に終了し、最後に JobSystem を止める
         void TearDown() override
         {
             m_graphics.Flush(true);
@@ -106,8 +109,10 @@ namespace
             m_graphics.Finalize();
             m_assets.Finalize();
             m_time.Finalize();
+            m_jobs.Finalize();
         }
 
+        Hestia::JobSystem m_jobs;
         HiddenWindow m_window{ L"HestiaAssetGraphicsTestWindow", 1600, 900 };
         Hestia::TimeSystem m_time;
         Hestia::GraphicsSystem m_graphics;
@@ -148,8 +153,8 @@ namespace
             boundsCenter, boundsExtents);
         const auto submit = [&]
         {
-            return Hestia::GraphicsSystem::SubmitDynamic(planeTransform, boundsCenter, boundsExtents, meshHandle,
-                materials);
+            return Hestia::GraphicsSystem::BeginDynamic(1)[0].Add(planeTransform, boundsCenter, boundsExtents,
+                meshHandle, materials, {});
         };
 
         // UI は独立した投影で、同じフレームに 3D と混在できる
@@ -170,7 +175,9 @@ namespace
         m_graphics.Render();
 
         // 無効な Mesh は提出を断る
-        EXPECT_FALSE(Hestia::GraphicsSystem::SubmitDynamic(planeTransform, boundsCenter, boundsExtents, {}, materials));
+        Hestia::DynamicSubmissionBuffer invalidBuffer;
+        EXPECT_FALSE(invalidBuffer.Add(planeTransform, boundsCenter, boundsExtents, {}, materials, {}));
+        EXPECT_TRUE(invalidBuffer.submissions.empty());
         EXPECT_FALSE(Hestia::GraphicsSystem::SubmitUI({}));
     }
 
@@ -196,8 +203,20 @@ namespace
     class DX12GpuTimestampSmokeTests : public testing::Test
     {
     protected:
-        void SetUp() override { Hestia::Profiler::Initialize(); }
-        void TearDown() override { Hestia::Profiler::Shutdown(); }
+        // Engine::Initialize と同じく、Profiler の直後に描画のパスが使う JobSystem を起動する
+        void SetUp() override
+        {
+            Hestia::Profiler::Initialize();
+            m_jobs.Initialize(Hestia::JobSystemConfig{ .workerCount = 2 });
+        }
+
+        void TearDown() override
+        {
+            m_jobs.Finalize();
+            Hestia::Profiler::Shutdown();
+        }
+
+        Hestia::JobSystem m_jobs;
 
         void DrawFrames(bool forceWarp)
         {

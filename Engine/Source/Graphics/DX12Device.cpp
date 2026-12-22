@@ -44,19 +44,21 @@ namespace Hestia
         }
     }
 
-    void DX12Device::CreateDevice(ComPtr<IDXGIFactory7>& dxgiFactory, bool forceWarp)
+    void DX12Device::CreateDevice(ComPtr<IDXGIFactory7>& dxgiFactory, bool forceWarp, bool debugLayer)
     {
-        // デバッグレイヤーの有効化
+        // デバッグレイヤーの有効化。記録の CPU 時間が大きく伸びるため、性能の計測では切れるようにする
 #if HESTIA_DEVELOPMENT
 
         ComPtr<ID3D12Debug> debugController;
-        if (SUCCEEDED(
+        if (debugLayer && SUCCEEDED(
             D3D12GetDebugInterface(
                 IID_PPV_ARGS(debugController.GetAddressOf()))))
         {
             debugController->EnableDebugLayer();
         }
 
+#else
+        (void)debugLayer;
 #endif
 
         // Deviceの作成

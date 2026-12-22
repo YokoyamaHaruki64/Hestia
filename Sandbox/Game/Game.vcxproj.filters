@@ -6,6 +6,9 @@
     </Filter>
   </ItemGroup>
   <ItemGroup>
+    <ClCompile Include="..\Assets\Benchmark\BenchmarkGenerator.cpp">
+      <Filter>Scripts</Filter>
+    </ClCompile>
     <ClCompile Include="..\Assets\Gameplay\DebugCubeGenerator.cpp">
       <Filter>Scripts</Filter>
     </ClCompile>

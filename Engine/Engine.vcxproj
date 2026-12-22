@@ -25,6 +25,10 @@
     <ClCompile Include="Source\Profiler\Profiler.cpp" />
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="Include\Job\JobSystem.h" />
+    <ClCompile Include="Source\Job\JobSystem.cpp" />
+  </ItemGroup>
+  <ItemGroup>
     <ClCompile Include="Source\DllMain.cpp" />
     <ClCompile Include="Source\Engine.cpp" />
     <ClCompile Include="Source\API\EngineAPI.cpp" />
@@ -110,6 +114,9 @@
     <ClCompile Include="Source\Editor\GameBuildController.cpp">
       <ExcludedFromBuild Condition="'$(HestiaEditor)'!='1'">true</ExcludedFromBuild>
     </ClCompile>
+    <ClCompile Include="Source\Editor\Remote\EditorRemote.cpp">
+      <ExcludedFromBuild Condition="'$(HestiaEditor)'!='1'">true</ExcludedFromBuild>
+    </ClCompile>
     <ClCompile Include="Source\Editor\Command\LambdaEditorCommand.cpp">
       <ExcludedFromBuild Condition="'$(HestiaEditor)'!='1'">true</ExcludedFromBuild>
     </ClCompile>
@@ -128,6 +135,7 @@
     <ClCompile Include="Source\Graphics\DX12Resources.cpp" />
     <ClCompile Include="Source\Graphics\DX12Frames.cpp" />
     <ClCompile Include="Source\Graphics\ForwardRenderPass.cpp" />
+    <ClCompile Include="Source\Graphics\RenderPassUtility.cpp" />
     <ClCompile Include="Source\Graphics\UIRenderPass.cpp" />
     <ClCompile Include="Source\Graphics\DX12Backend.cpp" />
     <ClCompile Include="Source\Graphics\DX12MaterialPipeline.cpp" />
@@ -215,6 +223,7 @@
     <ClInclude Include="Include\Graphics\OverlayHook.h" />
     <ClInclude Include="Include\Graphics\RenderCommand.h" />
     <ClInclude Include="Include\Graphics\ForwardRenderPass.h" />
+    <ClInclude Include="Include\Graphics\RenderPassUtility.h" />
     <ClInclude Include="Include\Graphics\UIRenderPass.h" />
     <ClInclude Include="Include\Graphics\DX12Backend.h" />
     <ClInclude Include="Include\Graphics\DX12Types.h" />
@@ -319,6 +328,7 @@
     <ClInclude Include="Include\Editor\EditorImGuiBackend.h" />
     <ClInclude Include="Include\Editor\EditorSession.h" />
     <ClInclude Include="Include\Editor\GameBuildController.h" />
+    <ClInclude Include="Include\Editor\Remote\EditorRemote.h" />
     <ClInclude Include="Include\Editor\Profiler\ProfilerDetailsBuilder.h" />
     <ClInclude Include="Include\Editor\Profiler\ProfilerGraphHelper.h" />
     <ClInclude Include="Include\Editor\Profiler\ProfilerModules.h" />

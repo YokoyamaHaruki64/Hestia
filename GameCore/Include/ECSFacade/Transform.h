@@ -195,6 +195,14 @@ namespace HestiaGame
             return m_api != nullptr && m_api->SetParent(m_entity, parent.m_entity, mode);
         }
 
+        /// @brief Static を切り替える。ON は祖先も、OFF は子孫も合わせて切り替える
+        /// @param isStatic true: ワールド変換が変わらない Entity として扱う
+        /// @return 成功: true / 無効な対象、構造変更中: false
+        bool SetStatic(bool isStatic)
+        {
+            return m_api != nullptr && m_api->SetStatic != nullptr && m_api->SetStatic(m_entity, isStatic);
+        }
+
     private:
         friend class World;
 

@@ -31,15 +31,19 @@ namespace Hestia
     using ProfileClock = std::chrono::steady_clock;
 
     enum class ProfileRecordMode : std::uint8_t { Off, LiveStatsOnly, FullHistory };
-    enum class ProfileThreadKind : std::uint8_t { Main, Render, Gpu };
+    enum class ProfileThreadKind : std::uint8_t { Main, Render, Gpu, Worker };
     enum class MainBreakdownCategory : std::uint8_t
     {
         FixedUpdate, ECS, Script, EditorUI, FrameEnd, Others, RenderWait, Count
     };
+    /// @note 末尾の GPUWait だけを workMs から除く。PassWait はフレームの完成までの経路にあるため workMs に含める
     enum class RenderBreakdownCategory : std::uint8_t
     {
-        SyncCommands, Culling, BuildSort, RecordSubmit, OverlayRender, Others, GPUWait, Count
+        FrameSetup, OwnPass, Submit, OverlayRender, Others, PassWait, GPUWait, Count
     };
+    /// @brief 描画パスの中の段階。全スレッドで処理した時間を合計する
+    enum class RenderPassStage : std::uint8_t { Build, Sort, Record, Count };
+    using RenderPassTimes = std::array<float, static_cast<std::size_t>(RenderPassStage::Count)>;  // ms
     enum class GpuBreakdownCategory : std::uint8_t
     {
         Shadow, ForwardOpaque, Background, ForwardTransparent, UI, Overlay, Others, Count
@@ -174,6 +178,44 @@ namespace Hestia
         std::vector<ArchetypeStats> archetypes;
     };
 
+    /// @brief ジョブの帰属先。登録したスレッドが記録中だったフレーム
+    struct ProfileFrameRef
+    {
+        std::uint64_t frameId = 0;                      // 0は記録しない
+        ProfileRecordMode mode = ProfileRecordMode::Off;
+    };
+
+    /// @brief JobSystemの起動時の構成。グラフの見出しとTimelineの行数に使う
+    struct JobSystemInfo
+    {
+        std::uint32_t workerCount = 0;
+        std::uint32_t physicalCores = 0;
+        std::uint32_t logicalCores = 0;
+    };
+
+    /// @brief ワーカーで実行したジョブのツールチップ用の情報。ジョブを表す根のScopeと1対1
+    struct WorkerJobInfo
+    {
+        std::uint16_t scopeIndex = 0;   // WorkerFrameRecord::scopes内の根のScopeの添字
+        float queueWaitMs = 0.0f;       // 実行開始時刻 − 登録時刻
+        bool stolen = false;            // 他のワーカーのキューから取った
+    };
+
+    /// @brief ワーカー1人が、フレームに帰属するジョブを実行した記録
+    struct WorkerFrameRecord
+    {
+        std::vector<ScopeEvent> scopes; // ジョブが根、ジョブ内のScopeが子
+        std::vector<WorkerJobInfo> jobs;
+        float busyMs = 0.0f;            // 根のScopeの時間の合計
+    };
+
+    /// @brief フレームに帰属するジョブの集計
+    struct JobFrameStats
+    {
+        std::uint32_t jobCount = 0;     // フレームに帰属して実行されたジョブの数。Mainで実行したものはMainのフレームに数える
+        float mainJobWaitMs = 0.0f;     // MainのWaitの時間と、HelpWaitでジョブを実行していなかった時間の合計
+    };
+
     struct LiveStats
     {
         std::uint64_t frameId = 0;
@@ -196,12 +238,15 @@ namespace Hestia
         float frameTimeMs = 0.0f;       // 次のAppフレームで確定する開始間隔
         ThreadFrameRecord<MainBreakdownCategory> main;
         ThreadFrameRecord<RenderBreakdownCategory> render;
+        RenderPassTimes renderPasses{};             // 描画パスの段階ごとの時間。ワーカーで処理した分を含む
         GpuFrameRecord gpu;
         MemoryStats memory;
         EcsStats ecs;
         std::vector<RenderStats> renderStats;
         RenderCounters renderTotal;
         CullingCounters cullingTotal;
+        std::vector<WorkerFrameRecord> workers;     // 要素数はワーカー数。ワーカーは提出済みのビットを持たず、届いた分を追記する
+        JobFrameStats jobs;
 
         /// @brief MainとRenderが提出済みか返す
         bool IsComplete() const { return Has(FrameValidFlags::Complete); }

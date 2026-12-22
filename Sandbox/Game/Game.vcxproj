@@ -19,6 +19,7 @@
     </ProjectConfiguration>
   </ItemGroup>
   <ItemGroup>
+    <ClCompile Include="..\Assets\Benchmark\BenchmarkGenerator.cpp" />
     <ClCompile Include="..\Assets\Gameplay\DebugCubeGenerator.cpp" />
     <ClCompile Include="..\Assets\Gameplay\RotateTransformScript.cpp" />
   </ItemGroup>

@@ -70,7 +70,9 @@ namespace Hestia
         /// @pre Direct Queue が既存の描画資源を使い終わっていること
         void ResizeBackBuffers(ID3D12Device* device, DX12Descriptors& descriptors, int width, int height);
 
-        void BeginDraw(ID3D12GraphicsCommandList* cmd, const DX12Descriptors& descriptors, DXRenderTarget& target);
+        /// @brief パス間のリストで、描画先を書き込み用へ遷移して Color と Depth をクリアする
+        /// @note 状態を追跡するため、レンダースレッドだけが呼ぶ。描画先の設定は各パスのリストが行う
+        void PrepareTarget(ID3D12GraphicsCommandList* cmd, const DX12Descriptors& descriptors, DXRenderTarget& target);
         void TransitionTargetsForOverlay(ID3D12GraphicsCommandList* cmd, std::span<DXRenderTarget* const> drawnTargets);
         D3D12_CPU_DESCRIPTOR_HANDLE PrepareBackBufferForOverlay(ID3D12GraphicsCommandList* cmd,
             const DX12Descriptors& descriptors, bool clearBackBuffer);

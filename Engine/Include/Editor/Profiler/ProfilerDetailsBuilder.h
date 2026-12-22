@@ -23,13 +23,14 @@ namespace Hestia
     class ProfilerDetailsBuilder
     {
     public:
-        enum class SortColumn { Name, TotalMs, SelfMs, TotalPercent, SelfPercent, Calls };
+        enum class SortColumn { Name, TotalMs, SelfMs, TotalPercent, SelfPercent, Calls, AvgMs, MaxMs };
 
         struct HierarchyNode
         {
             std::string_view name;
             double totalMs = 0.0;
             double selfMs = 0.0;
+            double maxMs = 0.0;     // 1回の区間の最長
             std::uint32_t calls = 0;
             std::vector<std::size_t> children;
         };
@@ -55,7 +56,11 @@ namespace Hestia
             std::uint16_t depth;
             std::uint8_t section;
             ProfileThreadKind thread;
-            std::uint64_t frameId;
+            std::uint64_t frameId;              // 区間が属する（ワーカーでは帰属する）フレーム
+            std::uint32_t worker = 0;           // Workerの区間だけが使うワーカーの添字
+            float queueWaitMs = 0.0f;           // hasJobInfoのときだけ有効
+            bool stolen = false;                // hasJobInfoのときだけ有効
+            bool hasJobInfo = false;            // ワーカーで実行したジョブの根の区間
         };
 
         /// @brief 選択フレーム内の同じ親・同じ名前の区間を集約する
@@ -77,10 +82,11 @@ namespace Hestia
         /// @brief 構築した表示データ。描画側は読むだけ
         struct Result
         {
-            std::array<ThreadDetails, 3> threads;
+            std::array<ThreadDetails, 4> threads;               // ProfileThreadKindの添字。Workerは全ワーカーの合算
             std::vector<HierarchyRoot> hierarchyRoots;
             std::vector<TimelineItem> timeline;
-            std::array<std::uint32_t, 3> timelineLaneCounts{};
+            std::array<std::uint32_t, 4> timelineLaneCounts{};  // ProfileThreadKindの添字。Workerは使わない
+            std::vector<std::uint32_t> workerLaneCounts;        // ワーカーごとのTimelineの深さ
             double durationMs = 0.0;
             double historyStartMs = 0.0;
             double historyEndMs = 0.0;
@@ -113,6 +119,8 @@ namespace Hestia
 
         template<class Category>
         void AppendTimelineThread(std::uint64_t frameId, ProfileThreadKind thread, const ThreadFrameRecord<Category>& frame);
+        // ワーカー1人の、表示範囲に重なるジョブの区間を追加する
+        void AppendTimelineWorker(std::uint64_t frameId, std::uint32_t worker, const WorkerFrameRecord& record);
     };
 }
 

@@ -24,7 +24,8 @@ namespace Hestia
     {
     public:
         /// @brief 最低要件を満たすアダプタで Device を作る。満たすものがなければ Fatal で終了する
-        void CreateDevice(ComPtr<IDXGIFactory7>& dxgiFactory, bool forceWarp = false);
+        /// @param debugLayer Development 構成で Debug Layer を有効にするか。Shipping では無視する
+        void CreateDevice(ComPtr<IDXGIFactory7>& dxgiFactory, bool forceWarp = false, bool debugLayer = true);
         void CreateQueue();
         void CreateFence();
         /// @brief Queue に積んだ作業の完了を待つ。未初期化なら何もしない。D3D12 の失敗は Fatal

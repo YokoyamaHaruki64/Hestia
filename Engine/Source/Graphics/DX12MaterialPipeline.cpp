@@ -20,22 +20,27 @@
 
 namespace Hestia
 {
-    ID3D12PipelineState* DX12Pipelines::GetMaterialPipeline(
-        ID3D12Device* device, const MaterialShaderPass& pass)
+    ID3D12PipelineState* DX12Pipelines::FindMaterialPipeline(const MaterialShaderPass& pass) const
+    {
+        const auto cached = m_materialPipelines.find(&pass);
+        return cached != m_materialPipelines.end() ? cached->second.Get() : nullptr;
+    }
+
+    void DX12Pipelines::PrepareMaterialPipeline(ID3D12Device* device, const MaterialShaderPass& pass)
     {
         // Pass の RenderType から出力先が一意に決まるので PSO を Pass 単位で保持する
         const auto type = pass.info.renderType;
         const bool shadow = type == RenderType::ShadowCaster;
         if (!device || !m_rootSignature || (!shadow && type != RenderType::Forward))
-            return nullptr;
+            return;
 
         // 作成に失敗して null で記録した Pass も含め、キャッシュ済みなら作り直さない
-        if (const auto cached = m_materialPipelines.find(&pass); cached != m_materialPipelines.end())
-            return cached->second.Get();
+        if (m_materialPipelines.contains(&pass))
+            return;
 
         const auto& pipeline = pass.pipeline;
         if (pipeline.vertexShader.empty() || (!shadow && pipeline.pixelShader.empty()))
-            return nullptr;
+            return;
 
         // 要求 Stream の既存レイアウトを抽出。NormalTangent の場合は同一 Slot の両要素を追加
         std::vector<D3D12_INPUT_ELEMENT_DESC> inputElements;
@@ -138,6 +143,6 @@ namespace Hestia
             Logger::Error("Failed to create MaterialShader pipeline state for pass " + pass.info.name);
             state.Reset();
         }
-        return m_materialPipelines.try_emplace(&pass, std::move(state)).first->second.Get();
+        m_materialPipelines.try_emplace(&pass, std::move(state));
     }
 }
