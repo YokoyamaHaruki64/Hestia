@@ -646,19 +646,27 @@ namespace Hestia
         for (std::size_t index = 0; index < GPU_CATEGORIES.size(); ++index)
             times[std::string("GPU/") + GPU_CATEGORIES[index]] = frame.gpu.breakdown[index];
 
-        // Scope は Hierarchy と同じく名前ごとに合計する。現れないフレームは 0 として平均に入る
-        for (const auto& scope : frame.main.scopes)
-            times[std::string("Main Scope/") + scope.name] += ScopeMs(scope);
-        for (const auto& scope : frame.render.scopes)
-            times[std::string("Render Scope/") + scope.name] += ScopeMs(scope);
-        for (const auto& scope : frame.gpu.scopes)
-            times[std::string("GPU Scope/") + scope.name] += scope.endMs - scope.startMs;
+        // Scope はスレッドごとに名前で合計する。現れないフレームは 0 として平均に入る。
+        // 並列の処理は、待つ間に手伝ったジョブが同じ名前で入れ子になるため、二重に数えないよう外側だけを足す
+        const auto addScopes = [&times](const std::string& prefix, const auto& scopes, const auto& durationMs)
+        {
+            for (const auto& scope : scopes)
+            {
+                auto ancestor = scope.parentIndex;
+                while (ancestor != NO_PARENT_SCOPE && std::string_view(scopes[ancestor].name) != scope.name)
+                    ancestor = scopes[ancestor].parentIndex;
+                if (ancestor == NO_PARENT_SCOPE)
+                    times[prefix + scope.name] += durationMs(scope);
+            }
+        };
+        addScopes("Main Scope/", frame.main.scopes, ScopeMs);
+        addScopes("Render Scope/", frame.render.scopes, ScopeMs);
+        addScopes("GPU Scope/", frame.gpu.scopes, [](const GpuScopeEvent& scope) { return scope.endMs - scope.startMs; });
         double busyMs = 0.0;
         for (const auto& worker : frame.workers)
         {
             busyMs += worker.busyMs;
-            for (const auto& scope : worker.scopes)
-                times[std::string("Worker Scope/") + scope.name] += ScopeMs(scope);
+            addScopes("Worker Scope/", worker.scopes, ScopeMs);
         }
 
         // Worker Utilization は Profiler のグラフと同じ式で、ワーカーがいる場合だけ出す
