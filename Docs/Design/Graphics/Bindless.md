@@ -7,7 +7,7 @@ Phase 1（[レンダースレッド分離](RenderThread.md)）に続く**Phase 2
 ### 後続フェーズへの引き継ぎ（Phase 2スコープ外）
 
 - **Agility SDKの同梱**：開発環境ではOS同梱のD3D12および既存DXC 1.9で動作させ、他環境への配布対応時に同梱を検討する。
-- **SRVスロットの再利用と拡張**：FreeListによるスロット再利用は、RenderTexture（動的な描画先）またはAssetのアンロードを導入するときに、それぞれの削除経路と同時に入れる（[Descriptorと描画先の回収](RenderThread.md#descriptorと描画先の回収段階導入)）。ヒープ容量の動的拡張はさらに後続で検討する。
+- **SRVスロットの再利用と拡張**：FreeListによるスロット再利用は、RenderTexture（動的な描画先）またはAssetのアンロードを導入するときに、それぞれの削除経路と同時に入れる（[Descriptorと描画先の回収](RenderThread.md#descriptorと描画先の回収段階導入)）。ヒープ容量の動的拡張はさらに後続で検討する。画面の大きさで作るテクスチャは、FreeListを待たずに、ビューごとに決まった番号へ上書きする（[RenderGraphのテクスチャの表](RenderGraph.md#ビューのテクスチャの表)）。Root Signatureへの追加は[Hybrid Pipeline](HybridPipeline.md#シェーダーのレジスタとroot-signature)に定める。
 - **Material定数のGPU常駐化**：`PerMaterial`定数バッファのGPU常駐化または`ByteAddressBuffer`化は、GPU Driven描画への移行と合わせて検討する。
 - **UI・インスタンシングの整理**：UI描画の見直し、および通常描画（`PerObjectBuffer` `b4`）とインスタンシング（`Instances` `t0`）のグローバルBuffer＋Bindless SRV＋`DrawConstants`（`b5`）への統合整理は、Phase 3の`RenderWorld`導入時に行う。
 - **稼働中ランタイムエラーの終了方針**：稼働中のD3D12・DXGIの呼び出しの失敗とDescriptorヒープの上限超過は、初期化失敗と同じく`Logger::Fatal`で終了する（[失敗時の扱い](RenderThread.md#スレッド境界ライフサイクル公開制限)）。デバイスを作り直す仕組み（デバイスロストからの復帰）は持たない。

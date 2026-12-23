@@ -2,6 +2,8 @@
 ---
 描画データは、メインスレッドの書き込み → レンダースレッドの Frame Setup → 各パスの `Build → Sort → Record` の順で処理する。パスはビューごとにジョブで実行し、記録したCommandListをレンダースレッドが Submit で並べて送る。
 
+この文書は、今のForwardだけの構成を定める。GBuffer、Lighting、ポストプロセスを足した構成は[Hybrid Rendering Pipeline](Graphics/HybridPipeline.md)に定め、実装した段階から順にこの文書へ反映する。
+
 ECS の `PreRender` は Transform、Camera、MeshRenderer の順に実行する。Transform が World 行列を確定し、Camera がゲーム描画の視点を設定し、MeshRenderer が Dynamic のうち変わった物体を描画用の配列へ書く。Static は変化したときだけ差分を同期する。Graphics はフレームの提出と、描画するビューのカメラ定数を Backend に渡す。 [RenderWorldとカリング](Graphics/RenderWorld.md)
 
 Dynamic は、World 行列、ワールド AABB、Mesh と Material の Handle、上書き値を、受け渡し枠の配列（`RenderObjects`）の自分の行に持つ。行の値はフレームをまたいで残り、変わった分だけを書き直す。UI は `UIDrawItem` として別の列に毎フレームコピーする。Material や Mesh の実体は AssetSystem が所有し、記録が終わるまで有効とする。 [Dynamic列](Graphics/RenderWorld.md#dynamic列行に残し変わった分だけ書く)
@@ -73,7 +75,7 @@ public:
 };
 ```
 
-- **パスのオブジェクトは種類ごとに1つ**（Shadow、Forward、UI。将来のGBuffer、Lighting、ポストプロセスも同じ契約で足す）。`DX12Backend`が所有する。
+- **パスのオブジェクトは種類ごとに1つ**（Shadow、Forward、UI。GBuffer、Lighting、ポストプロセスも同じ契約で足す）。`.scrsh`の効果だけは、`Pass`の宣言ごとに1つ持つ（[RenderGraphの型](Graphics/RenderGraph.md#型)）。`DX12Backend`が所有する。
 - **ビューは引数で渡す**。ビューごとにオブジェクトを作ると、全パスがビューの数だけ増えるため。同じパスの別ビューは同時に実行されるので、パスはビューごとの作業データを`std::vector<PerViewData>`のように添字で持つ。要素数はビュー数に合わせ、容量は残す。
 - **段階の分け方はパスに任せる**。Forward・Shadowは中をBuild→Sort→Recordに分ける（下の「処理順」）。描画の少ないパス（UIなど）は分割せずに記録だけ行う。全パスに3段階の形を強制しない。
 - **Shadowのカスケード**はShadowの`Execute`の中で分ける。ライトの準備を共有したうえで、カスケード0〜3を分割ジョブにして`HelpWait`する。オブジェクトが多い場合は、各カスケードのRecordもバッチ列の範囲でさらに分割する。出力のCommandListはカスケードの順、カスケードの中は範囲の順に並べる。

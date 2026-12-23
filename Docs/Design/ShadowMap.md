@@ -2,6 +2,8 @@
 
 初期実装は平行光1灯を対象とし、描画するビューごとに最大4スライスの Shadow Map を記録する。描画データの提出と解決は [RenderPass](RenderPass.md) の流れを使う。
 
+GBufferを入れた後は、LightingのCompute Shaderも同じShadow Mapと`SampleDirectionalShadow`を使う。カスケードの分割と定数は変わらない。 [Hybrid Rendering PipelineのLighting](Graphics/HybridPipeline.md#lighting)
+
 ## ライトの提出とビューの定数
 
 `DirectionalLight` は色と強度を持つ。Editor の Hierarchy で `Create Directional Light` を選び、Transform の回転で向きを設定する。PreRender の Process は Transform 更新後の World Rotation からローカル +Z の向きを取り、光が進む方向として Graphics へ提出する。1フレームに最初に提出された有効なライトを全ビューで使い、提出は Render ごとに消費する。ライトの提出がない場合は、従来の確認用照明で描画し、影を無効にする。

@@ -33,7 +33,8 @@ properties:
 | --- | --- |
 | `bool` / `int32_t` / `float` | `true`・`false`、32 bit 符号付き整数、有限の数値 |
 | `Vector2` / `Vector3` / `Vector4` | 成分順の 2・3・4 要素の配列 |
-| `Color` | `[r, g, b, a]`。Material が保持する成分をそのまま使う |
+| `Color` | `[r, g, b, a]`。Material が保持する成分をそのまま使う。HDRの導入時に、値をリニアと決める（[色の扱い](../Graphics/HybridPipeline.md#色の扱い)） |
+| `HDRColor`（未実装） | `[r, g, b, a, intensity]`。色はリニア、`intensity`は段数 |
 | `Matrix3x3` / `Matrix4x4` | CPU 側の行を順に並べた入れ子の配列。各行は 3・4 要素 |
 | Texture | Texture の `{guid}`。明示的な未設定は `null` とし、既存の白 Texture フォールバックを使う |
 

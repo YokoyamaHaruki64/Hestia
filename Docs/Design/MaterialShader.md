@@ -32,7 +32,7 @@ CPU Asset のアドレスは所有側から解放されるまで安定する。M
 2. DXMaterialShaderCompiler が Property 宣言を生成し、共通 HLSL と Pass 本文から各 Stage をコンパイルする。HLSL 本文の解釈は DXC に委ね、DSL の Parser はブロック境界と独自 pragma を扱う。
 3. Compiler が Reflection を統合し、Pass の Bytecode、描画設定、要求 Stream と、Shader 全体の Property 配置を返す。`AssetTraits<MaterialShader>::Load`はTexture参照を`AssetSystem::Load`で解決し、完成したShaderを返す。登録はAssetSystemが行う。 [読み込みと登録](AssetSystem.md#読み込みと登録)
 
-描画対象は Forward と [ShadowCaster](ShadowMap.md)。Forward は VS と PS が必須。ShadowCaster は VS が必須で PS は任意とし、カラー出力なしの PSO で深度を書き込む。GBuffer の宣言は Parser で扱い、Compiler で未対応として通知する。
+描画対象は Forward と [ShadowCaster](ShadowMap.md)。Forward は VS と PS が必須。ShadowCaster は VS が必須で PS は任意とし、カラー出力なしの PSO で深度を書き込む。GBuffer の宣言は Parser で扱い、Compiler で未対応として通知する。GBufferの書き方（`#pragma surface`）、`ShadingModel`、`RenderType = UI`は[Hybrid Rendering Pipelineのsurface](Graphics/HybridPipeline.md#matshのsurface)に定め、まだ実装していない。
 
 ## Pass の Input Layout と SubMesh 描画
 
@@ -58,6 +58,6 @@ CPU Asset のアドレスは所有側から解放されるまで安定する。M
 - カメラの背景（Sky）も通常のMaterialで描く。Sky Textureは`Sky.matsh`のProperty（`_SkyTexture`）とし、全Shader共通の定数では配らない。空のサンプリング関数`SampleSky`も`Sky.matsh`に置く。反射などで同じTextureを使う場合は、利用者が各Materialに同じTextureを設定する。 [SkyDome](SkyDome.md)
 - 同一フレームのDraw間で、同じMaterialの定数とTextureテーブルを共有する。Object定数は通常Drawが使用する分をフレーム用のUploadページから確保する。アップロード領域とDescriptorは、参照したフレームのFence完了後に再利用する。
 - 透明物は AABB の中心の奥行きで、奥から手前へ並べる。 [Sort](Graphics/ParallelRender.md#sort)
-- GBuffer 描画、LightingShader は後続の設計対象。
+- GBuffer描画は[Hybrid Rendering Pipeline](Graphics/HybridPipeline.md)、ShadingModelは[LightingShader](Graphics/LightingShader.md)、画面全体の効果は[ScreenEffectShader](Graphics/ScreenEffectShader.md)に定める。どれもまだ実装していない。
 
 Input Layout を Stream 単位で定めることで、Mesh の Stream 構成にかかわらず同じ Pass の PSO を再利用できる。実際の処理は [MaterialShader の実装仕様](../Implementation/Graphics/MaterialShader.md) を参照する。

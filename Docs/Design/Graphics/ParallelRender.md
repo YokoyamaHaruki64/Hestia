@@ -8,7 +8,7 @@
 
 - レンダースレッドとメインスレッドの境界（`RenderFramePacket`）は変えない。ワーカーはECSやGameの可変の状態を参照しない。
 - GPUへの送信はDirect Queue 1本のまま行う。並列にするのはCPUでの準備と記録だけで、Copy QueueやAsync Computeは追加しない。
-- Render Graphは導入しない。パスの順番とバリアは、レンダースレッドが手書きで決める。
+- パスの順番とバリアは、レンダースレッドが手書きで決める。バリアは、[Hybrid Pipelineの段階1a](HybridPipeline.md#実装の段階)で[RenderGraph](RenderGraph.md)に置き換える。順番を手で決めることと、並列に記録する範囲は変わらない。
 - ImGuiのOverlayは、今のままレンダースレッドで最後に記録する。ImGuiのバックエンドはスレッドセーフではないため。
 
 ## フレームの流れ
@@ -155,7 +155,7 @@ ForwardとShadowは、128ビットのキー（`SortKey`）の基数ソートで�
 - **MainとRenderのジョブの優先度**：Mainのフレーム N+1 のジョブとRenderのフレーム N のジョブが同じキューに並ぶ。[JobSystemの今後の検討事項](../JobSystem.md#今後の検討事項)と合わせて判断する。
 - **分割の閾値**：範囲の大きさ、分割しない件数の閾値、記録範囲あたりのバッチ数は計測で決める。
 - **ProjectSettingsへの移行**：CommandListの初期本数など、描画の容量の設定は、ProjectSettingsを作る段階で可変にする。
-- **Render Graph**：パスの増減やリソースの状態の手動管理が負担になった時点で検討する。
+- **Async Compute**：SSGIまで作ってGPU時間が足りないときに検討する。 [RenderGraph](RenderGraph.md#async-computeを入れるとき)
 
 ## 関連
 

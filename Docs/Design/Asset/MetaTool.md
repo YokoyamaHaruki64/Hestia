@@ -32,6 +32,11 @@ guid: 2db48ec9-7a6f-49a2-8c79-73639d0a8572
 | `.scene` | `Scene` |
 | `.cpp` | `Script` |
 
+HDRとShadingModelの導入時に、次を足す。まだ実装していない。
+
+- 拡張子`.litsh`（`LightingShader`）と`.scrsh`（`ScreenEffectShader`）。 [LightingShader](../Graphics/LightingShader.md) ・ [ScreenEffectShader](../Graphics/ScreenEffectShader.md)
+- Textureの`.meta`に、リニアのデータとして読む指定。省略時は色のテクスチャとしてsRGBで読む。 [テクスチャと画面出力](../Graphics/HybridPipeline.md#テクスチャと画面出力)
+
 ## 共通処理の責務
 
 - `.meta` のUTF-8 YAMLと型付きデータを相互変換し、形式・バージョン・型・IDを検証する。YAMLの読み書きには既存のRapidYAMLを使う。
