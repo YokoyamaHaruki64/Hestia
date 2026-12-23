@@ -17,6 +17,7 @@
 #include "Asset/Material.h"
 #include "Graphics/DX12Backend.h"
 #include "Graphics/RenderCommand.h"
+#include "Job/JobSystem.h"
 #include "Time/TimeSystem.h"
 #include <algorithm>
 #include <utility>
@@ -184,17 +185,40 @@ namespace Hestia
         return m_dx12Backend ? m_dx12Backend->GetCommandQueue() : nullptr;
     }
 
-    std::span<DynamicSubmissionBuffer> GraphicsSystem::BeginDynamic(std::size_t count)
+    RenderObjects* GraphicsSystem::BeginRenderObjects(std::size_t rendererCount)
     {
-        // Graphicsなしで ECS を動かす場合は提出先がない
+        // Graphicsなしで ECS を動かす場合は書き込み先がない
         if (!s_instance)
-            return {};
+            return nullptr;
 
-        // 外側は縮めない。縮めると区画の容量が失われ、次のフレームで確保し直すため
-        auto& segments = s_instance->m_slots[s_instance->m_writeIndex].packet.dynamic;
-        if (segments.size() < count)
-            segments.resize(count);
-        return segments;
+        // ジョブの中では伸ばせないので、番号を配る前に全員が入る行数にする
+        auto& objects = s_instance->m_slots[s_instance->m_writeIndex].packet.objects;
+        s_instance->m_renderIds.Prepare(JobSystem::GetWorkerCount() + 1);
+        objects.Grow(s_instance->m_renderIds.GetCapacityFor(rendererCount));
+
+        // 番号を配り直す前に空にし、新しい持ち主が書いた値を消さないようにする
+        auto& released = s_instance->m_releasedRows[s_instance->m_writeIndex];
+        for (const auto row : released)
+            objects.bounds.SetEmpty(row);
+        released.clear();
+        return &objects;
+    }
+
+    std::uint32_t GraphicsSystem::AcquireRenderId()
+    {
+        assert(s_instance);
+        return s_instance->m_renderIds.Acquire(JobSystem::GetThreadIndex());
+    }
+
+    void GraphicsSystem::ReleaseRenderId(std::uint32_t id)
+    {
+        if (!s_instance)
+            return;
+
+        // 引き渡した枠は描画中のことがあるので触らず、どの枠も次に書く直前に空にする
+        for (auto& rows : s_instance->m_releasedRows)
+            rows.push_back(id);
+        s_instance->m_renderIds.Release(id);
     }
 
     bool GraphicsSystem::SubmitUI(const UIDrawItem& item)
@@ -362,6 +386,9 @@ namespace Hestia
         writeSlot.packet.profileMode = m_currentProfileMode;
         writeSlot.packet.totalTime = TimeSystem::TotalTime();
         writeSlot.packet.light = std::exchange(m_directionalLight, std::nullopt);
+
+        // 番号を配り終えたので、カリングする行数を確定する
+        writeSlot.packet.objects.count = m_renderIds.GetEnd();
 
         // 背景モードと背景 Material は今回の Render だけに使い、提出の後に ClearColor と null へ戻す
         if (m_autoSubmitGameCamera)

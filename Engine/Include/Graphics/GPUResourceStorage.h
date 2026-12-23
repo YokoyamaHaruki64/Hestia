@@ -67,6 +67,7 @@ namespace Hestia
 
         /// @brief Index と Generation が一致する GPU Resource を取得
         /// @return 登録済み Resource: 非 null / 無効または不一致: null
+        TGpuResource* Get(AssetHandle<TAsset> handle) { return const_cast<TGpuResource*>(std::as_const(*this).Get(handle)); }
         const TGpuResource* Get(AssetHandle<TAsset> handle) const
         {
             if (!handle.IsValid())
@@ -81,6 +82,17 @@ namespace Hestia
                 return nullptr;
 
             return slot.resource.get();
+        }
+
+        /// @brief 登録済みの Resource を Index の順に渡す
+        template<class Function>
+        void ForEach(Function&& function) const
+        {
+            for (const Slot& slot : m_slots)
+            {
+                if (slot.resource)
+                    function(*slot.resource);
+            }
         }
 
 #if HESTIA_PROFILER_ENABLED

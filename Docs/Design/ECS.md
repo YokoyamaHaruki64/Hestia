@@ -121,8 +121,8 @@ using ECSProcessInvoke = void (*)(const ECSChunkCall&);
 | 分類 | 対象 |
 | --- | --- |
 | 共有して読むだけ | Archetype・Chunk・Entityのスロットの構造、ComponentRegistry、`Read`列、Assetのデータ |
-| ジョブ単位で書く | `Write`列の自分の行（1つのChunkは1つのジョブだけが受け持つ）、ジョブごとに借りた区画、Processが持つジョブごとの出力バッファ |
-| してはいけない | 構造変更、他のEntityのComponentの読み書き、共有状態への直接の書き込み（フレームの共有の提出列、Staticの変更通知など。ジョブごとに借りた区画は除く） |
+| ジョブ単位で書く | `Write`列の自分の行（1つのChunkは1つのジョブだけが受け持つ）、書き込み先のうち自分のEntityの行、Processが持つジョブごとの出力バッファ |
+| してはいけない | 構造変更、他のEntityのComponentの読み書き、共有状態への直接の書き込み（フレームの共有の提出列、Staticの変更通知など。自分のEntityの行は除く） |
 
 - 構造変更の要求は、`ECSWorld`が`Run`を呼んだスレッドのIDを覚え、Process実行中にそれ以外のスレッドから来たら`assert`で止める。対象は生成・破棄・Tagの変更・`AddProcess`・`RemoveProcess`の入口。他の項目は検出せず、契約とする。
 - Loggerはmutexで守られているため、ジョブから呼んでよい。
@@ -130,31 +130,29 @@ using ECSProcessInvoke = void (*)(const ECSChunkCall&);
 
 ### ジョブごとの出力
 
-書き込み先へ直接書けない出力（提出、通知）は、ジョブごとに分けた区画に書く。
+Componentの外へ書く出力は、次の順に選ぶ。
 
-- **書き込み先が区画の配列を持てる場合**：`BeginJobs`で書き込み先から区画をジョブの数だけ借り、ジョブは`job.index`の区画へ直接書く。書き込み先は区画の配列を順に読むだけで、並列もジョブ数も知らない。
-- **持てない場合**：Processがジョブごとのバッファを持ち、`EndJobs`で書き込み先へジョブの順に転送する。
+- **Entityごとに行を持てる場合**：`BeginJobs`で書き込み先の配列を借り、ジョブはEntityが持つ番号の行へ直接書く。どのジョブが実行しても書く場所は同じなので、結合が要らず、変わった行だけを書ける。
+- **持てない場合**：Processがジョブごとのバッファを持ち、`EndJobs`で書き込み先へジョブの順に転送する。結果は直列で実行したときと同じ並びになる。今これを使うProcessはない。
 
 ```cpp
-struct MeshRendererProcess
+class MeshRendererProcess
 {
+public:
     static constexpr std::uint32_t PARALLEL_GRAIN = 16;
 
-    static void BeginJobs(std::uint32_t jobCount);  // GraphicsSystem::BeginDynamic(jobCount)で今フレームの区画を借りる
-    static void Run(std::size_t count, const Entity* entities, ECSJobContext job, ...);  // s_segments[job.index]にだけ書く
+    static void BeginJobs(std::uint32_t jobCount);  // GraphicsSystem::BeginRenderObjectsで今フレームの配列を借りる
+    static void Run(std::size_t count, const Entity* entities, ...);  // dirties[index].renderIdの行にだけ書く
 
 private:
-    static std::span<DynamicSubmissionBuffer> s_segments;   // 持ち主はGraphicsSystemのフレーム。Runの間だけ使う
+    static RenderObjects* s_objects;    // 持ち主はGraphicsSystemの受け渡し枠。Runの間だけ使う
 };
 ```
 
 - `BeginJobs`・`EndJobs`は任意で、持たないProcessは何もしない。
-- 区画とバッファは縮めずに容量を残す。
-- 区画の順はジョブの順なので、結果は直列で実行したときと同じ並びになる。
+- バッファは縮めずに容量を残す。
 
-**Mesh Renderer**：ジョブは、World行列、AABB、Mesh、Materialの列、上書き値の列を、自分の区画（`DynamicSubmissionBuffer`）へ追加する。Materialと上書き値は区画内の平らな配列にコピーし、各件はその区画内の範囲を持つ。コピーはジョブの中の1回だけで、`EndJobs`は持たない。`GraphicsSystem`が未初期化（Graphicsなしで動かすテスト）のときは区画が空で、何も書かない。
-
-ジョブのバッファに組み立てて`EndJobs`でフレームの列へまとめてコピーする形は、10万件で約11MBのコピーが組み立てと同じくらいかかり、直列より遅くなったため採らない。
+**Mesh Renderer**：ジョブは、前のフレームから変わった物体だけ、World行列、AABB、MeshとMaterialのHandle、上書き値を自分の行へ書く。行の番号は複数のジョブから同時に取れる。`GraphicsSystem`が未初期化（Graphicsなしで動かすテスト）のときは配列が`nullptr`で、何も書かない。 [Dynamic列](Graphics/RenderWorld.md#dynamic列行に残し変わった分だけ書く)
 
 ### 最初の対象
 

@@ -20,6 +20,7 @@
 #include "Profiler/ProfilerTypes.h"
 
 #include <array>
+#include <bit>
 #include <cstdint>
 #include <span>
 #include <string>
@@ -46,14 +47,47 @@ namespace Hestia
         DXRenderTarget* shadowMap = nullptr;            // 影を描かないビューでは null
     };
 
-    using SortKey = std::uint64_t;
+    /// @brief 描画の並びを決める 128 ビットのキー。上位から比べる
+    /// @note 不透明と影は high に RenderQueue16・Shader24・Pass8・空き16、透明は RenderQueue16・奥行き32・Pass8・空き8。
+    /// low は共通で Mesh24・SubMesh16・Material24。番号をそのまま入れるので、不透明のキーが同じなら描画の内容も同じ
+    struct SortKey
+    {
+        static constexpr unsigned int INDEX_BITS = 24;      // Shader・Mesh・Material の Handle の index
+        static constexpr unsigned int PASS_BITS = 8;        // Shader の中の Pass の番号
+        static constexpr unsigned int SUB_MESH_BITS = 16;
+
+        std::uint64_t high = 0;
+        std::uint64_t low = 0;
+        bool operator==(const SortKey&) const = default;
+
+        /// @brief 不透明と影の上位。同じ描画状態を隣に並べる
+        static std::uint64_t MakeOpaqueHigh(std::uint16_t queue, std::uint32_t shader, std::size_t pass)
+        {
+            return (static_cast<std::uint64_t>(queue) << 48) | (static_cast<std::uint64_t>(shader) << 24) | (pass << 16);
+        }
+
+        /// @brief 透明の上位。奥から手前へ並べる
+        static std::uint64_t MakeTransparentHigh(std::uint16_t queue, float viewDepth, std::size_t pass)
+        {
+            // 符号付きの float を大小の順が保たれる整数へ変え、奥ほど小さくなるよう反転する
+            const auto bits = std::bit_cast<std::uint32_t>(viewDepth);
+            const auto ordered = (bits & 0x80000000u) ? ~bits : (bits | 0x80000000u);
+            return (static_cast<std::uint64_t>(queue) << 48) | (static_cast<std::uint64_t>(~ordered) << 16) | (pass << 8);
+        }
+
+        /// @brief 共通の下位
+        static std::uint64_t MakeLow(std::uint32_t mesh, std::size_t subMesh, std::uint32_t material)
+        {
+            return (static_cast<std::uint64_t>(mesh) << 40) | (static_cast<std::uint64_t>(subMesh) << 24) | material;
+        }
+    };
 
     /// @brief 描画パスへ振り分けた RenderItem と Shader Pass の組
     struct DrawCommand
     {
-        std::size_t renderItemIndex;
+        SortKey sortKey;
         const MaterialShaderPass* shaderPass; // AssetSystem が所有する Pass を記録完了まで借用
-        SortKey sortKey{};
+        std::size_t renderItemIndex;
     };
 
     /// @brief 1 Drawで記録するソート済みコマンド列の範囲
@@ -67,9 +101,17 @@ namespace Hestia
     struct VisibleSet
     {
         std::vector<uint32_t> indices;                  // カリングの作業配列
-        std::vector<Matrix4x4_SIMD> worldMatrices;      // items の objectIndex が指す可視オブジェクトの行列
-        std::vector<RenderItem> items;                  // commands の renderItemIndex が指す解決済み SubMesh
-        std::vector<DrawCommand> commands;
+        std::vector<RenderItem> items;                  // コマンドの renderItemIndex が指す解決済み SubMesh
+        std::vector<DrawCommand> commands;              // 不透明と影。同じ描画状態をまとめる順に並べ替える
+        std::vector<DrawCommand> transparentCommands;   // 透明。奥から手前へ並べ替える
+
+        /// @brief 容量を残して空にする
+        void Clear()
+        {
+            items.clear();
+            commands.clear();
+            transparentCommands.clear();
+        }
     };
 
     /// @brief Frame Setup で確定する 1 ビュー分の描画設定。パスの実行中は読むだけ
@@ -149,8 +191,8 @@ namespace Hestia
     /// @brief 確定済みバッチごとに PSO・Material・インスタンスを設定して描画を記録する
     /// @return 記録した描画件数。context.countStats が false なら空
     /// @note PSO・Material・インスタンスのいずれかを設定できないバッチは記録しない
-    RenderCounters RecordDrawBatches(DX12CommandRecorder& recorder, const VisibleSet& visible,
-        std::span<const DrawBatch> batches, const PassExecuteContext& context);
+    RenderCounters RecordDrawBatches(DX12CommandRecorder& recorder, std::span<const RenderItem> items,
+        std::span<const DrawCommand> commands, std::span<const DrawBatch> batches, const PassExecuteContext& context);
 }
 
 #endif // _I_RENDER_PASS_H_

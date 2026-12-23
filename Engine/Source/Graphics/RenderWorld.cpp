@@ -15,181 +15,14 @@
 #include "Graphics/RenderWorld.h"
 
 #include <algorithm>
-#include <bit>
 #include <cassert>
-#include <cmath>
 #include <cstring>
-#include <immintrin.h>
 
 #include "Asset/MaterialShader.h"
+#include "Graphics/DX12Resources.h"
 
 namespace Hestia
 {
-    FrustumPlanes FrustumPlanes::FromViewProjection(const Matrix4x4_SIMD& viewProjection)
-    {
-        // 行ベクトルなので列を合成する。Near だけは z >= 0 で w を含まない
-        FrustumPlanes result;
-        for (std::size_t plane = 0; plane < 6; ++plane)
-        {
-            const auto coefficient = [&](std::size_t row)
-            {
-                const float axis = viewProjection[row][plane / 2];
-                if (plane == 4)
-                    return axis;
-
-                return viewProjection[row][3] + (plane % 2 == 0 ? axis : -axis);
-            };
-
-            // 遠平面が無限遠などで法線がゼロの平面は棄却に使わない
-            const float x = coefficient(0);
-            const float y = coefficient(1);
-            const float z = coefficient(2);
-            const float length = std::sqrt(x * x + y * y + z * z);
-            if (length == 0.0f)
-                continue;
-
-            result.nx[plane] = x / length;
-            result.ny[plane] = y / length;
-            result.nz[plane] = z / length;
-            result.d[plane] = coefficient(3) / length;
-        }
-        return result;
-    }
-
-    void BoundsSoA::Clear()
-    {
-        // 使用中の件数だけを戻し、確保済みブロックの再初期化を避ける
-        m_size = 0;
-    }
-
-    void BoundsSoA::Reserve(std::size_t capacity)
-    {
-        const auto blocks = (capacity + 3) / 4;
-        for (auto* column : { &m_centerX, &m_centerY, &m_centerZ, &m_extentX, &m_extentY, &m_extentZ })
-            column->reserve(blocks);
-    }
-
-    void BoundsSoA::PushBack(const Vector3& center, const Vector3& extents)
-    {
-        // 途中まで使う末尾も 4 要素のロードが可能な状態にする
-        if (m_size == m_centerX.size() * 4)
-        {
-            for (auto* column : { &m_centerX, &m_centerY, &m_centerZ, &m_extentX, &m_extentY, &m_extentZ })
-                column->emplace_back();
-        }
-
-        Set(m_size++, center, extents);
-    }
-
-    void BoundsSoA::Set(std::size_t index, const Vector3& center, const Vector3& extents)
-    {
-        const auto block = index / 4;
-        const auto lane = index % 4;
-        m_centerX[block].values[lane] = center.x;
-        m_centerY[block].values[lane] = center.y;
-        m_centerZ[block].values[lane] = center.z;
-        m_extentX[block].values[lane] = extents.x;
-        m_extentY[block].values[lane] = extents.y;
-        m_extentZ[block].values[lane] = extents.z;
-    }
-
-    void BoundsSoA::SwapAndPop(std::size_t index)
-    {
-        // 末尾レーンの値を index へ写して件数だけを減らし、ブロックは解放しない
-        const auto last = --m_size;
-        for (auto* column : { &m_centerX, &m_centerY, &m_centerZ, &m_extentX, &m_extentY, &m_extentZ })
-            (*column)[index / 4].values[index % 4] = (*column)[last / 4].values[last % 4];
-    }
-
-    void BoundsSoA::IntersectFrustum(const FrustumPlanes& frustum, std::vector<uint32_t>& outIndices) const
-    {
-        IntersectFrustum(frustum, 0, m_size, outIndices);
-    }
-
-    void BoundsSoA::IntersectFrustum(const FrustumPlanes& frustum, std::size_t begin, std::size_t end,
-        std::vector<uint32_t>& outIndices) const
-    {
-        // 4 件単位のブロックを途中から読まないよう、範囲の先頭はブロック境界に揃っている
-        assert(begin % 4 == 0 && end <= m_size);
-        outIndices.clear();
-        outIndices.reserve(end - begin);
-
-        // 4 件同時の演算を式として読めるよう、SSE 命令を短い名前で包む
-        const auto Add = [](__m128 a, __m128 b) {
-            return _mm_add_ps(a, b);
-            };
-
-        const auto Mul = [](__m128 a, __m128 b) {
-            return _mm_mul_ps(a, b);
-            };
-
-        const auto Dot3 = [&](
-            __m128 ax, __m128 ay, __m128 az,
-            __m128 bx, __m128 by, __m128 bz)
-            {
-                return Add(Add(Mul(ax, bx), Mul(ay, by)), Mul(az, bz));
-            };
-
-        // 1 平面分の係数を 4 レーンへ複製したもの
-        struct SIMDPlane
-        {
-            __m128 nx, ny, nz, d;
-            __m128 absNx, absNy, absNz;     // AABB の半幅を法線へ投影するための絶対値
-        };
-
-        SIMDPlane planes[6];
-
-        // ループ内で作り直さないよう、6 平面分を先に用意する
-        for (size_t i = 0; i < 6; ++i)
-        {
-            const float x = frustum.nx[i];
-            const float y = frustum.ny[i];
-            const float z = frustum.nz[i];
-
-            planes[i] = {
-                _mm_set1_ps(x),
-                _mm_set1_ps(y),
-                _mm_set1_ps(z),
-                _mm_set1_ps(frustum.d[i]),
-
-                _mm_set1_ps(Math::Abs(x)),
-                _mm_set1_ps(Math::Abs(y)),
-                _mm_set1_ps(Math::Abs(z))
-            };
-        }
-        for (size_t first = begin; first < end; first += 4)
-        {
-            // 同じ 4 体を 6 平面で判定する。1 平面でも完全に外なら除外する
-            const size_t block = first / 4;
-            const auto cx = _mm_load_ps(m_centerX[block].values);
-            const auto cy = _mm_load_ps(m_centerY[block].values);
-            const auto cz = _mm_load_ps(m_centerZ[block].values);
-            const auto ex = _mm_load_ps(m_extentX[block].values);
-            const auto ey = _mm_load_ps(m_extentY[block].values);
-            const auto ez = _mm_load_ps(m_extentZ[block].values);
-            unsigned mask = 0b1111;
-
-            for (size_t plane = 0; plane < 6 && mask; ++plane)
-            {
-                const auto& p = planes[plane];
-                // 中心の符号付き距離と、法線に投影した半幅で接触を残す
-                const auto distance = Add(Dot3(cx, cy, cz, p.nx, p.ny, p.nz), p.d);
-                const auto radius = Dot3(ex, ey, ez, p.absNx, p.absNy, p.absNz);
-                mask &= _mm_movemask_ps(_mm_cmpge_ps(Add(distance, radius), _mm_setzero_ps()));
-            }
-
-            // 範囲の外と末尾の未使用レーン（前回の座標を保持している）は必ず落とす
-            const auto remain = end - first;
-            if (remain < 4)
-                mask &= (1u << remain) - 1u;
-            while (mask)
-            {
-                outIndices.push_back(static_cast<uint32_t>(first + std::countr_zero(mask)));
-                mask &= mask - 1;
-            }
-        }
-    }
-
     void RenderWorld::PackInstance(std::byte* out, const InstanceLayout& layout, const Matrix4x4_SIMD& worldMatrix,
         std::span<const InstancePropertyOverride> overrides)
     {
@@ -317,34 +150,19 @@ namespace Hestia
         m_staticSubMeshCaches.clear();
     }
 
-    void RenderWorld::BeginDynamicFrame(std::size_t estimatedCount, std::size_t estimatedMaterialCount)
+    void RenderWorld::BeginDynamicFrame(const RenderObjects& objects, const DX12Resources& resources,
+        const DXMaterial* missingMaterial)
     {
-        // 前フレームの領域を使い回し、不足分を提出数から見積もる
-        ClearDynamic();
-        m_dynamicBounds.Reserve(estimatedCount);
-        m_dynamicEntries.reserve(estimatedCount);
-        m_dynamicWorldMatrices.reserve(estimatedCount);
-        m_dynamicMaterials.reserve(estimatedMaterialCount);
-    }
-
-    void RenderWorld::PushDynamic(const DXMesh* mesh, std::span<const DXMaterial* const> subMeshMaterials,
-        const Matrix4x4_SIMD& worldMatrix, const Vector3& boundsCenter, const Vector3& boundsExtents,
-        std::span<const InstancePropertyOverride> overrides)
-    {
-        // ビューを切り替えても AABB と Material の再解決は不要
-        m_dynamicBounds.PushBack(boundsCenter, boundsExtents);
-        // overrides はコピーせず、フレームの提出列を借用したまま保持する
-        m_dynamicEntries.push_back({ mesh, m_dynamicMaterials.size(), subMeshMaterials.size(), overrides });
-        m_dynamicMaterials.insert(m_dynamicMaterials.end(), subMeshMaterials.begin(), subMeshMaterials.end());
-        m_dynamicWorldMatrices.push_back(worldMatrix);
+        m_objects = &objects;
+        m_resources = &resources;
+        m_missingMaterial = missingMaterial;
     }
 
     void RenderWorld::ClearDynamic()
     {
-        m_dynamicBounds.Clear();
-        m_dynamicEntries.clear();
-        m_dynamicMaterials.clear();
-        m_dynamicWorldMatrices.clear();
+        m_objects = nullptr;
+        m_resources = nullptr;
+        m_missingMaterial = nullptr;
     }
 
     void RenderWorld::Clear()
@@ -382,36 +200,30 @@ namespace Hestia
         }
     }
 
-    CullingCounters RenderWorld::CullFrustum(const FrustumPlanes& frustum, RenderType targetRenderType,
-        VisibleSet& out) const
+    CullingCounters RenderWorld::CullFrustum(const CullView& view, VisibleSet& out) const
     {
         // 前のビューやカスケードの添字は引き継がず、Static、Dynamic の順に積む
-        out.worldMatrices.clear();
-        out.items.clear();
-        out.commands.clear();
+        out.Clear();
         CullingCounters counters;
-        AppendVisible(frustum, targetRenderType, { false, 0, m_staticBounds.Size() }, out, counters);
-        AppendVisible(frustum, targetRenderType, { true, 0, m_dynamicBounds.Size() }, out, counters);
+        AppendVisible(view, { false, 0, StaticCount() }, out, counters);
+        AppendVisible(view, { true, 0, DynamicCount() }, out, counters);
         return counters;
     }
 
-    CullingCounters RenderWorld::CullFrustum(const FrustumPlanes& frustum, RenderType targetRenderType,
-        const CullRange& range, VisibleSet& out) const
+    CullingCounters RenderWorld::CullFrustum(const CullView& view, const CullRange& range, VisibleSet& out) const
     {
-        out.worldMatrices.clear();
-        out.items.clear();
-        out.commands.clear();
+        out.Clear();
         CullingCounters counters;
-        AppendVisible(frustum, targetRenderType, range, out, counters);
+        AppendVisible(view, range, out, counters);
         return counters;
     }
 
-    void RenderWorld::AppendVisible(const FrustumPlanes& frustum, RenderType targetRenderType,
-        const CullRange& range, VisibleSet& out, CullingCounters& counters) const
+    void RenderWorld::AppendVisible(const CullView& view, const CullRange& range, VisibleSet& out,
+        CullingCounters& counters) const
     {
-        auto& outWorldMatrices = out.worldMatrices;
-        auto& outItems = out.items;
-        auto& outCommands = out.commands;
+        // Dynamic を借用していない間は、範囲が必ず空になる
+        if (range.first == range.last)
+            return;
         auto& visibleIndices = out.indices;
 
         // RenderItem へ渡すインスタンスデータの供給元。packed と overrides の一方だけを使う
@@ -421,67 +233,93 @@ namespace Hestia
             std::span<const InstancePropertyOverride> overrides{};
         };
 
-        // 1 オブジェクトの SubMesh を対象 Pass ごとに展開し、描画があれば行列を 1 つ積む
-        const auto append = [&](const DXMesh* mesh, std::span<const DXMaterial* const> materials,
-            const Matrix4x4_SIMD& worldMatrix, const auto& resolveInstance)
+        // 1 オブジェクトの SubMesh を対象 Pass ごとに展開し、並べ替えのキーまで作る
+        const auto append = [&](const DXMesh& mesh, const Matrix4x4_SIMD& world, const Vector3& center,
+            const auto& resolveMaterial, const auto& resolveInstance)
         {
-            const auto firstItem = outItems.size();
-            for (std::size_t index = 0; index < materials.size(); ++index)
+            for (std::size_t index = 0; index < mesh.subMeshes.size(); ++index)
             {
                 // Editor での Shader 差し替えを同じ DXMaterial から反映する
-                const auto* material = materials[index];
+                const DXMaterial* material = resolveMaterial(index);
                 if (!material || !material->shader)
                     continue;
 
-                // 同じ SubMesh の複数 Pass で RenderItem とオブジェクト定数を共有する
-                const auto item = outItems.size();
-                for (const auto& pass : material->shader->GetPasses())
+                const auto& shader = *material->shader;
+                const auto passes = shader.GetPasses();
+                const auto keyLow = SortKey::MakeLow(mesh.handleIndex, index, material->handleIndex);
+
+                // 同じ SubMesh の複数 Pass で RenderItem を共有する
+                const auto item = out.items.size();
+                for (std::size_t passIndex = 0; passIndex < passes.size(); ++passIndex)
                 {
-                    if (pass.info.renderType != targetRenderType)
+                    const auto& pass = passes[passIndex];
+                    if (pass.info.renderType != view.renderType)
                         continue;
 
-                    if (item == outItems.size())
+                    if (item == out.items.size())
                     {
-                        const auto resolved = resolveInstance(index, *material->shader);
-                        outItems.push_back({ mesh, material, material->shader, index, outWorldMatrices.size(),
-                            resolved.packed, resolved.overrides });
+                        const auto resolved = resolveInstance(index, shader);
+                        out.items.push_back({ &mesh, material, &shader, index, &world, resolved.packed, resolved.overrides });
                     }
-                    outCommands.push_back({ item, &pass });
+
+                    // 影は RenderQueue で順番を変えないので 0 にして、同じ描画状態をまとめる
+                    const bool forward = view.renderType == RenderType::Forward;
+                    const std::uint16_t queue = forward ? pass.info.renderQueue : 0;
+                    if (queue <= static_cast<std::uint16_t>(RenderQueue::GeometryLast))
+                    {
+                        const auto high = SortKey::MakeOpaqueHigh(queue, shader.GetHandle().index, passIndex);
+                        out.commands.push_back({ { high, keyLow }, &pass, item });
+                        continue;
+                    }
+
+                    const auto& plane = view.depthPlane;
+                    const float depth = center.x * plane.x + center.y * plane.y + center.z * plane.z + plane.w;
+                    const auto high = SortKey::MakeTransparentHigh(queue, depth, passIndex);
+                    out.transparentCommands.push_back({ { high, keyLow }, &pass, item });
                 }
             }
-
-            if (outItems.size() != firstItem)
-                outWorldMatrices.push_back(worldMatrix);
         };
 
-        // Dynamic は登録順の範囲で判定し、可視な行だけから描画情報を読み出す
+        // Dynamic は可視の行だけ、Handle から GPU の Mesh と Material を引く
         if (range.dynamic)
         {
-            m_dynamicBounds.IntersectFrustum(frustum, range.first, range.last, visibleIndices);
+            const auto& objects = *m_objects;
+            objects.bounds.IntersectFrustum(view.frustum, range.first, range.last, visibleIndices);
             counters.dynamicCandidates += range.last - range.first;
             counters.dynamicVisible += visibleIndices.size();
-            for (const auto index : visibleIndices)
+            for (const auto row : visibleIndices)
             {
-                const auto& entry = m_dynamicEntries[index];
-                append(entry.mesh, std::span(m_dynamicMaterials).subspan(entry.materialOffset, entry.materialCount),
-                    m_dynamicWorldMatrices[index], [&](std::size_t, const MaterialShader& shader) -> ResolvedInstance
+                const auto* mesh = m_resources->GetMesh(objects.meshes[row]);
+                if (!mesh)
+                    continue;
+
+                const auto& materials = objects.materials[row];
+                append(*mesh, objects.matrices[row], objects.bounds.GetCenter(row),
+                    [&](std::size_t subMesh)
                     {
-                        // Dynamic はカリング通過分のみ BindInstances で直接パックする
-                        const auto overrides = (!shader.GetInstanceLayout().fields.empty() && !entry.overrides.empty())
-                            ? entry.overrides : std::span<const InstancePropertyOverride>{};
-                        return { nullptr, overrides };
+                        // 未指定の Slot には代替 Material を割り当てる
+                        const auto handle = materials.Get(mesh->subMeshes[subMesh].materialSlot);
+                        return handle.IsValid() ? m_resources->GetMaterial(handle) : m_missingMaterial;
+                    },
+                    [&](std::size_t, const MaterialShader& shader) -> ResolvedInstance
+                    {
+                        // 上書き値は可視の行だけ BindInstances で詰める
+                        if (!materials.hasProperties || shader.GetInstanceLayout().fields.empty())
+                            return {};
+                        return { nullptr, objects.properties[row] };
                     });
             }
             return;
         }
 
         // Static も同じく、可視な行だけから描画情報を読み出す
-        m_staticBounds.IntersectFrustum(frustum, range.first, range.last, visibleIndices);
+        m_staticBounds.IntersectFrustum(view.frustum, range.first, range.last, visibleIndices);
         counters.staticCandidates += range.last - range.first;
         counters.staticVisible += visibleIndices.size();
         for (const auto index : visibleIndices)
         {
-            append(m_staticMeshes[index], m_staticMaterials[index], m_staticWorldMatrices[index],
+            append(*m_staticMeshes[index], m_staticWorldMatrices[index], m_staticBounds.GetCenter(index),
+                [&](std::size_t subMesh) { return m_staticMaterials[index][subMesh]; },
                 [&](std::size_t subMesh, const MaterialShader& shader) -> ResolvedInstance
                 {
                     // キャッシュは Frame Setup の RefreshStaticInstances で今の Shader に揃っている

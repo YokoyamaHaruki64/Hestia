@@ -173,6 +173,20 @@ namespace Hestia
 
         /// @brief 指定された全Componentを持つArchetypeを構造変更まで借用する。
         static std::vector<const Archetype*> QueryArchetypes(std::span<const ComponentTypeId> required);
+        /// @brief 指定した Component を持つ Entity の数。Chunk の件数を足すだけで、行には触れない
+        template<class T>
+        static std::size_t CountEntities()
+        {
+            const std::array required{ *GetRegistry()->GetId<T>() };
+            std::size_t count = 0;
+            for (const auto* archetype : QueryArchetypes(required))
+            {
+                for (std::size_t chunk = 0; chunk < archetype->GetChunkCount(); ++chunk)
+                    count += archetype->GetChunk(chunk).GetEntityCount();
+            }
+            return count;
+        }
+
         /// @brief Script終了処理を済ませ、登録を残したままWorldを空にする。
         static bool ClearSceneEntities(void* context, void (*clearScripts)(void*));
 

@@ -49,6 +49,7 @@ namespace Hestia
         {
             VisibleSet visible;
             std::vector<VisibleSet> parts;              // 範囲カリングの範囲ごとの収集先
+            std::vector<DrawCommand> sortScratch;       // 基数ソートの振り分け先
             std::vector<DrawBatch> batches;             // Sort で確定し、同じカスケードの Record まで保持する
             PassOutput output;                          // このカスケードのリストと時間。Execute がカスケードの順に集める
             RenderCounters render;
@@ -64,8 +65,6 @@ namespace Hestia
         // 1 カスケード分を収集・バッチ化・記録する
         static void ExecuteCascade(const PassExecuteContext& context, const RenderView& view, std::size_t cascade,
             PerCascade& work);
-        // このカスケード内の可視コマンドをバッチ化する
-        static void Sort(PerCascade& work);
 
         std::vector<PerView> m_views;                   // ビューの添字で引く。容量はフレームをまたいで残す
     };

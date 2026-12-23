@@ -17,6 +17,7 @@
 #include <cstdint>
 
 #include "ECS/ECSProcessExecution.h"
+#include "ECSComponents/Rendering/RenderDirty.h"
 #include "ECSComponents/Rendering/WorldBounds.h"
 
 namespace Hestia
@@ -38,7 +39,8 @@ namespace Hestia
         /// @brief Transform の世代か Mesh が変わった行だけワールド AABB を再計算する
         /// @note PreRender で TransformProcess の直後に実行する。Static / Dynamic、inactive も対象
         static void Run(std::size_t count, const Entity* entities, Read<TransformCache> caches,
-            Read<TransformVersion> versions, Read<MeshRenderer> renderers, Write<WorldBounds> bounds);
+            Read<TransformVersion> versions, Read<MeshRenderer> renderers, Write<WorldBounds> bounds,
+            Write<RenderDirty> dirties);
 
         /// @brief World 行列を確定させてから、最新のワールド AABB を返す
         /// @pre entity は生存中で、MeshRenderer と WorldBounds を持つ
@@ -52,7 +54,7 @@ namespace Hestia
     private:
         // 世代と Mesh が計算時から変わっていれば再計算する。Mesh がなければゼロにする
         static void UpdateBounds(const Matrix4x4_SIMD& worldMatrix, const TransformVersion& version,
-            const MeshRenderer& renderer, WorldBounds& bounds);
+            const MeshRenderer& renderer, WorldBounds& bounds, RenderDirty& dirty);
     };
 }
 

@@ -52,14 +52,11 @@ namespace Hestia
         /// @brief 解決済み Texture の SRV インデックスを取得し、未解決時は fallback を使用する
         uint32_t ResolveTextureIndex(AssetHandle<Texture> handle, const DXTexture& fallback) const;
         void SyncMaterial(const MaterialSyncData& data);
-        const DXMaterial* GetMaterial(const Material* key) const;
+        const DXMaterial* GetMaterial(AssetHandle<Material> handle) const { return m_gpuMaterials.Get(handle); }
+        const DXMaterial* GetMaterial(const Material* material) const;
         /// @brief 同期済みの全 Material を順に渡す。Frame Setup で PSO と定数を解決するために使う
         template<class Function>
-        void ForEachMaterial(Function&& function) const
-        {
-            for (const auto& [key, material] : m_gpuMaterials)
-                function(*material);
-        }
+        void ForEachMaterial(Function&& function) const { m_gpuMaterials.ForEach(function); }
         static MaterialSyncData BuildMaterialSyncData(const Material& material);
         const DXTexture& WhiteTexture() const { return m_whiteTexture; }
         const DXTexture& BlackTexture() const { return m_blackTexture; }
@@ -86,7 +83,7 @@ namespace Hestia
         DXTexture m_blackTexture; // System Texture が未設定の場合に使う黒 Texture
         GPUResourceStorage<Mesh, DXMesh> m_gpuMeshes;
         GPUResourceStorage<Texture, DXTexture> m_gpuTextures;
-        std::unordered_map<const Material*, std::unique_ptr<DXMaterial>> m_gpuMaterials; // キーは AssetSystem 所有の Material。レンダースレッドは値を読まない
+        GPUResourceStorage<Material, DXMaterial> m_gpuMaterials;
         std::array<DXVertexBuffer, static_cast<size_t>(VertexStream::Count)> m_defaultStreamBuffers; // Mesh にない Stream を補う共用の既定値
         std::array<size_t, static_cast<size_t>(VertexStream::Count)> m_defaultStreamCapacities{};   // 既定値バッファの頂点数。より大きな Mesh で作り直す
         std::array<ComPtr<ID3D12CommandAllocator>, DX12_FRAME_COUNT> m_uploadAllocators; // 送信ごとに順に使う

@@ -36,6 +36,15 @@ namespace Hestia
 
             return ECSSystem::GetComponent<MeshRenderer>(entity);
         }
+
+        // 描画に使う値の変更を伝える。Static は StaticRenderSync、Dynamic は次の PreRender が拾う
+        void MarkChanged(EntityHandle entity)
+        {
+            if (ECSSystem::HasComponent<StaticTag>(entity))
+                StaticRenderSync::MarkDirty(entity);
+            else if (auto* dirty = ECSSystem::GetComponent<RenderDirty>(entity))
+                dirty->MarkAll();
+        }
     }
 
     AssetGuid MeshRenderer::GetMeshReference(EntityHandle entity)
@@ -56,8 +65,7 @@ namespace Hestia
         if (ref && !mesh)
             Logger::Error(std::format("Missing Mesh '{}' on Entity {}", AssetMetadata::FormatGuid(ref), entity.index));
         renderer->mesh = mesh;
-        if (ECSSystem::HasComponent<StaticTag>(entity))
-            StaticRenderSync::MarkDirty(entity);
+        MarkChanged(entity);
         return true;
     }
 
@@ -93,8 +101,7 @@ namespace Hestia
             materials.push_back(material);
         }
         renderer->materials = std::move(materials);
-        if (ECSSystem::HasComponent<StaticTag>(entity))
-            StaticRenderSync::MarkDirty(entity);
+        MarkChanged(entity);
         return true;
     }
 
@@ -117,8 +124,7 @@ namespace Hestia
 
         // Static は提出し直さないため、変更を通知して次の PreRender で再登録させる
         renderer->active = active;
-        if (ECSSystem::HasComponent<StaticTag>(entity))
-            StaticRenderSync::MarkDirty(entity);
+        MarkChanged(entity);
         return true;
     }
 
@@ -140,8 +146,7 @@ namespace Hestia
             return false;
 
         renderer->mesh = asset;
-        if (ECSSystem::HasComponent<StaticTag>(entity))
-            StaticRenderSync::MarkDirty(entity);
+        MarkChanged(entity);
         return true;
     }
 
@@ -183,8 +188,7 @@ namespace Hestia
         }
 
         materials[index] = asset;
-        if (ECSSystem::HasComponent<StaticTag>(entity))
-            StaticRenderSync::MarkDirty(entity);
+        MarkChanged(entity);
         return true;
     }
 
@@ -194,8 +198,7 @@ namespace Hestia
         if (!renderer || !renderer->instanceProperties.SetProperty(id, value))
             return false;
 
-        if (ECSSystem::HasComponent<StaticTag>(entity))
-            StaticRenderSync::MarkDirty(entity);
+        MarkChanged(entity);
         return true;
     }
 
@@ -205,8 +208,7 @@ namespace Hestia
         if (!renderer || !renderer->instanceProperties.Remove(id))
             return false;
 
-        if (ECSSystem::HasComponent<StaticTag>(entity))
-            StaticRenderSync::MarkDirty(entity);
+        MarkChanged(entity);
         return true;
     }
 
@@ -220,40 +222,82 @@ namespace Hestia
         if (!renderer->instanceProperties.IsEmpty())
         {
             renderer->instanceProperties.Clear();
-            if (ECSSystem::HasComponent<StaticTag>(entity))
-                StaticRenderSync::MarkDirty(entity);
+            MarkChanged(entity);
         }
         return true;
     }
 
-    std::span<DynamicSubmissionBuffer> MeshRendererProcess::s_segments;
+    static_assert(RenderDirty::WRITE_COUNT == DX12_FRAME_COUNT);
 
-    void MeshRendererProcess::BeginJobs(std::uint32_t jobCount)
+    RenderObjects* MeshRendererProcess::s_objects = nullptr;
+
+    void MeshRendererProcess::BeginJobs(std::uint32_t)
     {
-        // ジョブごとに別の区画へ直接書き、Mainでのまとめたコピーをなくす。区画の順はジョブの順で、直列と同じ並びになる
-        s_segments = GraphicsSystem::BeginDynamic(jobCount);
+        s_objects = GraphicsSystem::BeginRenderObjects(ECSSystem::CountEntities<MeshRenderer>());
     }
 
-    void MeshRendererProcess::Run(std::size_t count, const Entity* entities, ECSJobContext job,
-        Read<TransformCache> caches, Read<MeshRenderer> renderers, Read<WorldBounds> bounds, Without<StaticTag>)
+    void MeshRendererProcess::Run(std::size_t count, const Entity* entities,
+        Read<TransformCache> caches, Read<MeshRenderer> renderers, Read<WorldBounds> bounds,
+        Write<RenderDirty> dirties, Without<StaticTag>)
     {
-        // Graphicsなしで ECS を動かす場合は提出先がないので、何も書かない
-        if (s_segments.empty())
+        // Graphicsなしで ECS を動かす場合は書き込み先がない
+        if (!s_objects)
             return;
 
-        // 共有の提出列には書けないため、受け持つジョブの区画にだけ書く
-        auto& buffer = s_segments[job.index];
+        auto& objects = *s_objects;
         for (std::size_t index = 0; index < count; ++index)
         {
-            // 描画可能なMeshだけを提出する。Materialの代替は描画パスが決める
-            const MeshRenderer& renderer = renderers[index];
-            if (!entities[index].IsActive() || !renderer.active || !renderer.mesh)
-                continue;
+            // 表示の切り替えと破棄の予約は、前に見た状態との違いで気づく
+            auto& dirty = dirties[index];
+            const bool active = entities[index].IsActive();
+            if (dirty.wasActive != active)
+            {
+                dirty.wasActive = active;
+                dirty.MarkAll();
+            }
 
-            // Chunkの移動後も記録できるよう、行列・AABB・Slot配列は区画へコピー
+            // 変わっていない物体は、ほかの列を読まずに飛ばす
+            if (dirty.transformDirty == 0)
+                continue;
+            --dirty.transformDirty;
+
+            // 描かない物体は行を空にする。残りの値は、再び描けるようになって残り回数が戻ってから書く
+            const MeshRenderer& renderer = renderers[index];
+            auto& renderId = dirty.renderId;
+            if (!active || !renderer.active || !renderer.mesh)
+            {
+                if (renderId.IsValid())
+                    objects.bounds.SetEmpty(renderId.Get());
+                continue;
+            }
+            if (!renderId.IsValid())
+                renderId.Acquire();
+
             // AABB は同じ PreRender で先に走る WorldBoundsProcess が確定済み
-            buffer.Add(caches[index].worldMatrix, bounds[index].center, bounds[index].extents,
-                renderer.mesh->handle, renderer.materials, renderer.instanceProperties.GetOverrides());
+            const auto row = renderId.Get();
+            objects.bounds.Set(row, bounds[index].center, bounds[index].extents);
+            objects.matrices[row] = caches[index].worldMatrix;
+            if (dirty.assetDirty == 0)
+                continue;
+            --dirty.assetDirty;
+
+            // Asset は Handle で渡し、GPU の実体は描画側が index で引く
+            objects.meshes[row] = renderer.mesh->handle;
+            auto& materials = objects.materials[row];
+            const auto slots = materials.Resize(renderer.materials.size());
+            for (std::size_t slot = 0; slot < slots.size(); ++slot)
+            {
+                const auto* material = renderer.materials[slot];
+                slots[slot] = material ? material->GetHandle() : AssetHandle<Material>{};
+            }
+
+            // 上書き値を持つ物体だけが書き、持たない物体は印だけを消す
+            materials.hasProperties = !renderer.instanceProperties.IsEmpty();
+            if (materials.hasProperties)
+            {
+                const auto overrides = renderer.instanceProperties.GetOverrides();
+                objects.properties[row].assign(overrides.begin(), overrides.end());
+            }
         }
     }
 }

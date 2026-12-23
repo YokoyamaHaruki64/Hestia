@@ -76,8 +76,8 @@ namespace Hestia
         return static_cast<std::uint32_t>(std::min(wanted, limit));
     }
 
-    CullingCounters CullFrustumInRanges(const RenderWorld& world, const FrustumPlanes& frustum, RenderType type,
-        VisibleSet& out, std::vector<VisibleSet>& parts, float& elapsedMs)
+    CullingCounters CullFrustumInRanges(const RenderWorld& world, const CullView& view, VisibleSet& out,
+        std::vector<VisibleSet>& parts, float& elapsedMs)
     {
         // 登録が少なければ分けずに直接 out へ集め、結合の手間を省く
         const auto staticCount = world.StaticCount();
@@ -88,7 +88,7 @@ namespace Hestia
             CullingCounters counters;
             elapsedMs += RunRanges(JobName("Frustum Culling"), 1, [&](std::uint32_t)
             {
-                counters = world.CullFrustum(frustum, type, out);
+                counters = world.CullFrustum(view, out);
             });
             return counters;
         }
@@ -108,48 +108,47 @@ namespace Hestia
         std::array<CullingCounters, MAX_PASS_RANGES> partCounters;
         elapsedMs += RunRanges(JobName("Frustum Culling"), partCount, [&](std::uint32_t range)
         {
-            partCounters[range] = world.CullFrustum(frustum, type, ranges[range], parts[range]);
+            partCounters[range] = world.CullFrustum(view, ranges[range], parts[range]);
         });
 
         // 範囲の順に結合するため、各範囲の書き込み先の位置を先に決める
-        std::array<std::size_t, MAX_PASS_RANGES> matrixOffsets;
         std::array<std::size_t, MAX_PASS_RANGES> itemOffsets;
         std::array<std::size_t, MAX_PASS_RANGES> commandOffsets;
-        std::size_t matrixCount = 0;
+        std::array<std::size_t, MAX_PASS_RANGES> transparentOffsets;
         std::size_t itemCount = 0;
         std::size_t commandCount = 0;
+        std::size_t transparentCount = 0;
         CullingCounters counters;
         for (std::uint32_t range = 0; range < partCount; ++range)
         {
             const auto& part = parts[range];
-            matrixOffsets[range] = std::exchange(matrixCount, matrixCount + part.worldMatrices.size());
             itemOffsets[range] = std::exchange(itemCount, itemCount + part.items.size());
             commandOffsets[range] = std::exchange(commandCount, commandCount + part.commands.size());
+            transparentOffsets[range] = std::exchange(transparentCount, transparentCount + part.transparentCommands.size());
             Accumulate(counters, partCounters[range]);
         }
 
         // 前フレームの要素数を引き継ぐため、resize で構築されるのは増えた分だけになる
-        out.worldMatrices.resize(matrixCount);
         out.items.resize(itemCount);
         out.commands.resize(commandCount);
+        out.transparentCommands.resize(transparentCount);
 
         // 添字を結合後の位置へずらしながら、範囲ごとに並列に写す
         elapsedMs += RunRanges(JobName("Merge Culling"), partCount, [&](std::uint32_t range)
         {
             const auto& part = parts[range];
-            std::ranges::copy(part.worldMatrices, out.worldMatrices.begin() + matrixOffsets[range]);
-            for (std::size_t index = 0; index < part.items.size(); ++index)
+            std::ranges::copy(part.items, out.items.begin() + itemOffsets[range]);
+            const auto merge = [&](const std::vector<DrawCommand>& source, std::vector<DrawCommand>& target, std::size_t offset)
             {
-                auto item = part.items[index];
-                item.objectIndex += matrixOffsets[range];
-                out.items[itemOffsets[range] + index] = item;
-            }
-            for (std::size_t index = 0; index < part.commands.size(); ++index)
-            {
-                auto command = part.commands[index];
-                command.renderItemIndex += itemOffsets[range];
-                out.commands[commandOffsets[range] + index] = command;
-            }
+                for (std::size_t index = 0; index < source.size(); ++index)
+                {
+                    auto command = source[index];
+                    command.renderItemIndex += itemOffsets[range];
+                    target[offset + index] = command;
+                }
+            };
+            merge(part.commands, out.commands, commandOffsets[range]);
+            merge(part.transparentCommands, out.transparentCommands, transparentOffsets[range]);
         });
         return counters;
     }
@@ -171,8 +170,8 @@ namespace Hestia
         recorder.BindLight(view.lightAddress);
     }
 
-    RenderCounters RecordBatchRanges(const PassExecuteContext& context, const VisibleSet& visible,
-        std::span<const DrawBatch> batches, const RecordRangeDesc& desc,
+    RenderCounters RecordBatchRanges(const PassExecuteContext& context, std::span<const RenderItem> items,
+        std::span<const DrawCommand> commands, std::span<const DrawBatch> batches, const RecordRangeDesc& desc,
         const std::function<void(DX12CommandRecorder&)>& setup, PassOutput& output)
     {
         if (batches.empty())
@@ -194,7 +193,7 @@ namespace Hestia
                 setup(recorder);
                 {
                     HE_PROFILE_GPU_SCOPE(recorder, desc.gpuName, desc.gpuCategory, desc.gpuParent);
-                    counters[range] = RecordDrawBatches(recorder, visible,
+                    counters[range] = RecordDrawBatches(recorder, items, commands,
                         batches.subspan(first, std::min(rangeSize, batches.size() - first)), context);
                 }
                 lists[range] = recorder.Close();
@@ -208,10 +207,9 @@ namespace Hestia
         return total;
     }
 
-    RenderCounters RecordDrawBatches(DX12CommandRecorder& recorder, const VisibleSet& visible,
-        std::span<const DrawBatch> batches, const PassExecuteContext& context)
+    RenderCounters RecordDrawBatches(DX12CommandRecorder& recorder, std::span<const RenderItem> items,
+        std::span<const DrawCommand> commands, std::span<const DrawBatch> batches, const PassExecuteContext& context)
     {
-        const std::span<const DrawCommand> commands = visible.commands;
         auto* commandList = recorder.GetCommandList();
         RenderCounters counters;
 
@@ -220,15 +218,15 @@ namespace Hestia
         {
             // バッチ共通のPSOとMaterialを設定
             const auto& draw = commands[batch.first];
-            const auto& item = visible.items[draw.renderItemIndex];
+            const auto& item = items[draw.renderItemIndex];
             const auto& pass = *draw.shaderPass;
-            auto* pipeline = context.pipelines.FindMaterialPipeline(pass);
+            auto* pipeline = context.pipelines.FindMaterialPipeline(*item.shader, pass);
             if (!pipeline || !recorder.BindMaterial(*item.material))
                 continue;
 
             // 全バッチを Shader 共通の Instances に接続する
             if (!recorder.BindInstances(item.shader->GetInstanceLayout(),
-                commands.subspan(batch.first, batch.count), visible.items, visible.worldMatrices))
+                commands.subspan(batch.first, batch.count), items))
                 continue;
             commandList->SetPipelineState(pipeline);
 
@@ -249,41 +247,84 @@ namespace Hestia
     void SortCommandsByKey(std::vector<DrawCommand>& commands, std::vector<DrawCommand>& scratch)
     {
         constexpr unsigned int DIGIT_BITS = 8;
-        constexpr std::size_t DIGIT_COUNT = sizeof(SortKey) * 8 / DIGIT_BITS;
+        constexpr std::size_t DIGITS_PER_WORD = 64 / DIGIT_BITS;
         constexpr std::size_t BUCKET_COUNT = std::size_t{1} << DIGIT_BITS;
-        constexpr SortKey DIGIT_MASK = BUCKET_COUNT - 1;
+        constexpr std::uint64_t DIGIT_MASK = BUCKET_COUNT - 1;
         const auto count = commands.size();
         if (count < 2)
             return;
         assert(count <= std::numeric_limits<std::uint32_t>::max());
 
-        // 全桁の値の数を 1 回の走査で数える
-        std::array<std::array<std::uint32_t, BUCKET_COUNT>, DIGIT_COUNT> histograms{};
+        // 全件が同じ値の桁は並びが変わらないので、値の違うビットを先に集めて使う桁だけを選ぶ
+        SortKey difference;
+        const auto first = commands.front().sortKey;
         for (const auto& command : commands)
         {
-            for (std::size_t digit = 0; digit < DIGIT_COUNT; ++digit)
-                ++histograms[digit][(command.sortKey >> (digit * DIGIT_BITS)) & DIGIT_MASK];
+            difference.high |= command.sortKey.high ^ first.high;
+            difference.low |= command.sortKey.low ^ first.low;
+        }
+
+        // 下位の語の下位の桁から順に並べる
+        struct Digit
+        {
+            std::uint64_t SortKey::* word;
+            unsigned int shift;
+        };
+        std::array<Digit, DIGITS_PER_WORD * 2> digits;
+        std::size_t digitCount = 0;
+        for (const auto word : { &SortKey::low, &SortKey::high })
+        {
+            for (std::size_t digit = 0; digit < DIGITS_PER_WORD; ++digit)
+            {
+                const auto shift = static_cast<unsigned int>(digit * DIGIT_BITS);
+                if ((difference.*word >> shift) & DIGIT_MASK)
+                    digits[digitCount++] = { word, shift };
+            }
+        }
+
+        // 使う桁の値の数を 1 回の走査で数える
+        std::array<std::array<std::uint32_t, BUCKET_COUNT>, DIGITS_PER_WORD * 2> histograms;
+        for (std::size_t index = 0; index < digitCount; ++index)
+            histograms[index].fill(0);
+        for (const auto& command : commands)
+        {
+            for (std::size_t index = 0; index < digitCount; ++index)
+                ++histograms[index][(command.sortKey.*digits[index].word >> digits[index].shift) & DIGIT_MASK];
         }
 
         // 下位の桁から振り分ける。振り分けは同じ値の中の並びを保つので、上位の桁の振り分けが下位の桁の順を崩さない
         scratch.resize(count);
-        for (std::size_t digit = 0; digit < DIGIT_COUNT; ++digit)
+        for (std::size_t index = 0; index < digitCount; ++index)
         {
-            // 全件が同じ値の桁は並びが変わらないので飛ばす
-            const auto shift = static_cast<unsigned int>(digit * DIGIT_BITS);
-            auto& histogram = histograms[digit];
-            if (histogram[(commands.front().sortKey >> shift) & DIGIT_MASK] == count)
-                continue;
-
             // 値ごとの書き込み開始位置に置き換えてから、元の並びの順に書き込む
+            const auto [word, shift] = digits[index];
+            auto& histogram = histograms[index];
             std::uint32_t offset = 0;
             for (auto& bucket : histogram)
                 bucket = std::exchange(offset, offset + bucket);
             for (const auto& command : commands)
-                scratch[histogram[(command.sortKey >> shift) & DIGIT_MASK]++] = command;
+                scratch[histogram[(command.sortKey.*word >> shift) & DIGIT_MASK]++] = command;
 
             // 次の桁は振り分けた結果から読む。最後に結果のある方が commands になる
             commands.swap(scratch);
+        }
+    }
+
+    void BuildBatches(std::span<const DrawCommand> commands, std::span<const RenderItem> items,
+        std::vector<DrawBatch>& batches)
+    {
+        constexpr std::size_t maxInstancesPerDraw = 1024; // 連続Upload領域に収まる件数で分割
+        batches.clear();
+        for (std::size_t next = 0; next < commands.size();)
+        {
+            // キーには番号がそのまま入っているので、同じなら描画状態も同じ
+            const auto first = next++;
+            const auto& draw = commands[first];
+            const auto limit = std::min(maxInstancesPerDraw, DX12Frames::DRAW_DATA_PAGE_SIZE /
+                items[draw.renderItemIndex].shader->GetInstanceLayout().stride);
+            while (next < commands.size() && next - first < limit && commands[next].sortKey == draw.sortKey)
+                ++next;
+            batches.push_back({ first, next - first });
         }
     }
 

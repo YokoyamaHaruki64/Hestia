@@ -41,8 +41,8 @@
 ## Asset
 
 - **CPUとGPUの所有分離**：CPU Assetは`AssetSystem`、GPU資源は`GraphicsSystem`側が所有する。Assetの長期参照には型付きHandle（Index / Generation）を使う。
-- **不変実体のポインタ運用と段階的なアンロード**：`Finalize()`までアドレスが不変な実体は解決済みポインタで直接運用し、GPU側の対応表やキャッシュもそのポインタをキーにしてよい。回収の仕組みは、それを必要とする機能と同時に入れる。削除経路のない段階でフリーリストや遅延解放を作っても試験できないため。
-  - Assetのアンロードを導入するとき：Handleの`generation`の更新、GPU側の対応表をHandleの`index`で引く形への変更、PSOキャッシュのキーを「Shader Handle＋Pass番号」にすること、GPUの完了（Fence）を待つ遅延破棄をまとめて入れる。GameのFacadeが不透明なポインタとして持つAssetも、Handleだけを持つ形へ移す。
+- **不変実体のポインタ運用と段階的なアンロード**：`Finalize()`までアドレスが不変な実体は解決済みポインタで直接運用し、GPU側の対応表やキャッシュもそのポインタをキーにしてよい（MaterialとPSOは、並べ替えのキーと共用するためHandleの`index`で引く）。回収の仕組みは、それを必要とする機能と同時に入れる。削除経路のない段階でフリーリストや遅延解放を作っても試験できないため。
+  - Assetのアンロードを導入するとき：Handleの`generation`の更新、GPU側の対応表とPSOキャッシュの削除経路、GPUの完了（Fence）を待つ遅延破棄をまとめて入れる。GameのFacadeが不透明なポインタとして持つAssetも、Handleだけを持つ形へ移す。
   - RenderTexture（動的な描画先）を導入するとき：RTV・DSV・SRVのフリーリスト、Fenceの完了を待つ遅延解放、描画先とShadowMapの対応表のHandleキー化と削除経路を入れる。
 
 ## Graphics

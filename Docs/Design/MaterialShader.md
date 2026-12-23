@@ -54,9 +54,10 @@ CPU Asset のアドレスは所有側から解放されるまで安定する。M
 - `RenderType` は描画パスへの振り分けに使い、`RenderQueue` は Forward 内の描画順を指定する。深度・ブレンド・ラスタライザの状態には Shader Pass の指定を反映する。 [RenderPassの設計](./RenderPass.md)
 - `RenderQueue` は `0`〜`5000` の整数。`Background` は `1000`、`Geometry` は `2000`、`AlphaTest` は `2450`、`Transparent` は `3000`、`Overlay` は `4000` とする。既定は `Geometry`。名前に符号付き整数を続ける `Geometry+1` なども読み込み時に解決する。旧 `.matsh` の `RenderPhase` は `RenderQueue` へ書き換える。
 - Shader直下の `[InstancedStruct]` はインスタンス描画を指定する。初版のレイアウトはWorld行列と色。バッチはPSO、Material、Mesh、SubMeshを共有し、個別データをInstance Bufferに並べる。
-- PSO キャッシュは登録済み `MaterialShaderPass` のアドレスで引く。Pass 配列は Shader の生成時に確定し、Engine は Backend を終了してから Asset を解放する。個別アンロードを導入する時点で、PSOキャッシュのキーを「Shader Handle＋Pass番号」に、GPU Materialの索引をHandleの`index`で引くvectorに替え、Fence完了を待つ遅延解放で破棄する。 [アンロードの段階導入](AssetSystem.md#アンロードの段階導入)
+- PSO キャッシュは、Shader の Handle の `index` と Shader の中の Pass の番号で引く。Pass 配列は Shader の生成時に確定し、Engine は Backend を終了してから Asset を解放する。個別アンロードを導入する時点で、PSO と GPU Material に削除経路を付け、Fence 完了を待つ遅延解放で破棄する。 [アンロードの段階導入](AssetSystem.md#アンロードの段階導入)
 - カメラの背景（Sky）も通常のMaterialで描く。Sky Textureは`Sky.matsh`のProperty（`_SkyTexture`）とし、全Shader共通の定数では配らない。空のサンプリング関数`SampleSky`も`Sky.matsh`に置く。反射などで同じTextureを使う場合は、利用者が各Materialに同じTextureを設定する。 [SkyDome](SkyDome.md)
 - 同一フレームのDraw間で、同じMaterialの定数とTextureテーブルを共有する。Object定数は通常Drawが使用する分をフレーム用のUploadページから確保する。アップロード領域とDescriptorは、参照したフレームのFence完了後に再利用する。
-- GBuffer 描画、LightingShader、透明物の距離ソートは後続の設計対象。
+- 透明物は AABB の中心の奥行きで、奥から手前へ並べる。 [Sort](Graphics/ParallelRender.md#sort)
+- GBuffer 描画、LightingShader は後続の設計対象。
 
 Input Layout を Stream 単位で定めることで、Mesh の Stream 構成にかかわらず同じ Pass の PSO を再利用できる。実際の処理は [MaterialShader の実装仕様](../Implementation/Graphics/MaterialShader.md) を参照する。

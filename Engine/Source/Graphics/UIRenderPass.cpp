@@ -140,7 +140,7 @@ namespace Hestia
 
             // SubMesh の範囲を 1 インスタンスで描画する
             const auto& subMesh = item.mesh->subMeshes[item.subMeshIndex];
-            auto* pipeline = context.pipelines.FindMaterialPipeline(pass);
+            auto* pipeline = context.pipelines.FindMaterialPipeline(*item.material->shader, pass);
             if (pipeline == nullptr)
                 continue;
 

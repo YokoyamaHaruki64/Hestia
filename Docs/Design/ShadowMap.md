@@ -22,7 +22,7 @@ Shadow Map は4スライスの `Texture2DArray` とし、スライス別の書�
 
 ## Shader と記録順
 
-1. `ResolveSubmissions` が Shader に記述された `RenderType = ShadowCaster` の Pass を影用 Command 列へ振り分ける。`ShadowCaster` は VS を必須とし、アルファカットなどで使う PS は任意とする。PSO は Pass のポインタでキャッシュし、`RenderType` から出力フォーマットを決める。
+1. `ShadowPass` が、カスケードごとに光源の視錐台で、Shader に記述された `RenderType = ShadowCaster` の Pass を影用 Command 列へ集める。`ShadowCaster` は VS を必須とし、アルファカットなどで使う PS は任意とする。PSO は Shader の Handle の `index` と Pass の番号でキャッシュし、`RenderType` から出力フォーマットを決める。
 2. 各ビューの冒頭で `ShadowPass` がカスケードごとの DSV を設定して深度をクリアし、同じ Command 列を描画する。記録後に Shadow Map をピクセルシェーダーから読める状態へ遷移させる。
 3. Backend がメインの Color、Depth、Viewport を設定し、Forward と UI を記録する。`DefaultPBR` は `Shadow.hlsl` の共通関数でワールド座標を変換し、深度比較を直接光へ掛ける。影無効時や Shadow Map の外側では直接光を通す。
 

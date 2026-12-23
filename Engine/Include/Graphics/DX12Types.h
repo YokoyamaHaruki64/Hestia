@@ -53,7 +53,7 @@ namespace Hestia
     struct DXMaterial
     {
         const MaterialShader* shader = nullptr;         // AssetSystem から借用。ロード後は不変
-        uint32_t sortIndex = 0;                         // Material の Handle の index。Forward の Sort Key に使う
+        uint32_t handleIndex = 0;                       // Material の Handle の index。並べ替えのキーに使う
         std::vector<std::byte> constantBuffer;          // Texture の位置へ SRV インデックスを書き込み済みの定数
     };
 
@@ -111,6 +111,7 @@ namespace Hestia
         ComPtr<ID3D12Resource> indexBuffer;
         D3D12_INDEX_BUFFER_VIEW indexView{};
         std::vector<SubMesh> subMeshes;
+        uint32_t handleIndex = 0;                       // Mesh の Handle の index。並べ替えのキーに使う
 #if HESTIA_PROFILE_COUNTERS
         std::vector<std::uint32_t> subMeshUniqueVertexCounts; // SubMesh が参照する頂点の重複なし件数
 #endif
@@ -124,7 +125,7 @@ namespace Hestia
         const DXMaterial* material;
         const MaterialShader* shader;
         std::size_t subMeshIndex;
-        std::size_t objectIndex;                        // 同じ収集で作った World 行列列の添字
+        const Matrix4x4_SIMD* world;                    // 受け渡し枠か Static の行列。全ビューの記録が終わるまで借用する
         const std::byte* packedInstance = nullptr;      // Static の上書き済みインスタンスデータ。null は行列と既定値から作る
         std::span<const InstancePropertyOverride> overrides{}; // Dynamic の上書き値。BindInstances でパックする
     };

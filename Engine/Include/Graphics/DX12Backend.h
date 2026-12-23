@@ -53,7 +53,6 @@ namespace Hestia
         ForwardRenderPass m_forwardPass;
         UIRenderPass m_uiPass;
         RenderWorld m_world;
-        std::vector<const DXMaterial*> m_resolvedMaterials; // 同じ Mesh と Slot 列が続く間だけ再利用する解決結果
         std::vector<RenderView> m_views;                // BeginFrameInternal で確定し、EndFrameInternal まで保持する
         bool m_staticInstancesStale = false;            // Material の Shader が差し替わり、Static の再パックが要る
 
@@ -153,8 +152,6 @@ namespace Hestia
         // SubMesh 順に Material を解決し、未指定の Slot には代替 Material を割り当てる
         void ResolveMaterials(const DXMesh& mesh, std::span<const Material* const> slots,
             std::vector<const DXMaterial*>& materials) const;
-        // Dynamic の提出を GPU 資源へ解決して RenderWorld へ積む
-        void ResolveSubmissions(const RenderFramePacket& packet);
         // パスが読むだけで済むよう、Static の再パック、PSO の作成、Material 定数の転送、作業データの用意を済ませる
         void PrepareFrame();
         // パス×ビューをワーカーへ発行し、先頭の 1 件を自分で処理して残りの完了を待つ

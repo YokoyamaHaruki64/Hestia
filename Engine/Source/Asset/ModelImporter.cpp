@@ -18,6 +18,7 @@
 #include "ECS/Component.h"
 #include "ECS/ECSSystem.h"
 #include "ECSComponents/Rendering/MeshRenderer.h"
+#include "ECSComponents/Rendering/RenderDirty.h"
 #include "ECSComponents/Rendering/WorldBounds.h"
 #include "ECSComponents/Transform/TransformData.h"
 #include "Log/Logger.h"
@@ -424,6 +425,7 @@ namespace Hestia
             renderer.fields.emplace("mesh", ToSerializedValue(mesh.info.guid));
             renderer.fields.emplace("materials", ToSerializedValue(references));
             mesh.entity->components.emplace_back(registry.NameOf<WorldBounds>());
+            mesh.entity->components.emplace_back(registry.NameOf<RenderDirty>());
         }
 
         // ファイルを書き切ってから索引へ登録する

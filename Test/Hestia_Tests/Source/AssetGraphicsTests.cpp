@@ -26,7 +26,11 @@
 #include "API/AssetAPI.h"
 #include "Asset/AssetSystem.h"
 #include "Asset/Material.h"
+#include "ECS/ECSSystem.h"
+#include "ECSProcess/Rendering/MeshRendererProcess.h"
+#include "ECSProcess/Rendering/StaticRenderSync.h"
 #include "ECSProcess/Rendering/WorldBoundsProcess.h"
+#include "ECSProcess/Transform/TransformProcess.h"
 #include "Graphics/DX12Backend.h"
 #include "Graphics/GraphicsSystem.h"
 #include "Graphics/RenderCommand.h"
@@ -147,23 +151,31 @@ namespace
         planeTransform.Scale(64.0f, 64.0f, 1.0f);
         planeTransform.Translate(0.0f, 0.0f, 1.0f);
 
-        const std::array<const Hestia::Material*, 1> materials{ material };
         Vector3 boundsCenter, boundsExtents;
         Hestia::WorldBoundsProcess::TransformBounds(mesh->boundsCenter, mesh->boundsExtents, planeTransform,
             boundsCenter, boundsExtents);
-        const auto submit = [&]
+        // MeshRendererProcess と同じく、番号を持ち続けて今フレームの配列の同じ行へ書く
+        Hestia::RenderId renderId;
+        const auto submit = [&](Hestia::AssetHandle<Hestia::Mesh> handle)
         {
-            return Hestia::GraphicsSystem::BeginDynamic(1)[0].Add(planeTransform, boundsCenter, boundsExtents,
-                meshHandle, materials, {});
+            auto* objects = Hestia::GraphicsSystem::BeginRenderObjects(1);
+            ASSERT_NE(objects, nullptr);
+            if (!renderId.IsValid())
+                renderId.Acquire();
+            const auto row = renderId.Get();
+            objects->bounds.Set(row, boundsCenter, boundsExtents);
+            objects->matrices[row] = planeTransform;
+            objects->meshes[row] = handle;
+            objects->materials[row].Resize(1)[0] = material->GetHandle();
         };
 
         // UI は独立した投影で、同じフレームに 3D と混在できる
         ASSERT_TRUE(Hestia::GraphicsSystem::SubmitUI({ .mesh = meshHandle, .material = material, .priority = -1 }));
-        ASSERT_TRUE(submit());
+        submit(meshHandle);
         m_graphics.Render();
 
         ASSERT_TRUE(material->SetProperty(baseMap, textureHandle));
-        ASSERT_TRUE(submit());
+        submit(meshHandle);
         m_graphics.Render();
 
         // 解決できない Texture は代替の画像で描く
@@ -171,14 +183,111 @@ namespace
         missingTexture.index = 0xfffffffeu;
         missingTexture.generation = 1;
         ASSERT_TRUE(material->SetProperty(baseMap, missingTexture));
-        ASSERT_TRUE(submit());
+        submit(meshHandle);
         m_graphics.Render();
 
-        // 無効な Mesh は提出を断る
-        Hestia::DynamicSubmissionBuffer invalidBuffer;
-        EXPECT_FALSE(invalidBuffer.Add(planeTransform, boundsCenter, boundsExtents, {}, materials, {}));
-        EXPECT_TRUE(invalidBuffer.submissions.empty());
+        // 無効な Mesh の行は描かずに飛ばし、UI は提出を断る
+        submit({});
+        m_graphics.Render();
         EXPECT_FALSE(Hestia::GraphicsSystem::SubmitUI({}));
+    }
+
+    TEST_F(AssetGraphicsFixture, DynamicRowsFollowStateChangesFromTheSameFrame)
+    {
+        using namespace Hestia;
+        RecordProperty("target", "MeshRendererProcess::Run, StaticRenderSync::PreRender, GraphicsSystem render rows");
+
+        ECSSystem ecs;
+        ecs.Initialize();
+        ECSSystem::SetStaticEntityChangedCallback(nullptr, [](void*, EntityHandle entity)
+        {
+            StaticRenderSync::MarkDirty(entity);
+        });
+        const auto mesh = AssetSystem::Load<Mesh>("Quad");
+        const auto create = [&]
+        {
+            const auto entity = ECSSystem::CreateEntity();
+            ECSSystem::AddProcess<&MeshRendererProcess::Run>(entity);
+            EXPECT_TRUE(MeshRendererProcess::SetMesh(entity, mesh));
+            return entity;
+        };
+
+        // Engine と同じ順で 1 フレームを進め、描画に渡した配列のうち原点付近に見える行を返す
+        const RenderObjects* objects = nullptr;
+        std::vector<std::uint32_t> rows;
+        const auto runFrame = [&]
+        {
+            objects = GraphicsSystem::BeginRenderObjects(ECSSystem::CountEntities<MeshRenderer>());
+            ECSSystem::Run(ECSProcessPhase::PreRender);
+            StaticRenderSync::PreRender();
+            objects->bounds.IntersectFrustum(FrustumPlanes::FromViewProjection(Matrix4x4_SIMD::Identity()), rows);
+            const auto count = rows.size();
+            m_graphics.Render();
+            ECSSystem::EndFrame();
+            return count;
+        };
+        // 変更したフレームと、受け渡し枠を 2 周する間の後続フレームで、見える行の数を確かめる
+        const auto expectFrames = [&](std::size_t first, std::size_t following, const char* what)
+        {
+            EXPECT_EQ(runFrame(), first) << what << ": first frame";
+            for (std::size_t frame = 1; frame < DX12_FRAME_COUNT * 2; ++frame)
+                EXPECT_EQ(runFrame(), following) << what << ": frame " << frame;
+        };
+
+        auto entity = create();
+        expectFrames(1, 1, "create");
+        ASSERT_TRUE(ECSSystem::SetActive(entity, false));
+        expectFrames(0, 0, "hide entity");
+        ASSERT_TRUE(ECSSystem::SetActive(entity, true));
+        expectFrames(1, 1, "show entity");
+        ASSERT_TRUE(MeshRendererProcess::SetActive(entity, false));
+        expectFrames(0, 0, "hide renderer");
+        ASSERT_TRUE(MeshRendererProcess::SetActive(entity, true));
+        expectFrames(1, 1, "show renderer");
+        ASSERT_TRUE(TransformProcess::SetLocalPosition(entity, { 100, 0, 0 }));
+        expectFrames(0, 0, "move out");
+        ASSERT_TRUE(TransformProcess::SetLocalPosition(entity, {}));
+        expectFrames(1, 1, "move in");
+
+        // Static にしたフレームだけは、Dynamic の行も残る
+        ASSERT_TRUE(TransformProcess::SetStatic(entity, true).has_value());
+        expectFrames(1, 0, "to static");
+        ASSERT_TRUE(TransformProcess::SetStatic(entity, false).has_value());
+        expectFrames(1, 1, "to dynamic");
+
+        // 上書き値は両方の枠へ届き、解除すると使われなくなる
+        const auto color = Material::MakePropertyID("color");
+        const auto expectProperties = [&](std::size_t count)
+        {
+            for (std::size_t frame = 0; frame < DX12_FRAME_COUNT * 2; ++frame)
+            {
+                objects = GraphicsSystem::BeginRenderObjects(ECSSystem::CountEntities<MeshRenderer>());
+                ECSSystem::Run(ECSProcessPhase::PreRender);
+                objects->bounds.IntersectFrustum(FrustumPlanes::FromViewProjection(Matrix4x4_SIMD::Identity()), rows);
+                ASSERT_EQ(rows.size(), 1u);
+                EXPECT_EQ(objects->materials[rows[0]].hasProperties, count > 0);
+                if (count > 0)
+                    EXPECT_EQ(objects->properties[rows[0]].size(), count);
+                m_graphics.Render();
+            }
+        };
+        ASSERT_TRUE(MeshRendererProcess::SetInstanceProperty(entity, color, Color::Red()));
+        expectProperties(1);
+        ASSERT_TRUE(MeshRendererProcess::RemoveInstanceProperty(entity, color));
+        expectProperties(0);
+
+        // 破棄を予約したフレームから消え、同じフレームに作った物だけが見える
+        ECSSystem::DestroyEntity(entity);
+        entity = create();
+        expectFrames(1, 1, "replace");
+        ECSSystem::DestroyEntity(entity);
+        expectFrames(0, 0, "destroy");
+        entity = create();
+        expectFrames(1, 1, "reuse row");
+
+        ECSSystem::SetStaticEntityChangedCallback(nullptr, nullptr);
+        ecs.Finalize();
+        StaticRenderSync::MarkWorldReset();
     }
 
     TEST(RenderCommandOrderTests, ResolvesResourcesBeforeMaterialsAndPreservesPresentationOrder)

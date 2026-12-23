@@ -2,12 +2,11 @@
 
 ## 目的とスコープ
 
-Phase 1（[レンダースレッド分離](RenderThread.md)）・Phase 2（[Bindless移行](Bindless.md)）および完了済みの[ECSクエリ改修・`StaticTag`](../ECS.md)を前提とする**Phase 3**の契約を定める。UI提出経路を3D描画から分離したうえで、レンダースレッド専有の`RenderWorld`（Hot / Cold分離、Static SparseSet＋Dynamicフラット列）とSSE4.2による6平面フラスタムカリング、およびStaticエンティティのDirty差分同期を導入する。
+Phase 1（[レンダースレッド分離](RenderThread.md)）・Phase 2（[Bindless移行](Bindless.md)）および完了済みの[ECSクエリ改修・`StaticTag`](../ECS.md)を前提とする**Phase 3**の契約を定める。UI提出経路を3D描画から分離したうえで、レンダースレッド専有の`RenderWorld`（Hot / Cold分離、StaticはSparseSetで永続管理、Dynamicは受け渡し枠の配列をそのまま読む）とSSE4.2による6平面フラスタムカリング、およびStaticエンティティのDirty差分同期を導入する。
 
 ### 後続フェーズへの引き継ぎ（Phase 3スコープ外）
 
 - **自由定義`[InstancedStruct]`と通常描画の統合**：シェーダーごとの任意インスタンス構造体（`worldMatrix`先頭自動挿入・`FETCH_INSTANCE_DATA`・`InstancePropertyBlock`）および通常描画（`PerObjectBuffer`）との統合整理は[自由定義InstancedStructと自動インスタンシングの設計](InstancedStruct.md)で定める。`RenderWorld`には将来カスタムバイト列を保持できる拡張余地を残す。
-- **Dynamic列の差分同期化**：Phase 3では毎フレームフラット提出とし、さらなる削減が必要になった段階の最適化余地として残す。
 - **Static側Material配列のコンパクション化**：Phase 3では`std::vector<std::vector<const DXMaterial*>>`で実装し、将来メモリ効率や断片化を詰める段階になったら`RenderWorld`内部を共有フラット配列＋コンパクションへ差し替える（公開契約は変更不要）。
 - **Copy Queue導入**：Phase 4として`DX12Resources`内部で完結させる形で検討する。
 
@@ -41,26 +40,55 @@ Static同期コマンドとResourceアップロード・Material同期コマン�
 カリングで毎フレーム全件走査するAABBと、カリング通過後にのみ参照する描画データを分離する。
 
 - **Hot（SoA）**：`BoundsSoA`は16バイトアライン`float`配列6本（`m_centerX`・`m_centerY`・`m_centerZ`・`m_extentX`・`m_extentY`・`m_extentZ`）を持ち、確保長を4の倍数に切り上げてSSE4.2の4体同時判定を行う。末尾ブロックの端数1〜3体はビットマスク`mask &= (1u << remain) - 1u`で除外し、誤通過を防ぐ。
-- **Cold（AoS＋DX12解決済みポインタ）**：`DXMesh*`は[GPUResourceStorage](../../../Engine/Include/Graphics/GPUResourceStorage.h)、`DXMaterial*`は[DX12Resources](../../../Engine/Include/Graphics/DX12Resources.h)内の`std::unique_ptr`管理により`Finalize()`までアドレスが不変である。Static列は登録・更新時（`UpsertStatic`）に1回だけ、Dynamic列はフレーム開始時の展開時に1回だけ`DXMesh*`・`DXMaterial*`へ解決して保持し、ビュー・カスケードごとの`std::unordered_map`検索をゼロにする。
+- **Cold（Static）**：`DXMesh*`は[GPUResourceStorage](../../../Engine/Include/Graphics/GPUResourceStorage.h)、`DXMaterial*`は[DX12Resources](../../../Engine/Include/Graphics/DX12Resources.h)内の`std::unique_ptr`管理により`Finalize()`までアドレスが不変である。Static列は登録・更新時（`UpsertStatic`）に1回だけ`DXMesh*`・`DXMaterial*`へ解決して保持する。
+- **Cold（Dynamic）**：配列にはHandleを入れ、カリングを通った行だけ`GPUResourceStorage`を`index`で引いて解決する。見えない行の解決と、描画側へのコピーをなくすため。
 - **Pass振り分けの非キャッシュ**：`DXMaterial::shader`はEditor操作で差し替わり得るため、Pass振り分け結果までは永続キャッシュせず、`CullFrustum`時に解決済み`DXMaterial::shader`から振り分ける。
-- **GPUなしテスト容易性**：`RenderWorld`が保持するのは前方宣言可能な`const DXMesh*`・`const DXMaterial*`のみとし、D3D12 APIを一切呼ばない。`BoundsSoA`・`FrustumPlanes`・`RenderWorld`はGPUデバイスなしで単体テストできる構造を保つ。
+- **D3D12 APIを呼ばない**：`RenderWorld`は`const DXMesh*`・`const DXMaterial*`と、Dynamicの解決に使う`const DX12Resources*`を借用するだけで、D3D12 APIを呼ばない。`BoundsSoA`・`FrustumPlanes`・Static列はGPUデバイスなしで単体テストできる。Dynamicの展開のテストは、WARPのDeviceでMeshを登録して行う。
 
 ### Static列（SparseSet・`With<StaticTag>`）
 
 `EntityHandle::index`（下位30ビット）を索引とするSparseSetでStaticオブジェクトを永続管理する。
 
 - `m_staticSparse`（`[entity.index] -> denseIndex`、未登録は`UINT32_MAX`）と`m_staticEntities`（世代照合およびswap-and-pop時の逆引き用）により、検索・更新・削除をすべて$O(1)$配列アクセスで行う。
-- 同じ`denseIndex`で`m_staticBounds`（`BoundsSoA`）・`m_staticMeshes`（`const DXMesh*`）・`m_staticMaterials`（`std::vector<std::vector<const DXMaterial*>>`、SubMesh順に解決済み）・`m_staticTransforms`（`InstanceConstants` 80バイト）を並列保持し、削除時はswap-and-popで密配列を維持する。
+- 同じ`denseIndex`で`m_staticBounds`（`BoundsSoA`）・`m_staticMeshes`（`const DXMesh*`）・`m_staticMaterials`（`std::vector<std::vector<const DXMaterial*>>`、SubMesh順に解決済み）・`m_staticWorldMatrices`（`Matrix4x4_SIMD`）を並列保持し、削除時はswap-and-popで密配列を維持する。
 
-### Dynamic列（毎フレーム全入替・フラット提出）
+### Dynamic列（行に残し、変わった分だけ書く）
 
-- `MeshRendererProcess`に`using Components = ComponentList<MeshRenderer, WorldBounds>;`と`Without<StaticTag>`を適用し、DynamicのChunkのみを走査する。
-- メイン側は1オブジェクトごとの`std::vector<const Material*>`確保を廃止し、`RenderFramePacket::dynamic`の区画（`DynamicSubmissionBuffer`）の`submissions`（`DynamicRenderSubmission`）と区画内の共有フラット配列`materials`（`materialOffset`・`materialCount`）へ`WorldBounds`の値とともに書き込む。区画は`GraphicsSystem::BeginDynamic`で借り、並列の`MeshRendererProcess`はジョブごとに1区画へ書く。 [ジョブごとの出力](../ECS.md#ジョブごとの出力)
-- レンダースレッド側はフレーム開始時に`BeginDynamicFrame`→`PushDynamic`を呼び、受け取ったワールドAABB・`DynamicEntry`・共有フラット`m_dynamicMaterials`・`m_dynamicTransforms`へ展開する。
+ECSは描画用の配列へ直接書き、レンダースレッドは同じ配列をそのまま読む。提出用の列への組み立てと、`RenderWorld`への展開は行わない。
+
+- **`RenderObjects`**：添字を`renderId`とする配列の組（ワールドAABB、World行列、MeshのHandle、MaterialのHandleの列、上書き値）。受け渡し枠（`RenderFramePacket`）ごとに1つ持ち、行の値はフレームをまたいで残す。
+- **`RenderDirty`**：`MeshRenderer`と一緒に着脱するComponent。行の番号（`renderId`）と、残りの書き込み回数を持つ。
+- `MeshRendererProcess`は`Without<StaticTag>`でDynamicの行だけを並列に走査し、変わった物体だけを自分の行へ書く。物体ごとに行が違うので、ジョブどうしの同期も結合も要らない。
+
+**残りの書き込み回数**
+
+受け渡し枠は2つあり、1回の変更は両方の枠へ書く必要がある。変更したときに回数を枠の数（2）へ戻し、書くたびに1減らす。0の物体は、ほかの列を読まずに飛ばす。
+
+| 値 | 対象 | 戻す場所 |
+| --- | --- | --- |
+| `transformDirty` | AABB、World行列 | `WorldBoundsProcess`が世代かMeshの違いを見つけたとき（`MarkTransform`） |
+| `assetDirty` | Mesh、Material、上書き値 | `MeshRenderer`のSetter、表示の切り替え（`MarkAll`。`transformDirty`も戻す） |
+
+EntityのActiveの切り替えと破棄の予約は、`Run`が前に見た値（`wasActive`）との違いで気づく。ECSは描画の都合を知らない。
+
+**行の番号**
+
+- `RenderId`が番号を所有し、破棄で返す。移動で引き継ぎ、コピーは空になる。1つの行を2つの物体が書かないようにし、Editorの退避と復元では新しい番号を取り直させるため。
+- 番号は、描ける状態で初めて`Run`に出会ったときに取る。非表示の間は持ち続け、行を空にする。Staticにした物体は`StaticRenderSync`が返す。
+- `RenderIdAllocator`は、スレッドごとに64個ずつ取り置いて配る。1個ずつ配ると、隣り合う行を別々のスレッドが書くことになり、その後の書き込みが遅くなるため。返却はMainで、ジョブの外から行う。
+- ジョブの中では配列を伸ばせない。`GraphicsSystem::BeginRenderObjects`が、`MeshRenderer`を持つ全員が新しく番号を取っても足りる行数まで先に伸ばす。
+
+**空の行**
+
+- 空の行は、必ずカリングで落ちるAABB（`BoundsSoA::SetEmpty`）だけで表す。ほかの列は前の値のまま残し、読まない。
+- 返却された行は、枠ごとに覚えておき、その枠を次に書く`BeginRenderObjects`で空にする。引き渡した枠は描画中のことがあるため、返却の時点では触らない。
+- 表示の切り替えと破棄は、変更したフレームから反映される。例外として、Staticに切り替えたフレームだけは、Dynamicの行とStaticの登録が両方描かれる。`StaticRenderSync`が番号を返すのは`MeshRendererProcess`の後で、行が空になるのが次のフレームになるため。同じ位置に同じ物が重なるだけなので許容する。
 
 ### 可視分パック展開（案1・`RenderObjectRef`なし）
 
-- `RenderWorld::CullFrustum(frustum, targetRenderType, out)`（`const`）はStatic列・Dynamic列をカリングし、可視かつ`targetRenderType`のPassを持つオブジェクトのみを、呼び出し側の`VisibleSet`（作業配列`indices`、行列`worldMatrices`、`items`（`RenderItem`）、`commands`（`DrawCommand`））へ詰める。戻り値は候補と可視の件数（`CullingCounters`）。
+- `RenderWorld::CullFrustum(view, out)`（`const`）はStatic列・Dynamic列をカリングし、可視かつ対象の`RenderType`のPassを持つオブジェクトのみを、呼び出し側の`VisibleSet`（作業配列`indices`、`items`（`RenderItem`）、不透明と影の`commands`、透明の`transparentCommands`）へ詰める。`CullView`は視錐台、`RenderType`、カメラの奥行きを求める係数を持つ。戻り値は候補と可視の件数（`CullingCounters`）。
+- World行列はコピーせず、`RenderItem::world`が受け渡し枠かStatic列の行列を指す。どちらも全ビューの記録が終わるまで変わらない。
+- `DrawCommand`の並べ替えのキーも、ここで一緒に作る。 [Sort](ParallelRender.md#sort)
 - `CullFrustum`は`RenderWorld`を書き換えず、`out`にだけ書く。別の`VisibleSet`なら複数のパス・ビューから同時に呼べる。`VisibleSet`はパスのビューごとの作業データとして持ち、別の読み取り用の型は作らない。
 - 件数が多いときは、登録をSIMDのブロック（4件）単位の範囲（`CullRange`）に分けて範囲ごとに集め、範囲の順に結合する。 [共通ユーティリティ](ParallelRender.md#共通ユーティリティ)
 - `RenderWorld`を書き換えるのはFrame Setupだけとする。MaterialのShaderの差し替えを`DX12Backend::SyncMaterial`で検出したフレームだけ、Frame Setupで`RefreshStaticInstances`を呼んでStaticのインスタンスデータを詰め直す。差し替えのないフレームは何もしない。
@@ -100,13 +128,13 @@ MeshRenderer         ──(Setterから直接)───────────
       const Mesh* sourceMesh = nullptr;
   };
   ```
-- **自動着脱**：`MeshRendererProcess`の所属構成を`using Components = ComponentList<MeshRenderer, WorldBounds>;`とし、`AddProcess` / `RemoveProcess`で自動着脱する。
-- **`WorldBoundsProcess`（`PreRender`・Static / Dynamic両方対象）**：`ECSSystem`が`TransformProcess`の直後に[所属を持たない内部Process](../ECS.md#entity-と配置)として登録し（所属を持つと`MeshRendererProcess`の削除時に`MeshRenderer`が共有扱いになり外せなくなるため）、`Read<TransformCache>`・`Read<TransformVersion>`・`Read<MeshRenderer>`・`Write<WorldBounds>`を走査する。`TransformProcess`と同じくinactiveな行も対象とし、破棄予約済みの行だけを除く（再Active化したStaticが古いAABBを読まないため）。`bounds.transformVersion != version.value || bounds.sourceMesh != renderer.mesh`の時のみスカラーArvo法で再計算して世代と`sourceMesh`を更新する（`mesh == nullptr`時はゼロ化）。
+- **自動着脱**：`MeshRendererProcess`の所属構成を`using Components = ComponentList<MeshRenderer, WorldBounds, RenderDirty>;`とし、`AddProcess` / `RemoveProcess`で自動着脱する。
+- **`WorldBoundsProcess`（`PreRender`・Static / Dynamic両方対象）**：`ECSSystem`が`TransformProcess`の直後に[所属を持たない内部Process](../ECS.md#entity-と配置)として登録し（所属を持つと`MeshRendererProcess`の削除時に`MeshRenderer`が共有扱いになり外せなくなるため）、`Read<TransformCache>`・`Read<TransformVersion>`・`Read<MeshRenderer>`・`Write<WorldBounds>`・`Write<RenderDirty>`を走査する。`TransformProcess`と同じくinactiveな行も対象とし、破棄予約済みの行だけを除く（再Active化したStaticが古いAABBを読まないため）。`bounds.transformVersion != version.value || bounds.sourceMesh != renderer.mesh`の時のみスカラーArvo法で再計算して世代と`sourceMesh`を更新し（`mesh == nullptr`時はゼロ化）、`RenderDirty::MarkTransform`で描画へ伝える。Meshの変更は`assetDirty`も立てるので、`assetDirty`が0なら`MeshRenderer`を読まず、世代の比較だけで終える。
 - **Arvo法の置き場所**：ワールドAABBへの変換はECS側だけが行うため、`BoundsSoA::TransformBounds`を廃止して`WorldBoundsProcess`へ移す。
 - **`sourceMesh`の前提**：Meshの差し替えはポインタ比較で検出する。同じ`Mesh`の頂点だけを書き換える再読込は現状存在しないため考慮しない。
 - **オンデマンド確定**：`TransformProcess::EnsureWorld`と同等に`WorldBoundsProcess::EnsureWorldBounds(EntityHandle)`を用意し、ピッキングなど`PreRender`前に最新AABBが必要な処理から確定できるようにする。
-- **Static / Dynamicの提出**：`MeshRendererProcess::Run`（Dynamic）と`StaticRenderSync::PreRender`（Static）が`WorldBounds`の`center`・`extents`を提出データへコピーする。`StaticRenderSync::PreRender`はECSの`PreRender`実行後に呼ばれるため、同じフレームで再計算済みの値を読む。
-- **既存`.scene`移行**：ランタイムで自動補完も検出もしない。移行時に一時パッチスクリプトで`TransformVersion`・`WorldBounds`を付与し、スクリプト自体は削除する。付与漏れのMeshRendererは描画されない。
+- **Static / Dynamicの提出**：`MeshRendererProcess::Run`（Dynamic）と`StaticRenderSync::PreRender`（Static）が`WorldBounds`の`center`・`extents`を描画用の配列・提出データへコピーする。`StaticRenderSync::PreRender`はECSの`PreRender`実行後に呼ばれるため、同じフレームで再計算済みの値を読む。
+- **既存`.scene`移行**：ランタイムで自動補完も検出もしない。移行時に一時パッチスクリプトで`TransformVersion`・`WorldBounds`・`RenderDirty`を付与し、スクリプト自体は削除する。付与漏れのMeshRendererは描画されない。
 
 ## MeshローカルAABBとSSE4.2 6平面フラスタムカリング
 
@@ -142,21 +170,10 @@ struct DXMesh
     ComPtr<ID3D12Resource> indexBuffer;
     D3D12_INDEX_BUFFER_VIEW indexView{};
     std::vector<SubMesh> subMeshes;
+    uint32_t handleIndex = 0;               // 並べ替えのキーに使う
 };
 
 // RenderSubmission.h
-struct DynamicRenderSubmission
-{
-    Matrix4x4_SIMD worldMatrix = Matrix4x4_SIMD::Identity();
-    Vector3 boundsCenter{};                 // ワールドAABB
-    Vector3 boundsExtents{};
-    AssetHandle<Mesh> mesh;
-    uint32_t materialOffset = 0;
-    uint32_t materialCount = 0;
-    uint32_t overrideOffset = 0;
-    uint32_t overrideCount = 0;
-};
-
 struct StaticRenderableData
 {
     EntityHandle entity;
@@ -185,16 +202,48 @@ struct RenderFramePacket
     float totalTime = 0.0f;
     std::vector<CameraSubmission> cameras;  // 各カメラが背景Materialを持つ
     std::optional<DirectionalLightData> light;
-    std::vector<DynamicSubmissionBuffer> dynamic;  // 区画の順に描画へ渡す。各区画は提出・Material・上書き値の列を持つ
+    RenderObjects objects;                  // Dynamicの描画対象。Clearでも行の値を残す
     std::vector<UIDrawItem> uiItems;
 
     void Clear();
 };
 ```
 
-### `RenderWorld.h`（新規）
+### [RenderObjects.h](../../../Engine/Include/Graphics/RenderObjects.h)と[RenderDirty.h](../../../Engine/Include/ECSComponents/Rendering/RenderDirty.h)
 
 ```cpp
+// RenderObjects.h。添字はすべてrenderId
+struct RenderObjects
+{
+    BoundsSoA bounds;
+    std::vector<Matrix4x4_SIMD> matrices;
+    std::vector<AssetHandle<Mesh>> meshes;
+    std::vector<MaterialList> materials;    // Slot順のHandle。5個までは確保しない。上書き値の有無も持つ
+    std::vector<std::vector<InstancePropertyOverride>> properties;
+    std::uint32_t count = 0;                // カリングの対象にする行数。引き渡すときに決まる
+
+    void Grow(std::size_t size);
+};
+
+// RenderDirty.h
+struct RenderDirty
+{
+    static constexpr std::uint8_t WRITE_COUNT = 2;  // 受け渡し枠の数
+
+    RenderId renderId;
+    std::uint8_t transformDirty = WRITE_COUNT;
+    std::uint8_t assetDirty = WRITE_COUNT;  // 立てるときは必ずtransformDirtyも立てる
+    bool wasActive = false;
+
+    void MarkTransform();
+    void MarkAll();
+};
+```
+
+### `BoundsSoA.h`と`RenderWorld.h`
+
+```cpp
+// BoundsSoA.h
 struct FrustumPlanes
 {
     std::array<float, 6> nx{};
@@ -212,6 +261,9 @@ public:
     void Reserve(std::size_t capacity);
     void PushBack(const Vector3& center, const Vector3& extents);
     void Set(std::size_t index, const Vector3& center, const Vector3& extents);
+    void Resize(std::size_t size);          // 増えた行は空の行になる
+    void SetEmpty(std::size_t index);       // カリングで必ず落ちるAABBにする
+    Vector3 GetCenter(std::size_t index) const;
     void SwapAndPop(std::size_t index);
     std::size_t Size() const { return m_size; }
 
@@ -219,6 +271,14 @@ public:
 
 private:
     std::size_t m_size = 0; // 16Bアライン配列6本（確保長は4の倍数）
+};
+
+// RenderWorld.h
+struct CullView
+{
+    FrustumPlanes frustum;
+    RenderType renderType{};
+    Vector4 depthPlane{};                   // ワールド位置からカメラの奥行きを求める係数。透明の並べ替えに使う
 };
 
 class RenderWorld
@@ -232,20 +292,18 @@ public:
     void RemoveStatic(EntityHandle entity);
     void ClearStatic();
 
-    void BeginDynamicFrame(std::size_t estimatedCount, std::size_t estimatedMaterialCount);
-    void PushDynamic(const DXMesh* mesh, std::span<const DXMaterial* const> subMeshMaterials,
-        const Matrix4x4_SIMD& worldMatrix, const Vector3& boundsCenter, const Vector3& boundsExtents,
-        std::span<const InstancePropertyOverride> overrides = {});
+    // 枠の配列を借用する。値は写さず、可視の行だけを描くときに読む
+    void BeginDynamicFrame(const RenderObjects& objects, const DX12Resources& resources,
+        const DXMaterial* missingMaterial);
     void ClearDynamic();
 
     void RefreshStaticInstances();      // Frame Setupで、Shaderの差し替えがあったフレームだけ呼ぶ
 
-    CullingCounters CullFrustum(const FrustumPlanes& frustum, RenderType targetRenderType, VisibleSet& out) const;
-    CullingCounters CullFrustum(const FrustumPlanes& frustum, RenderType targetRenderType,
-        const CullRange& range, VisibleSet& out) const;
+    CullingCounters CullFrustum(const CullView& view, VisibleSet& out) const;
+    CullingCounters CullFrustum(const CullView& view, const CullRange& range, VisibleSet& out) const;
 
     std::size_t StaticCount() const { return m_staticBounds.Size(); }
-    std::size_t DynamicCount() const { return m_dynamicBounds.Size(); }
+    std::size_t DynamicCount() const { return m_objects ? m_objects->count : 0; }
     void Clear();
 };
 ```
@@ -277,8 +335,10 @@ public:
 - `GraphicsSystem`は`Submit(RenderData)`を廃止し、以下を公開する。Staticの同期は、追加・更新列、削除列、Clearの有無を1フレーム分まとめて受け取る入口1つとし、Entityごとの登録・削除・Clearの個別の入口は持たない。
 
 ```cpp
-// 今フレームのDynamicの提出区画をcount個以上にして借りる。異なる区画へは別々のスレッドから書いてよい
-static std::span<DynamicSubmissionBuffer> BeginDynamic(std::size_t count);
+// 今フレームの描画対象の配列を、返却された行を空にして借りる。異なる行へは別々のスレッドから書いてよい
+static RenderObjects* BeginRenderObjects(std::size_t rendererCount);
+static std::uint32_t AcquireRenderId();         // 複数のジョブから同時に呼べる
+static void ReleaseRenderId(std::uint32_t id);  // Mainで呼ぶ
 static bool SubmitUI(const UIDrawItem& item);
 ```
 
@@ -301,6 +361,7 @@ static bool SubmitUI(const UIDrawItem& item);
 - [ShadowMap](../ShadowMap.md)
 - [UIシステム](../UI/README.md)
 - [AssetData](../../../Engine/Include/Asset/AssetData.h)
+- [RenderObjects](../../../Engine/Include/Graphics/RenderObjects.h)
 - [RenderSubmission](../../../Engine/Include/Graphics/RenderSubmission.h)
 - [DX12Types](../../../Engine/Include/Graphics/DX12Types.h)
 - [RenderCommand](../../../Engine/Include/Graphics/RenderCommand.h)

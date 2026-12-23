@@ -321,6 +321,31 @@ public:
         result.m_storage.value = _mm_and_ps(transformed, _mm_castsi128_ps(_mm_set_epi32(0, -1, -1, -1)));
     }
 
+    /// @brief 軸平行な箱の半幅を変換し、変換後の箱を囲む軸平行な半幅を出力する
+    /// @note result は extents と同じベクトルでもよい
+    void TransformExtents(const Vector3_SIMD& extents, Vector3_SIMD& result) const
+    {
+        // 符号ビットを落とした各行の寄与を合計する。4 列目も落とす
+        const __m128 mask = _mm_castsi128_ps(_mm_set_epi32(0, 0x7FFFFFFF, 0x7FFFFFFF, 0x7FFFFFFF));
+        const __m128 x = _mm_mul_ps(_mm_set1_ps(extents.x()), _mm_and_ps(m_rows[0].value, mask));
+        const __m128 y = _mm_mul_ps(_mm_set1_ps(extents.y()), _mm_and_ps(m_rows[1].value, mask));
+        const __m128 z = _mm_mul_ps(_mm_set1_ps(extents.z()), _mm_and_ps(m_rows[2].value, mask));
+        result.m_storage.value = _mm_add_ps(_mm_add_ps(x, y), z);
+    }
+
+    /// @brief 回転行列に拡縮と平行移動を合わせ、S * R * T を出力先へ格納する
+    /// @pre rotation は平行移動を含まない
+    /// @note result は rotation と同じ行列でもよい
+    static void ComposeSRT(const Vector3& scale, const Matrix4x4_SIMD& rotation, const Vector3& translation,
+        Matrix4x4_SIMD& result)
+    {
+        // 拡縮は回転の各行を伸ばすだけ、平行移動は最後の行だけなので、行列の積は要らない
+        result.m_rows[0].value = _mm_mul_ps(_mm_set1_ps(scale.x), rotation.m_rows[0].value);
+        result.m_rows[1].value = _mm_mul_ps(_mm_set1_ps(scale.y), rotation.m_rows[1].value);
+        result.m_rows[2].value = _mm_mul_ps(_mm_set1_ps(scale.z), rotation.m_rows[2].value);
+        result.m_rows[3].value = _mm_setr_ps(translation.x, translation.y, translation.z, 1.0f);
+    }
+
     /// @brief この行列に平行移動を適用する。
     Matrix4x4_SIMD& Translate(const float x, const float y, const float z)
     {

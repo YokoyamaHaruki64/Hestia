@@ -112,6 +112,7 @@ namespace Hestia
         REGISTER_COMPONENT(DirectionalLight);
         REGISTER_COMPONENT(MeshRenderer);
         REGISTER_COMPONENT(WorldBounds);
+        REGISTER_COMPONENT(RenderDirty);
         REGISTER_COMPONENT(Canvas);
         REGISTER_COMPONENT(UITransform);
         REGISTER_COMPONENT(UIImage);
@@ -124,7 +125,7 @@ namespace Hestia
         REGISTER_PARALLEL_PROCESS(WorldBoundsProcess, PreRender, "World Bounds", WorldBoundsProcess::PARALLEL_GRAIN);
         REGISTER_PROCESS(CameraProcess, PreRender, "Camera");
         REGISTER_PROCESS(DirectionalLightProcess, PreRender, "Directional Light");
-        // Mesh Rendererはジョブごとのバッファに提出を組み立て、EndJobsでジョブの順にフレームへ渡す
+        // Mesh Rendererは変わったDynamicだけを、物体ごとに決まった描画用の配列の行へ並列に書く
         REGISTER_PARALLEL_GAME_PROCESS(MeshRendererAPI, MeshRendererProcess, PreRender, "Mesh Renderer",
             MeshRendererProcess::PARALLEL_GRAIN);
 

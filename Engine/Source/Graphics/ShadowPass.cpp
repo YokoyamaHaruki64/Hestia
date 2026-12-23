@@ -161,13 +161,14 @@ namespace Hestia
 
         // Build：光源の視錐台で ShadowCaster を集める
         work.culling = CullFrustumInRanges(context.world,
-            FrustumPlanes::FromViewProjection(view.shadowViewProjections[cascade]), RenderType::ShadowCaster,
+            CullView{ FrustumPlanes::FromViewProjection(view.shadowViewProjections[cascade]), RenderType::ShadowCaster },
             work.visible, work.parts, times[static_cast<std::size_t>(RenderPassStage::Build)]);
 
         // Sort：同じ描画状態のインスタンスをバッチにまとめる
         {
             const auto start = ProfileClock::now();
-            Sort(work);
+            SortCommandsByKey(work.visible.commands, work.sortScratch);
+            BuildBatches(work.visible.commands, work.visible.items, work.batches);
             times[static_cast<std::size_t>(RenderPassStage::Sort)] += ElapsedMs(start);
         }
 
@@ -184,56 +185,9 @@ namespace Hestia
             recorder.BindCamera(view.cameraAddress);
             recorder.BindLight(view.shadowLightAddresses[cascade]);
         };
-        work.render = RecordBatchRanges(context, work.visible, work.batches,
+        work.render = RecordBatchRanges(context, work.visible.items, work.visible.commands, work.batches,
             { JobName("Shadow Record"), CASCADE_NAMES[cascade], GpuBreakdownCategory::Shadow, view.gpuShadowScope },
             setup, work.output);
-    }
-
-    void ShadowPass::Sort(PerCascade& work)
-    {
-        constexpr std::size_t maxInstancesPerDraw = 1024; // ForwardRenderPass と同じ 1 Draw あたりの上限
-        const std::span<DrawCommand> commands = work.visible.commands;
-        const std::span<const RenderItem> items = work.visible.items;
-
-        // 描画順に意味がないため、Pass・Material・Mesh・SubMesh の順で状態をまとめる
-        std::ranges::sort(commands, [&items](const DrawCommand& left, const DrawCommand& right)
-        {
-            if (left.shaderPass != right.shaderPass)
-                return std::less<>{}(left.shaderPass, right.shaderPass);
-
-            const auto& leftItem = items[left.renderItemIndex];
-            const auto& rightItem = items[right.renderItemIndex];
-            if (leftItem.material != rightItem.material)
-                return std::less<>{}(leftItem.material, rightItem.material);
-            if (leftItem.mesh != rightItem.mesh)
-                return std::less<>{}(leftItem.mesh, rightItem.mesh);
-            if (leftItem.subMeshIndex != rightItem.subMeshIndex)
-                return leftItem.subMeshIndex < rightItem.subMeshIndex;
-            return left.renderItemIndex < right.renderItemIndex;
-        });
-
-        // 同じ描画状態を使うインスタンスだけを1 Drawにまとめる
-        auto& batches = work.batches;
-        batches.clear();
-        for (std::size_t next = 0; next < commands.size();)
-        {
-            const auto first = next++;
-            const auto& draw = commands[first];
-            const auto& item = items[draw.renderItemIndex];
-            const auto batchLimit = std::min(maxInstancesPerDraw,
-                DX12Frames::DRAW_DATA_PAGE_SIZE / item.shader->GetInstanceLayout().stride);
-            while (next < commands.size() && next - first < batchLimit)
-            {
-                const auto& candidate = commands[next];
-                const auto& candidateItem = items[candidate.renderItemIndex];
-                if (candidate.shaderPass != draw.shaderPass ||
-                    candidateItem.material != item.material || candidateItem.mesh != item.mesh ||
-                    candidateItem.subMeshIndex != item.subMeshIndex)
-                    break;
-                ++next;
-            }
-            batches.push_back({ first, next - first });
-        }
     }
 
     LightConstants ShadowPass::BuildLightConstants(const CameraConstants& camera, const DirectionalLightData& light)

@@ -4,9 +4,9 @@
 
 ## Componentと描画提出
 
-`MeshRenderer` は描画の有効フラグ、MeshとMaterialSlot順のMaterialへの非所有参照、インスタンス色を保持する。インスタンス色の既定値は白。Asset実体はAssetSystemが所有する。
+`MeshRenderer` は描画の有効フラグ、MeshとMaterialSlot順のMaterialへの非所有参照、インスタンスごとの上書き値を保持する。Asset実体はAssetSystemが所有する。
 
-`MeshRendererProcess` は `PreRender` で `TransformProcess` の後に登録されている。EntityとRendererが有効でMeshとMaterial配列が設定されている行から、`TransformCache` のWorld行列、Asset参照、インスタンス色を描画キューへ提出する。World行列とMaterialSlot配列は提出側にコピーする。 [ComponentとProcess](../../../Engine/Include/ECSComponents/Rendering/MeshRenderer.h) · [ECS登録](../../../Engine/Source/ECS/ECSSystem.cpp)
+`MeshRendererProcess` は `PreRender` で `TransformProcess` と `WorldBoundsProcess` の後に登録されている。Dynamic の行のうち、前のフレームから変わったものだけ、World 行列、ワールド AABB、Mesh と Material の Handle、上書き値を描画用の配列の自分の行へ書く。Entity か Renderer が無効な行と、Mesh が未設定の行は空にする。変化は `RenderDirty` が持ち、`MeshRenderer` の Setter と `WorldBoundsProcess` が立てる。 [Dynamic列の設計](../../Design/Graphics/RenderWorld.md#dynamic列行に残し変わった分だけ書く) · [ComponentとProcess](../../../Engine/Include/ECSComponents/Rendering/MeshRenderer.h) · [ECS登録](../../../Engine/Source/ECS/ECSSystem.cpp)
 
 ## 動作確認用シーン
 

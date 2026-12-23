@@ -77,7 +77,7 @@ namespace Hestia
     }
 
     bool DX12CommandRecorder::BindInstances(const InstanceLayout& layout,
-        std::span<const DrawCommand> commands, std::span<const RenderItem> items, std::span<const Matrix4x4_SIMD> worldMatrices)
+        std::span<const DrawCommand> commands, std::span<const RenderItem> items)
     {
         // 1 ページに収まらないバッチは転送しない
         const auto stride = layout.stride;
@@ -95,8 +95,7 @@ namespace Hestia
         {
             for (const auto& command : commands)
             {
-                const auto index = items[command.renderItemIndex].objectIndex;
-                std::memcpy(destination, &worldMatrices[index], sizeof(Matrix4x4_SIMD));
+                std::memcpy(destination, items[command.renderItemIndex].world, sizeof(Matrix4x4_SIMD));
                 destination += stride;
             }
         }
@@ -121,13 +120,13 @@ namespace Hestia
                     std::memcpy(destination, item.packedInstance, stride);
                 else if (!item.overrides.empty())
                 {
-                    RenderWorld::PackInstance(staging, layout, worldMatrices[item.objectIndex], item.overrides);
+                    RenderWorld::PackInstance(staging, layout, *item.world, item.overrides);
                     std::memcpy(destination, staging, stride);
                 }
                 else
                 {
                     // 上書きなしは行列の後ろへ既定値テンプレートの残りを写す
-                    std::memcpy(destination, &worldMatrices[item.objectIndex], sizeof(Matrix4x4_SIMD));
+                    std::memcpy(destination, item.world, sizeof(Matrix4x4_SIMD));
                     if (tailSize > 0)
                         std::memcpy(destination + sizeof(Matrix4x4_SIMD),
                             layout.defaultTemplate.data() + sizeof(Matrix4x4_SIMD), tailSize);

@@ -26,15 +26,6 @@
 
 namespace Hestia
 {
-    namespace
-    {
-        constexpr unsigned int RENDER_QUEUE_SHIFT = 64 - 13;                    // 上位 13 ビットに RenderQueue
-        constexpr unsigned int MATERIAL_SHIFT = RENDER_QUEUE_SHIFT - 32;        // 続く 32 ビットに Material の Handle の index
-        constexpr SortKey DRAW_STATE_MASK = (SortKey{1} << MATERIAL_SHIFT) - 1; // 下位 19 ビットに Mesh・SubMesh・Pass の比較用の値
-        constexpr std::size_t KEY_COMMANDS_PER_RANGE = 16384;                  // キーを書く範囲の最小のコマンド数
-        static_assert(static_cast<unsigned int>(RenderQueue::Max) < (1u << 13));
-    }
-
     void ForwardRenderPass::Execute(const PassExecuteContext& context, std::uint32_t viewIndex, PassOutput& output)
     {
         HE_PROFILE_SCOPE("Forward");
@@ -42,17 +33,14 @@ namespace Hestia
         auto& work = m_views[viewIndex];
         auto& times = output.times;
 
-        // Build：カメラの視錐台で可視物を集め、並べ替えキーを書く。不透明・透明で共通の収集
+        // Build：カメラの視錐台で可視物を集め、並べ替えキーを付ける。不透明・透明で共通の収集
         Matrix4x4_SIMD viewProjection;
         Matrix4x4_SIMD::Multiply(view.camera.view, view.camera.projection, viewProjection);
-        auto& buildMs = times[static_cast<std::size_t>(RenderPassStage::Build)];
-        const auto culling = CullFrustumInRanges(context.world, FrustumPlanes::FromViewProjection(viewProjection),
-            RenderType::Forward, work.visible, work.parts, buildMs);
-        buildMs += ParallelRanges(JobName("Forward Keys"), work.visible.commands.size(), KEY_COMMANDS_PER_RANGE,
-            [&work](std::size_t first, std::size_t last)
-            {
-                Build(work.visible.commands, work.visible.items, first, last);
-            });
+        const auto& cameraView = view.camera.view;
+        const CullView cullView{ FrustumPlanes::FromViewProjection(viewProjection), RenderType::Forward,
+            { cameraView[0][2], cameraView[1][2], cameraView[2][2], cameraView[3][2] } };
+        const auto culling = CullFrustumInRanges(context.world, cullView, work.visible, work.parts,
+            times[static_cast<std::size_t>(RenderPassStage::Build)]);
 
         // Sort：キーで並べ替えてバッチにまとめる
         {
@@ -62,12 +50,12 @@ namespace Hestia
         }
 
         // Record：不透明物で背景を遮り、透明物は背景を含む Color に重ねる。リストはこの順に提出する
-        const std::span<const DrawBatch> batches = work.batches;
+        const auto& visible = work.visible;
         const auto setup = [&context, &view](DX12CommandRecorder& recorder) { SetViewTarget(recorder, context, view); };
-        const auto opaque = RecordBatchRanges(context, work.visible, batches.first(work.firstTransparentBatch),
+        const auto opaque = RecordBatchRanges(context, visible.items, visible.commands, work.opaqueBatches,
             { JobName("Forward Opaque"), "Forward Opaque", GpuBreakdownCategory::ForwardOpaque }, setup, output);
         const bool background = RecordBackground(context, view, output);
-        const auto transparent = RecordBatchRanges(context, work.visible, batches.subspan(work.firstTransparentBatch),
+        const auto transparent = RecordBatchRanges(context, visible.items, visible.transparentCommands, work.transparentBatches,
             { JobName("Forward Transparent"), "Forward Transparent", GpuBreakdownCategory::ForwardTransparent },
             setup, output);
 
@@ -81,70 +69,18 @@ namespace Hestia
         output.stats.push_back({ "Forward Transparent", RenderStatsKind::Pass, 0, transparent, {} });
     }
 
-    void ForwardRenderPass::Build(std::span<DrawCommand> commands, std::span<const RenderItem> items,
-        std::size_t first, std::size_t last)
-    {
-        for (std::size_t index = first; index < last; ++index)
-        {
-            // 上位13ビットには Queue を入れ、透明側は同じ Queue 内の提出順を保つ
-            auto& command = commands[index];
-            const auto& item = items[command.renderItemIndex];
-            const auto queue = command.shaderPass->info.renderQueue;
-            command.sortKey = static_cast<SortKey>(queue) << RENDER_QUEUE_SHIFT;
-            if (queue > static_cast<std::uint16_t>(RenderQueue::GeometryLast))
-            {
-                command.sortKey |= index;
-                continue;
-            }
-
-            // 不透明側は Material を優先し、Mesh・SubMesh・Pass の組をその下に並べる
-            const auto materialIndex = item.material->sortIndex;
-            const auto meshAddress = reinterpret_cast<std::uintptr_t>(item.mesh);
-            const auto meshKey = (meshAddress >> 4) ^ (meshAddress >> 23);
-            const auto passAddress = reinterpret_cast<std::uintptr_t>(command.shaderPass);
-            const auto drawState = (meshKey * 31 + item.subMeshIndex) * 31 + (passAddress >> 3);
-            command.sortKey |= (static_cast<SortKey>(materialIndex) << MATERIAL_SHIFT) | (drawState & DRAW_STATE_MASK);
-        }
-    }
-
     void ForwardRenderPass::Sort(PerView& work)
     {
-        constexpr std::size_t maxInstancesPerDraw = 1024; // 連続Upload領域に収まる件数で分割
-        work.batches.clear();
-        work.firstTransparentBatch = 0;
+        // 不透明は同じ描画状態を 1 Draw にまとめる
+        auto& visible = work.visible;
+        SortCommandsByKey(visible.commands, work.sortScratch);
+        BuildBatches(visible.commands, visible.items, work.opaqueBatches);
 
-        // Queue と Queue 内の優先順を一度に並べ替える。同じキーは集めた順（renderItemIndex の昇順）を保つ
-        // 配列を交換するため、コマンドのスパンは並べ替えの後に取る
-        SortCommandsByKey(work.visible.commands, work.sortScratch);
-        const std::span<const DrawCommand> commands = work.visible.commands;
-        const std::span<const RenderItem> items = work.visible.items;
-
-        // 背景の前に描くバッチだけを数え、圧縮キーが一致しても実際の描画状態を確認する
-        for (std::size_t next = 0; next < commands.size();)
-        {
-            const auto first = next++;
-            const auto& draw = commands[first];
-            const bool opaque = (draw.sortKey >> RENDER_QUEUE_SHIFT) <= static_cast<std::uint16_t>(RenderQueue::GeometryLast);
-            // 透明側は提出順を保つため結合せず、1 件ずつのバッチにする
-            if (opaque)
-            {
-                ++work.firstTransparentBatch;
-                const auto& item = items[draw.renderItemIndex];
-                const auto batchLimit = std::min(maxInstancesPerDraw,
-                    DX12Frames::DRAW_DATA_PAGE_SIZE / item.shader->GetInstanceLayout().stride);
-                while (next < commands.size() && next - first < batchLimit)
-                {
-                    const auto& candidate = commands[next];
-                    const auto& nextItem = items[candidate.renderItemIndex];
-                    if (candidate.sortKey != draw.sortKey || candidate.shaderPass != draw.shaderPass ||
-                        nextItem.material != item.material ||
-                        nextItem.mesh != item.mesh || nextItem.subMeshIndex != item.subMeshIndex)
-                        break;
-                    ++next;
-                }
-            }
-            work.batches.push_back({ first, next - first });
-        }
+        // 透明は奥から手前の順を守るため結合せず、1 件ずつのバッチにする
+        SortCommandsByKey(visible.transparentCommands, work.sortScratch);
+        work.transparentBatches.clear();
+        for (std::size_t index = 0; index < visible.transparentCommands.size(); ++index)
+            work.transparentBatches.push_back({ index, 1 });
     }
 
     bool ForwardRenderPass::RecordBackground(const PassExecuteContext& context, const RenderView& view,
@@ -168,7 +104,7 @@ namespace Hestia
             return false;
 
         // 空のリストを作らないよう、記録できることを確かめてから借りる
-        auto* pipeline = context.pipelines.FindMaterialPipeline(pass);
+        auto* pipeline = context.pipelines.FindMaterialPipeline(*shader, pass);
         if (!pipeline || context.frames.FindMaterial(*material) == 0)
             return false;
 

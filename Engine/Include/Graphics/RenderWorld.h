@@ -13,60 +13,24 @@
 #ifndef _RENDER_WORLD_H_
 #define _RENDER_WORLD_H_
 
+#include "Graphics/BoundsSoA.h"
 #include "Graphics/IRenderPass.h"
+#include "Graphics/RenderObjects.h"
 
 namespace Hestia
 {
     class DX12Backend;
+    class DX12Resources;
     struct InstanceLayout;
     enum class RenderType;
 
-    /// @brief 内側を正とする正規化平面。左、右、下、上、近、遠の順
-    struct FrustumPlanes
+    /// @brief 1 回の収集の条件
+    struct CullView
     {
-        std::array<float, 6> nx{};
-        std::array<float, 6> ny{};
-        std::array<float, 6> nz{};
-        std::array<float, 6> d{};
-
-        /// @brief 行ベクトル用の view * projection から深度 [0, 1] の平面を抽出する
-        static FrustumPlanes FromViewProjection(const Matrix4x4_SIMD& viewProjection);
-    };
-
-    /// @brief 4 件ずつ並列に判定するワールド AABB の密配列
-    class BoundsSoA
-    {
-    public:
-        /// @brief 確保領域を再利用して空にする
-        void Clear();
-        /// @brief 指定件数分の領域を予約する
-        void Reserve(std::size_t capacity);
-        /// @brief ワールド AABB を末尾に追加する
-        void PushBack(const Vector3& center, const Vector3& extents);
-        /// @brief 既存の AABB を更新する
-        void Set(std::size_t index, const Vector3& center, const Vector3& extents);
-        /// @brief 指定位置を末尾の AABB で置き換えて詰める
-        void SwapAndPop(std::size_t index);
-        std::size_t Size() const { return m_size; }
-
-        /// @brief 境界に接する AABB を含む可視候補の添字で出力を置き換える
-        void IntersectFrustum(const FrustumPlanes& frustum, std::vector<uint32_t>& outIndices) const;
-
-        /// @brief [first, last) の範囲だけを判定し、可視候補の添字で出力を置き換える
-        /// @pre first は 4 の倍数、last <= Size()
-        void IntersectFrustum(const FrustumPlanes& frustum, std::size_t first, std::size_t last,
-            std::vector<uint32_t>& outIndices) const;
-
-    private:
-        // SSE で 1 回にロードする 4 件分の同じ成分
-        struct alignas(16) Block
-        {
-            float values[4]{};
-        };
-
-        std::size_t m_size = 0;                         // 有効な AABB の件数。末尾ブロックの余りレーンは無効
-        std::vector<Block> m_centerX, m_centerY, m_centerZ;
-        std::vector<Block> m_extentX, m_extentY, m_extentZ; // 中心からの半幅
+        FrustumPlanes frustum;
+        RenderType renderType{};
+        // ワールド位置からカメラの奥行きを求める係数（xyz との内積 + w）。透明の並べ替えだけに使う
+        Vector4 depthPlane{};
     };
 
     /// @brief カリングの対象にする登録の範囲。Static と Dynamic の一方の [first, last)
@@ -94,15 +58,12 @@ namespace Hestia
         /// @brief Scene の永続データを破棄する
         void ClearStatic();
 
-        /// @brief 前フレームの Dynamic を空にして領域を予約する
-        void BeginDynamicFrame(std::size_t estimatedCount, std::size_t estimatedMaterialCount);
-        /// @brief 今フレームの行列、ワールド AABB、SubMesh 順の Material 参照をコピーする
-        /// @pre mesh は非 null
-        /// @note overrides は ClearDynamic または次の BeginDynamicFrame まで有効な領域を参照する
-        void PushDynamic(const DXMesh* mesh, std::span<const DXMaterial* const> subMeshMaterials,
-            const Matrix4x4_SIMD& worldMatrix, const Vector3& boundsCenter, const Vector3& boundsExtents,
-            std::span<const InstancePropertyOverride> overrides = {});
-        /// @brief Dynamic のみを破棄する
+        /// @brief 今フレームの Dynamic の配列を借用する。値は写さず、可視の行だけを描くときに読む
+        /// @param missingMaterial 未指定の Slot の代替
+        /// @note 次の BeginDynamicFrame か ClearDynamic まで有効であること
+        void BeginDynamicFrame(const RenderObjects& objects, const DX12Resources& resources,
+            const DXMaterial* missingMaterial);
+        /// @brief Dynamic の借用をやめる
         void ClearDynamic();
 
         /// @brief 指定レイアウトの 1 インスタンス分を指定領域へパックする
@@ -116,15 +77,14 @@ namespace Hestia
         /// @brief 指定視錐台と Pass に対応する密な描画列で出力を置き換える。Static、Dynamic の順に並べる
         /// @return 判定した候補と可視の件数
         /// @note RenderWorld は書き換えない。作業配列も含めて out だけに書くため、別の out なら同時に呼べる
-        CullingCounters CullFrustum(const FrustumPlanes& frustum, RenderType targetRenderType, VisibleSet& out) const;
+        CullingCounters CullFrustum(const CullView& view, VisibleSet& out) const;
 
         /// @brief range の登録だけを対象に、密な描画列で出力を置き換える
         /// @return range の中で判定した候補と可視の件数
-        CullingCounters CullFrustum(const FrustumPlanes& frustum, RenderType targetRenderType,
-            const CullRange& range, VisibleSet& out) const;
+        CullingCounters CullFrustum(const CullView& view, const CullRange& range, VisibleSet& out) const;
 
         std::size_t StaticCount() const { return m_staticBounds.Size(); }
-        std::size_t DynamicCount() const { return m_dynamicBounds.Size(); }
+        std::size_t DynamicCount() const { return m_objects ? m_objects->count : 0; }
         /// @brief 全登録を破棄する
         void Clear();
 
@@ -136,18 +96,8 @@ namespace Hestia
             std::vector<std::byte> bytes;               // 空はインスタンス用フィールドなし
         };
 
-        // 今フレームの Dynamic 1 件。Material は m_dynamicMaterials の範囲で表す
-        struct DynamicEntry
-        {
-            const DXMesh* mesh;                         // DX12Resources から借用
-            std::size_t materialOffset;
-            std::size_t materialCount;
-            std::span<const InstancePropertyOverride> overrides{}; // フレームの提出列を借用する
-        };
-
         // range の可視物を out の末尾へ足し、件数を counters へ加える
-        void AppendVisible(const FrustumPlanes& frustum, RenderType targetRenderType, const CullRange& range,
-            VisibleSet& out, CullingCounters& counters) const;
+        void AppendVisible(const CullView& view, const CullRange& range, VisibleSet& out, CullingCounters& counters) const;
 
         // Static は以下の密配列を同じ添字で対応させ、削除時は末尾と入れ替えて詰める
         BoundsSoA m_staticBounds;
@@ -159,11 +109,10 @@ namespace Hestia
         std::vector<std::vector<InstancePropertyOverride>> m_staticOverrides; // 上書き値のコピー。Shader 差し替え時の再パックに使う
         std::vector<std::vector<StaticSubMeshCache>> m_staticSubMeshCaches; // 上書きがない個体は空。Shader の差し替えは RefreshStaticInstances で詰め直す
 
-        // Dynamic は BeginDynamicFrame で毎フレーム作り直す
-        BoundsSoA m_dynamicBounds;
-        std::vector<DynamicEntry> m_dynamicEntries;
-        std::vector<const DXMaterial*> m_dynamicMaterials; // 全 Dynamic の Material を SubMesh 順に連結した列
-        std::vector<Matrix4x4_SIMD> m_dynamicWorldMatrices;
+        // Dynamic は受け渡し枠の配列をそのまま読み、Mesh と Material は Handle の index で引く
+        const RenderObjects* m_objects = nullptr;
+        const DX12Resources* m_resources = nullptr;
+        const DXMaterial* m_missingMaterial = nullptr;
     };
 }
 

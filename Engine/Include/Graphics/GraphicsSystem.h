@@ -42,11 +42,16 @@ namespace Hestia
     {
     public:
 
-        /// @brief 今フレームの Dynamic の提出区画を、少なくとも count 個にして借用する
-        /// @return 区画の配列。描画は区画の順、区画内は追加の順に並ぶ。未初期化の場合は空
-        /// @note 区画は Main で取得する。異なる区画へは別々のスレッドから書いてよい。
-        /// 返す区画は次の Render までに書き終え、Render をまたいで保持しない
-        static std::span<DynamicSubmissionBuffer> BeginDynamic(std::size_t count);
+        /// @brief 今フレームの描画対象の配列を、返却された行を空にして借用する。ほかの行は前の値が残る
+        /// @param rendererCount renderId を持ち得る物体の数。全員が新しく取得しても足りるまで先に伸ばす
+        /// @return 書き込み先。未初期化の場合は null
+        /// @note Main で呼ぶ。異なる行へは別々のスレッドから書いてよい。次の Render までに書き終える
+        static RenderObjects* BeginRenderObjects(std::size_t rendererCount);
+        /// @brief 描画対象の行の番号を取る。複数のジョブから同時に呼べる
+        /// @pre BeginRenderObjects の後
+        static std::uint32_t AcquireRenderId();
+        /// @brief 描画対象の行の番号を返す。Main で呼ぶ。未初期化なら何もしない
+        static void ReleaseRenderId(std::uint32_t id);
 
         /// @brief UI を 3D と独立した提出列にコピーする
         /// @return 無効な Mesh の場合は false
@@ -154,6 +159,8 @@ namespace Hestia
         inline static GraphicsSystem* s_instance = nullptr; // static 提出 API の接続先。Initialize から Finalize まで有効
 
         std::array<FrameSlot, DX12_FRAME_COUNT> m_slots;
+        RenderIdAllocator m_renderIds;                      // 全枠で共通の行の番号
+        std::array<std::vector<std::uint32_t>, DX12_FRAME_COUNT> m_releasedRows; // その枠を次に書くとき空にする行。メインだけが触る
         std::mutex m_mutex;                                 // m_writeIndex の更新、m_readIndex、m_stopRequested を保護
         std::condition_variable m_cv;                       // 枠の引き渡しと消化完了をメインとレンダーの双方へ通知
         std::size_t m_writeIndex = 0;                       // メインが次に書き込む枠。書き換えはメインだけがロック下で行う

@@ -101,7 +101,6 @@ namespace Hestia
         m_passJobs.clear();
         m_submitLists.clear();
         m_world.Clear();
-        m_resolvedMaterials.clear();
         m_views.clear();
         m_staticInstancesStale = false;
         m_resources.Finalize();
@@ -277,10 +276,10 @@ namespace Hestia
 #endif
         }
 
-        // 提出の解決結果を全ビューで共有する
+        // Dynamic の配列は写さず、全ビューの記録が終わるまで枠のものを読む
         if (!m_views.empty())
         {
-            ResolveSubmissions(packet);
+            m_world.BeginDynamicFrame(packet.objects, m_resources, m_resources.GetMaterial(m_missingMaterial));
             m_uiPass.Prepare(packet.uiItems, m_resources, m_missingMaterial);
             PrepareFrame();
         }
@@ -305,7 +304,7 @@ namespace Hestia
                 return;
 
             for (const auto& pass : material.shader->GetPasses())
-                m_pipelines.PrepareMaterialPipeline(device, pass);
+                m_pipelines.PrepareMaterialPipeline(device, *material.shader, pass);
             m_frames.PrepareMaterial(material);
         });
 
@@ -320,7 +319,7 @@ namespace Hestia
     void DX12Backend::SyncMaterial(const MaterialSyncData& data)
     {
         // 既存の Material の Shader が変わると、上書き値を持つ Static のパック済みデータのレイアウトが古くなる
-        const auto* existing = m_resources.GetMaterial(data.key);
+        const auto* existing = m_resources.GetMaterial(data.handle);
         if (existing && existing->shader != data.shader)
             m_staticInstancesStale = true;
         m_resources.SyncMaterial(data);
@@ -365,48 +364,6 @@ namespace Hestia
         ResolveMaterials(*mesh, data.materials, materials);
         m_world.UpsertStatic(data.entity, mesh, std::move(materials), data.worldMatrix,
             data.boundsCenter, data.boundsExtents, data.overrides);
-    }
-
-    void DX12Backend::ResolveSubmissions(const RenderFramePacket& packet)
-    {
-        // Dynamic は毎フレーム更新し、解決した参照を全ビューで共有する。領域は全区画の合計で見積もる
-        std::size_t submissionCount = 0;
-        std::size_t materialCount = 0;
-        for (const auto& segment : packet.dynamic)
-        {
-            submissionCount += segment.submissions.size();
-            materialCount += segment.materials.size();
-        }
-        m_world.BeginDynamicFrame(submissionCount, materialCount);
-
-        // 区画の順、区画内は追加の順に積む。範囲は各区画の中を指す
-        const DXMesh* previousMesh = nullptr;
-        std::span<const Material* const> previousSlots;
-        for (const auto& segment : packet.dynamic)
-        {
-            for (const auto& data : segment.submissions)
-            {
-                const auto* mesh = m_resources.GetMesh(data.mesh);
-                if (!mesh)
-                {
-                    previousMesh = nullptr;
-                    continue;
-                }
-
-                // 同じ Mesh と Slot 列が続く間は、区画をまたいでも直前の解決結果を再利用する
-                const auto slots = std::span(segment.materials).subspan(data.materialOffset, data.materialCount);
-                if (mesh != previousMesh || !std::ranges::equal(slots, previousSlots))
-                {
-                    ResolveMaterials(*mesh, slots, m_resolvedMaterials);
-                    previousMesh = mesh;
-                    previousSlots = slots;
-                }
-
-                const auto overrides = std::span(segment.overrides).subspan(data.overrideOffset, data.overrideCount);
-                m_world.PushDynamic(mesh, m_resolvedMaterials, data.worldMatrix, data.boundsCenter, data.boundsExtents,
-                    overrides);
-            }
-        }
     }
 
     void DX12Backend::ExecutePasses(const PassExecuteContext& context)

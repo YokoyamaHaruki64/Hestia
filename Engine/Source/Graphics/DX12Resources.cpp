@@ -18,6 +18,7 @@
 #include "Graphics/DX12Device.h"
 #include "Graphics/DX12Descriptors.h"
 #include "Graphics/DX12Support.h"
+#include "Graphics/IRenderPass.h"
 #include "D3DX12/d3dx12.h"
 
 #include <cstring>
@@ -44,16 +45,21 @@ namespace Hestia
 
     void DX12Resources::SyncMaterial(const MaterialSyncData& data)
     {
-        if (!data.key)
+        if (!data.handle.IsValid())
             return;
 
-        // 再同期では既存の DXMaterial を上書きし、RenderWorld が借用するアドレスを保つ
-        auto& entry = m_gpuMaterials[data.key];
-        if (!entry)
-            entry = std::make_unique<DXMaterial>();
+        // 並べ替えのキーの幅に収まることを、登録のときに 1 回だけ確かめる
+        constexpr std::uint32_t INDEX_LIMIT = 1u << SortKey::INDEX_BITS;
+        if (data.handle.index >= INDEX_LIMIT || (data.shader && (data.shader->GetHandle().index >= INDEX_LIMIT ||
+            data.shader->GetPasses().size() > (1u << SortKey::PASS_BITS))))
+            Logger::Fatal("Material or MaterialShader index exceeds the sort key range.");
 
+        // 再同期では既存の DXMaterial を上書きし、RenderWorld が借用するアドレスを保つ
+        if (!m_gpuMaterials.Get(data.handle))
+            m_gpuMaterials.Register(data.handle, {});
+        auto* entry = m_gpuMaterials.Get(data.handle);
         entry->shader = data.shader;
-        entry->sortIndex = data.sortIndex;
+        entry->handleIndex = data.handle.index;
         entry->constantBuffer = data.constantBuffer;
 
         // MaterialShader が検証済みの配置へ永続 SRV インデックスを書き込む
@@ -64,21 +70,17 @@ namespace Hestia
         }
     }
 
-    const DXMaterial* DX12Resources::GetMaterial(const Material* key) const
+    const DXMaterial* DX12Resources::GetMaterial(const Material* material) const
     {
-        if (!key)
-            return nullptr;
-
-        const auto found = m_gpuMaterials.find(key);
-        return found != m_gpuMaterials.end() ? found->second.get() : nullptr;
+        // Handle は登録後に変わらないので、レンダースレッドからも読める
+        return material ? GetMaterial(material->GetHandle()) : nullptr;
     }
 
     MaterialSyncData DX12Resources::BuildMaterialSyncData(const Material& material)
     {
         MaterialSyncData data{};
-        data.key = &material;
+        data.handle = material.GetHandle();
         data.shader = material.GetShader();
-        data.sortIndex = material.GetHandle().index;
         // 数値のパック済みデータと、Shader が実際に参照する Texture の Handle を転送する
         const auto bytes = material.GetConstantBuffer();
         data.constantBuffer.assign(bytes.begin(), bytes.end());
@@ -118,7 +120,7 @@ namespace Hestia
         // GPU の完了後に登録済み Asset と代替資源をまとめて解放する。
         m_gpuMeshes.Clear();
         m_gpuTextures.Clear();
-        m_gpuMaterials.clear();
+        m_gpuMaterials.Clear();
         m_defaultStreamBuffers = {};
         m_defaultStreamCapacities.fill(0);
         m_whiteTexture = {};
@@ -142,7 +144,7 @@ namespace Hestia
         stats.gpuMeshCount = m_gpuMeshes.GetCount();
         stats.gpuTextureCount = m_gpuTextures.GetCount() +
             (m_whiteTexture.resource ? 1 : 0) + (m_blackTexture.resource ? 1 : 0);
-        stats.gpuMaterialCount = m_gpuMaterials.size();
+        stats.gpuMaterialCount = m_gpuMaterials.GetCount();
         stats.uploadBufferBytes = m_waitingUploadBytes;
     }
 #endif
@@ -495,6 +497,11 @@ namespace Hestia
         DXMesh gpuMesh;
         if (!CreateMesh(device, mesh, gpuMesh))
             return false;
+
+        // 並べ替えのキーの幅に収まることを、登録のときに 1 回だけ確かめる
+        if (handle.index >= (1u << SortKey::INDEX_BITS) || gpuMesh.subMeshes.size() > (1u << SortKey::SUB_MESH_BITS))
+            Logger::Fatal("Mesh index or SubMesh count exceeds the sort key range.");
+        gpuMesh.handleIndex = handle.index;
 
         return m_gpuMeshes.Register(handle, std::move(gpuMesh));
     }

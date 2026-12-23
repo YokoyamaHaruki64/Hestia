@@ -41,8 +41,13 @@ namespace Hestia
 
         for (const auto entity : s_dirty)
         {
+            // Static は別に登録して描くので、Dynamic のときの行を返す
+            const bool isStatic = ECSSystem::HasComponent<StaticTag>(entity);
+            if (auto* dirty = isStatic ? ECSSystem::GetComponent<RenderDirty>(entity) : nullptr)
+                *dirty = RenderDirty{};
+
             // 破棄済み・Dynamic 移行済み・非表示の対象は旧世代の登録だけを解除する
-            const auto* renderer = ECSSystem::IsActive(entity) && ECSSystem::HasComponent<StaticTag>(entity)
+            const auto* renderer = ECSSystem::IsActive(entity) && isStatic
                 ? ECSSystem::GetComponent<MeshRenderer>(entity) : nullptr;
             const auto* cache = renderer ? ECSSystem::GetComponent<TransformCache>(entity) : nullptr;
             const auto* bounds = renderer ? ECSSystem::GetComponent<WorldBounds>(entity) : nullptr;

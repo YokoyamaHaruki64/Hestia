@@ -19,6 +19,7 @@
 
 namespace Hestia
 {
+    class MaterialShader;
     struct MaterialShaderPass;
 
     /// @brief 共通 Root Signature と MaterialShader の Pass ごとの PSO を保持する。
@@ -31,10 +32,10 @@ namespace Hestia
         /// @brief Forward または ShadowCaster の PSO を Pass の定義から作成する。作成済みなら何もしない
         /// @pre pass はキャッシュの解放まで有効な登録済み Shader に属する
         /// @note Frame Setup でだけ呼ぶ。記録中は FindMaterialPipeline で読むだけにする
-        void PrepareMaterialPipeline(ID3D12Device* device, const MaterialShaderPass& pass);
+        void PrepareMaterialPipeline(ID3D12Device* device, const MaterialShader& shader, const MaterialShaderPass& pass);
         /// @brief Frame Setup で作成済みの PSO を返す
         /// @return 作成済みの PSO / 対象外の Pass、作成に失敗した Pass、未作成の Pass: null
-        ID3D12PipelineState* FindMaterialPipeline(const MaterialShaderPass& pass) const;
+        ID3D12PipelineState* FindMaterialPipeline(const MaterialShader& shader, const MaterialShaderPass& pass) const;
         ID3D12RootSignature* GetRootSignature() const { return m_rootSignature.Get(); }
 
 #if HESTIA_PROFILER_ENABLED
@@ -48,7 +49,10 @@ namespace Hestia
 
     private:
         ComPtr<ID3D12RootSignature> m_rootSignature;    // 全 Pass 共通の Root Signature
-        std::unordered_map<const MaterialShaderPass*, ComPtr<ID3D12PipelineState>> m_materialPipelines; // キーは AssetSystem 所有の Pass。作成に失敗した Pass は null で記録し再試行しない
+        // 上位 24 ビットに Shader の Handle の index、下位 8 ビットに Shader 内の Pass の番号
+        static std::uint32_t MakePipelineKey(const MaterialShader& shader, const MaterialShaderPass& pass);
+
+        std::unordered_map<std::uint32_t, ComPtr<ID3D12PipelineState>> m_materialPipelines; // キーは MakePipelineKey。作成に失敗した Pass は null で記録し再試行しない
         D3D12_INPUT_LAYOUT_DESC m_inputLayoutDesc{};    // 全 Stream の要素定義。Pass の要求 Stream だけを抜き出して使う
     };
 }

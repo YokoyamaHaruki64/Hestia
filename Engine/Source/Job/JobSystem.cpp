@@ -216,6 +216,11 @@ namespace Hestia
         return s_instance->m_workerCount;
     }
 
+    std::uint32_t JobSystem::GetThreadIndex() noexcept
+    {
+        return t_workerIndex != NO_WORKER ? t_workerIndex : GetWorkerCount();
+    }
+
     std::uint32_t JobSystem::AcquireSlot()
     {
         std::lock_guard lock(m_freeMutex);

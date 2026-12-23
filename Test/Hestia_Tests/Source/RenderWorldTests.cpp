@@ -1,7 +1,7 @@
 ﻿/*=============================================================================
 
  File   : RenderWorldTests.cpp
- Desc   : GPU を使わず視錐台判定と Static 差分、描画列の展開を検証する。
+ Desc   : 視錐台判定と Static 差分、描画列の展開を検証する。
 
 ------------------------------------------------------------------------------
 
@@ -18,6 +18,7 @@
 #include <cstring>
 #include <numbers>
 
+#include "Asset/AssetStorage.h"
 #include "Asset/Material.h"
 #include "Asset/MaterialShader.h"
 #include "ECS/ECSSystem.h"
@@ -25,12 +26,78 @@
 #include "ECSProcess/Rendering/MeshRendererProcess.h"
 #include "ECSProcess/Rendering/WorldBoundsProcess.h"
 #include "ECSProcess/Transform/TransformProcess.h"
+#include "Graphics/DX12Device.h"
+#include "Graphics/DX12Resources.h"
 #include "Graphics/RenderCommand.h"
 #include "Graphics/RenderWorld.h"
 
 namespace
 {
     using namespace Hestia;
+
+    /// @brief Dynamic の描画が Handle から引く GPU の Mesh と Material を、WARP の Device で用意する
+    class RenderWorldResourceTests : public testing::Test
+    {
+    protected:
+        static constexpr AssetHandle<Mesh> MESH{ 0, 1 };
+
+        void SetUp() override
+        {
+            ComPtr<IDXGIFactory7> factory;
+            m_device.CreateDevice(factory, true);
+            m_device.CreateQueue();
+            m_device.CreateFence();
+            m_resources.Initialize(m_device.GetDevice());
+
+            // 三角形 1 つを、Slot の違う 2 つの SubMesh で共有する
+            Mesh mesh;
+            mesh.handle = MESH;
+            mesh.positions = { {{ 0, 0, 0 }}, {{ 0, 1, 0 }}, {{ 1, 0, 0 }} };
+            mesh.indices = { 0, 1, 2 };
+            mesh.subMeshes = { { 0, 3, 0 }, { 0, 3, 1 } };
+            ASSERT_TRUE(m_resources.UploadMesh(m_device, MESH, mesh));
+            m_resources.SubmitUploads(m_device);
+        }
+
+        void TearDown() override
+        {
+            m_device.WaitForGPU();
+            m_resources.Finalize();
+            m_device.Finalize();
+        }
+
+        // 並べ替えのキーに使う Handle は、AssetSystem と同じ登録で付ける
+        const MaterialShader* RegisterShader(std::unique_ptr<MaterialShader> shader)
+        {
+            const AssetGuid ref{ { ++m_shaderCount, 0 } };
+            return m_shaders.Get(m_shaders.Register(ref, std::move(shader)));
+        }
+
+        // Material の Shader を登録する。登録済みなら同じ DXMaterial のまま差し替わる
+        const DXMaterial* SyncMaterial(AssetHandle<Material> handle, const MaterialShader* shader)
+        {
+            m_resources.SyncMaterial({ .handle = handle, .shader = shader });
+            return m_resources.GetMaterial(handle);
+        }
+
+        // MeshRendererProcess と同じ列を 1 行分書く
+        static void WriteRow(RenderObjects& objects, std::uint32_t row, const Matrix4x4_SIMD& matrix,
+            std::span<const AssetHandle<Material>> slots, std::span<const InstancePropertyOverride> overrides = {})
+        {
+            objects.bounds.Set(row, { matrix[3][0], matrix[3][1], matrix[3][2] }, Vector3::Zero());
+            objects.matrices[row] = matrix;
+            objects.meshes[row] = MESH;
+            auto& materials = objects.materials[row];
+            std::ranges::copy(slots, materials.Resize(slots.size()).begin());
+            materials.hasProperties = !overrides.empty();
+            objects.properties[row].assign(overrides.begin(), overrides.end());
+        }
+
+        DX12Device m_device;
+        DX12Resources m_resources;
+        AssetStorage<MaterialShader> m_shaders;
+        std::uint64_t m_shaderCount = 0;
+    };
 
     TEST(RenderWorldTests, LocalBoundsIncludeAllPositionsAndResetForEmptyMesh)
     {
@@ -131,13 +198,12 @@ namespace
         mesh.subMeshes.resize(1);
         RenderWorld world;
         VisibleSet visible;
-        const auto& objects = visible.worldMatrices;
         const auto& items = visible.items;
         const auto& commands = visible.commands;
         const auto collect = [&]
         {
-            world.CullFrustum(FrustumPlanes::FromViewProjection(Matrix4x4_SIMD::Identity()),
-                RenderType::Forward, visible);
+            world.CullFrustum({ FrustumPlanes::FromViewProjection(Matrix4x4_SIMD::Identity()), RenderType::Forward },
+                visible);
         };
         // 半幅 (0.5, 0.5, 0) の Mesh を平行移動したワールド AABB を渡す
         const auto upsert = [&](EntityHandle entity, const Matrix4x4_SIMD& matrix)
@@ -154,15 +220,15 @@ namespace
         upsert(a, Matrix4x4_SIMD::Translation(1.5f, 0, 0));
         ASSERT_EQ(world.StaticCount(), 1u);
         collect();
-        ASSERT_EQ(objects.size(), 1u);
-        EXPECT_EQ(objects.front()[3][0], 1.5f);
+        ASSERT_EQ(items.size(), 1u);
+        EXPECT_EQ((*items.front().world)[3][0], 1.5f);
 
         // 末尾を先頭へ移した後も旧世代の削除が新世代へ波及しない
         upsert(b, Matrix4x4_SIMD::Translation(0, 0.5f, 0));
         world.RemoveStatic(a);
         collect();
-        ASSERT_EQ(objects.size(), 1u);
-        EXPECT_EQ(objects.front()[3][1], 0.5f);
+        ASSERT_EQ(items.size(), 1u);
+        EXPECT_EQ((*items.front().world)[3][1], 0.5f);
         upsert(next, Matrix4x4_SIMD::Identity());
         world.RemoveStatic(b);
         EXPECT_EQ(world.StaticCount(), 1u);
@@ -171,62 +237,65 @@ namespace
         upsert(a, Matrix4x4_SIMD::Identity());
         world.ClearStatic();
         collect();
-        EXPECT_TRUE(objects.empty());
         EXPECT_TRUE(items.empty());
         EXPECT_TRUE(commands.empty());
     }
 
-    TEST(RenderWorldTests, CollectsOnlyMatchingPassesAndReusesDynamicSlotsPerFrame)
+    TEST_F(RenderWorldResourceTests, CollectsOnlyMatchingPassesAndReadsDynamicRows)
     {
         MaterialShaderPass forward, shadow;
         forward.info.renderType = RenderType::Forward;
         shadow.info.renderType = RenderType::ShadowCaster;
-        auto first = MaterialShader::Create("Forward", {}, 0, { forward, forward });
-        auto second = MaterialShader::Create("Shadow", {}, 0, { shadow });
+        const auto* first = RegisterShader(MaterialShader::Create("Forward", {}, 0, { forward, forward }));
+        const auto* second = RegisterShader(MaterialShader::Create("Shadow", {}, 0, { shadow }));
         ASSERT_NE(first, nullptr);
         ASSERT_NE(second, nullptr);
-        DXMaterial material{ first.get() };
-        DXMaterial caster{ second.get() };
-        DXMesh mesh;
-        mesh.subMeshes.resize(2);
+        constexpr AssetHandle<Material> materialHandle{ 0, 1 }, casterHandle{ 1, 1 };
+        const auto* material = SyncMaterial(materialHandle, first);
+        const auto* caster = SyncMaterial(casterHandle, second);
         RenderWorld world;
         const auto identity = Matrix4x4_SIMD::Identity();
-        world.UpsertStatic({ 1, 1 }, &mesh, { nullptr, &material }, identity, Vector3::Zero(), Vector3::Zero());
+        world.UpsertStatic({ 1, 1 }, m_resources.GetMesh(MESH), { nullptr, material }, identity,
+            Vector3::Zero(), Vector3::Zero());
 
-        world.BeginDynamicFrame(2, 4);
-        const std::array<const DXMaterial*, 2> slots{ &caster, &material };
-        world.PushDynamic(&mesh, slots, Matrix4x4_SIMD::Translation(5, 0, 0), { 5, 0, 0 }, Vector3::Zero());
-        world.PushDynamic(&mesh, slots, identity, Vector3::Zero(), Vector3::Zero());
+        // 最後の行は、伸ばしただけの空の行として残す
+        RenderObjects objects;
+        objects.Grow(3);
+        objects.count = 3;
+        const std::array slots{ casterHandle, materialHandle };
+        WriteRow(objects, 0, Matrix4x4_SIMD::Translation(5, 0, 0), slots);
+        WriteRow(objects, 1, identity, slots);
+        world.BeginDynamicFrame(objects, m_resources, nullptr);
 
         VisibleSet visible;
-        const auto& objects = visible.worldMatrices;
         const auto& items = visible.items;
         const auto& commands = visible.commands;
         const auto collect = [&](RenderType type, const Matrix4x4_SIMD& view)
         {
-            world.CullFrustum(FrustumPlanes::FromViewProjection(view), type, visible);
+            return world.CullFrustum({ FrustumPlanes::FromViewProjection(view), type }, visible);
         };
 
         // 同じ SubMesh の複数 Pass と、異なるビューの可視範囲を区別する
-        collect(RenderType::Forward, identity);
-        ASSERT_EQ(objects.size(), 2u);
+        const auto counters = collect(RenderType::Forward, identity);
+        EXPECT_EQ(counters.staticVisible, 1u);
+        EXPECT_EQ(counters.dynamicCandidates, 3u);
+        EXPECT_EQ(counters.dynamicVisible, 1u);
         ASSERT_EQ(items.size(), 2u);
         EXPECT_EQ(items[0].subMeshIndex, 1u);
-        EXPECT_EQ(items[1].objectIndex, 1u);
+        EXPECT_EQ(items[1].world, &objects.matrices[1]);
         ASSERT_EQ(commands.size(), 4u);
         EXPECT_EQ(commands[0].renderItemIndex, commands[1].renderItemIndex);
         collect(RenderType::ShadowCaster, Matrix4x4_SIMD::Translation(-5, 0, 0));
-        ASSERT_EQ(objects.size(), 1u);
-        EXPECT_EQ(objects[0][3][0], 5);
         ASSERT_EQ(items.size(), 1u);
-        EXPECT_EQ(items[0].material, &caster);
+        EXPECT_EQ(items[0].world, &objects.matrices[0]);
+        EXPECT_EQ(items[0].material, caster);
 
-        // Dynamic を更新しても Static は残り、再登録なしで新 Shader を参照する
-        world.BeginDynamicFrame(0, 0);
+        // Dynamic をやめても Static は残り、再登録なしで新 Shader を参照する
+        world.ClearDynamic();
         EXPECT_EQ(world.DynamicCount(), 0u);
-        material.shader = second.get();
+        ASSERT_EQ(SyncMaterial(materialHandle, second), material);
         collect(RenderType::Forward, identity);
-        EXPECT_TRUE(objects.empty());
+        EXPECT_TRUE(items.empty());
         collect(RenderType::ShadowCaster, identity);
         ASSERT_EQ(commands.size(), 1u);
         EXPECT_EQ(commands[0].shaderPass, &second->GetPasses()[0]);
@@ -379,7 +448,7 @@ namespace
         EXPECT_TRUE(properties.IsEmpty());
     }
 
-    TEST(RenderWorldTests, PacksOverridesOnlyForMatchingLayoutsAndRefreshesChangedStaticShader)
+    TEST_F(RenderWorldResourceTests, PacksOverridesOnlyForMatchingLayoutsAndRefreshesChangedStaticShader)
     {
         MaterialShaderPass pass;
         pass.info.renderType = RenderType::Forward;
@@ -399,37 +468,38 @@ namespace
                 for (const auto& field : layout.fields)
                     WriteInstanceField(layout.defaultTemplate.data() + field.offset, field.defaultValue);
             }
-            return MaterialShader::Create(std::move(name), {}, 0, { pass }, std::move(layout), true);
+            return RegisterShader(MaterialShader::Create(std::move(name), {}, 0, { pass }, std::move(layout), true));
         };
 
-        auto plain = makeShader("Plain", false, false);
-        auto custom = makeShader("Custom", true, false);
-        auto swapped = makeShader("ChangedLayout", true, true);
+        const auto* plain = makeShader("Plain", false, false);
+        const auto* custom = makeShader("Custom", true, false);
+        const auto* swapped = makeShader("ChangedLayout", true, true);
         ASSERT_TRUE(plain && custom && swapped);
-        DXMaterial material{ custom.get() };
-        DXMaterial plainMaterial{ plain.get() };
-        DXMesh mesh;
-        mesh.subMeshes.resize(2);
+        constexpr AssetHandle<Material> materialHandle{ 0, 1 }, plainHandle{ 1, 1 };
+        const auto* material = SyncMaterial(materialHandle, custom);
+        const auto* plainMaterial = SyncMaterial(plainHandle, plain);
+        const auto* mesh = m_resources.GetMesh(MESH);
         RenderWorld world;
         InstancePropertyBlock properties;
         ASSERT_TRUE(properties.SetProperty(colorId, Color{ 0.25f, 0.5f, 0.75f, 1 }));
         const auto staticMatrix = Matrix4x4_SIMD::Translation(0.5f, 0, 0);
         const auto dynamicMatrix = Matrix4x4_SIMD::Translation(0, 0.5f, 0);
 
-        world.UpsertStatic({ 1, 1 }, &mesh, { &material, &plainMaterial }, staticMatrix, { 0.5f, 0, 0 },
+        world.UpsertStatic({ 1, 1 }, mesh, { material, plainMaterial }, staticMatrix, { 0.5f, 0, 0 },
             Vector3::Zero(), properties.GetOverrides());
-        world.UpsertStatic({ 2, 1 }, &mesh, { &material, &plainMaterial }, Matrix4x4_SIMD::Identity(),
+        world.UpsertStatic({ 2, 1 }, mesh, { material, plainMaterial }, Matrix4x4_SIMD::Identity(),
             Vector3::Zero(), Vector3::Zero());
-        world.BeginDynamicFrame(2, 4);
-        const std::array<const DXMaterial*, 2> slots{ &plainMaterial, &material };
-        world.PushDynamic(&mesh, slots, dynamicMatrix, { 0, 0.5f, 0 }, Vector3::Zero(), properties.GetOverrides());
+        RenderObjects objects;
+        objects.Grow(1);
+        objects.count = 1;
+        WriteRow(objects, 0, dynamicMatrix, std::array{ plainHandle, materialHandle }, properties.GetOverrides());
+        world.BeginDynamicFrame(objects, m_resources, nullptr);
 
         VisibleSet visible;
-        const auto& matrices = visible.worldMatrices;
         const auto& items = visible.items;
         const auto collect = [&]
         {
-            world.CullFrustum(FrustumPlanes::FromViewProjection(Matrix4x4_SIMD::Identity()), RenderType::Forward,
+            world.CullFrustum({ FrustumPlanes::FromViewProjection(Matrix4x4_SIMD::Identity()), RenderType::Forward },
                 visible);
         };
         const auto readFloat = [](const std::byte* bytes, std::size_t offset)
@@ -456,13 +526,13 @@ namespace
         ASSERT_FALSE(items[5].overrides.empty());
         std::vector<std::byte> dynamicPacked(custom->GetInstanceLayout().stride);
         RenderWorld::PackInstance(dynamicPacked.data(), custom->GetInstanceLayout(),
-            matrices[items[5].objectIndex], items[5].overrides);
+            *items[5].world, items[5].overrides);
         EXPECT_EQ(readFloat(dynamicPacked.data(), 52), 0.5f);
         EXPECT_EQ(readFloat(dynamicPacked.data(), 64), 0.25f);
 
-        // 同じ Material ポインタのまま Shader を交換すると、Frame Setup の再パックで Static 側が詰め直される
+        // 同じ DXMaterial のまま Shader を交換すると、Frame Setup の再パックで Static 側が詰め直される
         world.ClearDynamic();
-        material.shader = swapped.get();
+        ASSERT_EQ(SyncMaterial(materialHandle, swapped), material);
         world.RefreshStaticInstances();
         collect();
         ASSERT_EQ(items.size(), 4u);

@@ -22,7 +22,7 @@
 - **コマンド経路への一本化**：レンダースレッドの起動後は、Mesh・Textureの転送、描画先のResize、MissingMaterialの設定を含むすべてのGPU操作をコマンドとして`m_slots`へ積み、レンダースレッドが実行する。起動前に`DX12Backend`を直接呼ぶ経路と、`Render()`での暗黙の起動は持たない。起動Sceneの読み込みで積まれた転送は、最初のフレームの先頭でまとめて実行される。
 - **初期化中の貸与**：Queueは2つのスレッドから同時に使えないため、外部初期化へDevice・Queueを貸すのはレンダースレッドの起動前に限る。`GetInitDevice`／`GetInitCommandQueue`はこの時間帯だけ有効で、起動後の呼び出しは契約違反とする。Backendの初期化時にゲーム描画先を作る処理（`initialGameSize`）もこの時間帯に行う。最初のフレームまでの描画先の扱いは、実装時に実機で確認する。
 - **DX12公開境界**：`GraphicsSystem`に非スレッドセーフな生Getter（`GetCommandQueue()`、`GetCommandList()`等）は置かず、初期化中の限定貸与と`OverlayContext`での一時貸与に絞る（`DX12Backend`が公開するのは初期化時の貸与に使う`GetDevice()`・`GetCommandQueue()`だけとする）。
-- **型の置き場所**：スレッドをまたぐ型（`CameraSubmission`・`UIDrawItem`・`RenderFramePacket`・`StaticRenderableData`・`DynamicRenderSubmission`）と`DX12_FRAME_COUNT`は、d3d12を含まない`RenderSubmission.h`に置く。GPUの型（`DXMesh`・`DXMaterial`・`ComPtr`を使う型）は`DX12Types.h`に置く。`GraphicsSystem.h`は`RenderSubmission.h`だけを含み、`ID3D12Device`などは前方宣言にする。どの型がスレッドをまたぐかをファイルの境界で示すための分割で、Engineの`pch.h`が`<d3d12.h>`を含むため、コンパイル時間や見える範囲を減らす目的ではない。
+- **型の置き場所**：スレッドをまたぐ型（`CameraSubmission`・`UIDrawItem`・`RenderFramePacket`・`StaticRenderableData`）と`DX12_FRAME_COUNT`は、d3d12を含まない`RenderSubmission.h`に置く。Dynamicの配列（`RenderObjects`）と行の番号は、ECSのComponentからも使うため`RenderObjects.h`に分ける。GPUの型（`DXMesh`・`DXMaterial`・`ComPtr`を使う型）は`DX12Types.h`に置く。`GraphicsSystem.h`は`RenderSubmission.h`だけを含み、`ID3D12Device`などは前方宣言にする。どの型がスレッドをまたぐかをファイルの境界で示すための分割で、Engineの`pch.h`が`<d3d12.h>`を含むため、コンパイル時間や見える範囲を減らす目的ではない。
 - **失敗時の扱い**：D3D12・DXGIの呼び出しの失敗（生成・`Signal`・Resize・`Present`を含む）とDescriptorヒープの上限超過は、どのスレッドで起きても`Logger::Fatal`で終了する。デバイスを作り直す仕組みを持たないためで、`CheckDX12Result`と個別の`MessageBox`による通知も`Fatal`へ揃える。`Fatal`は呼び出したスレッドでダイアログを出してそのまま終了するため、メインスレッドへ通知を中継する仕組みは持たない。
 
 ## 入出力モデル（Editor依存の撤去）
@@ -60,7 +60,7 @@
 | **`Flush(waitForGpu)`** | `m_readIndex == DX12_FRAME_COUNT`まで待機 | 提出済み枠の全消化を待つ（`waitForGpu`時は`WaitForGPU()`も実行） | 低頻度イベントのみ |
 
 - **イベント駆動コマンド（変化時のみ投入）**：`WM_SIZE`（最小化は`0, 0`）→`ResizeBackBufferCommand`、`RenderTarget::Resize`→`ResizeRenderTargetCommand`、Material変更→`SyncMaterialCommand`、Upload→`UploadMeshCommand` / `UploadTextureCommand`、Staticの変化→1フレーム1つの`SyncStaticRenderablesCommand`（[RenderWorld](RenderWorld.md#static-dirty集約と依存方向コールバック配線)）。空のTextureは背景Materialのプロパティとして`SyncMaterialCommand`に乗るため、専用のコマンドは持たない。
-- **`RenderFramePacket`（毎フレーム値のみ・コピー0回）**：`frameNumber`、`totalTime`、`cameras`（背景Materialを含む）、`light`、`dynamic`（区画ごとの提出・Material・上書き値の列）、`uiItems`。構造の詳細は[RenderWorld](RenderWorld.md#主要ヘッダ契約)に定める。
+- **`RenderFramePacket`（値のみ・コピー0回）**：`frameNumber`、`totalTime`、`cameras`（背景Materialを含む）、`light`、`objects`（Dynamicの描画対象の配列）、`uiItems`。`objects`だけは`Clear`でも値を残し、変わった行だけを両方の枠へ書く。構造の詳細は[RenderWorld](RenderWorld.md#主要ヘッダ契約)に定める。
 
 ## リソース同期
 
@@ -85,12 +85,12 @@ CPU Asset（`AssetSystem::Finalize()`まで）と`GPUResourceStorage`（`std::un
 
 ### Descriptorと描画先の回収（段階導入）
 
-Descriptorは積み増しだけで回収せず、`DX12Presentation`の描画先（`const RenderTarget*`キー）、`DX12Resources`の`DXMaterial`（`const Material*`キー）、`DX12Pipelines`のPSOキャッシュ（`const MaterialShaderPass*`キー）は削除経路を持たない。描画先はゲーム用とSceneビュー用の固定2つで、Resizeは同じスロットを作り直すため、現状では枯渇もキーの再利用（ABA）も起きない。作成途中の失敗はFatalで終了するため、スロットを返さない経路もない。削除経路のない段階で回収の仕組みを作っても試験できないため、次のきっかけとなる機能と同時に導入する。
+Descriptorは積み増しだけで回収せず、`DX12Presentation`の描画先（`const RenderTarget*`キー）、`DX12Resources`の`DXMaterial`（Handleの`index`で引く配列）、`DX12Pipelines`のPSOキャッシュ（ShaderのHandleの`index`＋Pass番号のキー）は削除経路を持たない。描画先はゲーム用とSceneビュー用の固定2つで、Resizeは同じスロットを作り直すため、現状では枯渇もキーの再利用（ABA）も起きない。作成途中の失敗はFatalで終了するため、スロットを返さない経路もない。削除経路のない段階で回収の仕組みを作っても試験できないため、次のきっかけとなる機能と同時に導入する。
 
 | きっかけ | 導入するもの |
 | --- | --- |
 | RenderTexture（動的な描画先）の導入 | RTV・DSV・SRVのフリーリスト、Fence完了を待つ遅延解放、描画先とShadowMapのキーをHandleにすることと削除経路 |
-| Assetのアンロードの導入 | `AssetStorage`の`generation`の更新、`DXMaterial`をHandleの`index`で引く配列にすること、PSOキャッシュのキーを「Shader Handle＋Pass番号」にすること、遅延解放、`ViewStatsOverlay`のキー（`const RenderTarget*`）の修正 |
+| Assetのアンロードの導入 | `AssetStorage`の`generation`の更新、`DXMaterial`とPSOの削除経路、遅延解放、`ViewStatsOverlay`のキー（`const RenderTarget*`）の修正 |
 
 ## EditorとImGuiマルチビューポート
 

@@ -36,8 +36,15 @@ namespace Hestia
         return info != nullptr && info->name == name ? info : nullptr;
     }
 
+    std::uint32_t ComponentRegistry::AllocateTypeIndex() noexcept
+    {
+        static std::uint32_t next = 0;
+        return next++;
+    }
+
     void ComponentRegistry::Finalize()
     {
+        m_idsByIndex.clear();
         m_typeIds.clear();
         m_components.clear();
     }

@@ -78,6 +78,7 @@ namespace Hestia
 
         static void WaitAll(std::span<const JobHandle> handles);
         static std::uint32_t GetWorkerCount() noexcept;
+        static std::uint32_t GetThreadIndex() noexcept;
     };
 }
 ```
@@ -92,6 +93,7 @@ namespace Hestia
 | `JobHandle::HelpWait` | 完了まで、キューのジョブを実行しながら待つ |
 | `WaitAll` | 各`JobHandle`を順に`Wait`する。ワーカースレッドからの呼び出しは契約違反 |
 | `GetWorkerCount` | 起動したワーカーの数を返す |
+| `GetThreadIndex` | スレッドごとの作業領域を引く番号を返す。ワーカーは0から、それ以外のスレッドは`GetWorkerCount()` |
 
 既定値の`JobHandle`は完了済みとして扱う。`JobName`を受け取るオーバーロードは、名前の有無のほかは同じ挙動とする。
 

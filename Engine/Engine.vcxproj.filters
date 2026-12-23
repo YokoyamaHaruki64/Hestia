@@ -227,6 +227,12 @@
     <ClCompile Include="Source\Graphics\RenderWorld.cpp">
       <Filter>_Source\Graphics</Filter>
     </ClCompile>
+    <ClCompile Include="Source\Graphics\BoundsSoA.cpp">
+      <Filter>_Source\Graphics</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Graphics\RenderObjects.cpp">
+      <Filter>_Source\Graphics</Filter>
+    </ClCompile>
     <ClCompile Include="Source\ECSProcess\Rendering\StaticRenderSync.cpp">
       <Filter>_Source\Graphics</Filter>
     </ClCompile>
@@ -505,10 +511,19 @@
     <ClInclude Include="Include\ECSComponents\Rendering\WorldBounds.h">
       <Filter>_Include\Graphics</Filter>
     </ClInclude>
+    <ClInclude Include="Include\ECSComponents\Rendering\RenderDirty.h">
+      <Filter>_Include\Graphics</Filter>
+    </ClInclude>
     <ClInclude Include="Include\ECSProcess\Rendering\WorldBoundsProcess.h">
       <Filter>_Include\Graphics</Filter>
     </ClInclude>
     <ClInclude Include="Include\Graphics\RenderWorld.h">
+      <Filter>_Include\Graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\Graphics\BoundsSoA.h">
+      <Filter>_Include\Graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\Graphics\RenderObjects.h">
       <Filter>_Include\Graphics</Filter>
     </ClInclude>
     <ClInclude Include="Include\ECSProcess\Rendering\StaticRenderSync.h">

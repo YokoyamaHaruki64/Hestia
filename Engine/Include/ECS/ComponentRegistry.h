@@ -154,6 +154,11 @@ namespace Hestia
         template<class T>
         std::optional<ComponentTypeId> GetId() const
         {
+            // 型の通し番号で配列を引く。番号が未登録の場合だけ型情報の索引へ戻る
+            const auto index = s_typeIndex<std::remove_cv_t<T>>;
+            if (index < m_idsByIndex.size() && m_idsByIndex[index])
+                return m_idsByIndex[index];
+
             const auto it = m_typeIds.find(std::type_index(typeid(std::remove_cv_t<T>)));
             if (it == m_typeIds.end())
                 return std::nullopt;
@@ -187,6 +192,11 @@ namespace Hestia
         // 登録名から決定的な型IDを作る
         static ComponentTypeId HashName(std::string_view name) noexcept;
 
+        // 型ごとに重ならない通し番号を振る
+        static std::uint32_t AllocateTypeIndex() noexcept;
+        template<class T>
+        inline static const std::uint32_t s_typeIndex = AllocateTypeIndex();
+
         // 型と名前・IDの衝突を確認し、両方の索引へ登録する
         template<class T>
         std::optional<ComponentTypeId> Store(ComponentInfo info)
@@ -210,11 +220,16 @@ namespace Hestia
             const ComponentTypeId id = info.id;
             m_components.emplace(id, std::move(info));
             m_typeIds.emplace(type, id);
+            const auto index = s_typeIndex<T>;
+            if (index >= m_idsByIndex.size())
+                m_idsByIndex.resize(index + 1);
+            m_idsByIndex[index] = id;
 
             return id;
         }
 
         std::unordered_map<ComponentTypeId, ComponentInfo> m_components;    // 型IDから登録情報を引く本体
+        std::vector<std::optional<ComponentTypeId>> m_idsByIndex;           // 型の通し番号から型IDを引く
         std::unordered_map<std::type_index, ComponentTypeId> m_typeIds;     // C++型からm_componentsのキーを引く索引
     };
 }

@@ -1,16 +1,16 @@
 # RenderPass
 ---
-描画データは、メインスレッドの提出 → レンダースレッドの Frame Setup（`ResolveSubmissions`）→ 各パスの `Build → Sort → Record` の順で処理する。パスはビューごとにジョブで実行し、記録したCommandListをレンダースレッドが Submit で並べて送る。
+描画データは、メインスレッドの書き込み → レンダースレッドの Frame Setup → 各パスの `Build → Sort → Record` の順で処理する。パスはビューごとにジョブで実行し、記録したCommandListをレンダースレッドが Submit で並べて送る。
 
-ECS の `PreRender` は Transform、Camera、MeshRenderer の順に実行する。Transform が World 行列を確定し、Camera がゲーム描画の視点を設定し、MeshRenderer が Dynamic の提出を書く。Static は変化したときだけ差分を同期する。Graphics はフレームの提出と、描画するビューのカメラ定数を Backend に渡す。 [RenderWorldとカリング](Graphics/RenderWorld.md)
+ECS の `PreRender` は Transform、Camera、MeshRenderer の順に実行する。Transform が World 行列を確定し、Camera がゲーム描画の視点を設定し、MeshRenderer が Dynamic のうち変わった物体を描画用の配列へ書く。Static は変化したときだけ差分を同期する。Graphics はフレームの提出と、描画するビューのカメラ定数を Backend に渡す。 [RenderWorldとカリング](Graphics/RenderWorld.md)
 
-Dynamic の提出は World 行列、ワールド AABB、Mesh 参照、Material Slot 配列、上書き値をフレームの区画へコピーする。UI は `UIDrawItem` として別の列にコピーする。Material や Mesh の実体は AssetSystem から借用し、記録が終わるまで有効とする。
+Dynamic は、World 行列、ワールド AABB、Mesh と Material の Handle、上書き値を、受け渡し枠の配列（`RenderObjects`）の自分の行に持つ。行の値はフレームをまたいで残り、変わった分だけを書き直す。UI は `UIDrawItem` として別の列に毎フレームコピーする。Material や Mesh の実体は AssetSystem が所有し、記録が終わるまで有効とする。 [Dynamic列](Graphics/RenderWorld.md#dynamic列行に残し変わった分だけ書く)
 
-Frame Setup で `DX12Backend` が Dynamic の提出を一度だけ解決し、`RenderWorld` へ展開する。GPU Mesh を引き、SubMesh の Slot に対応する Material を取得する。空または範囲外の Slot は代替 Material へつなぐ。各パスの Build が、Shader Pass の `RenderType` に従って自分の Command を集める。UI パスは UI の列を直接記録する。
+Frame Setup で `DX12Backend` が、`RenderWorld` に枠の配列を渡す。配列は展開せず、各パスの Build が、可視の行だけ GPU Mesh と SubMesh の Slot に対応する Material を引く。空または範囲外の Slot は代替 Material へつなぐ。Build は Shader Pass の `RenderType` に従って自分の Command を集める。UI パスは UI の列を直接記録する。
 
 | 型 | 1 件の単位 | 保持するデータ |
 | --- | --- | --- |
-| `RenderItem` | 解決済み SubMesh | GPU Mesh、SubMesh 番号、Material、`VisibleSet` の行列の添字（`objectIndex`）、インスタンスの値 |
+| `RenderItem` | 解決済み SubMesh | GPU Mesh、SubMesh 番号、Material、World 行列への参照（`world`）、インスタンスの値 |
 | `DrawCommand` | `RenderItem` と Shader Pass の組 | `RenderItem` の添字、`MaterialShaderPass` への非所有ポインタ、Sort Key |
 | `DrawBatch` | ソート済みの 1 Draw 分 | Command 列上の開始位置と件数 |
 
@@ -93,7 +93,7 @@ public:
 
 | 段階 | 入力と成果物 |
 | --- | --- |
-| Build | `RenderWorld::CullFrustum`でビューの視錐台をカリングし、自分の`RenderType`の可視SubMeshを`VisibleSet`（行列・`RenderItem`・`DrawCommand`）に集める。Forwardは描画順に使う Sort Key を書く。件数が多いときは登録の範囲に分けて集め、範囲の順に結合する |
+| Build | `RenderWorld::CullFrustum`でビューの視錐台をカリングし、自分の`RenderType`の可視SubMeshを`VisibleSet`（`RenderItem`・`DrawCommand`）に集める。並べ替えのキーも一緒に付ける。件数が多いときは登録の範囲に分けて集め、範囲の順に結合する |
 | Sort | Passの規則でコマンド列を並べ替え、同じDrawで記録できる範囲を `DrawBatch` として確定する |
 | Record | 確定した範囲を読み、PSO、定数、Descriptor、インスタンスデータを設定し、CommandListへ記録する。PSOとMaterial定数はFrame Setupで解決済みで、記録中は読むだけ。バッチが多いときはバッチ列の範囲に分けて記録する |
 
@@ -107,19 +107,19 @@ CPU Asset は AssetSystem、GPU 資源は Backend 内の所有者が保持する
 ---
 **役割**
 
-`DrawCommand` は各パスの Build で `CullFrustum` が追加する。1 つの `RenderItem` を複数の Shader Pass が使う場合は、各 Command が同じ添字を持つ。World 行列は `RenderItem` の `objectIndex` から `VisibleSet::worldMatrices` を参照して取得する。
+`DrawCommand` は各パスの Build で `CullFrustum` が追加する。1 つの `RenderItem` を複数の Shader Pass が使う場合は、各 Command が同じ添字を持つ。World 行列は `RenderItem::world` が指す、受け渡し枠か Static の配列から読む。
 
-`DrawBatch` はソート済みのコマンド列に対する開始位置と件数を持つ。通常描画も件数1の範囲とし、Forward のインスタンシングでは、Sort Key が等しい連続した Command について、Material、Mesh、SubMesh、Shader Pass の一致を確認してバッチ化する。Record はバッチ先頭の `RenderItem` から描画状態を取得する。
+`DrawBatch` はソート済みのコマンド列に対する開始位置と件数を持つ。通常描画も件数1の範囲とし、不透明と影では、Sort Key が等しい連続した Command をバッチにまとめる。キーには Shader・Pass・Mesh・SubMesh・Material の番号がそのまま入っているので、個別の比較は要らない。Record はバッチ先頭の `RenderItem` から描画状態を取得する。
 
 ## ForwardRenderPass
 ---
 **役割**
 
-ForwardはビューごとにBuildで自分のCommandを1列集める。各ビューの`Record`は`RenderQueue`が`2500`以下のバッチ、背景（クリアモードが`Material`のときの背景Material）、`2501`以上のバッチの順に記録する。背景の記録は`ForwardRenderPass`内の関数で行い、独立したPassのクラスは持たない。 [SkyDome](SkyDome.md#描画順と深度)
+ForwardはビューごとにBuildで自分のCommandを、不透明と透明の2列に分けて集める。各ビューの`Record`は`RenderQueue`が`2500`以下のバッチ、背景（クリアモードが`Material`のときの背景Material）、`2501`以上のバッチの順に記録する。背景の記録は`ForwardRenderPass`内の関数で行い、独立したPassのクラスは持たない。 [SkyDome](SkyDome.md#描画順と深度)
 
-- `Build` は 64 ビットの Sort Key の上位13ビットへ `RenderQueue` を格納する。`2500` 以下では残りの上位32ビットへ Material の Handle の index、下位19ビットへ Mesh・SubMesh・Shader Pass の比較用の値を格納する。キーが等しい場合は提出順で比較する。
-- 同じShader Pass、Material、DXMesh、SubMeshを使う連続コマンドを、Shaderがインスタンシングに対応するときだけまとめる。連続Upload領域に収まる単位として、1 Drawは最大1024インスタンスとする。
-- `2501` 以上ではキーの下位51ビットに Command の提出順を格納し、同じ Queue 内の順序を保つ。各 Command を1件ずつ記録する。
-- Record はバッチごとに、範囲内の World 行列とインスタンスの値を詰めた領域を `t0` の `Instances` に設定する。Sort は `sortKey` の基数ソートで、同じキーは集めた順を保つ。 [Sort](Graphics/ParallelRender.md#sort)
+- 不透明（`RenderQueue`が`2500`以下）は、`RenderQueue`、Shader、Pass、Mesh、SubMesh、Material の順に並べる。Shader（PSO）の切り替えを減らし、同じ描画状態を隣に集めるため。キーの割り当ては[Sort](Graphics/ParallelRender.md#sort)に定める。
+- キーが同じ連続コマンドを1 Drawにまとめる。連続Upload領域に収まる単位として、1 Drawは最大1024インスタンスとする。
+- 透明（`2501`以上）は、同じ`RenderQueue`の中を奥から手前へ並べ、各Commandを1件ずつ記録する。奥行きはAABBの中心で求めるため、大きい物や交差する物の前後は正しくならないことがある。
+- Record はバッチごとに、範囲内の World 行列とインスタンスの値を詰めた領域を `t0` の `Instances` に設定する。
 
 フレーム開始・終了、Fence、CommandListの送信とPresentはDX12Backend側の責務とする。

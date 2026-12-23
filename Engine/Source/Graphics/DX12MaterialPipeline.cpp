@@ -13,6 +13,7 @@
 #include "pch.h"
 #include "Graphics/DX12Pipelines.h"
 #include "Graphics/DX12Support.h"
+#include "Graphics/IRenderPass.h"
 
 #include "Asset/MaterialShader.h"
 #include "D3DX12/d3dx12.h"
@@ -20,13 +21,20 @@
 
 namespace Hestia
 {
-    ID3D12PipelineState* DX12Pipelines::FindMaterialPipeline(const MaterialShaderPass& pass) const
+    std::uint32_t DX12Pipelines::MakePipelineKey(const MaterialShader& shader, const MaterialShaderPass& pass)
     {
-        const auto cached = m_materialPipelines.find(&pass);
+        const auto passIndex = static_cast<std::uint32_t>(&pass - shader.GetPasses().data());
+        return (shader.GetHandle().index << SortKey::PASS_BITS) | passIndex;
+    }
+
+    ID3D12PipelineState* DX12Pipelines::FindMaterialPipeline(const MaterialShader& shader, const MaterialShaderPass& pass) const
+    {
+        const auto cached = m_materialPipelines.find(MakePipelineKey(shader, pass));
         return cached != m_materialPipelines.end() ? cached->second.Get() : nullptr;
     }
 
-    void DX12Pipelines::PrepareMaterialPipeline(ID3D12Device* device, const MaterialShaderPass& pass)
+    void DX12Pipelines::PrepareMaterialPipeline(ID3D12Device* device, const MaterialShader& shader,
+        const MaterialShaderPass& pass)
     {
         // Pass の RenderType から出力先が一意に決まるので PSO を Pass 単位で保持する
         const auto type = pass.info.renderType;
@@ -35,7 +43,8 @@ namespace Hestia
             return;
 
         // 作成に失敗して null で記録した Pass も含め、キャッシュ済みなら作り直さない
-        if (m_materialPipelines.contains(&pass))
+        const auto key = MakePipelineKey(shader, pass);
+        if (m_materialPipelines.contains(key))
             return;
 
         const auto& pipeline = pass.pipeline;
@@ -143,6 +152,6 @@ namespace Hestia
             Logger::Error("Failed to create MaterialShader pipeline state for pass " + pass.info.name);
             state.Reset();
         }
-        m_materialPipelines.try_emplace(&pass, std::move(state));
+        m_materialPipelines.try_emplace(key, std::move(state));
     }
 }

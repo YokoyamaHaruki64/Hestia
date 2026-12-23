@@ -21,6 +21,7 @@
 #include "ECS/Component.h"
 #include "ECS/ECSProcessExecution.h"
 #include "ECSComponents/Rendering/MeshRenderer.h"
+#include "ECSComponents/Rendering/RenderDirty.h"
 #include "ECSComponents/Rendering/WorldBounds.h"
 #include "Graphics/RenderSubmission.h"
 
@@ -37,23 +38,24 @@ namespace Hestia
     {
     public:
         // WorldBounds は AddProcess / RemoveProcess で MeshRenderer と一緒に着脱する
-        using Components = ComponentList<MeshRenderer, WorldBounds>;
+        using Components = ComponentList<MeshRenderer, WorldBounds, RenderDirty>;
 
         static constexpr std::uint32_t PARALLEL_GRAIN = 16;    // 1ジョブあたりのChunk数
 
-        /// @brief 今フレームの提出区画をジョブの数だけ借りる
+        /// @brief 今フレームの書き込み先を借り、番号の取得が収まる行数まで先に伸ばす
         static void BeginJobs(std::uint32_t jobCount);
 
-        /// @brief 計算済みの World 行列を使い、Dynamic の Mesh だけをジョブの提出区画へ書く
+        /// @brief 計算済みの World 行列を使い、Dynamic の Mesh のうち変わったものだけを自分の renderId の行へ書く
         /// @param count Chunk内の行数
         /// @param entities Entity列
-        /// @param job 受け持つジョブ。job.index の区画にだけ書く
         /// @param caches TransformCache列
         /// @param renderers MeshRenderer列
         /// @param bounds 計算済みのワールドAABB列
+        /// @param dirties 行の番号の列。まだ持っていなければここで取る
         /// @note PreRenderでTransformProcessとWorldBoundsProcessの後に実行する
-        static void Run(std::size_t count, const Entity* entities, ECSJobContext job,
-            Read<TransformCache> caches, Read<MeshRenderer> renderers, Read<WorldBounds> bounds, Without<StaticTag>);
+        static void Run(std::size_t count, const Entity* entities,
+            Read<TransformCache> caches, Read<MeshRenderer> renderers, Read<WorldBounds> bounds,
+            Write<RenderDirty> dirties, Without<StaticTag>);
 
         // 以下は Game の MeshRenderer テーブル（CreateMeshRendererAPI）へ渡す Entity 単位の操作
         // 対象は生存中で破棄予約されていない MeshRenderer。対象不在の Setter は false、Asset の Getter は無効 Handle
@@ -82,8 +84,8 @@ namespace Hestia
 #endif
 
     private:
-        // BeginJobsで借りた今フレームの提出区画。区画の持ち主はGraphicsSystemのフレームで、Runの間だけ使う
-        static std::span<DynamicSubmissionBuffer> s_segments;
+        // BeginJobsで借りた今フレームの書き込み先。持ち主はGraphicsSystemの枠で、Runの間だけ使う
+        static RenderObjects* s_objects;
     };
 }
 

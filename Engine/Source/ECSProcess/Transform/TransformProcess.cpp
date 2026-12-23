@@ -73,12 +73,19 @@ namespace Hestia
             if (!transform.localDirty)
                 return;
 
-            const Vector3& scale = transform.localScale;
-            const Vector3& position = transform.localPosition;
-            transform.localMatrix = Matrix4x4_SIMD::Scaling(scale.x, scale.y, scale.z);
-            transform.localMatrix *= RotationMatrix(transform.localRotation);
-            transform.localMatrix.Translate(position.x, position.y, position.z);
+            Matrix4x4_SIMD::ComposeSRT(transform.localScale, RotationMatrix(transform.localRotation),
+                transform.localPosition, transform.localMatrix);
             transform.localDirty = false;
+        }
+
+        // Localを最新にし、親のWorldと合成して直接書き込む。親がなければLocalがそのままWorldになる
+        void ComposeWorldMatrix(Transform& transform, const Matrix4x4_SIMD* parentWorld, Matrix4x4_SIMD& result)
+        {
+            RefreshLocalMatrix(transform);
+            if (parentWorld != nullptr)
+                Matrix4x4_SIMD::Multiply(transform.localMatrix, *parentWorld, result);
+            else
+                result = transform.localMatrix;
         }
 
         // Runの並列の更新中だけ、状態を原子的に読み書きする。Chunkの移動やコピーには影響しない
@@ -188,10 +195,7 @@ namespace Hestia
             parentWorld = &EnsureWorld(hierarchy.parent);
 
         // Localを親のWorldと合成し、書き込みが済んでからCacheを有効にする
-        RefreshLocalMatrix(transform);
-        cache.worldMatrix = transform.localMatrix;
-        if (parentWorld != nullptr)
-            cache.worldMatrix *= *parentWorld;
+        ComposeWorldMatrix(transform, parentWorld, cache.worldMatrix);
         transform.state = TransformState::Clean;
 
         // 後続Cacheは世代の不一致だけで変化を知る。Transform側からは後続の型を参照しない
@@ -265,10 +269,7 @@ namespace Hestia
         state.store(TransformState::Updating, std::memory_order_relaxed);
 
         // Localを親のWorldと合成し、後続Cacheへは世代の不一致で変化を伝える
-        RefreshLocalMatrix(transform);
-        cache.worldMatrix = transform.localMatrix;
-        if (parentWorld != nullptr)
-            cache.worldMatrix *= *parentWorld;
+        ComposeWorldMatrix(transform, parentWorld, cache.worldMatrix);
         ++version.value;
 
         // Dirtyは子孫まで伝播済みなので、生存中の3Dの子はすべて未更新。他のChunkの行でもここで書く

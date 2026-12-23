@@ -20,7 +20,7 @@ MeshはStream別Vertex Bufferとindex Bufferに変換する。TextureはRGBA8画
 
 ## フレームと描画
 
-Dynamicの提出は、`BeginDynamic`で借りたフレームの区画（`DynamicSubmissionBuffer`）へ`Add`でコピーする。無効なMeshは追加せずfalse。提出数の上限は設けない。レンダースレッドは区画の順に解決し、GPU Meshが未登録の提出は飛ばす。 [GraphicsSystem.h](../../../Engine/Include/Graphics/GraphicsSystem.h) ・ [RenderSubmission.h](../../../Engine/Include/Graphics/RenderSubmission.h)
+Dynamicは、`BeginRenderObjects`で借りた受け渡し枠の配列（`RenderObjects`）へ、変わった物体だけが自分の`renderId`の行を書く。描けない物体の行は空にする。行数の上限は設けない。レンダースレッドは可視の行だけを解決し、GPU Meshが未登録の行は飛ばす。 [GraphicsSystem.h](../../../Engine/Include/Graphics/GraphicsSystem.h) ・ [RenderObjects.h](../../../Engine/Include/Graphics/RenderObjects.h)
 
 RenderはUpdate → BeginDraw → Draw → EndDrawを呼ぶ。描画するものがないフレームはBeginDrawの前で終える。Fenceの待機、CommandListのReset・Close、Signal、Presentの失敗は`Logger::Fatal`で終了する。BeginDrawはフレーム資源を準備し、PerFrame定数を書き、共通の提出queueを解決する。Drawは登録したPassごとにBuild → Sort → Recordを実行する。Shader Passが要求する任意頂点Streamが欠ける場合は既定Bufferを使う。 [RenderPassの設計](../../Design/RenderPass.md)
 

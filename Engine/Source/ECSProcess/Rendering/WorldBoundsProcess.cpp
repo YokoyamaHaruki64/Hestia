@@ -27,26 +27,22 @@ namespace Hestia
         const Matrix4x4_SIMD& worldMatrix, Vector3& outWorldCenter, Vector3& outWorldExtents)
     {
         // 中心は平行移動を含めて変換し、半幅は各軸の寄与の絶対値を合計する
-        const auto center = [&](std::size_t axis)
-        {
-            return localCenter.x * worldMatrix[0][axis] + localCenter.y * worldMatrix[1][axis] +
-                localCenter.z * worldMatrix[2][axis] + worldMatrix[3][axis];
-        };
-        const auto extent = [&](std::size_t axis)
-        {
-            return localExtents.x * std::abs(worldMatrix[0][axis]) +
-                localExtents.y * std::abs(worldMatrix[1][axis]) + localExtents.z * std::abs(worldMatrix[2][axis]);
-        };
-        outWorldCenter = { center(0), center(1), center(2) };
-        outWorldExtents = { extent(0), extent(1), extent(2) };
+        Vector3_SIMD center;
+        Vector3_SIMD extents;
+        worldMatrix.TransformPoint(Vector3_SIMD::Load(localCenter), center);
+        worldMatrix.TransformExtents(Vector3_SIMD::Load(localExtents), extents);
+        center.Store(outWorldCenter);
+        extents.Store(outWorldExtents);
     }
 
     void WorldBoundsProcess::UpdateBounds(const Matrix4x4_SIMD& worldMatrix, const TransformVersion& version,
-        const MeshRenderer& renderer, WorldBounds& bounds)
+        const MeshRenderer& renderer, WorldBounds& bounds, RenderDirty& dirty)
     {
-        // 通常フレームは世代と Mesh の比較だけで終わる
-        if (bounds.transformVersion == version.value && bounds.sourceMesh == renderer.mesh)
+        // 通常フレームは世代の比較だけで終わる
+        // Mesh の変更は assetDirty も立てるので、立っていなければ MeshRenderer を読まない
+        if (bounds.transformVersion == version.value && (!dirty.assetDirty || bounds.sourceMesh == renderer.mesh))
             return;
+        dirty.MarkTransform();
 
         // Mesh の解除時は描画されないため、ゼロの AABB で十分
         if (renderer.mesh == nullptr)
@@ -63,7 +59,8 @@ namespace Hestia
     }
 
     void WorldBoundsProcess::Run(std::size_t count, const Entity* entities, Read<TransformCache> caches,
-        Read<TransformVersion> versions, Read<MeshRenderer> renderers, Write<WorldBounds> bounds)
+        Read<TransformVersion> versions, Read<MeshRenderer> renderers, Write<WorldBounds> bounds,
+        Write<RenderDirty> dirties)
     {
         // 再 Active 化した Static が古い値を読まないよう、inactive も更新する
         for (std::size_t index = 0; index < count; ++index)
@@ -71,7 +68,7 @@ namespace Hestia
             if (entities[index].IsDestroy())
                 continue;
 
-            UpdateBounds(caches[index].worldMatrix, versions[index], renderers[index], bounds[index]);
+            UpdateBounds(caches[index].worldMatrix, versions[index], renderers[index], bounds[index], dirties[index]);
         }
     }
 
@@ -82,9 +79,10 @@ namespace Hestia
         const auto* version = ECSSystem::GetComponent<TransformVersion>(entity);
         const auto* renderer = ECSSystem::GetComponent<MeshRenderer>(entity);
         auto* bounds = ECSSystem::GetComponent<WorldBounds>(entity);
-        assert(version && renderer && bounds);
+        auto* dirty = ECSSystem::GetComponent<RenderDirty>(entity);
+        assert(version && renderer && bounds && dirty);
 
-        UpdateBounds(worldMatrix, *version, *renderer, *bounds);
+        UpdateBounds(worldMatrix, *version, *renderer, *bounds, *dirty);
         return *bounds;
     }
 }

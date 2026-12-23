@@ -148,6 +148,8 @@
     <ClCompile Include="Source\ECSProcess\Rendering\DirectionalLightProcess.cpp" />
     <ClCompile Include="Source\ECSProcess\Rendering\CameraProcess.cpp" />
     <ClCompile Include="Source\Graphics\RenderWorld.cpp" />
+    <ClCompile Include="Source\Graphics\BoundsSoA.cpp" />
+    <ClCompile Include="Source\Graphics\RenderObjects.cpp" />
     <ClCompile Include="Source\ECSProcess\Rendering\StaticRenderSync.cpp" />
     <ClCompile Include="Source\ECSProcess\Rendering\WorldBoundsProcess.cpp" />
     <ClCompile Include="Source\Graphics\ShadowPass.cpp" />
@@ -240,8 +242,11 @@
     <ClInclude Include="Include\ECSComponents\Rendering\Camera.h" />
     <ClInclude Include="Include\ECSProcess\Rendering\CameraProcess.h" />
     <ClInclude Include="Include\Graphics\RenderWorld.h" />
+    <ClInclude Include="Include\Graphics\BoundsSoA.h" />
+    <ClInclude Include="Include\Graphics\RenderObjects.h" />
     <ClInclude Include="Include\ECSProcess\Rendering\StaticRenderSync.h" />
     <ClInclude Include="Include\ECSComponents\Rendering\WorldBounds.h" />
+    <ClInclude Include="Include\ECSComponents\Rendering\RenderDirty.h" />
     <ClInclude Include="Include\ECSProcess\Rendering\WorldBoundsProcess.h" />
     <ClInclude Include="Include\Graphics\ShadowPass.h" />
     <ClInclude Include="Include\Graphics\GPUResourceStorage.h" />

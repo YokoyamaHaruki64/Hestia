@@ -125,7 +125,7 @@ $$
 
 | 種別 | カテゴリ | 対象 |
 | --- | --- | --- |
-| 実処理 | `Frame Setup` | `DX12Backend::Update`、コマンドの消化、転送、`ResolveSubmissions`、PSOとMaterialの解決、ビューの設定、計画 |
+| 実処理 | `Frame Setup` | `DX12Backend::Update`、コマンドの消化、転送、PSOとMaterialの解決、ビューの設定、計画 |
 | 実処理 | `Own Pass` | レンダースレッドが自分で処理したパス（最初のビューのForward） |
 | 実処理 | `Submit` | パス間のリストの記録、統計の合流、`ExecuteCommandLists` |
 | 実処理 | `Overlay Render` | `IOverlayHook::RecordMain`、`PostExecute`、`Present` |

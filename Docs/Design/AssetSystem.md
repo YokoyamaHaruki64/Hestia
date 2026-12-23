@@ -110,13 +110,12 @@ Scene・Prefabの `MeshRenderer` はGUIDで組み込みMeshを保存する。GUI
 
 ## アンロードの段階導入
 
-CPU Assetのアドレスは`Finalize()`まで変わらず、`AssetStorage`のGenerationは更新されない。Graphics側もこの前提で、`const Material*`や`MaterialShaderPass`のアドレスをキーにGPU資源を引いている。Game.dllの差し替えやSceneの読み直しでもAssetの再登録は起きないため、今の段階では問題にならない。 [設計方針](../DesignPrinciples.md#asset)
+CPU Assetのアドレスは`Finalize()`まで変わらず、`AssetStorage`のGenerationは更新されない。GraphicsはGPUのMesh・Texture・MaterialをHandleの`index`で引き、PSOをShaderのHandleの`index`とPass番号で引くが、削除経路は持たない。Game.dllの差し替えやSceneの読み直しでもAssetの再登録は起きないため、今の段階では問題にならない。 [設計方針](../DesignPrinciples.md#asset)
 
 **Assetのアンロードを導入する時点で、次をまとめて入れる。**
 
 - `AssetStorage`のスロットを解放するときにGenerationを更新し、古いHandleを無効にする。
-- GraphicsのGPU Material（`m_gpuMaterials`）を、`const Material*`のキーではなくHandleの`index`で引くvectorにする。
-- PSOキャッシュのキーを、`MaterialShaderPass`のアドレスから「Shader Handle＋Pass番号」にする。
+- GPUのMaterialとPSOに削除経路を付け、スロットを再利用するときに古いPSOが残らないようにする。
 - GPU資源はFenceの完了を待つ遅延解放で破棄する。ポインタをキーにしている`ViewStatsOverlay`のキーも合わせて直す。
 
 削除経路のない段階でこれらを作っても試験できないため、アンロードの機能と同時に入れる。

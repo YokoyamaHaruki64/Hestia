@@ -170,6 +170,9 @@ namespace Hestia
         /// @brief 起動したワーカーの数を返す
         static std::uint32_t GetWorkerCount() noexcept;
 
+        /// @brief スレッドごとの作業領域を引く番号。ワーカーは 0 から、それ以外のスレッドは GetWorkerCount()
+        static std::uint32_t GetThreadIndex() noexcept;
+
     private:
         friend class JobHandle;
 
