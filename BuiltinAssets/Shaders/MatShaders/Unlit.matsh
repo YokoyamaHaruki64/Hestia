@@ -1,4 +1,4 @@
-MaterialShader "Hestia/Unlit"
+MaterialShader "Unlit"
 {
     RenderType = Forward;
 

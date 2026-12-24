@@ -1,5 +1,5 @@
 // ビュー方向の全天球 Texture を Camera の背景として描画する
-MaterialShader "Hestia/Sky"
+MaterialShader "Sky"
 {
     RenderType = Forward;
     RenderQueue = Geometry;

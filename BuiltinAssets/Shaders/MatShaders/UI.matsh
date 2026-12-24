@@ -1,5 +1,5 @@
 // UI の色付き矩形に MainImage を合成する
-MaterialShader "Hestia/UI"
+MaterialShader "UI"
 {
     RenderType = Forward;
 

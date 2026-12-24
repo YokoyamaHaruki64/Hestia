@@ -101,9 +101,6 @@ namespace Hestia
         friend struct AssetTraits<Material>;
         friend struct Serializer<Material>;
 
-        // Shader のレイアウト検証に実際のパックサイズを使う
-        static std::size_t GetPackedConstantSize(const MaterialPropertyDesc& property);
-
         // Shader 側が逆索引を破棄する際に借用参照と依存データを解除
         void OnShaderDestroyed();
 

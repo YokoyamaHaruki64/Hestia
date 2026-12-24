@@ -57,7 +57,6 @@
     <ClCompile Include="Source\Asset\MaterialSerialization.cpp" />
     <ClCompile Include="Source\Asset\MaterialShader.cpp" />
     <ClCompile Include="Source\Asset\MaterialShaderLoader.cpp" />
-    <ClCompile Include="Source\Asset\MaterialShaderParser.cpp" />
     <ClCompile Include="Source\Asset\AssetDB.cpp">
       <ExceptionHandling>Sync</ExceptionHandling>
     </ClCompile>
@@ -129,6 +128,11 @@
     <ClCompile Include="Source\Asset\AssetSystem.cpp" />
     <ClCompile Include="Source\API\AssetAPI.cpp" />
     <ClCompile Include="Source\Graphics\DX12Device.cpp" />
+    <ClCompile Include="Source\Asset\ShaderLoading.cpp" />
+    <ClCompile Include="Source\Graphics\ShaderCompiler.cpp" />
+    <ClCompile Include="Source\Asset\ShaderFile.cpp" />
+    <ClCompile Include="Source\Asset\PropertyValues.cpp" />
+    <ClCompile Include="Source\Asset\PropertyLayout.cpp" />
     <ClCompile Include="Source\Graphics\DX12Descriptors.cpp" />
     <ClCompile Include="Source\Graphics\DX12Presentation.cpp" />
     <ClCompile Include="Source\Graphics\DX12Pipelines.cpp" />
@@ -139,7 +143,6 @@
     <ClCompile Include="Source\Graphics\UIRenderPass.cpp" />
     <ClCompile Include="Source\Graphics\DX12Backend.cpp" />
     <ClCompile Include="Source\Graphics\DX12MaterialPipeline.cpp" />
-    <ClCompile Include="Source\Graphics\DXMaterialShaderCompiler.cpp" />
     <ClCompile Include="Source\Graphics\GraphicsSystem.cpp" />
     <ClCompile Include="Source\Graphics\RenderTarget.cpp" />
     <ClCompile Include="Source\ECSProcess\Rendering\MeshRendererProcess.cpp" />
@@ -207,7 +210,6 @@
     <ClInclude Include="Include\Asset\Material.h" />
     <ClInclude Include="Include\Asset\MaterialProperty.h" />
     <ClInclude Include="Include\Asset\MaterialShader.h" />
-    <ClInclude Include="Include\Asset\MaterialShaderParser.h" />
     <ClInclude Include="Include\Asset\AssetDB.h" />
     <ClInclude Include="Include\Asset\AssetStorage.h" />
     <ClInclude Include="Include\Asset\AssetTraits.h" />
@@ -216,6 +218,12 @@
     <ClInclude Include="Include\API\AssetAPI.h" />
     <ClInclude Include="Include\Graphics\DX12Support.h" />
     <ClInclude Include="Include\Graphics\DX12Device.h" />
+    <ClInclude Include="Include\Graphics\ShaderCompiler.h" />
+    <ClInclude Include="Include\Asset\ShaderFile.h" />
+    <ClInclude Include="Include\Asset\PropertyValues.h" />
+    <ClInclude Include="Include\Asset\PropertyLayout.h" />
+    <ClInclude Include="Include\Asset\ShaderLoading.h" />
+    <ClInclude Include="Include\Asset\MaterialPropertySerialization.h" />
     <ClInclude Include="Include\Graphics\DX12Descriptors.h" />
     <ClInclude Include="Include\Graphics\DX12Presentation.h" />
     <ClInclude Include="Include\Graphics\DX12Pipelines.h" />
@@ -230,7 +238,6 @@
     <ClInclude Include="Include\Graphics\DX12Backend.h" />
     <ClInclude Include="Include\Graphics\DX12Types.h" />
     <ClInclude Include="Include\Graphics\RenderSubmission.h" />
-    <ClInclude Include="Include\Graphics\DXMaterialShaderCompiler.h" />
     <ClInclude Include="Include\Graphics\GraphicsSystem.h" />
     <ClInclude Include="Include\Graphics\RenderTarget.h" />
     <ClInclude Include="Include\ECSComponents\Rendering\MeshRenderer.h" />

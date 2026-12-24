@@ -1,4 +1,4 @@
-MaterialShader "Hestia/DefaultPBR"
+MaterialShader "DefaultPBR"
 {
     RenderType = Forward;
     RenderQueue = Geometry;

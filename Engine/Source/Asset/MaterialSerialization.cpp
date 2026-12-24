@@ -12,6 +12,8 @@
 
 #include "pch.h"
 #include "Asset/AssetTraits.h"
+#include "Asset/MaterialPropertySerialization.h"
+#include "Asset/PropertyValues.h"
 #include "Asset/AssetMetadata.h"
 #include "Asset/AssetSystem.h"
 #include "Utility/Include/StringUtils.h"
@@ -43,6 +45,7 @@ namespace Hestia
             }
             return SerializedValue{ std::move(result) };
         }
+    }
 
         // Property 値を保存形式へ変換する。Texture は永続参照、ベクトルと行列は配列にする
         std::optional<SerializedValue> EncodeProperty(const MaterialPropertyValue& value)
@@ -90,6 +93,8 @@ namespace Hestia
             }, value);
         }
 
+    namespace
+    {
         // 要素数が output と一致する有限な float 配列だけを読み込む
         bool DecodeFloats(const SerializedValue& value, std::span<float> output)
         {
@@ -105,6 +110,7 @@ namespace Hestia
             }
             return true;
         }
+    }
 
         // 保存値を Shader 定義の型で解釈して Property 値へ戻す
         std::optional<MaterialPropertyValue> DecodeProperty(const SerializedValue& value,
@@ -162,7 +168,6 @@ namespace Hestia
                 return std::nullopt;
             }, property.defaultValue);
         }
-    }
 
     std::optional<ryml::Tree> Serializer<Material>::Serialize(const Material& material)
     {
@@ -176,27 +181,22 @@ namespace Hestia
         }
 
         // 既定値と異なるPropertyをShaderの宣言順で保存する
-        std::vector<std::pair<std::string_view, SerializedValue>> overrides;
-        for (const auto& property : shader->GetProperties())
+        PropertyValues values;
+        const auto current = material.GetPropertyValues();
+        for (std::size_t index = 0; const auto& property : shader->GetProperties())
+            values.Set(property, current[index++]);
+        std::vector<std::string> failed;
+        const auto fields = values.Save(failed);
+        if (!failed.empty())
         {
-            const auto* current = material.FindPropertyValue(Material::MakePropertyID(property.name));
-            const auto encoded = current ? EncodeProperty(*current) : std::nullopt;
-            if (!encoded)
-            {
-                Logger::Error("Could not serialize Material Property '" + property.name + "'");
-                return std::nullopt;
-            }
-            const auto defaultValue = EncodeProperty(property.defaultValue);
-            if (defaultValue && *defaultValue == *encoded)
-                continue;
-
-            overrides.emplace_back(property.name, *encoded);
+            Logger::Error("Could not serialize Material Property '" + failed.front() + "'");
+            return std::nullopt;
         }
-        return Serialize(shaderRef, overrides);
+        return Serialize(shaderRef, fields);
     }
 
     std::optional<ryml::Tree> Serializer<Material>::Serialize(const AssetGuid& shader,
-        std::span<const std::pair<std::string_view, SerializedValue>> overrides)
+        std::span<const SerializedField> overrides)
     {
         if (!shader)
             return std::nullopt;
@@ -263,21 +263,17 @@ namespace Hestia
         material->SetShader(shader);
         if (properties.readable())
         {
-            std::unordered_set<std::string_view> names;
-            for (const auto node : properties.children())
-            {
-                const auto key = node.key();
-                const std::string_view name(key.str, key.len);
-                // Property は名前のハッシュで引くため、衝突した別名を受け付けないよう名前の一致まで確かめる
-                const auto* property = shader->FindProperty(name);
-                if (!property || property->name != name || !names.insert(name).second)
-                    return fail("unknown or duplicate Property '" + std::string(name) + "'");
-
-                const auto value = ReadYamlValue(node);
-                const auto decoded = value ? DecodeProperty(*value, *property) : std::nullopt;
-                if (!decoded || !material->SetProperty(Material::MakePropertyID(name), *decoded))
-                    return fail("invalid value or reference for Property '" + std::string(name) + "'");
-            }
+            const auto stored = ReadYamlValue(properties);
+            const auto* fields = stored ? std::get_if<SerializedValue::Map>(&stored->value) : nullptr;
+            if (!fields)
+                return fail("invalid properties");
+            PropertyValues values;
+            std::vector<std::string> failed;
+            values.Load(*fields, shader->GetPropertyLayout(), failed);
+            if (!failed.empty())
+                return fail("unknown, duplicate or invalid Property '" + failed.front() + "'");
+            for (const auto& item : values.GetItems())
+                material->SetProperty(Material::MakePropertyID(item.name), item.value);
         }
         return material;
     }

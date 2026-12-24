@@ -16,10 +16,9 @@
 #include <cstddef>
 #include <memory>
 #include <span>
-#include <unordered_map>
 #include <vector>
 
-#include "Asset/MaterialProperty.h"
+#include "Asset/PropertyLayout.h"
 #include "Asset/AssetData.h"
 
 namespace Hestia
@@ -151,12 +150,16 @@ namespace Hestia
 
         /// @brief メモリ上の定義から Shader を構築する
         /// @param name Shader の論理名
-        /// @param properties Property と各 Pass の Reflection を統合済みの配置
-        /// @param constantBufferSize 共通 CBuffer のバイト数。CBV 用の余白は含めない
-        /// @param passes CPU 上の Pass 定義。スキーマだけを使う場合は空
+        /// @param properties 全 Pass の Reflection を統合済みの配置
+        /// @param passes CPU 上の Pass 定義
         /// @param layout インスタンスストライドと既定値。省略時は World 行列のみ
         /// @param usesInstances いずれかの Stage が Instances を参照するか
-        /// @return 構築済み Shader。名前、Property ID、配置が不正なら nullptr
+        /// @return 構築済み Shader。名前か頂点 Stream が不正なら nullptr
+        static std::unique_ptr<MaterialShader> Create(std::string name, PropertyLayout properties,
+            std::vector<MaterialShaderPass> passes, InstanceLayout layout = {}, bool usesInstances = false);
+
+        /// @brief 配置済みの Property の一覧から構築する。配置が不正でも nullptr
+        /// @param constantBufferSize 共通 CBuffer のバイト数。CBV 用の余白は含めない
         static std::unique_ptr<MaterialShader> Create(
             std::string name,
             std::vector<MaterialPropertyDesc> properties,
@@ -170,13 +173,14 @@ namespace Hestia
         MaterialShader& operator=(const MaterialShader&) = delete;
 
         /// @brief ID に対応する定義を借用する。未定義なら nullptr。
-        const MaterialPropertyDesc* FindProperty(MaterialPropertyID id) const;
+        const MaterialPropertyDesc* FindProperty(MaterialPropertyID id) const { return m_properties.Find(id); }
 
         /// @brief 名前に対応する定義を借用する。未定義なら nullptr。
-        const MaterialPropertyDesc* FindProperty(std::string_view name) const;
+        const MaterialPropertyDesc* FindProperty(std::string_view name) const { return m_properties.Find(name); }
 
         /// @brief 宣言順の Property 定義。Shader の寿命内で有効。
-        std::span<const MaterialPropertyDesc> GetProperties() const { return m_properties; }
+        std::span<const MaterialPropertyDesc> GetProperties() const { return m_properties.GetProperties(); }
+        const PropertyLayout& GetPropertyLayout() const { return m_properties; }
 
         /// @brief 宣言順の Pass 定義。Shader の寿命内で有効。
         std::span<const MaterialShaderPass> GetPasses() const { return m_passes; }
@@ -187,7 +191,7 @@ namespace Hestia
         const InstanceLayout& GetInstanceLayout() const noexcept { return m_instanceLayout; }
 
         /// @brief 共通 CBuffer のバイト数。
-        uint32_t GetConstantBufferSize() const { return m_constantBufferSize; }
+        uint32_t GetConstantBufferSize() const { return m_properties.GetConstantBufferSize(); }
 
         /// @brief Shader の論理名。
         std::string_view GetName() const { return m_name; }
@@ -204,9 +208,7 @@ namespace Hestia
 
         AssetHandle<MaterialShader> m_handle;           // 自身のAssetHandle
         std::string m_name;                             // Shader の論理名
-        std::vector<MaterialPropertyDesc> m_properties; // Property定義
-        std::unordered_map<MaterialPropertyID, std::size_t> m_propertyIndices;  // PropertyID から m_properties のindexへの逆索引
-        uint32_t m_constantBufferSize = 0;              // CBufferのバイト数
+        PropertyLayout m_properties;                    // Property定義とCBufferの配置
         std::vector<MaterialShaderPass> m_passes;       // Pass定義の配列
         InstanceLayout m_instanceLayout;
         bool m_usesInstances = false;

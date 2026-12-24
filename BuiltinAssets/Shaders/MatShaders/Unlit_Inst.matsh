@@ -1,4 +1,4 @@
-MaterialShader "Hestia/Unlit_Inst"
+MaterialShader "Unlit_Inst"
 {
     RenderType = Forward;
     RenderQueue = Geometry;

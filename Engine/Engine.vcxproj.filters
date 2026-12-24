@@ -143,9 +143,6 @@
     <ClCompile Include="Source\Asset\MaterialShaderLoader.cpp">
       <Filter>_Source\Asset</Filter>
     </ClCompile>
-    <ClCompile Include="Source\Asset\MaterialShaderParser.cpp">
-      <Filter>_Source\Asset</Filter>
-    </ClCompile>
     <ClCompile Include="Source\Asset\AssetDB.cpp">
       <Filter>_Source\Asset</Filter>
     </ClCompile>
@@ -166,6 +163,21 @@
     </ClCompile>
     <ClCompile Include="Source\API\AssetAPI.cpp">
       <Filter>_Source\API</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Asset\PropertyLayout.cpp">
+      <Filter>_Source\Asset</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Asset\PropertyValues.cpp">
+      <Filter>_Source\Asset</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Asset\ShaderFile.cpp">
+      <Filter>_Source\Asset</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Graphics\ShaderCompiler.cpp">
+      <Filter>_Source\Graphics</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Asset\ShaderLoading.cpp">
+      <Filter>_Source\Asset</Filter>
     </ClCompile>
     <ClCompile Include="Source\Graphics\DX12Device.cpp">
       <Filter>_Source\Graphics</Filter>
@@ -198,9 +210,6 @@
       <Filter>_Source\Graphics</Filter>
     </ClCompile>
     <ClCompile Include="Source\Graphics\DX12MaterialPipeline.cpp">
-      <Filter>_Source\Graphics</Filter>
-    </ClCompile>
-    <ClCompile Include="Source\Graphics\DXMaterialShaderCompiler.cpp">
       <Filter>_Source\Graphics</Filter>
     </ClCompile>
     <ClCompile Include="Source\Graphics\GraphicsSystem.cpp">
@@ -415,9 +424,6 @@
     <ClInclude Include="Include\Asset\MaterialShader.h">
       <Filter>_Include\Asset</Filter>
     </ClInclude>
-    <ClInclude Include="Include\Asset\MaterialShaderParser.h">
-      <Filter>_Include\Asset</Filter>
-    </ClInclude>
     <ClInclude Include="Include\Asset\AssetDB.h">
       <Filter>_Include\Asset</Filter>
     </ClInclude>
@@ -446,6 +452,24 @@
       <Filter>_Include\Graphics</Filter>
     </ClInclude>
     <ClInclude Include="Include\Graphics\RenderCommand.h">
+      <Filter>_Include\Graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\Asset\MaterialPropertySerialization.h">
+      <Filter>_Include\Asset</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\Asset\ShaderLoading.h">
+      <Filter>_Include\Asset</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\Asset\PropertyLayout.h">
+      <Filter>_Include\Asset</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\Asset\PropertyValues.h">
+      <Filter>_Include\Asset</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\Asset\ShaderFile.h">
+      <Filter>_Include\Asset</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\Graphics\ShaderCompiler.h">
       <Filter>_Include\Graphics</Filter>
     </ClInclude>
     <ClInclude Include="Include\Graphics\DX12Device.h">
@@ -536,9 +560,6 @@
       <Filter>_Include\Graphics</Filter>
     </ClInclude>
     <ClInclude Include="Include\Graphics\RenderSubmission.h">
-      <Filter>_Include\Graphics</Filter>
-    </ClInclude>
-    <ClInclude Include="Include\Graphics\DXMaterialShaderCompiler.h">
       <Filter>_Include\Graphics</Filter>
     </ClInclude>
     <ClInclude Include="Include\Graphics\GPUResourceStorage.h">

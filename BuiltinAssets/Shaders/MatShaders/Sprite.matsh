@@ -1,5 +1,5 @@
 // 頂点色と Tint で Sprite の Texture を着色し、アルファ合成する。
-MaterialShader "Hestia/Sprite"
+MaterialShader "Sprite"
 {
     RenderType = Forward;
 
