@@ -22,12 +22,14 @@ namespace Hestia
     class ForwardRenderPass final : public IRenderPass
     {
     public:
-        /// @brief ビューごとの作業データをビュー数に合わせる。Frame Setup で呼ぶ
-        void PrepareViews(std::size_t viewCount) { m_views.resize(viewCount); }
+        ForwardRenderPass();
+
+        void Prepare(const PassExecuteContext& context) override { m_views.resize(context.views.size()); }
 
         /// @brief Build（カリング・コマンドの構築・キー）→ Sort（並べ替え・バッチ化）→ Record の順に処理する
         /// @note Build と Record は件数が多ければ範囲に分けて並列に処理する。Sort は直列
-        void Execute(const PassExecuteContext& context, std::uint32_t viewIndex, PassOutput& output) override;
+        void Execute(const PassExecuteContext& context, std::uint32_t viewIndex, const GraphPass& node,
+            PassOutput& output) override;
 
     private:
         // ビューごとの作業データ。同じパスの別ビューと共有しない
@@ -44,7 +46,8 @@ namespace Hestia
         static void Sort(PerView& work);
         // ビューの背景 Material を、不透明物と透明物の間に描くリストを足す
         // @return 背景を記録した: true
-        static bool RecordBackground(const PassExecuteContext& context, const RenderView& view, PassOutput& output);
+        static bool RecordBackground(const PassExecuteContext& context, const RenderView& view,
+            const GraphPass& node, PassOutput& output);
 
         std::vector<PerView> m_views;                   // ビューの添字で引く。容量はフレームをまたいで残す
     };

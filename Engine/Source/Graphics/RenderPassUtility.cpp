@@ -18,7 +18,7 @@
 #include "Graphics/DX12Descriptors.h"
 #include "Graphics/DX12Frames.h"
 #include "Graphics/DX12Pipelines.h"
-#include "Graphics/DX12Presentation.h"
+#include "Graphics/ViewTextures.h"
 #include "Graphics/DX12Resources.h"
 #include "Graphics/RenderWorld.h"
 #include <algorithm>
@@ -153,19 +153,26 @@ namespace Hestia
         return counters;
     }
 
-    void SetViewTarget(DX12CommandRecorder& recorder, const PassExecuteContext& context, const RenderView& view)
+    void SetViewTarget(DX12CommandRecorder& recorder, const PassExecuteContext& context, const RenderView& view,
+        const GraphPass& node)
     {
-        // パス間のリストで遷移とクリアを済ませた描画先へ、各リストが自分で出力先を設定する
-        const auto& target = *view.targets.color;
-        auto* commandList = recorder.GetCommandList();
-        if (target.rtv >= 0 && !target.dsvs.empty())
+        // RenderGraph が遷移とクリアを済ませた描画先を、宣言から集める
+        std::array<D3D12_CPU_DESCRIPTOR_HANDLE, D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT> rtvs;
+        D3D12_CPU_DESCRIPTOR_HANDLE dsv{};
+        UINT count = 0;
+        for (const auto& texture : node.textures)
         {
-            const auto rtv = context.descriptors.GetRTVHandle(target.rtv);
-            const auto dsv = context.descriptors.GetDSVHandle(target.dsvs[0]);
-            commandList->OMSetRenderTargets(1, &rtv, FALSE, &dsv);
+            if (texture.access == TextureAccess::RenderTarget)
+                rtvs[count++] = context.descriptors.GetRTVHandle(texture.image->rtv);
+            else if (texture.access == TextureAccess::DepthWrite)
+                dsv = context.descriptors.GetDSVHandle(texture.image->dsvs[0]);
         }
-        commandList->RSSetViewports(1, &target.viewport);
-        commandList->RSSetScissorRects(1, &target.scissor);
+
+        // リストごとに状態が初期化されるため、各リストが自分で設定する
+        auto* commandList = recorder.GetCommandList();
+        commandList->OMSetRenderTargets(count, rtvs.data(), FALSE, &dsv);
+        commandList->RSSetViewports(1, &view.textures->GetViewport());
+        commandList->RSSetScissorRects(1, &view.textures->GetScissor());
         recorder.BindCamera(view.cameraAddress);
         recorder.BindLight(view.lightAddress);
     }
@@ -199,7 +206,8 @@ namespace Hestia
                 lists[range] = recorder.Close();
             });
 
-        // 提出順が範囲の順になるよう、範囲の番号の順に並べる
+        // 先に記録したバリアとクリアのリストを閉じ、その後ろへ範囲の番号の順に並べる
+        output.CloseRecorder();
         output.commandLists.insert(output.commandLists.end(), lists.begin(), lists.begin() + rangeCount);
         RenderCounters total;
         for (std::uint32_t range = 0; range < rangeCount; ++range)

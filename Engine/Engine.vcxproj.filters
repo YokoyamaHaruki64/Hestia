@@ -164,6 +164,18 @@
     <ClCompile Include="Source\API\AssetAPI.cpp">
       <Filter>_Source\API</Filter>
     </ClCompile>
+    <ClCompile Include="Source\Graphics\ViewTextures.cpp">
+      <Filter>_Source\Graphics</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Graphics\RenderGraph.cpp">
+      <Filter>_Source\Graphics</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Graphics\RenderPipeline.cpp">
+      <Filter>_Source\Graphics</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Graphics\TextureCatalog.cpp">
+      <Filter>_Source\Graphics</Filter>
+    </ClCompile>
     <ClCompile Include="Source\Asset\PropertyLayout.cpp">
       <Filter>_Source\Asset</Filter>
     </ClCompile>
@@ -454,11 +466,23 @@
     <ClInclude Include="Include\Graphics\RenderCommand.h">
       <Filter>_Include\Graphics</Filter>
     </ClInclude>
+    <ClInclude Include="Include\Graphics\ViewTextures.h">
+      <Filter>_Include\Graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\Graphics\RenderGraph.h">
+      <Filter>_Include\Graphics</Filter>
+    </ClInclude>
     <ClInclude Include="Include\Asset\MaterialPropertySerialization.h">
       <Filter>_Include\Asset</Filter>
     </ClInclude>
     <ClInclude Include="Include\Asset\ShaderLoading.h">
       <Filter>_Include\Asset</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\Graphics\RenderPipeline.h">
+      <Filter>_Include\Graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\Graphics\TextureCatalog.h">
+      <Filter>_Include\Graphics</Filter>
     </ClInclude>
     <ClInclude Include="Include\Asset\PropertyLayout.h">
       <Filter>_Include\Asset</Filter>

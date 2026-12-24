@@ -26,7 +26,15 @@
 
 namespace Hestia
 {
-    void ForwardRenderPass::Execute(const PassExecuteContext& context, std::uint32_t viewIndex, PassOutput& output)
+    ForwardRenderPass::ForwardRenderPass() : IRenderPass({ "Forward", {
+        { ViewTextureId::ShadowMap, TextureAccess::Read },
+        { ViewTextureId::FinalColor, TextureAccess::RenderTarget, true },
+        { ViewTextureId::SceneDepth, TextureAccess::DepthWrite, true } } })
+    {
+    }
+
+    void ForwardRenderPass::Execute(const PassExecuteContext& context, std::uint32_t viewIndex, const GraphPass& node,
+        PassOutput& output)
     {
         HE_PROFILE_SCOPE("Forward");
         const auto& view = context.views[viewIndex];
@@ -51,10 +59,10 @@ namespace Hestia
 
         // Record：不透明物で背景を遮り、透明物は背景を含む Color に重ねる。リストはこの順に提出する
         const auto& visible = work.visible;
-        const auto setup = [&context, &view](DX12CommandRecorder& recorder) { SetViewTarget(recorder, context, view); };
+        const auto setup = [&](DX12CommandRecorder& recorder) { SetViewTarget(recorder, context, view, node); };
         const auto opaque = RecordBatchRanges(context, visible.items, visible.commands, work.opaqueBatches,
             { JobName("Forward Opaque"), "Forward Opaque", GpuBreakdownCategory::ForwardOpaque }, setup, output);
-        const bool background = RecordBackground(context, view, output);
+        const bool background = RecordBackground(context, view, node, output);
         const auto transparent = RecordBatchRanges(context, visible.items, visible.transparentCommands, work.transparentBatches,
             { JobName("Forward Transparent"), "Forward Transparent", GpuBreakdownCategory::ForwardTransparent },
             setup, output);
@@ -84,7 +92,7 @@ namespace Hestia
     }
 
     bool ForwardRenderPass::RecordBackground(const PassExecuteContext& context, const RenderView& view,
-        PassOutput& output)
+        const GraphPass& node, PassOutput& output)
     {
         // Texture を使わない背景 Material も描けるよう、描画の可否は Material から判断する
         if (view.clearMode != CameraClearMode::Material)
@@ -109,8 +117,9 @@ namespace Hestia
             return false;
 
         const auto start = ProfileClock::now();
+        output.CloseRecorder();
         auto recorder = context.frames.BeginRecord();
-        SetViewTarget(recorder, context, view);
+        SetViewTarget(recorder, context, view, node);
         {
             // Full-screen triangle は SV_VertexID で生成し、最遠深度で不透明物の後ろへ置く
             HE_PROFILE_GPU_SCOPE(recorder, "Background", GpuBreakdownCategory::Background);

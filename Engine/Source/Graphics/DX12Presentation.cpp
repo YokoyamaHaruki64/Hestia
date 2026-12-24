@@ -27,32 +27,8 @@ namespace Hestia
     ID3D12Resource* OverlayContext::GetColor(const RenderTarget* target) const
     {
         const auto* found = presentation ? presentation->FindTarget(target) : nullptr;
-        return found ? found->color.Get() : nullptr;
-    }
-
-    namespace
-    {
-        // 資源があり状態が異なる場合だけバリアを記録し、記録後の状態を保持する
-        void TransitionResource(ID3D12GraphicsCommandList* cmd, ID3D12Resource* resource,
-            D3D12_RESOURCE_STATES& current, D3D12_RESOURCE_STATES state)
-        {
-            if (!resource || current == state)
-                return;
-
-            const auto barrier = CD3DX12_RESOURCE_BARRIER::Transition(resource, current, state);
-            cmd->ResourceBarrier(1, &barrier);
-            current = state;
-        }
-    }
-
-    void DXRenderTarget::TransitionColor(ID3D12GraphicsCommandList* cmd, D3D12_RESOURCE_STATES state)
-    {
-        TransitionResource(cmd, color.Get(), colorState, state);
-    }
-
-    void DXRenderTarget::TransitionDepth(ID3D12GraphicsCommandList* cmd, D3D12_RESOURCE_STATES state)
-    {
-        TransitionResource(cmd, depth.Get(), depthState, state);
+        const auto* image = found ? found->FindImage(ViewTextureId::FinalColor) : nullptr;
+        return image ? image->resource.Get() : nullptr;
     }
 
     void DX12Presentation::CreateSwapChain(IDXGIFactory7* dxgiFactory, ID3D12CommandQueue* queue, HWND hWnd,
@@ -114,13 +90,10 @@ namespace Hestia
     bool DX12Presentation::HasTargetWithSize(const RenderTarget* key, int width, int height) const
     {
         const auto* target = FindTarget(key);
-        return target && target->color &&
-            target->viewport.Width == static_cast<float>(width) &&
-            target->viewport.Height == static_cast<float>(height);
+        return target && target->GetScissor().right == width && target->GetScissor().bottom == height;
     }
 
-    DXRenderTarget* DX12Presentation::EnsureColorTarget(ID3D12Device* device, DX12Descriptors& descriptors,
-        const RenderTarget* key, int width, int height)
+    ViewTextures* DX12Presentation::EnsureTarget(const RenderTarget* key, int width, int height)
     {
         if (!key || width <= 0 || height <= 0)
             return nullptr;
@@ -129,105 +102,20 @@ namespace Hestia
         if (HasTargetWithSize(key, width, height))
             return FindTarget(key);
 
-        // 形式は PSO と同じ既定の形式に固定する（形式の指定は RenderTexture の導入時に PSO と一緒に作る）
-        constexpr DXGI_FORMAT colorFormat = DXGI_FORMAT_R8G8B8A8_UNORM;
-        constexpr DXGI_FORMAT depthFormat = DXGI_FORMAT_D24_UNORM_S8_UINT;
-
-        // 色と深度の資源を作る。D3D12 の失敗は Fatal のため、ここから先で失敗して戻ることはない
-        const CD3DX12_HEAP_PROPERTIES heap(D3D12_HEAP_TYPE_DEFAULT);
-        const auto colorDesc = CD3DX12_RESOURCE_DESC::Tex2D(colorFormat, width, height,
-            1, 1, 1, 0, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET);
-        const CD3DX12_CLEAR_VALUE colorClear(colorDesc.Format, CLEAR_COLOR);
-        ComPtr<ID3D12Resource> color;
-        CheckDX12Result(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &colorDesc,
-            D3D12_RESOURCE_STATE_RENDER_TARGET, &colorClear, IID_PPV_ARGS(color.GetAddressOf())),
-            "Failed to create render target.");
-
-        const auto depthDesc = CD3DX12_RESOURCE_DESC::Tex2D(depthFormat, width, height,
-            1, 1, 1, 0, D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL);
-        const CD3DX12_CLEAR_VALUE depthClear(depthDesc.Format, 1.0f, 0);
-        ComPtr<ID3D12Resource> depth;
-        CheckDX12Result(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &depthDesc,
-            D3D12_RESOURCE_STATE_DEPTH_WRITE, &depthClear, IID_PPV_ARGS(depth.GetAddressOf())),
-            "Failed to create depth stencil.");
-
-        // 既存のスロットに新しい資源を結び付ける。初回はスロットを割り当てる
-        auto& entry = m_targets[key];
-        if (!entry)
-            entry = std::make_unique<DXRenderTarget>();
-        DXRenderTarget& target = *entry;
-        descriptors.CreateRenderTargetView(device, color.Get(), target.rtv);
-
-        int dsvIndex = target.dsvs.empty() ? -1 : target.dsvs[0];
-        descriptors.CreateDepthStencilView(device, depth.Get(), dsvIndex);
-        if (target.dsvs.empty())
-            target.dsvs.push_back(dsvIndex);
-
-        target.color = std::move(color);
-        target.depth = std::move(depth);
-
-        // 各ビューの描画範囲を新しい資源の寸法に合わせる
-        target.viewport = { 0.0f, 0.0f, static_cast<float>(width), static_cast<float>(height), 0.0f, 1.0f };
-        target.scissor = { 0, 0, width, height };
-        target.colorState = D3D12_RESOURCE_STATE_RENDER_TARGET;
-        target.depthState = D3D12_RESOURCE_STATE_DEPTH_WRITE;
-        return &target;
+        // 実体は、次に描くときに RenderGraph の使い方に合わせて作る
+        auto& target = m_targets[key];
+        if (!target)
+            target = std::make_unique<ViewTextures>();
+        target->SetSize(width, height);
+        return target.get();
     }
 
-    DXRenderTarget* DX12Presentation::EnsureShadowMap(ID3D12Device* device, DX12Descriptors& descriptors,
-        const RenderTarget* ownerKey)
+    ViewTextures* DX12Presentation::FindTarget(const RenderTarget* key)
     {
-        if (!ownerKey)
-            return nullptr;
-
-        if (const auto found = m_shadowMaps.find(ownerKey); found != m_shadowMaps.end())
-            return found->second.get();
-
-        // Color の寸法変更とは独立して同じ深度配列を使う
-        // DSV は D32、SRV は R32 として読むため TYPELESS で作成する
-        const auto heap = CD3DX12_HEAP_PROPERTIES(D3D12_HEAP_TYPE_DEFAULT);
-        const auto desc = CD3DX12_RESOURCE_DESC::Tex2D(DXGI_FORMAT_R32_TYPELESS, DX12_SHADOW_MAP_SIZE,
-            DX12_SHADOW_MAP_SIZE, 4, 1, 1, 0, D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL);
-        const CD3DX12_CLEAR_VALUE clear(DX12_SHADOW_DEPTH_FORMAT, 1.0f, 0);
-        auto shadow = std::make_unique<DXRenderTarget>();
-        CheckDX12Result(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc,
-            D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, &clear, IID_PPV_ARGS(shadow->depth.GetAddressOf())),
-            "Failed to create shadow map.");
-
-        // カスケードごとの DSV と全スライスを読む SRV を作る
-        D3D12_DEPTH_STENCIL_VIEW_DESC dsv{};
-        dsv.Format = DX12_SHADOW_DEPTH_FORMAT;
-        dsv.ViewDimension = D3D12_DSV_DIMENSION_TEXTURE2DARRAY;
-        dsv.Texture2DArray.ArraySize = 1;
-        D3D12_SHADER_RESOURCE_VIEW_DESC srv{};
-        srv.Format = DX12_SHADOW_SRV_FORMAT;
-        srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2DARRAY;
-        srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-        srv.Texture2DArray.MipLevels = 1;
-        srv.Texture2DArray.ArraySize = 4;
-
-        auto* resource = shadow->depth.Get();
-        shadow->dsvs.resize(4, -1);
-        for (UINT slice = 0; slice < 4; ++slice)
-        {
-            dsv.Texture2DArray.FirstArraySlice = slice;
-            descriptors.CreateDepthStencilView(device, resource, shadow->dsvs[slice], &dsv);
-        }
-        descriptors.CreateShaderResourceView(device, resource, shadow->depthSrvIndex, &srv);
-
-        shadow->viewport = { 0.0f, 0.0f, static_cast<float>(DX12_SHADOW_MAP_SIZE), static_cast<float>(DX12_SHADOW_MAP_SIZE), 0.0f, 1.0f };
-        shadow->scissor = { 0, 0, static_cast<LONG>(DX12_SHADOW_MAP_SIZE), static_cast<LONG>(DX12_SHADOW_MAP_SIZE) };
-        shadow->depthState = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
-
-        return m_shadowMaps.emplace(ownerKey, std::move(shadow)).first->second.get();
+        return const_cast<ViewTextures*>(std::as_const(*this).FindTarget(key));
     }
 
-    DXRenderTarget* DX12Presentation::FindTarget(const RenderTarget* key)
-    {
-        return const_cast<DXRenderTarget*>(std::as_const(*this).FindTarget(key));
-    }
-
-    const DXRenderTarget* DX12Presentation::FindTarget(const RenderTarget* key) const
+    const ViewTextures* DX12Presentation::FindTarget(const RenderTarget* key) const
     {
         const auto found = m_targets.find(key);
         return found != m_targets.end() ? found->second.get() : nullptr;
@@ -245,31 +133,14 @@ namespace Hestia
         CreateBackBufferViews(device, descriptors);
     }
 
-    void DX12Presentation::PrepareTarget(ID3D12GraphicsCommandList* cmd, const DX12Descriptors& descriptors,
-        DXRenderTarget& target)
-    {
-        if (!target.color || !target.depth || target.rtv < 0 || target.dsvs.empty())
-            return;
-
-        // 直前の参照が終わった後に、同じ Queue 上で描画先へ戻す
-        target.TransitionColor(cmd, D3D12_RESOURCE_STATE_RENDER_TARGET);
-        target.TransitionDepth(cmd, D3D12_RESOURCE_STATE_DEPTH_WRITE);
-
-        // このビューの Color と Depth をクリアする。クリアには描画先の設定が要らない
-        const auto rtvHandle = descriptors.GetRTVHandle(target.rtv);
-        const auto dsvHandle = descriptors.GetDSVHandle(target.dsvs[0]);
-        cmd->ClearRenderTargetView(rtvHandle, CLEAR_COLOR, 0, nullptr);
-        cmd->ClearDepthStencilView(dsvHandle, D3D12_CLEAR_FLAG_DEPTH, 1.0f, 0, 0, nullptr);
-    }
-
     void DX12Presentation::TransitionTargetsForOverlay(ID3D12GraphicsCommandList* cmd,
-        std::span<DXRenderTarget* const> drawnTargets)
+        std::span<ViewTextures* const> drawnTargets)
     {
         // オーバーレイのフックが描画済みの Color を SRV として読めるようにする
         for (auto* target : drawnTargets)
         {
             if (target)
-                target->TransitionColor(cmd, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+                target->Transition(cmd, ViewTextureId::FinalColor, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
         }
     }
 
@@ -289,16 +160,13 @@ namespace Hestia
     }
 
     void DX12Presentation::RecordBackBufferCopy(ID3D12GraphicsCommandList* commandList,
-        const DX12Descriptors& descriptors, DXRenderTarget& source, bool keepAsRenderTarget)
+        const DX12Descriptors& descriptors, ViewTextures& source, bool keepAsRenderTarget)
     {
-        if (!source.color)
-            return;
-
         // ランタイムの描画出力を BackBuffer へコピーする
-        auto* color = source.color.Get();
+        auto* color = source.FindImage(ViewTextureId::FinalColor)->resource.Get();
         const size_t backBufferIndex = m_swapChain->GetCurrentBackBufferIndex();
 
-        source.TransitionColor(commandList, D3D12_RESOURCE_STATE_COPY_SOURCE);
+        source.Transition(commandList, ViewTextureId::FinalColor, D3D12_RESOURCE_STATE_COPY_SOURCE);
         TransitionBackBuffer(commandList, D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_COPY_DEST);
 
         commandList->CopyResource(
@@ -308,15 +176,14 @@ namespace Hestia
         if (keepAsRenderTarget)
         {
             // 後続のオーバーレイ描画に備えて BackBuffer を RTV、コピー元を SRV 状態にする
-            source.TransitionColor(commandList, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+            source.Transition(commandList, ViewTextureId::FinalColor, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
             TransitionBackBuffer(commandList, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_RENDER_TARGET);
             const auto rtv = GetCurrentBackBufferRtv(descriptors);
             commandList->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
             return;
         }
 
-        // オーバーレイなしではコピー元を描画先の状態へ戻し、BackBuffer を Present 可能にする
-        source.TransitionColor(commandList, D3D12_RESOURCE_STATE_RENDER_TARGET);
+        // オーバーレイなしでは BackBuffer を Present 可能にする。コピー元は次のフレームの RenderGraph が遷移する
         TransitionBackBuffer(commandList, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_PRESENT);
     }
 
@@ -349,7 +216,6 @@ namespace Hestia
     {
         // GPU 完了後に描画先を解放する
         m_targets.clear();
-        m_shadowMaps.clear();
         for (auto& backBuffer : m_backBuffers)
             backBuffer.Reset();
         m_swapChain.Reset();

@@ -330,8 +330,8 @@ namespace Hestia
     }
 
     void DX12Frames::EndDraw(DX12Device& device, DX12Presentation& presentation,
-        const DX12Descriptors& descriptors, bool presentMain, DXRenderTarget* presentTarget,
-        std::span<DXRenderTarget* const> drawnTargets, std::span<const std::unique_ptr<IOverlayHook>> overlayHooks,
+        const DX12Descriptors& descriptors, bool presentMain, ViewTextures* presentTarget,
+        std::span<ViewTextures* const> drawnTargets, std::span<const std::unique_ptr<IOverlayHook>> overlayHooks,
         std::size_t slotIndex, std::span<ID3D12CommandList* const> commandLists)
     {
         // オーバーレイと BackBuffer の準備は、最後に送るリストへレンダースレッドが記録する

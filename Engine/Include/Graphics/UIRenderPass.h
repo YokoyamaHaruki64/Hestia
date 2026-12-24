@@ -21,13 +21,16 @@ namespace Hestia
     class UIRenderPass final : public IRenderPass
     {
     public:
-        /// @brief 同じ優先度は提出順、SubMesh 順、Pass 順を保つ。Frame Setup で呼ぶ
-        /// @pre items と GPU 資源は全ビューの Execute 終了まで有効
-        void Prepare(std::span<const UIDrawItem> items, const DX12Resources& resources, const Material* missingMaterial);
+        UIRenderPass();
 
-        /// @brief ビューの描画先に準備済みの UI を 1 本のリストで重ねる。描くビューかどうかは呼び出し側が決める
+        /// @brief 提出された UI の描画資源を解決して並べる。同じ優先度は提出順、SubMesh 順、Pass 順を保つ
+        /// @pre context.uiItems と GPU 資源は全ビューの Execute 終了まで有効
+        void Prepare(const PassExecuteContext& context) override;
+
+        /// @brief ビューの描画先に準備済みの UI を 1 本のリストで重ねる。描くビューかどうかは RenderFeature::UI で決める
         /// @note 件数が少ないため分割しない。Prepare の結果は全ビューで読むだけにする
-        void Execute(const PassExecuteContext& context, std::uint32_t viewIndex, PassOutput& output) override;
+        void Execute(const PassExecuteContext& context, std::uint32_t viewIndex, const GraphPass& node,
+            PassOutput& output) override;
 
     private:
         // 準備済みの UI を Priority 順に記録し、描画件数を返す

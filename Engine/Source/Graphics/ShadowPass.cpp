@@ -19,9 +19,9 @@
 #include "Graphics/DX12Descriptors.h"
 #include "Graphics/DX12Frames.h"
 #include "Graphics/DX12Pipelines.h"
-#include "Graphics/DX12Presentation.h"
 #include "Graphics/RenderPassUtility.h"
 #include "Graphics/RenderWorld.h"
+#include "Graphics/ViewTextures.h"
 #include "Utility/Include/Math/H_SIMDMath.h"
 #include <algorithm>
 #include <array>
@@ -34,6 +34,11 @@ namespace Hestia
     {
         // 描画統計と GPU 区間に出すカスケードの名前
         constexpr const char* CASCADE_NAMES[] = { "Cascade 0", "Cascade 1", "Cascade 2", "Cascade 3" };
+    }
+
+    ShadowPass::ShadowPass() : IRenderPass({ "Shadow", { { ViewTextureId::ShadowMap, TextureAccess::DepthWrite, true } },
+        GpuBreakdownCategory::Shadow, RenderFeature::Shadow })
+    {
     }
 
     bool ShadowPass::FitViewProjection(
@@ -121,23 +126,21 @@ namespace Hestia
         return true;
     }
 
-    void ShadowPass::Execute(const PassExecuteContext& context, std::uint32_t viewIndex, PassOutput& output)
+    void ShadowPass::Execute(const PassExecuteContext& context, std::uint32_t viewIndex, const GraphPass& node,
+        PassOutput& output)
     {
-        // 深度配列のないビューと、カスケード数に DSV が足りないビューは影を描かない
-        const auto& view = context.views[viewIndex];
-        if (!view.drawsShadow)
-            return;
-
         // カスケードを並列に処理する。各カスケードは自分の作業データにだけ書く
         HE_PROFILE_SCOPE("Shadow");
+        const auto& view = context.views[viewIndex];
         auto& work = m_views[viewIndex];
         const auto cascadeCount = std::min<std::size_t>(view.camera.cascadeCount, MAX_CASCADES);
         RunRanges(JobName("Shadow Cascade"), static_cast<std::uint32_t>(cascadeCount), [&](std::uint32_t cascade)
         {
-            ExecuteCascade(context, view, cascade, work.cascades[cascade]);
+            ExecuteCascade(context, view, cascade, node.gpuScope, work.cascades[cascade]);
         });
 
-        // カスケードの順にリスト・時間・件数を集める。時間は範囲ごとに測った分だけを足し、待ちを重ねない
+        // バリアとクリアのリストの後ろへ、カスケードの順にリスト・時間・件数を集める。時間は範囲ごとに測った分だけを足し、待ちを重ねない
+        output.CloseRecorder();
         if (context.countStats)
             output.stats.push_back({ context.lightName, RenderStatsKind::LightShadow, 0, {}, {} });
         for (std::size_t cascade = 0; cascade < cascadeCount; ++cascade)
@@ -153,7 +156,7 @@ namespace Hestia
     }
 
     void ShadowPass::ExecuteCascade(const PassExecuteContext& context, const RenderView& view, std::size_t cascade,
-        PerCascade& work)
+        std::uint16_t gpuParent, PerCascade& work)
     {
         HE_PROFILE_SCOPE("Shadow Cascade");
         work.output.Clear();
@@ -172,8 +175,8 @@ namespace Hestia
             times[static_cast<std::size_t>(RenderPassStage::Sort)] += ElapsedMs(start);
         }
 
-        // Record：各リストが対象スライスの DSV とカスケードの Light 定数を設定して記録する。クリアはパス間で済んでいる
-        const auto dsv = context.descriptors.GetDSVHandle(view.targets.shadowMap->dsvs[cascade]);
+        // Record：各リストが対象スライスの DSV とカスケードの Light 定数を設定して記録する。クリアは済んでいる
+        const auto dsv = context.descriptors.GetDSVHandle(view.textures->FindImage(ViewTextureId::ShadowMap)->dsvs[cascade]);
         const auto setup = [&view, dsv, cascade](DX12CommandRecorder& recorder)
         {
             const CD3DX12_VIEWPORT viewport(0.0f, 0.0f, DX12_SHADOW_MAP_SIZE, DX12_SHADOW_MAP_SIZE);
@@ -186,7 +189,7 @@ namespace Hestia
             recorder.BindLight(view.shadowLightAddresses[cascade]);
         };
         work.render = RecordBatchRanges(context, work.visible.items, work.visible.commands, work.batches,
-            { JobName("Shadow Record"), CASCADE_NAMES[cascade], GpuBreakdownCategory::Shadow, view.gpuShadowScope },
+            { JobName("Shadow Record"), CASCADE_NAMES[cascade], GpuBreakdownCategory::Shadow, gpuParent },
             setup, work.output);
     }
 

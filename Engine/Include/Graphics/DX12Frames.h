@@ -33,7 +33,7 @@ namespace Hestia
     class DX12Resources;
     struct DrawCommand;
     struct InstanceLayout;
-    struct DXRenderTarget;
+    class ViewTextures;
     class IOverlayHook;
     enum class PrimitiveTopologyType;
 
@@ -109,8 +109,8 @@ namespace Hestia
         /// @param commandLists パスとパス間のリスト。提出順に並べ、Close 済み
         /// @note D3D12／DXGI の失敗は Fatal
         void EndDraw(DX12Device& device, DX12Presentation& presentation, const DX12Descriptors& descriptors,
-            bool presentMain, DXRenderTarget* presentTarget,
-            std::span<DXRenderTarget* const> drawnTargets,
+            bool presentMain, ViewTextures* presentTarget,
+            std::span<ViewTextures* const> drawnTargets,
             std::span<const std::unique_ptr<IOverlayHook>> overlayHooks,
             std::size_t slotIndex, std::span<ID3D12CommandList* const> commandLists);
 

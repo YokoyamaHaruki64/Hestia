@@ -14,6 +14,7 @@
 #define _RENDER_PASS_UTILITY_H_
 
 #include "Graphics/IRenderPass.h"
+#include "Graphics/ViewTextures.h"
 #include "Job/JobSystem.h"
 
 #include <array>
@@ -90,8 +91,10 @@ namespace Hestia
     CullingCounters CullFrustumInRanges(const RenderWorld& world, const CullView& view, VisibleSet& out,
         std::vector<VisibleSet>& parts, float& elapsedMs);
 
-    /// @brief ビューの描画先・Viewport・Scissor・カメラ定数・ライト定数を記録器の CommandList に設定する
-    void SetViewTarget(DX12CommandRecorder& recorder, const PassExecuteContext& context, const RenderView& view);
+    /// @brief Pass が宣言した描画先と、Viewport・Scissor・カメラ定数・ライト定数を記録器の CommandList に設定する
+    /// @note RenderTarget は宣言の順に SV_Target の 0 番から割り当てる
+    void SetViewTarget(DX12CommandRecorder& recorder, const PassExecuteContext& context, const RenderView& view,
+        const GraphPass& node);
 
     /// @brief RecordBatchRanges の記録範囲の設定
     struct RecordRangeDesc

@@ -28,9 +28,18 @@ namespace Hestia
         /// @note スロットの上限（固定の設計値）を超えた場合は Fatal で終了する
         void CreateShaderResourceView(ID3D12Device* device, ID3D12Resource* resource, uint32_t& index,
             D3D12_SHADER_RESOURCE_VIEW_DESC* desc = nullptr);
+        /// @brief 連続した番号をまとめて確保し、先頭を返す。同じ番号へは Write で何度でも上書きできる
+        std::uint32_t AllocateRange(std::uint32_t count);
+        /// @brief 確保済みの番号へ SRV・UAV を書く。resource が null なら読むと 0 になる Descriptor を置く
+        /// @pre GPU がその番号の古い Descriptor を使い終わっている
+        void WriteShaderResourceView(ID3D12Device* device, ID3D12Resource* resource, std::uint32_t index,
+            const D3D12_SHADER_RESOURCE_VIEW_DESC& desc);
+        void WriteUnorderedAccessView(ID3D12Device* device, ID3D12Resource* resource, std::uint32_t index,
+            const D3D12_UNORDERED_ACCESS_VIEW_DESC& desc);
         /// @brief RTV・DSV を作成する。index が -1 なら新しいスロットを割り当て、0 以上なら同じスロットへ作り直す
         /// @note スロットの上限を超えた場合は Fatal で終了する
-        void CreateRenderTargetView(ID3D12Device* device, ID3D12Resource* resource, int& index);
+        void CreateRenderTargetView(ID3D12Device* device, ID3D12Resource* resource, int& index,
+            const D3D12_RENDER_TARGET_VIEW_DESC* desc = nullptr);
         void CreateDepthStencilView(ID3D12Device* device, ID3D12Resource* resource, int& index,
             D3D12_DEPTH_STENCIL_VIEW_DESC* desc = nullptr);
 
@@ -61,8 +70,8 @@ namespace Hestia
         // index が -1 のときだけ新しいスロットを割り当てる。上限を超えたら exceeded で Fatal
         static void AcquireSlot(Heap& heap, int& index, std::string_view exceeded);
 
-        static constexpr uint32_t MAX_RTV_COUNT = 64;
-        static constexpr uint32_t MAX_DSV_COUNT = 64;
+        static constexpr uint32_t MAX_RTV_COUNT = 256;
+        static constexpr uint32_t MAX_DSV_COUNT = 128;
         static constexpr uint32_t MAX_SRV_COUNT = 65'536;
         Heap m_rtv;
         Heap m_dsv;

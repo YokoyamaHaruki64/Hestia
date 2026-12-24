@@ -219,6 +219,8 @@ namespace Hestia
         ImGui::DestroyContext(m_imgui);
 
         // フォントなどの Descriptor がすべて返却されてからヒープを解放する
+        m_lastGameResource.Reset();
+        m_lastSceneResource.Reset();
         m_srvHeap.Reset();
     }
 
@@ -367,12 +369,13 @@ namespace Hestia
     }
 
     void EditorImGuiBackend::UpdateViewSrv(ID3D12Device* device, std::size_t slot, ID3D12Resource* resource,
-        ID3D12Resource*& lastResource)
+        Microsoft::WRL::ComPtr<ID3D12Resource>& lastResource)
     {
-        if (resource && resource == lastResource)
+        if (resource && resource == lastResource.Get())
             return;
 
-        // 初回は Null SRV を作成し、以後はリソースポインタが変わったときだけ張り替える
+        // 初回は Null SRV を作成し、以後はリソースポインタが変わったときだけ張り替える。
+        // 参照を持ち続け、解放後に同じアドレスへ作られた別の資源を同じものと見誤らないようにする
         auto cpu = m_srvHeap->GetCPUDescriptorHandleForHeapStart();
         cpu.ptr += static_cast<SIZE_T>(slot) * m_srvStride;
 

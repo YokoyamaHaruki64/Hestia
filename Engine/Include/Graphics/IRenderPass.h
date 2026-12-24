@@ -14,7 +14,10 @@
 #define _I_RENDER_PASS_H_
 
 #include "Graphics/DX12Types.h"
+#include "Graphics/DX12Frames.h"
 #include "Graphics/Camera.h"
+#include "Graphics/RenderSubmission.h"
+#include "Graphics/ViewTextures.h"
 
 #include "Profiler/ProfilerConfig.h"
 #include "Profiler/ProfilerTypes.h"
@@ -22,6 +25,7 @@
 #include <array>
 #include <bit>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -29,23 +33,14 @@
 
 namespace Hestia
 {
-    class DX12CommandRecorder;
-    class DX12Frames;
     class DX12Resources;
     class DX12Descriptors;
     class DX12Pipelines;
+    class IRenderPass;
     class RenderTarget;
     class RenderWorld;
     struct DXMaterial;
-    struct DXRenderTarget;
     struct MaterialShaderPass;
-
-    /// @brief 描画Pass間で共有する描画先ターゲット
-    struct PassTargets
-    {
-        DXRenderTarget* color = nullptr;
-        DXRenderTarget* shadowMap = nullptr;            // 影を描かないビューでは null
-    };
 
     /// @brief 描画の並びを決める 128 ビットのキー。上位から比べる
     /// @note 不透明と影は high に RenderQueue16・Shader24・Pass8・空き16、透明は RenderQueue16・奥行き32・Pass8・空き8。
@@ -118,12 +113,12 @@ namespace Hestia
     struct RenderView
     {
         const RenderTarget* target = nullptr;           // 描画先の識別キー。メインスレッド所有のため値は読まない
-        PassTargets targets;                            // color は確保できたビューだけを積むため非 null
+        ViewTextures* textures = nullptr;               // 描画先を確保できたビューだけを積むため非 null。パスは読むだけ
         CameraConstants camera;
         CameraClearMode clearMode;
         const DXMaterial* backgroundMaterial = nullptr; // clearMode が Material のビューで全画面に描く。未同期なら null
         bool renderUI = false;
-        bool drawsShadow = false;                       // ShadowMap があり、カスケード数分の DSV がそろっている
+        bool drawsShadow = false;                       // 影の範囲を計算でき、ShadowMap へ描く
 #if HESTIA_PROFILE_COUNTERS
         std::string name;
 #endif
@@ -131,7 +126,6 @@ namespace Hestia
         D3D12_GPU_VIRTUAL_ADDRESS lightAddress = 0;                         // Forward 用のライト定数
         std::array<D3D12_GPU_VIRTUAL_ADDRESS, 4> shadowLightAddresses{};    // cascadeIndex だけ変えたカスケードごとのライト定数
         std::array<Matrix4x4_SIMD, 4> shadowViewProjections{};             // カリングと Shader で共用する光源側の行列
-        std::uint16_t gpuShadowScope = NO_PARENT_SCOPE; // Shadow の GPU 区間。カスケードの区間の親。計測しない場合は NO_PARENT_SCOPE
     };
 
     /// @brief パスの実行が読む、Frame Setup で確定したフレームの資源と計画
@@ -144,6 +138,8 @@ namespace Hestia
         const DX12Pipelines& pipelines;
         const RenderWorld& world;
         std::span<const RenderView> views;
+        std::span<const UIDrawItem> uiItems;
+        const Material* missingMaterial = nullptr;      // 未指定の Slot の代替。AssetSystem から借用
         std::string_view lightName;                     // 影の統計の項目名。件数を数えない構成では空
         bool countStats = false;                        // 描画件数とカリング件数を数えて出力に書く
     };
@@ -162,30 +158,106 @@ namespace Hestia
     struct PassOutput
     {
         std::vector<ID3D12CommandList*> commandLists;   // Close 済み。提出する順に並べる
+        std::optional<DX12CommandRecorder> recorder;    // 記録中のリスト。バリアと CS のパスはここへ続けて記録する
         std::vector<PassStatsEntry> stats;              // 深さ優先の順。countStats のときだけ書く
         RenderPassTimes times{};                        // 段階ごとの CPU 時間。分割したジョブの分も合計する
+
+        /// @brief 記録中のリストを返す。なければ借りて始める
+        DX12CommandRecorder& GetRecorder(DX12Frames& frames)
+        {
+            if (!recorder)
+                recorder.emplace(frames.BeginRecord());
+            return *recorder;
+        }
+
+        /// @brief 記録中のリストを閉じて提出順に並べる。自分でリストを借りるパスは、足す前に呼んで順番を保つ
+        void CloseRecorder()
+        {
+            if (!recorder)
+                return;
+            commandLists.push_back(recorder->Close());
+            recorder.reset();
+        }
 
         /// @brief 容量を残して空にする
         void Clear()
         {
             commandLists.clear();
+            recorder.reset();
             stats.clear();
             times.fill(0.0f);
         }
+    };
+
+    /// @brief Pass がテクスチャを使う方法。バリアと書き込み先をここから決める
+    enum class TextureAccess
+    {
+        Read,           // SRV。ピクセルシェーダーと CS の両方から読める状態
+        RenderTarget,
+        DepthWrite,
+        Write,          // CS からの UAV への書き込み。画面全体を書き直す
+    };
+
+    struct TextureUse
+    {
+        TextureId texture;
+        TextureAccess access;
+        bool clear = false;     // Pass の前にクリアする。RenderTarget と DepthWrite だけ
+    };
+
+    /// @brief ビューによって使わない機能
+    enum class RenderFeature { Always, Shadow, UI };
+
+    /// @brief Pass の宣言。作った後は変わらない
+    struct RenderPassDesc
+    {
+        std::string_view name;                          // Fatal の本文と GPU 区間に出す。Pass より長く生存する文字列
+        std::vector<TextureUse> uses;                   // 読むもの、書くものの順
+        GpuBreakdownCategory category = GpuBreakdownCategory::Count; // Count は、Pass の中で区間を分けて測るもの
+        RenderFeature feature = RenderFeature::Always;
+    };
+
+    /// @brief TextureUse の名前を、RenderGraph が実際の画像に置き換えたもの
+    struct PassTexture
+    {
+        TextureId id;
+        TextureAccess access;
+        bool clear;
+        const ViewImage* image;                         // ViewTextures が所有。今フレームだけ有効
+    };
+
+    /// @brief RenderGraph が決めた、1 つの Pass の 1 ビュー分の実行内容
+    struct GraphPass
+    {
+        IRenderPass* pass = nullptr;                    // 非所有
+        std::vector<PassTexture> textures;              // 宣言の uses と同じ並び。書かれていないものを読む分は除く
+        std::vector<D3D12_RESOURCE_BARRIER> barriers;
+        std::uint16_t gpuScope = NO_PARENT_SCOPE;       // バリアを含む Pass 全体の GPU 区間
     };
 
     /// @brief 種類ごとに 1 つ持つ描画パス。ビューは引数で受け取る
     class IRenderPass
     {
     public:
+        explicit IRenderPass(RenderPassDesc desc) : m_desc(std::move(desc)) {}
         virtual ~IRenderPass() = default;
+
+        const RenderPassDesc& GetDesc() const { return m_desc; }
+
+        /// @brief 全ビューで共通の準備と、ビューごとの作業データの用意をする。Frame Setup で 1 回呼ばれる
+        virtual void Prepare(const PassExecuteContext& context) { (void)context; }
 
         /// @brief 1 ビュー分を準備して記録する。ジョブの中で呼ばれる
         /// @param viewIndex context.views の添字。パスはビューごとの作業データをこの添字で選ぶ
+        /// @param node 使う画像
         /// @note 読むのは context だけで、書くのは自分のビューごとの作業データと output だけ。
-        /// 状態遷移とクリアはパス間でレンダースレッドが行うため、パスは描画先の設定と描画だけを記録する。
+        /// 状態遷移とクリアは RenderGraph が先に記録するため、パスは描画先の設定と描画だけを記録する。
         /// 中で分割したジョブは HelpWait で待ち、戻る時点で全作業を終える
-        virtual void Execute(const PassExecuteContext& context, std::uint32_t viewIndex, PassOutput& output) = 0;
+        virtual void Execute(const PassExecuteContext& context, std::uint32_t viewIndex, const GraphPass& node,
+            PassOutput& output) = 0;
+
+    private:
+        RenderPassDesc m_desc;
     };
 
     /// @brief 確定済みバッチごとに PSO・Material・インスタンスを設定して描画を記録する

@@ -14,6 +14,8 @@
 #include "Graphics/DX12Descriptors.h"
 #include "Graphics/DX12Support.h"
 
+#include <utility>
+
 namespace Hestia
 {
     void DX12Descriptors::Initialize(ID3D12Device* device)
@@ -56,10 +58,31 @@ namespace Hestia
         index = static_cast<uint32_t>(slot);
     }
 
-    void DX12Descriptors::CreateRenderTargetView(ID3D12Device* device, ID3D12Resource* resource, int& index)
+    std::uint32_t DX12Descriptors::AllocateRange(std::uint32_t count)
+    {
+        // 番号の計算だけで引けるよう、必ず連続した場所を渡す
+        if (count > m_srv.capacity - m_srv.next)
+            Logger::Fatal("Exceeded maximum SRV count.");
+        return std::exchange(m_srv.next, m_srv.next + count);
+    }
+
+    void DX12Descriptors::WriteShaderResourceView(ID3D12Device* device, ID3D12Resource* resource, std::uint32_t index,
+        const D3D12_SHADER_RESOURCE_VIEW_DESC& desc)
+    {
+        device->CreateShaderResourceView(resource, &desc, m_srv.At(index));
+    }
+
+    void DX12Descriptors::WriteUnorderedAccessView(ID3D12Device* device, ID3D12Resource* resource, std::uint32_t index,
+        const D3D12_UNORDERED_ACCESS_VIEW_DESC& desc)
+    {
+        device->CreateUnorderedAccessView(resource, nullptr, &desc, m_srv.At(index));
+    }
+
+    void DX12Descriptors::CreateRenderTargetView(ID3D12Device* device, ID3D12Resource* resource, int& index,
+        const D3D12_RENDER_TARGET_VIEW_DESC* desc)
     {
         AcquireSlot(m_rtv, index, "Exceeded maximum RTV count.");
-        device->CreateRenderTargetView(resource, nullptr, GetRTVHandle(index));
+        device->CreateRenderTargetView(resource, desc, GetRTVHandle(index));
     }
 
     void DX12Descriptors::CreateDepthStencilView(ID3D12Device* device, ID3D12Resource* resource, int& index,

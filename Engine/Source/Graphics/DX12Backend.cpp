@@ -16,10 +16,8 @@
 
 #include "Asset/Material.h"
 #include "Asset/MaterialShader.h"
-#include "Graphics/ForwardRenderPass.h"
 #include "Graphics/RenderPassUtility.h"
 #include "Graphics/ShadowPass.h"
-#include "Graphics/UIRenderPass.h"
 #include "Job/JobSystem.h"
 #include <algorithm>
 
@@ -65,7 +63,7 @@ namespace Hestia
         m_presentation.CreateSwapChain(factory.Get(), m_device.GetQueue(), hWnd, width, height);
         m_descriptors.Initialize(m_device.GetDevice());
         m_presentation.CreateBackBufferViews(m_device.GetDevice(), m_descriptors);
-        m_presentation.EnsureColorTarget(m_device.GetDevice(), m_descriptors, m_gameTarget, screenSize.cx, screenSize.cy);
+        m_presentation.EnsureTarget(m_gameTarget, screenSize.cx, screenSize.cy);
 
         // 転送と描画でフェンスを共用し、Material と System の既定 Texture を先に用意する
         UINT64 timestampFrequency = 0;
@@ -80,6 +78,7 @@ namespace Hestia
 
         // フレームを受け付ける前に、固定の描画設定を確保する
         m_pipelines.Initialize(m_device.GetDevice());
+        m_pipeline.Initialize();
 
         // 全資源がそろってからフレームの受け付けを開始する
         m_clientSize = { width, height };
@@ -94,11 +93,10 @@ namespace Hestia
 
         // 資源を借用する作業列とフックを先に捨て、所有資源は依存される側を後に解放する
         ClearOverlayHooks();
-        m_shadowPass = {};
-        m_forwardPass = {};
-        m_uiPass = {};
         m_passOutputs.clear();
         m_passJobs.clear();
+        m_graphs.clear();
+        m_pipeline.Finalize();
         m_submitLists.clear();
         m_world.Clear();
         m_views.clear();
@@ -158,12 +156,7 @@ namespace Hestia
     {
         if (!m_isInitialized || !target)
             return false;
-        if (m_presentation.HasTargetWithSize(target, width, height))
-            return true;
-        // 既存資源を置き換える場合だけ、GPU の使用完了を待つ
-        if (m_presentation.FindTarget(target))
-            m_device.WaitForGPU();
-        return m_presentation.EnsureColorTarget(m_device.GetDevice(), m_descriptors, target, width, height) != nullptr;
+        return m_presentation.EnsureTarget(target, width, height) != nullptr;
     }
 
     void DX12Backend::RenderFrame(RenderFramePacket& packet, std::size_t slotIndex)
@@ -175,15 +168,20 @@ namespace Hestia
             return;
 
         // Frame Setup で確定した資源と計画を、パスのジョブは読むだけにする
-        PassExecuteContext context{ m_frames, m_resources, m_descriptors, m_pipelines, m_world, m_views };
+        PassExecuteContext context{ m_frames, m_resources, m_descriptors, m_pipelines, m_world, m_views,
+            packet.uiItems, m_missingMaterial };
 #if HESTIA_PROFILER_ENABLED && HESTIA_PROFILE_COUNTERS
         context.lightName = m_lightName;
         context.countStats = Profiler::IsRecordingRenderFrame();
 #endif
 
-        // パスを並列に記録してから、パス間のリストを挟んで提出順に並べる
-        ExecutePasses(context);
-        SubmitPasses();
+        // パスを並列に記録してから、提出順に並べる
+        if (!m_views.empty())
+        {
+            PreparePasses(context);
+            ExecutePasses(context);
+            SubmitPasses();
+        }
         EndFrameInternal(slotIndex);
     }
 
@@ -201,7 +199,6 @@ namespace Hestia
             return false;
 
         // 描画先を確保できたカメラだけをビューとして積む
-        auto* device = m_device.GetDevice();
         for (const auto& submission : packet.cameras)
         {
             if (!submission.target)
@@ -210,14 +207,14 @@ namespace Hestia
             // メインスレッド所有の target は読まず、提出時に写した寸法を使う
             const int width = submission.targetWidth;
             const int height = submission.targetHeight;
-            DXRenderTarget* colorTarget = m_presentation.FindTarget(submission.target);
-            if (!colorTarget && width > 0 && height > 0)
-                colorTarget = m_presentation.EnsureColorTarget(device, m_descriptors, submission.target, width, height);
-            if (!colorTarget)
+            auto* textures = m_presentation.FindTarget(submission.target);
+            if (!textures)
+                textures = m_presentation.EnsureTarget(submission.target, width, height);
+            if (!textures)
                 continue;
 
             m_views.push_back({
-                submission.target, { colorTarget, nullptr },
+                submission.target, textures,
                 submission.camera, submission.clearMode, m_resources.GetMaterial(submission.backgroundMaterial),
                 submission.renderUI
             });
@@ -244,18 +241,21 @@ namespace Hestia
 #if HESTIA_PROFILE_COUNTERS
         m_lightName = light.name.empty() ? "DirectionalLight" : light.name;
 #endif
-        for (auto& view : m_views)
+        if (!m_views.empty())
+            ++m_viewFrame;
+        m_graphs.resize(m_views.size());
+        for (std::size_t viewIndex = 0; viewIndex < m_views.size(); ++viewIndex)
         {
-            // ビュー単位で光源定数を作り、影を描くビューだけ描画先の ShadowMap を確保する
+            // 影を描くかどうかで Pass の並びが変わるため、光源定数を先に作る
+            auto& view = m_views[viewIndex];
             auto constants = ShadowPass::BuildLightConstants(view.camera, light);
-            auto& shadowMap = view.targets.shadowMap;
-            if (constants.cascadeCount != 0)
-                shadowMap = m_presentation.EnsureShadowMap(device, m_descriptors, view.target);
+            view.drawsShadow = constants.cascadeCount != 0;
 
-            // 影を描かないビューには共用 null SRV を渡す
-            constants.shadowMapIndex = shadowMap ? shadowMap->depthSrvIndex : m_descriptors.GetNullShadowMapIndex();
-            // 深度配列のないビューと、カスケード数に DSV が足りないビューは影を描かない
-            view.drawsShadow = shadowMap && shadowMap->dsvs.size() >= view.camera.cascadeCount;
+            // テクスチャを Pass に合わせてから、このビューの値を決める
+            BuildGraph(view, m_graphs[viewIndex]);
+            const auto& textures = *view.textures;
+            const auto* shadowMap = textures.FindImage(ViewTextureId::ShadowMap);
+            constants.shadowMapIndex = shadowMap ? shadowMap->srv : m_descriptors.GetNullShadowMapIndex();
 
             // カメラ定数、Forward 用ライト定数、カスケードごとのライト定数を今フレームの Upload 領域へ書く
             const CameraShaderConstants camera{ view.camera.view, view.camera.projection, view.camera.position };
@@ -268,26 +268,38 @@ namespace Hestia
                 constants.cascadeIndex = static_cast<std::uint32_t>(cascade);
                 view.shadowLightAddresses[cascade] = m_frames.UploadDrawData(std::as_bytes(std::span(&constants, 1)));
             }
-
-#if HESTIA_PROFILER_ENABLED && HESTIA_PROFILE_GPU
-            // カスケードの区間がジョブの中で親を指せるよう、Shadow の区間を発行前に予約する
-            if (view.drawsShadow)
-                view.gpuShadowScope = m_frames.AllocateGpuScope("Shadow", GpuBreakdownCategory::Shadow, NO_PARENT_SCOPE);
-#endif
         }
 
         // Dynamic の配列は写さず、全ビューの記録が終わるまで枠のものを読む
         if (!m_views.empty())
         {
             m_world.BeginDynamicFrame(packet.objects, m_resources, m_resources.GetMaterial(m_missingMaterial));
-            m_uiPass.Prepare(packet.uiItems, m_resources, m_missingMaterial);
-            PrepareFrame();
+            PrepareResources();
         }
 
         return true;
     }
 
-    void DX12Backend::PrepareFrame()
+    void DX12Backend::BuildGraph(const RenderView& view, RenderGraph& graph)
+    {
+        graph.Clear();
+        m_pipeline.AddPasses(graph, view);
+
+        // 並んだ Pass の使い方が前と違うときだけ、GPU を待って実体を作り直す
+        auto& textures = *view.textures;
+        const auto usages = graph.CollectUsages();
+        if (textures.NeedsRecreate(usages))
+        {
+            m_device.WaitForGPU();
+            textures.Recreate(m_device.GetDevice(), m_descriptors, usages);
+        }
+
+        // 名前が指す画像とバリアを決める
+        textures.BeginFrame(m_viewFrame);
+        graph.Build(textures);
+    }
+
+    void DX12Backend::PrepareResources()
     {
         // Shader の差し替えがあったフレームだけ、上書き値を持つ Static を詰め直す
         if (m_staticInstancesStale)
@@ -307,13 +319,6 @@ namespace Hestia
                 m_pipelines.PrepareMaterialPipeline(device, *material.shader, pass);
             m_frames.PrepareMaterial(material);
         });
-
-        // パスのビューごとの作業データと出力をビュー数に合わせる
-        m_shadowPass.PrepareViews(m_views.size());
-        m_forwardPass.PrepareViews(m_views.size());
-        m_passOutputs.resize(m_views.size() * static_cast<std::size_t>(PassSlot::Count));
-        for (auto& output : m_passOutputs)
-            output.Clear();
     }
 
     void DX12Backend::SyncMaterial(const MaterialSyncData& data)
@@ -366,37 +371,70 @@ namespace Hestia
             data.boundsCenter, data.boundsExtents, data.overrides);
     }
 
-    void DX12Backend::ExecutePasses(const PassExecuteContext& context)
+    void DX12Backend::PreparePasses(const PassExecuteContext& context)
     {
-        // 重い Forward を先頭に置き、レンダースレッドが自分で処理する。描くものがないパスはジョブにしない
+        HE_PROFILE_BREAKDOWN(RenderBreakdownCategory::FrameSetup);
+        m_pipeline.Prepare(context);
+
         m_passJobs.clear();
         for (std::uint32_t viewIndex = 0; viewIndex < m_views.size(); ++viewIndex)
         {
-            const auto& view = m_views[viewIndex];
-            m_passJobs.push_back({ &m_forwardPass, viewIndex, &GetPassOutput(viewIndex, PassSlot::Forward) });
-            if (view.drawsShadow)
-                m_passJobs.push_back({ &m_shadowPass, viewIndex, &GetPassOutput(viewIndex, PassSlot::Shadow) });
-            if (view.renderUI)
-                m_passJobs.push_back({ &m_uiPass, viewIndex, &GetPassOutput(viewIndex, PassSlot::UI) });
-        }
-        if (m_passJobs.empty())
-            return;
+            const auto passes = m_graphs[viewIndex].GetPasses();
+            for (const auto& pass : passes)
+                m_passJobs.push_back({ viewIndex, &pass });
 
-        // 残りをワーカーへ出す。出力の位置はパスとビューで決まるため、終わる順は結果に影響しない
+#if HESTIA_PROFILER_ENABLED && HESTIA_PROFILE_GPU
+            // 中で分けた区間がジョブの中で親を指せるよう、発行前に予約する
+            for (auto& pass : passes)
+            {
+                const auto& desc = pass.pass->GetDesc();
+                if (desc.category != GpuBreakdownCategory::Count)
+                    pass.gpuScope = m_frames.AllocateGpuScope(desc.name.data(), desc.category, NO_PARENT_SCOPE);
+            }
+#endif
+        }
+
+        // 出力は容量を残して使い回す
+        if (m_passOutputs.size() < m_passJobs.size())
+            m_passOutputs.resize(m_passJobs.size());
+        for (auto& output : m_passOutputs)
+            output.Clear();
+    }
+
+    void DX12Backend::RunPassJob(const PassExecuteContext& context, std::size_t jobIndex)
+    {
+        const auto& [viewIndex, pass] = m_passJobs[jobIndex];
+        auto& output = m_passOutputs[jobIndex];
+        auto* commandList = output.GetRecorder(m_frames).GetCommandList();
+#if HESTIA_PROFILER_ENABLED && HESTIA_PROFILE_GPU
+        m_frames.WriteGpuTimestamp(commandList, pass->gpuScope, false);
+#endif
+        RenderGraph::RecordBegin(commandList, m_descriptors, *pass);
+        pass->pass->Execute(context, viewIndex, *pass, output);
+
+        // Pass が自分のリストへ分けて記録していれば、区間の終わりはその後ろのリストに置く
+#if HESTIA_PROFILER_ENABLED && HESTIA_PROFILE_GPU
+        if (pass->gpuScope != NO_PARENT_SCOPE)
+            m_frames.WriteGpuTimestamp(output.GetRecorder(m_frames).GetCommandList(), pass->gpuScope, true);
+#endif
+        output.CloseRecorder();
+    }
+
+    void DX12Backend::ExecutePasses(const PassExecuteContext& context)
+    {
+        // 先頭の 1 件を除いてワーカーへ出す。出力の位置はジョブの番号で決まるため、終わる順は結果に影響しない
         const auto restCount = static_cast<std::uint32_t>(m_passJobs.size() - 1);
         JobHandle rest;
         if (restCount > 0)
         {
             rest = JobSystem::AddBatch(JobName("Render Pass"), restCount, [this, &context](std::uint32_t index)
             {
-                const auto& job = m_passJobs[index + 1];
-                job.pass->Execute(context, job.viewIndex, *job.output);
+                RunPassJob(context, index + 1);
             });
         }
         {
             HE_PROFILE_BREAKDOWN(RenderBreakdownCategory::OwnPass);
-            const auto& job = m_passJobs.front();
-            job.pass->Execute(context, job.viewIndex, *job.output);
+            RunPassJob(context, 0);
         }
 
         // Main のジョブを拾って提出が遅れないよう、レンダースレッドは HelpWait ではなく Wait で待つ
@@ -411,73 +449,41 @@ namespace Hestia
     {
         HE_PROFILE_BREAKDOWN(RenderBreakdownCategory::Submit);
         m_submitLists.clear();
+        for (std::size_t jobIndex = 0; jobIndex < m_passJobs.size(); ++jobIndex)
+        {
+            const auto& lists = m_passOutputs[jobIndex].commandLists;
+            m_submitLists.insert(m_submitLists.end(), lists.begin(), lists.end());
+            HE_PROFILE_SUBMIT_PASS_TIMES(m_passOutputs[jobIndex].times);
+        }
+
+        // パスが出力に溜めた件数を、ビューの項目の下へ Pass の順に提出し直す
+#if HESTIA_PROFILE_COUNTERS
         for (std::uint32_t viewIndex = 0; viewIndex < m_views.size(); ++viewIndex)
         {
             const auto& view = m_views[viewIndex];
-            auto& shadow = GetPassOutput(viewIndex, PassSlot::Shadow);
-            auto& forward = GetPassOutput(viewIndex, PassSlot::Forward);
-            auto& ui = GetPassOutput(viewIndex, PassSlot::UI);
-            auto* shadowMap = view.targets.shadowMap;
-
-            // 影の前：ShadowMap を書き込み用へ遷移し、可視物のないカスケードも含めて全スライスをクリアする
-            if (view.drawsShadow)
+            HE_PROFILE_RENDER_STATS_TARGET(view.name, RenderStatsKind::Camera,
+                reinterpret_cast<std::uintptr_t>(view.target));
+            for (std::size_t jobIndex = 0; jobIndex < m_passJobs.size(); ++jobIndex)
             {
-                auto recorder = m_frames.BeginRecord();
-                auto* commandList = recorder.GetCommandList();
-#if HESTIA_PROFILER_ENABLED && HESTIA_PROFILE_GPU
-                m_frames.WriteGpuTimestamp(commandList, view.gpuShadowScope, false);
-#endif
-                shadowMap->TransitionDepth(commandList, D3D12_RESOURCE_STATE_DEPTH_WRITE);
-                for (std::size_t cascade = 0; cascade < view.camera.cascadeCount; ++cascade)
-                {
-                    const auto dsv = m_descriptors.GetDSVHandle(shadowMap->dsvs[cascade]);
-                    commandList->ClearDepthStencilView(dsv, D3D12_CLEAR_FLAG_DEPTH, 1.0f, 0, 0, nullptr);
-                }
-                m_submitLists.push_back(recorder.Close());
-                m_submitLists.insert(m_submitLists.end(), shadow.commandLists.begin(), shadow.commandLists.end());
+                if (m_passJobs[jobIndex].viewIndex == viewIndex)
+                    SubmitPassStats(m_passOutputs[jobIndex].stats);
             }
-
-            // Forward の前：ShadowMap を読み取り用へ、描画先を書き込み用へ遷移してクリアする。
-            // 状態の追跡はここでレンダースレッドだけが行い、次フレームの ShadowMap もこの状態から始まる
-            {
-                auto recorder = m_frames.BeginRecord();
-                auto* commandList = recorder.GetCommandList();
-                if (view.drawsShadow)
-                {
-#if HESTIA_PROFILER_ENABLED && HESTIA_PROFILE_GPU
-                    m_frames.WriteGpuTimestamp(commandList, view.gpuShadowScope, true);
-#endif
-                    shadowMap->TransitionDepth(commandList, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-                }
-                m_presentation.PrepareTarget(commandList, m_descriptors, *view.targets.color);
-                m_submitLists.push_back(recorder.Close());
-            }
-            m_submitLists.insert(m_submitLists.end(), forward.commandLists.begin(), forward.commandLists.end());
-            m_submitLists.insert(m_submitLists.end(), ui.commandLists.begin(), ui.commandLists.end());
-
-            // パスが出力に溜めた件数を、ビューの項目の下へ影・Forward・UI の順に提出し直す
-            {
-                HE_PROFILE_RENDER_STATS_TARGET(view.name, RenderStatsKind::Camera,
-                    reinterpret_cast<std::uintptr_t>(view.target));
-                SubmitPassStats(shadow.stats);
-                SubmitPassStats(forward.stats);
-                SubmitPassStats(ui.stats);
-            }
-            HE_PROFILE_SUBMIT_PASS_TIMES(shadow.times);
-            HE_PROFILE_SUBMIT_PASS_TIMES(forward.times);
-            HE_PROFILE_SUBMIT_PASS_TIMES(ui.times);
         }
+#endif
     }
 
     void DX12Backend::EndFrameInternal(std::size_t slotIndex)
     {
         // 描画したビューの描画先を、オーバーレイ用の状態遷移と BackBuffer コピーへ渡す
-        std::vector<DXRenderTarget*> drawnTargets;
+        std::vector<ViewTextures*> drawnTargets;
         drawnTargets.reserve(m_views.size());
         for (const auto& view : m_views)
-            drawnTargets.push_back(view.targets.color);
+            drawnTargets.push_back(view.textures);
 
+        // まだ描いていない描画先は、コピー元にならない
         auto* presentTarget = m_presentTarget ? m_presentation.FindTarget(m_presentTarget) : nullptr;
+        if (presentTarget && !presentTarget->FindImage(ViewTextureId::FinalColor))
+            presentTarget = nullptr;
         m_frames.EndDraw(m_device, m_presentation, m_descriptors,
             m_presentMain, presentTarget, drawnTargets, m_overlayHooks, slotIndex, m_submitLists);
         m_views.clear();

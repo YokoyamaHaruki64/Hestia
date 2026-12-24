@@ -133,6 +133,10 @@
     <ClCompile Include="Source\Asset\ShaderFile.cpp" />
     <ClCompile Include="Source\Asset\PropertyValues.cpp" />
     <ClCompile Include="Source\Asset\PropertyLayout.cpp" />
+    <ClCompile Include="Source\Graphics\TextureCatalog.cpp" />
+    <ClCompile Include="Source\Graphics\RenderPipeline.cpp" />
+    <ClCompile Include="Source\Graphics\RenderGraph.cpp" />
+    <ClCompile Include="Source\Graphics\ViewTextures.cpp" />
     <ClCompile Include="Source\Graphics\DX12Descriptors.cpp" />
     <ClCompile Include="Source\Graphics\DX12Presentation.cpp" />
     <ClCompile Include="Source\Graphics\DX12Pipelines.cpp" />
@@ -222,8 +226,12 @@
     <ClInclude Include="Include\Asset\ShaderFile.h" />
     <ClInclude Include="Include\Asset\PropertyValues.h" />
     <ClInclude Include="Include\Asset\PropertyLayout.h" />
+    <ClInclude Include="Include\Graphics\TextureCatalog.h" />
+    <ClInclude Include="Include\Graphics\RenderPipeline.h" />
     <ClInclude Include="Include\Asset\ShaderLoading.h" />
     <ClInclude Include="Include\Asset\MaterialPropertySerialization.h" />
+    <ClInclude Include="Include\Graphics\RenderGraph.h" />
+    <ClInclude Include="Include\Graphics\ViewTextures.h" />
     <ClInclude Include="Include\Graphics\DX12Descriptors.h" />
     <ClInclude Include="Include\Graphics\DX12Presentation.h" />
     <ClInclude Include="Include\Graphics\DX12Pipelines.h" />
