@@ -136,7 +136,7 @@ namespace Hestia
     struct RenderSettings
     {
         Color ambientColor{ 0.08f, 0.08f, 0.08f, 1.0f };
-        std::vector<ScreenEffectDraw> effects;          // かける順。HDR、ToneMap、SDR の順に並べる
+        std::vector<ScreenEffectDraw> effects;          // HDR、ToneMap、SDR の順。Lighting の前か後かは RenderPipeline が決める
     };
 
     /// @brief メインスレッドからレンダースレッドへ受け渡す 1 フレーム分の値データ

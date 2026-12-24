@@ -491,7 +491,8 @@ namespace Hestia
         desc.mipLevels = 1;
         desc.format = TextureFormat::RGBA8Unorm;
         constexpr std::array<uint8_t, 4> white{ 255, 255, 255, 255 };
-        constexpr std::array<uint8_t, 4> black{ 0, 0, 0, 255 };
+        // 画面用のテクスチャの代わりにもなるので、a が割合を表すものを読んでも「値がない」になるよう 0 にする
+        constexpr std::array<uint8_t, 4> black{};
         if (!UploadTextureResource(device, descriptors, m_whiteTexture, desc, white.data(), white.size(), white.size()) ||
             !UploadTextureResource(device, descriptors, m_blackTexture, desc, black.data(), black.size(), black.size()))
             Logger::Fatal("Failed to create the default textures.");

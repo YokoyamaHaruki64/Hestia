@@ -62,6 +62,13 @@ namespace Hestia
             descs[ShadowMap] = { .name = "ShadowMap", .format = DXGI_FORMAT_R32_TYPELESS, .srv = DX12_SHADOW_SRV_FORMAT,
                 .uav = NONE, .rtv = NONE, .dsv = DX12_SHADOW_DEPTH_FORMAT, .fixedSize = DX12_SHADOW_MAP_SIZE,
                 .arraySize = 4, .optional = true };
+
+            // 間接光は .scrsh が書く。書く効果がなければ、Lighting が環境色で補う
+            color(IndirectDiffuse, "IndirectDiffuse", DXGI_FORMAT_R16G16B16A16_FLOAT);
+            color(IndirectSpecular, "IndirectSpecular", DXGI_FORMAT_R16G16B16A16_FLOAT);
+            descs[IndirectDiffuse].divisor = 2;
+            descs[IndirectDiffuse].optional = true;
+            descs[IndirectSpecular].optional = true;
         }
 
         // 最初に使うときに、エンジンの名前を入れて作る

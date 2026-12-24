@@ -21,6 +21,8 @@
 #include "Graphics/ShadowPass.h"
 #include "Graphics/UIRenderPass.h"
 
+#include <algorithm>
+
 namespace Hestia
 {
     RenderPipeline::RenderPipeline() = default;
@@ -31,9 +33,10 @@ namespace Hestia
         // この並びがそのまま実行順になる
         m_passes.push_back(std::make_unique<ShadowPass>());
         m_passes.push_back(std::make_unique<GBufferPass>());
+        m_lightingPosition = m_passes.size();
         m_passes.push_back(std::make_unique<LightingPass>());
         m_passes.push_back(std::make_unique<ForwardRenderPass>());
-        m_effectPosition = m_passes.size();
+        m_postProcessPosition = m_passes.size();
         m_passes.push_back(std::make_unique<UIRenderPass>());
     }
 
@@ -45,7 +48,19 @@ namespace Hestia
 
     void RenderPipeline::RegisterScreenEffect(const ScreenEffect& effect)
     {
-        auto& passes = m_effects[&effect];
+        // Lighting が読むものを 1 つでも書く効果は、全体を Lighting の前に置く
+        const auto& lightingUses = m_passes[m_lightingPosition]->GetDesc().uses;
+        const bool beforeLighting = std::ranges::any_of(effect.passes, [&](const ScreenEffectPass& pass)
+        {
+            return std::ranges::any_of(lightingUses, [&](const TextureUse& use)
+            {
+                return use.access == TextureAccess::Read && std::ranges::contains(pass.outputs, use.texture);
+            });
+        });
+        auto& [position, passes] = m_effects[&effect];
+        position = beforeLighting ? m_lightingPosition : m_postProcessPosition;
+
+        const auto category = beforeLighting ? GpuBreakdownCategory::PreLighting : GpuBreakdownCategory::PostProcess;
         for (const auto& pass : effect.passes)
         {
             std::vector<TextureUse> uses;
@@ -53,7 +68,7 @@ namespace Hestia
                 uses.push_back({ input, TextureAccess::Read });
             for (const auto output : pass.outputs)
                 uses.push_back({ output, TextureAccess::Write });
-            passes.push_back(ComputePass({ pass.name, std::move(uses), GpuBreakdownCategory::PostProcess }, pass.computeShader));
+            passes.push_back(ComputePass({ pass.name, std::move(uses), category }, pass.computeShader));
         }
     }
 
@@ -67,14 +82,14 @@ namespace Hestia
     {
         for (std::size_t index = 0; index < m_passes.size(); ++index)
         {
-            // .scrsh の効果は中の Pass に展開して、決まった位置に差し込む
-            if (index == m_effectPosition)
+            // .scrsh の効果は中の Pass に展開し、同じ位置のものは設定の並びの順で差し込む
+            for (const auto& draw : settings.effects)
             {
-                for (const auto& draw : settings.effects)
-                {
-                    for (auto& pass : m_effects.at(draw.effect))
-                        graph.Add(pass, draw.enabled, &draw.properties);
-                }
+                auto& effect = m_effects.at(draw.effect);
+                if (effect.position != index)
+                    continue;
+                for (auto& pass : effect.passes)
+                    graph.Add(pass, draw.enabled, &draw.properties);
             }
 
             // ビューが使わない Pass は、テクスチャも要らないので並べない

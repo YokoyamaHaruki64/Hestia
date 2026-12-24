@@ -39,7 +39,7 @@ namespace Hestia
     {
         std::int32_t priority = 0;
         HDRColor ambient{ { 0.08f, 0.08f, 0.08f, 1.0f }, 0.0f };
-        std::vector<VolumeEffect> hdr;                  // ToneMap の前に、並びの順でかける
+        std::vector<VolumeEffect> hdr;                  // SSR や Bloom など。ToneMap の前に、並びの順でかける
         PropertyValues toneMap;
         std::vector<VolumeEffect> sdr;                  // ToneMap の後に、並びの順でかける
 

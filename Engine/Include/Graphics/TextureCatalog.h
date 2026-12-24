@@ -43,6 +43,8 @@ namespace Hestia
             GBuffer3,
             MaterialMetadata,
             MotionVector,
+            IndirectDiffuse,        // 半解像度。a は奥行きで、0 なら環境色を使う
+            IndirectSpecular,       // a は反射光の割合。残りは環境色を使う
             ShadowMap,              // カスケードごとの深度配列。大きさは画面に依らない
             Count
         };

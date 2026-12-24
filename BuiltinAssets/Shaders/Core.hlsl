@@ -18,7 +18,7 @@ cbuffer CameraBuffer : register(b1)
     float4x4 viewProjection;
     float4x4 inverseViewProjection;
     float4x4 previousViewProjection;
-    float3 ambientColor;                // 一様な環境色
+    float3 ambientColor;                // 間接光が計算されていないところの環境色
     uint hasPreviousFrame;              // PreviousSceneColor に前フレームの画面が入っているか
     float4 backgroundColor;             // 何も描かれていない画素の色
     float2 screenSize;

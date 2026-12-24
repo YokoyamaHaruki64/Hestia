@@ -38,6 +38,7 @@ namespace Hestia
         void Finalize();
 
         /// @brief .scrsh を中の Pass に展開して登録する
+        /// @note Lighting が読む名前へ書く効果は Lighting の前、それ以外は Forward の後に入る
         void RegisterScreenEffect(const ScreenEffect& effect);
 
         /// @brief 全 Pass の準備をする。Frame Setup で 1 回呼ぶ
@@ -48,9 +49,16 @@ namespace Hestia
         void AddPasses(RenderGraph& graph, const RenderView& view, const RenderSettings& settings);
 
     private:
+        struct Effect
+        {
+            std::size_t position = 0;                   // m_passes のこの位置の前に差し込む
+            std::vector<ComputePass> passes;
+        };
+
         std::vector<std::unique_ptr<IRenderPass>> m_passes; // 並びがそのまま実行順になる
-        std::size_t m_effectPosition = 0;               // m_passes の中で、.scrsh の Pass を差し込む位置
-        std::unordered_map<const ScreenEffect*, std::vector<ComputePass>> m_effects; // キーは AssetSystem から借用
+        std::size_t m_lightingPosition = 0;             // m_passes の中の Lighting の位置
+        std::size_t m_postProcessPosition = 0;          // m_passes の中で、Forward の次の位置
+        std::unordered_map<const ScreenEffect*, Effect> m_effects; // キーは AssetSystem から借用
     };
 }
 

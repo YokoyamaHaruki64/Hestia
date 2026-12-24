@@ -22,9 +22,10 @@ namespace Hestia
     using enum TextureAccess;
     using namespace ViewTextureId;
 
+    // ここで読む名前へ書く .scrsh は、RenderPipeline がこの Pass の前に並べる
     LightingPass::LightingPass() : IRenderPass({ "Lighting", { { GBuffer0, Read }, { GBuffer1, Read }, { GBuffer2, Read },
         { GBuffer3, Read }, { MaterialMetadata, Read }, { SceneDepth, Read }, { ShadowMap, Read },
-        { SceneColor, Write } }, GpuBreakdownCategory::Lighting })
+        { IndirectDiffuse, Read }, { IndirectSpecular, Read }, { SceneColor, Write } }, GpuBreakdownCategory::Lighting })
     {
     }
 

@@ -1,0 +1,141 @@
+// 周りの面で跳ね返った拡散光を集める。半解像度で集め、前フレームの結果と混ぜてから均す
+ScreenEffectShader "SSGI"
+{
+    Textures
+    {
+        SSGIRaw (1/2, R11G11B10Float)
+        SSGIHistory (1/2, RGBA16Float)
+    }
+
+    SHARED_HLSL_BEGIN
+    #include "../ScreenTrace.hlsl"
+
+    static const uint RAY_COUNT = 2;
+    static const uint STEP_COUNT = 16;
+    static const float HISTORY_WEIGHT = 0.95f;      // 前フレームの結果を残す割合
+    static const float MAX_RADIANCE = 8.0f;         // 小さく明るい光源がちらつかないよう、レイ 1 本の明るさを抑える
+    static const float DEPTH_TOLERANCE = 0.05f;     // 同じ面とみなす、奥行きの差の割合
+
+    // 画素とフレームとレイの番号から、0～1 の乱数を 2 つ作る（PCG）
+    float2 GetRandom(uint2 pixel, uint index)
+    {
+        uint3 value = uint3(pixel, frameIndex * RAY_COUNT + index) * 1664525u + 1013904223u;
+        value.x += value.y * value.z;
+        value.y += value.z * value.x;
+        value.z += value.x * value.y;
+        value ^= value >> 16u;
+        value.x += value.y * value.z;
+        value.y += value.z * value.x;
+        return (value.xy >> 8) * (1.0f / 16777216.0f);
+    }
+
+    // 法線の周りで、真上ほど選ばれやすい向きを返す。この分布なら、平均がそのまま拡散の光になる
+    float3 GetDiffuseDirection(float3 normal, float2 random)
+    {
+        const float height = 1.0f - 2.0f * random.x;
+        const float radius = sqrt(saturate(1.0f - height * height));
+        const float angle = 6.28318530718f * random.y;
+        const float3 sphere = float3(cos(angle) * radius, sin(angle) * radius, height);
+        return normalize(normal * 1.0001f + sphere);
+    }
+
+    float4 Trace(float2 uv, Texture2D depthTexture, Texture2D normalTexture, Texture2D motionTexture, Texture2D previousColor)
+    {
+        // 何も描かれていない画素と、前フレームがないときは環境色だけにする
+        const float depth = SampleScreenPoint(depthTexture, uv).x;
+        if (depth >= 1.0f || !hasPreviousFrame)
+            return float4(ambientColor, 1.0f);
+
+        const float viewDepth = GetViewDepth(depth);
+        const float3 normal = SampleNormal(normalTexture, uv);
+        const float3 origin = GetWorldPosition(uv, depth) + normal * (viewDepth * 0.004f);
+        const uint2 pixel = uint2(uv * screenSize * 0.5f);
+        float3 sum = 0.0f;
+        for (uint index = 0; index < RAY_COUNT; ++index)
+        {
+            // 外れたレイは環境色とする
+            const float2 random = GetRandom(pixel, index);
+            const ScreenHit hit = TraceScreen(origin, GetDiffuseDirection(normal, random), viewDepth, STEP_COUNT,
+                frac(random.x + random.y * 7.0f + 0.05f));
+            float2 previousUV;
+            const float4 color = hit.hit ? SamplePreviousColor(hit.uv, previousUV) : 0.0f;
+            sum += min(lerp(ambientColor, color.rgb, color.a), MAX_RADIANCE);
+        }
+        return float4(sum / RAY_COUNT, 1.0f);
+    }
+
+    // a には奥行きを入れ、次のフレームで同じ面かどうかを確かめるのに使う
+    float4 Accumulate(float2 uv, Texture2D raw, Texture2D depthTexture, Texture2D motionTexture, Texture2D previousHistory)
+    {
+        const float3 current = SampleScreenPoint(raw, uv).rgb;
+        const float depth = SampleScreenPoint(depthTexture, uv).x;
+        const float viewDepth = GetViewDepth(depth);
+        const float2 previousUV = uv + SampleScreenPoint(motionTexture, uv).xy;
+        if (!hasPreviousFrame || any(previousUV < 0.0f) || any(previousUV > 1.0f))
+            return float4(current, viewDepth);
+
+        // 前フレームで同じ面が見えていたときだけ混ぜ、現れたばかりの面に残像を出さない
+        const float4 previousClip = mul(float4(GetWorldPosition(uv, depth), 1.0f), previousViewProjection);
+        const float expected = abs(proj[2][3]) > 0.5f ? previousClip.w : viewDepth;
+        const float stored = SampleScreenPoint(previousHistory, previousUV).a;
+        if (abs(stored - expected) >= expected * DEPTH_TOLERANCE)
+            return float4(current, viewDepth);
+
+        const float3 history = SampleScreen(previousHistory, previousUV).rgb;
+        return float4(lerp(current, select(isfinite(history), history, current), HISTORY_WEIGHT), viewDepth);
+    }
+
+    // 奥行きと法線が近い画素だけを混ぜ、物の境目を越えないようにする
+    float4 Blur(float2 uv, Texture2D historyTexture, Texture2D normalTexture)
+    {
+        const float4 center = SampleScreenPoint(historyTexture, uv);
+        const float3 normal = SampleNormal(normalTexture, uv);
+        const float2 texel = GetTexelSize(historyTexture);
+        float4 sum = float4(center.rgb, 1.0f);
+        [unroll]
+        for (int y = -2; y <= 2; ++y)
+        {
+            [unroll]
+            for (int x = -2; x <= 2; ++x)
+            {
+                if (x == 0 && y == 0)
+                    continue;
+                const float2 offset = float2(x, y) * 2.0f;
+                const float2 sampleUV = uv + offset * texel;
+                const float4 value = SampleScreenPoint(historyTexture, sampleUV);
+                const float depthWeight = saturate(1.0f - abs(value.a - center.a) / (center.a * DEPTH_TOLERANCE));
+                const float normalWeight = pow(saturate(dot(SampleNormal(normalTexture, sampleUV), normal)), 8.0f);
+                sum += float4(value.rgb, 1.0f) * (depthWeight * normalWeight * exp(-dot(offset, offset) * 0.06f));
+            }
+        }
+        return float4(sum.rgb / sum.a, center.a);
+    }
+    SHARED_HLSL_END
+
+    Pass "Trace"
+    {
+        Input = SceneDepth, GBuffer1, MotionVector, PreviousSceneColor;
+        Output = SSGIRaw;
+        HLSL_BEGIN
+        #pragma screen Trace
+        HLSL_END
+    }
+
+    Pass "Accumulate"
+    {
+        Input = SSGIRaw, SceneDepth, MotionVector, PreviousSSGIHistory;
+        Output = SSGIHistory;
+        HLSL_BEGIN
+        #pragma screen Accumulate
+        HLSL_END
+    }
+
+    Pass "Blur"
+    {
+        Input = SSGIHistory, GBuffer1;
+        Output = IndirectDiffuse;
+        HLSL_BEGIN
+        #pragma screen Blur
+        HLSL_END
+    }
+}
