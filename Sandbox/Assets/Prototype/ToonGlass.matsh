@@ -1,0 +1,55 @@
+MaterialShader "ToonGlass"
+{
+    RenderType = Forward;
+
+    Properties
+    {
+        _BaseColor ("Base Color", Color) = (0.8, 0.8, 0.8, 1)
+        _Edge ("Shadow Edge", Range(0, 1)) = 0.3
+    }
+
+    SHARED_HLSL_BEGIN
+    #include "Shaders/Common.hlsl"
+
+    struct VertexOutput
+    {
+        float4 position : SV_POSITION;
+        float3 normal : TEXCOORD0;
+        float3 worldPosition : TEXCOORD1;
+    };
+
+    VertexOutput VSMain(float3 position : POSITION, float3 normal : NORMAL)
+    {
+        const float4 worldPosition = TransformLocalToWorld(position);
+
+        VertexOutput output;
+        output.position = TransformWorldToClip(worldPosition);
+        output.normal = TransformLocalNormalToWorld(normal);
+        output.worldPosition = worldPosition.xyz;
+        return output;
+    }
+    SHARED_HLSL_END
+
+    Pass "Forward"
+    {
+        ShadingModel = Toon;
+        RenderQueue = Transparent;
+        Blend = Alpha;
+        ZWrite = Off;
+
+        HLSL_BEGIN
+        #pragma vertex VSMain
+        #pragma pixel PSMain
+
+        float4 PSMain(VertexOutput input) : SV_Target0
+        {
+            SurfaceData surface = CreateSurfaceData();
+            surface.baseColor = _BaseColor.rgb;
+            surface.normal = normalize(input.normal);
+            surface.roughness = 0.9f;
+            surface.customData.x = _Edge;
+            return float4(EvaluateForwardLighting(surface, input.worldPosition), _BaseColor.a);
+        }
+        HLSL_END
+    }
+}
