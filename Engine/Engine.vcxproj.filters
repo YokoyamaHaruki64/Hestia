@@ -185,8 +185,20 @@
     <ClCompile Include="Source\Editor\Panel\MaterialPropertyField.cpp">
       <Filter>_Source\Editor\Panel</Filter>
     </ClCompile>
+    <ClCompile Include="Source\ECSProcess\Rendering\VolumeProcess.cpp">
+      <Filter>_Source\Graphics</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\API\ECSProcess\VolumeAPI.cpp">
+      <Filter>_Source\Graphics</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Editor\Inspectors\VolumeInspector.cpp">
+      <Filter>_Source\Graphics</Filter>
+    </ClCompile>
     <ClCompile Include="Source\Editor\Panel\LightingWindow.cpp">
       <Filter>_Source\Editor\Panel</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\ECSProcess\Rendering\VolumeSerialization.cpp">
+      <Filter>_Source\Graphics</Filter>
     </ClCompile>
     <ClCompile Include="Source\Graphics\LightingPass.cpp">
       <Filter>_Source\Graphics</Filter>
@@ -519,6 +531,15 @@
     </ClInclude>
     <ClInclude Include="Include\Editor\Panel\MaterialPropertyField.h">
       <Filter>_Include\Editor\Panel</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\ECSComponents\Rendering\Volume.h">
+      <Filter>_Include\Graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\ECSProcess\Rendering\VolumeProcess.h">
+      <Filter>_Include\Graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\API\ECSProcess\VolumeAPI.h">
+      <Filter>_Include\Graphics</Filter>
     </ClInclude>
     <ClInclude Include="Include\Editor\Panel\LightingWindow.h">
       <Filter>_Include\Editor\Panel</Filter>

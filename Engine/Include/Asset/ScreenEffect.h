@@ -13,6 +13,7 @@
 #ifndef _SCREEN_EFFECT_H_
 #define _SCREEN_EFFECT_H_
 
+#include <algorithm>
 #include <cstddef>
 #include <string>
 #include <string_view>
@@ -39,6 +40,16 @@ namespace Hestia
         std::string name;
         PropertyLayout layout;                              // Properties の宣言と定数バッファの配置
         std::vector<ScreenEffectPass> passes;
+
+        /// @brief ToneMap の前に実行する効果か。FinalColor を読み書きする効果だけが、ToneMap の後になる
+        bool IsHDR() const
+        {
+            return std::ranges::none_of(passes, [](const ScreenEffectPass& pass)
+            {
+                return std::ranges::contains(pass.inputs, ViewTextureId::FinalColor) ||
+                    std::ranges::contains(pass.outputs, ViewTextureId::FinalColor);
+            });
+        }
     };
 }
 

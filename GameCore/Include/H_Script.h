@@ -18,6 +18,7 @@
 #include "Engine/Include/API/ScriptFieldValue.h"
 #include "GameCore/Include/ECSFacade/MeshRenderer.h"
 #include "GameCore/Include/ECSFacade/Transform.h"
+#include "GameCore/Include/ECSFacade/Volume.h"
 #include "Utility/Include/H_Math.h"
 
 #include "GameCore/Include/Facade/GameAssets.h"

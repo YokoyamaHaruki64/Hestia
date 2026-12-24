@@ -53,6 +53,10 @@ namespace Hestia
                 std::is_same_v<Value, AssetGuid>)
                 return { value };
 
+            // 決まった型を持たない Component は、保存値をそのまま受け渡す
+            else if constexpr (std::is_same_v<Value, SerializedValue>)
+                return value;
+
             else if constexpr (std::is_integral_v<Value> && sizeof(Value) <= sizeof(uint64_t))
             {
                 using Integer = std::conditional_t<std::is_signed_v<Value>, int64_t, uint64_t>;
@@ -97,7 +101,9 @@ namespace Hestia
         template<class T>
         std::optional<T> FromSerializedValue(const SerializedValue& value)
         {
-            if constexpr (
+            if constexpr (std::is_same_v<T, SerializedValue>)
+                return value;
+            else if constexpr (
                 std::is_same_v<T, bool> ||
                 std::is_same_v<T, std::string> ||
                 std::is_same_v<T, AssetGuid>)

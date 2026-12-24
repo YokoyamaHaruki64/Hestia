@@ -112,6 +112,7 @@ namespace Hestia
         m_readIndex = DX12_FRAME_COUNT;
         m_stopRequested = false;
         m_directionalLight.reset();
+        m_settings.reset();
         m_toneMap = nullptr;
         if (s_instance == this)
             s_instance = nullptr;
@@ -304,6 +305,18 @@ namespace Hestia
             s_instance->m_directionalLight = light;
     }
 
+    bool GraphicsSystem::AcceptsRenderSettings(std::int32_t priority)
+    {
+        return s_instance && (!s_instance->m_settings || priority > s_instance->m_settingsPriority);
+    }
+
+    void GraphicsSystem::SubmitRenderSettings(RenderSettings settings, std::int32_t priority)
+    {
+        assert(s_instance);
+        s_instance->m_settings = std::move(settings);
+        s_instance->m_settingsPriority = priority;
+    }
+
     void GraphicsSystem::RegisterScreenEffect(const ScreenEffect& effect)
     {
         if (s_instance)
@@ -418,11 +431,15 @@ namespace Hestia
         writeSlot.packet.totalTime = TimeSystem::TotalTime();
         writeSlot.packet.light = std::exchange(m_directionalLight, std::nullopt);
 
-        // 画面にかける効果は、既定の値の ToneMap だけにする
-        auto& settings = writeSlot.packet.settings;
-        settings = {};
-        if (m_toneMap)
-            settings.effects.push_back({ m_toneMap, true, PropertyValues{}.Pack(m_toneMap->layout) });
+        // Volume がなければ、既定の値の ToneMap だけを実行する
+        if (!m_settings)
+        {
+            m_settings.emplace();
+            if (m_toneMap)
+                m_settings->effects.push_back({ m_toneMap, true, PropertyValues{}.Pack(m_toneMap->layout) });
+        }
+        writeSlot.packet.settings = std::move(*m_settings);
+        m_settings.reset();
 
         // 番号を配り終えたので、カリングする行数を確定する
         writeSlot.packet.objects.count = m_renderIds.GetEnd();

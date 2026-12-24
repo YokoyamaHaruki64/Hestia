@@ -24,6 +24,7 @@
 #include "Serialize/EntitySnapshot.h"
 #include "Editor/Command/EditorCommandHistory.h"
 #include "ECSProcess/Rendering/DirectionalLightProcess.h"
+#include "ECSComponents/Rendering/Volume.h"
 #include "Scene/SceneSystem.h"
 #include "ECSProcess/Transform/EntityHierarchy.h"
 #include "ECSProcess/Transform/TransformProcess.h"
@@ -154,6 +155,7 @@ namespace Hestia
         case EditorEntityKind::DirectionalLight:
             created = ECSSystem::CreateEntity<Transform, TransformCache, DirectionalLight>();
             break;
+        case EditorEntityKind::Volume: created = ECSSystem::CreateEntity<Volume>(); break;
         }
         if (!created.IsValid())
             return EditorCommandResult::Rejected;
@@ -172,6 +174,8 @@ namespace Hestia
         {
             if (m_kind == EditorEntityKind::DirectionalLight)
                 name = "Directional Light";
+            else if (m_kind == EditorEntityKind::Volume)
+                name = "Volume";
             m_name = name;
         }
         m_created = created;

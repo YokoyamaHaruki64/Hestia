@@ -22,7 +22,7 @@ namespace Hestia
     class PropertyValues;
     struct MaterialPropertyDesc;
 
-    /// @brief Property の値を、型と範囲に合う欄で編集する。Material Editor と Lighting Window が使う
+    /// @brief Property の値を、型と範囲に合う欄で編集する。Material Editor、Lighting Window、Volume が使う
     InspectorEditState DrawMaterialProperty(const char* name, const MaterialPropertyDesc& property,
         MaterialPropertyValue& value, InspectorItemFlags flags);
 

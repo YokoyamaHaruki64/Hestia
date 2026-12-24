@@ -479,6 +479,7 @@ namespace Hestia
         case EditorEntityKind::UIImage: commandName = "Create UI Image"; break;
         case EditorEntityKind::UI: commandName = "Create UI"; break;
         case EditorEntityKind::DirectionalLight: commandName = "Create Directional Light"; break;
+        case EditorEntityKind::Volume: commandName = "Create Volume"; break;
         }
         EnqueueCommand(std::make_unique<CreateEntityCmd>(parent, m_commands, select, kind), commandName);
     }

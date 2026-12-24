@@ -1,0 +1,176 @@
+// 明るい部分を取り出し、縮小と拡大で広げて画面に足す
+ScreenEffectShader "Bloom"
+{
+    Properties
+    {
+        _Threshold ("Threshold", Range(0, 10)) = 1.0
+        _Intensity ("Intensity", Range(0, 1)) = 0.2
+        _Scatter ("Scatter", Range(0, 1)) = 0.7
+    }
+
+    Textures
+    {
+        BloomDown1 (1/2, R11G11B10Float)
+        BloomDown2 (1/4, R11G11B10Float)
+        BloomDown3 (1/8, R11G11B10Float)
+        BloomDown4 (1/16, R11G11B10Float)
+        BloomDown5 (1/32, R11G11B10Float)
+        BloomUp1 (1/2, R11G11B10Float)
+        BloomUp2 (1/4, R11G11B10Float)
+        BloomUp3 (1/8, R11G11B10Float)
+        BloomUp4 (1/16, R11G11B10Float)
+    }
+
+    SHARED_HLSL_BEGIN
+    #include "../Screen.hlsl"
+
+    float GetLuminance(float3 color)
+    {
+        return dot(color, float3(0.2126f, 0.7152f, 0.0722f));
+    }
+
+    // しきい値を超えた分だけを残す。1 画素だけ極端に明るい点が画面全体へ広がらないよう、上限を掛ける
+    float3 ExtractBright(float3 color)
+    {
+        color = min(max(color, 0.0f), 64.0f);
+        const float brightness = max(color.r, max(color.g, color.b));
+        return color * (max(brightness - _Threshold, 0.0f) / max(brightness, 0.0001f));
+    }
+
+    // 4 か所を、明るいほど重みを下げて平均し、小さな光のちらつきを抑える
+    float4 Prefilter(float2 uv, Texture2D source)
+    {
+        const float2 texel = GetTexelSize(source);
+        float4 sum = 0.0f;
+        [unroll]
+        for (uint index = 0; index < 4; ++index)
+        {
+            const float2 offset = float2(index & 1, index >> 1) * 2.0f - 1.0f;
+            const float3 color = ExtractBright(SampleScreen(source, uv + offset * texel).rgb);
+            sum += float4(color, 1.0f) / (1.0f + GetLuminance(color));
+        }
+        return float4(sum.rgb / sum.a, 1.0f);
+    }
+
+    float4 Downsample(float2 uv, Texture2D source)
+    {
+        const float2 texel = GetTexelSize(source);
+        float3 sum = SampleScreen(source, uv).rgb * 4.0f;
+        sum += SampleScreen(source, uv + texel * float2(-1.0f, -1.0f)).rgb;
+        sum += SampleScreen(source, uv + texel * float2(1.0f, -1.0f)).rgb;
+        sum += SampleScreen(source, uv + texel * float2(-1.0f, 1.0f)).rgb;
+        sum += SampleScreen(source, uv + texel * float2(1.0f, 1.0f)).rgb;
+        return float4(sum / 8.0f, 1.0f);
+    }
+
+    // 1 段小さい画像をぼかしながら拡大し、この段の画像と混ぜる
+    float4 Upsample(float2 uv, Texture2D high, Texture2D low)
+    {
+        const float2 texel = GetTexelSize(low);
+        float3 sum = 0.0f;
+        [unroll]
+        for (int y = -1; y <= 1; ++y)
+        {
+            [unroll]
+            for (int x = -1; x <= 1; ++x)
+                sum += SampleScreen(low, uv + float2(x, y) * texel).rgb * ((2 - abs(x)) * (2 - abs(y)));
+        }
+        return float4(lerp(SampleScreen(high, uv).rgb, sum / 16.0f, _Scatter), 1.0f);
+    }
+
+    float4 Composite(float2 uv, Texture2D scene, Texture2D bloom)
+    {
+        return float4(SampleScreenPoint(scene, uv).rgb + SampleScreen(bloom, uv).rgb * _Intensity, 1.0f);
+    }
+    SHARED_HLSL_END
+
+    Pass "Prefilter"
+    {
+        Input = SceneColor;
+        Output = BloomDown1;
+        HLSL_BEGIN
+        #pragma screen Prefilter
+        HLSL_END
+    }
+
+    Pass "Downsample2"
+    {
+        Input = BloomDown1;
+        Output = BloomDown2;
+        HLSL_BEGIN
+        #pragma screen Downsample
+        HLSL_END
+    }
+
+    Pass "Downsample3"
+    {
+        Input = BloomDown2;
+        Output = BloomDown3;
+        HLSL_BEGIN
+        #pragma screen Downsample
+        HLSL_END
+    }
+
+    Pass "Downsample4"
+    {
+        Input = BloomDown3;
+        Output = BloomDown4;
+        HLSL_BEGIN
+        #pragma screen Downsample
+        HLSL_END
+    }
+
+    Pass "Downsample5"
+    {
+        Input = BloomDown4;
+        Output = BloomDown5;
+        HLSL_BEGIN
+        #pragma screen Downsample
+        HLSL_END
+    }
+
+    Pass "Upsample4"
+    {
+        Input = BloomDown4, BloomDown5;
+        Output = BloomUp4;
+        HLSL_BEGIN
+        #pragma screen Upsample
+        HLSL_END
+    }
+
+    Pass "Upsample3"
+    {
+        Input = BloomDown3, BloomUp4;
+        Output = BloomUp3;
+        HLSL_BEGIN
+        #pragma screen Upsample
+        HLSL_END
+    }
+
+    Pass "Upsample2"
+    {
+        Input = BloomDown2, BloomUp3;
+        Output = BloomUp2;
+        HLSL_BEGIN
+        #pragma screen Upsample
+        HLSL_END
+    }
+
+    Pass "Upsample1"
+    {
+        Input = BloomDown1, BloomUp2;
+        Output = BloomUp1;
+        HLSL_BEGIN
+        #pragma screen Upsample
+        HLSL_END
+    }
+
+    Pass "Composite"
+    {
+        Input = SceneColor, BloomUp1;
+        Output = SceneColor;
+        HLSL_BEGIN
+        #pragma screen Composite
+        HLSL_END
+    }
+}

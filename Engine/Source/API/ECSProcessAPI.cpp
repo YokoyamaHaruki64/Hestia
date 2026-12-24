@@ -20,6 +20,7 @@ namespace Hestia
         return {
             .meshRenderer = { .api = CreateMeshRendererAPI() },
             .transform = { .api = CreateTransformAPI() },
+            .volume = { .api = CreateVolumeAPI() },
         };
     }
 }

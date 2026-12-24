@@ -132,11 +132,11 @@ namespace Hestia
         PackedProperties properties;
     };
 
-    /// @brief 間接光とポストプロセスの設定
+    /// @brief 間接光とポストプロセスの設定。使う Volume の値を写したもの
     struct RenderSettings
     {
         Color ambientColor{ 0.08f, 0.08f, 0.08f, 1.0f };
-        std::vector<ScreenEffectDraw> effects;          // かける順
+        std::vector<ScreenEffectDraw> effects;          // かける順。HDR、ToneMap、SDR の順に並べる
     };
 
     /// @brief メインスレッドからレンダースレッドへ受け渡す 1 フレーム分の値データ

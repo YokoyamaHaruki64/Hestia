@@ -137,9 +137,15 @@
     <ClCompile Include="Source\Graphics\TextureCatalog.cpp" />
     <ClCompile Include="Source\Graphics\RenderPipeline.cpp" />
     <ClCompile Include="Source\Graphics\LightingPass.cpp" />
+    <ClCompile Include="Source\ECSProcess\Rendering\VolumeSerialization.cpp" />
     <ClCompile Include="Source\Editor\Panel\LightingWindow.cpp">
       <ExcludedFromBuild Condition="'$(HestiaEditor)'!='1'">true</ExcludedFromBuild>
     </ClCompile>
+    <ClCompile Include="Source\Editor\Inspectors\VolumeInspector.cpp">
+      <ExcludedFromBuild Condition="'$(HestiaEditor)'!='1'">true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="Source\API\ECSProcess\VolumeAPI.cpp" />
+    <ClCompile Include="Source\ECSProcess\Rendering\VolumeProcess.cpp" />
     <ClCompile Include="Source\Editor\Panel\MaterialPropertyField.cpp">
       <ExcludedFromBuild Condition="'$(HestiaEditor)'!='1'">true</ExcludedFromBuild>
     </ClCompile>
@@ -242,6 +248,9 @@
     <ClInclude Include="Include\Graphics\RenderPipeline.h" />
     <ClInclude Include="Include\Graphics\LightingPass.h" />
     <ClInclude Include="Include\Editor\Panel\LightingWindow.h" />
+    <ClInclude Include="Include\API\ECSProcess\VolumeAPI.h" />
+    <ClInclude Include="Include\ECSProcess\Rendering\VolumeProcess.h" />
+    <ClInclude Include="Include\ECSComponents\Rendering\Volume.h" />
     <ClInclude Include="Include\Editor\Panel\MaterialPropertyField.h" />
     <ClInclude Include="Include\Asset\ShaderLoading.h" />
     <ClInclude Include="Include\Asset\LightingLibrary.h" />
