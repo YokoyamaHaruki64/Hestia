@@ -1,3 +1,9 @@
+#ifndef _HESTIA_COMMON_HLSL_
+#define _HESTIA_COMMON_HLSL_
+
+// 物体ごとのデータ（Instances）を使う .matsh 用の関数
+#include "Core.hlsl"
+
 
 struct PSInput_Default
 {
@@ -14,18 +20,6 @@ struct PSInput_Sprite
     float4 position : SV_POSITION;
     float2 uv       : TEXCOORD0;
     float4 color    : COLOR;
-};
-
-cbuffer PerFrameBuffer : register(b0)
-{
-    float time;
-};
-
-cbuffer CameraBuffer : register(b1)
-{
-    float4x4 view;
-    float4x4 proj;
-    float3 cameraPos;
 };
 
 #define FETCH_INSTANCE_DATA() (Instances[__hestia_instanceID])
@@ -52,29 +46,4 @@ float3 TransformLocalNormalToWorld(float3 localNormal)
     return mul(localNormal, cofactors) * orientation;
 }
 
-SamplerState WrapLinearSampler : register(s0);
-SamplerState ClampLinearSampler : register(s1);
-SamplerState WrapPointSampler : register(s2);
-SamplerState ClampPointSampler : register(s3);
-SamplerState WrapUClampVLinearSampler : register(s4);
-
-template<typename T>
-T GetResource(uint index)
-{
-    return ResourceDescriptorHeap[index];
-}
-
-Texture2D GetTexture2D(uint index)
-{
-    return GetResource<Texture2D>(index);
-}
-
-Texture2DArray<float> GetTexture2DArrayFloat(uint index)
-{
-    return GetResource<Texture2DArray<float> >(index);
-}
-
-float4 Sample2D(uint index, SamplerState samplerState, float2 uv)
-{
-    return GetTexture2D(index).Sample(samplerState, uv);
-}
+#endif // _HESTIA_COMMON_HLSL_

@@ -90,20 +90,25 @@ namespace Hestia
             return;
         m_reported.push_back(key);
         Logger::Error("Render pass '" + std::string(pass.GetDesc().name) + "' reads '" +
-            TextureCatalog::Get(texture).name + "', but no pass before it writes that texture");
+            TextureCatalog::Get(texture).name + "', but no pass before it writes that texture. It reads black instead");
     }
 
-    void RenderGraph::Build(ViewTextures& textures)
+    void RenderGraph::Build(ViewTextures& textures, std::uint32_t blackTexture)
     {
+        std::erase_if(m_passes, [](const GraphPass& pass) { return !pass.enabled; });
         for (auto& pass : m_passes)
         {
             // 同じ名前を読みながら書く Pass が古い画像を読めるよう、読む画像を先に決める
+            pass.textureIndices.fill(blackTexture);
             for (const auto& [id, access, clear] : pass.pass->GetDesc().uses)
             {
                 if (access != TextureAccess::Read)
                     continue;
                 if (auto* image = textures.FindImage(id))
+                {
+                    pass.textureIndices[id] = image->srv;
                     AddTexture(pass, { id, access, clear, image }, *image);
+                }
             }
             for (const auto& [id, access, clear] : pass.pass->GetDesc().uses)
             {

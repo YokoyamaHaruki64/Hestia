@@ -26,6 +26,7 @@ namespace Hestia
 {
     class Material;
     class MaterialShader;
+    class ScreenEffect;
 
     /// @brief AssetDB で解決した読み込み元。読み込みの間だけ借用する
     struct AssetSource
@@ -75,6 +76,15 @@ namespace Hestia
     {
         /// @brief .matsh を解析・コンパイルする
         static std::unique_ptr<MaterialShader> Load(const AssetSource& source);
+    };
+
+    template<>
+    struct AssetTraits<ScreenEffect>
+    {
+        /// @brief .scrsh を解析・コンパイルする
+        static std::unique_ptr<ScreenEffect> Load(const AssetSource& source);
+        /// @brief PSO と途中のテクスチャの準備をレンダー側へ依頼する
+        static void OnRegistered(AssetHandle<ScreenEffect> handle, ScreenEffect& effect);
     };
 
     template<>

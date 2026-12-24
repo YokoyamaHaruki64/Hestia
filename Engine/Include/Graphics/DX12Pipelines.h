@@ -36,6 +36,13 @@ namespace Hestia
         /// @brief Frame Setup で作成済みの PSO を返す
         /// @return 作成済みの PSO / 対象外の Pass、作成に失敗した Pass、未作成の Pass: null
         ID3D12PipelineState* FindMaterialPipeline(const MaterialShader& shader, const MaterialShaderPass& pass) const;
+
+        /// @brief CS の PSO を作る。作成済みなら何もしない。失敗は Fatal
+        /// @param shader Bytecode。先頭の番地をキーにするため、キャッシュの解放まで動かさない
+        /// @note Frame Setup でだけ呼ぶ
+        void PrepareComputePipeline(ID3D12Device* device, std::span<const std::byte> shader, const std::string& name);
+        /// @return PrepareComputePipeline で作成済みの PSO / 未作成: null
+        ID3D12PipelineState* FindComputePipeline(std::span<const std::byte> shader) const;
         ID3D12RootSignature* GetRootSignature() const { return m_rootSignature.Get(); }
 
 #if HESTIA_PROFILER_ENABLED
@@ -53,6 +60,7 @@ namespace Hestia
         static std::uint32_t MakePipelineKey(const MaterialShader& shader, const MaterialShaderPass& pass);
 
         std::unordered_map<std::uint32_t, ComPtr<ID3D12PipelineState>> m_materialPipelines; // キーは MakePipelineKey。作成に失敗した Pass は null で記録し再試行しない
+        std::unordered_map<const std::byte*, ComPtr<ID3D12PipelineState>> m_computePipelines;
         D3D12_INPUT_LAYOUT_DESC m_inputLayoutDesc{};    // 全 Stream の要素定義。Pass の要求 Stream だけを抜き出して使う
     };
 }

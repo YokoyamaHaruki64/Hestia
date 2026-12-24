@@ -30,10 +30,13 @@ namespace Hestia
         rootParams[static_cast<UINT>(DX12RootParameterIndex::PerMaterialCBV)].InitAsConstantBufferView(
             MATERIAL_CONSTANT_BUFFER_REGISTER);
 
-        // UI の画像インデックスは b5、インスタンスの StructuredBuffer は t0 に渡す
-        rootParams[static_cast<UINT>(DX12RootParameterIndex::DrawConstants)].InitAsConstants(4, 5);
-        static_assert(rootParamCount == 6);
+        // UI の画像と CS の入出力の番号は b5、インスタンスの StructuredBuffer は t0 に渡す
+        rootParams[static_cast<UINT>(DX12RootParameterIndex::DrawConstants)].InitAsConstants(8, 5);
+        static_assert(rootParamCount == 7);
         rootParams[static_cast<UINT>(DX12RootParameterIndex::InstancesSRV)].InitAsShaderResourceView(0);
+
+        // 画面用のテクスチャの番号の表は b7 に渡す
+        rootParams[static_cast<UINT>(DX12RootParameterIndex::TexturesCBV)].InitAsConstantBufferView(7);
 
         // Static Samplerの設定
         std::array<D3D12_STATIC_SAMPLER_DESC, 6> staticSamplers{};
@@ -78,7 +81,6 @@ namespace Hestia
             D3D12_FILTER_COMPARISON_MIN_MAG_MIP_POINT,
             D3D12_TEXTURE_ADDRESS_MODE_CLAMP, 5);
         staticSamplers[5].ComparisonFunc = D3D12_COMPARISON_FUNC_LESS_EQUAL;
-        staticSamplers[5].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
 
         // RootSignatureの作成
         D3D12_ROOT_SIGNATURE_DESC rootSignatureDesc{};
@@ -118,9 +120,29 @@ namespace Hestia
         m_inputLayoutDesc.pInputElementDescs = inputElementDescs;
     }
 
+    void DX12Pipelines::PrepareComputePipeline(ID3D12Device* device, std::span<const std::byte> shader, const std::string& name)
+    {
+        auto& pipeline = m_computePipelines[shader.data()];
+        if (pipeline)
+            return;
+
+        D3D12_COMPUTE_PIPELINE_STATE_DESC desc{};
+        desc.pRootSignature = m_rootSignature.Get();
+        desc.CS = { shader.data(), shader.size() };
+        CheckDX12Result(device->CreateComputePipelineState(&desc, IID_PPV_ARGS(pipeline.GetAddressOf())),
+            "Failed to create the compute pipeline of " + name + ".");
+    }
+
+    ID3D12PipelineState* DX12Pipelines::FindComputePipeline(std::span<const std::byte> shader) const
+    {
+        const auto found = m_computePipelines.find(shader.data());
+        return found != m_computePipelines.end() ? found->second.Get() : nullptr;
+    }
+
     void DX12Pipelines::Finalize()
     {
         m_materialPipelines.clear();
+        m_computePipelines.clear();
         m_rootSignature.Reset();
         m_inputLayoutDesc = {};
     }

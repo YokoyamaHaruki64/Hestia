@@ -63,6 +63,19 @@ namespace Hestia
         m_commandList->SetGraphicsRootConstantBufferView(static_cast<UINT>(DX12RootParameterIndex::LightCBV), address);
     }
 
+    void DX12CommandRecorder::BindTextures(D3D12_GPU_VIRTUAL_ADDRESS address)
+    {
+        m_commandList->SetGraphicsRootConstantBufferView(static_cast<UINT>(DX12RootParameterIndex::TexturesCBV), address);
+    }
+
+    void DX12CommandRecorder::BindComputeView(D3D12_GPU_VIRTUAL_ADDRESS camera, D3D12_GPU_VIRTUAL_ADDRESS light,
+        D3D12_GPU_VIRTUAL_ADDRESS textures)
+    {
+        m_commandList->SetComputeRootConstantBufferView(static_cast<UINT>(DX12RootParameterIndex::CameraCBV), camera);
+        m_commandList->SetComputeRootConstantBufferView(static_cast<UINT>(DX12RootParameterIndex::LightCBV), light);
+        m_commandList->SetComputeRootConstantBufferView(static_cast<UINT>(DX12RootParameterIndex::TexturesCBV), textures);
+    }
+
     bool DX12CommandRecorder::BindMaterial(const DXMaterial& material)
     {
         // 記録中は Frame Setup で転送済みの番地を引くだけにする
@@ -314,6 +327,11 @@ namespace Hestia
             commandList->SetDescriptorHeaps(1, heaps);
             commandList->SetGraphicsRootSignature(m_rootSignature);
             commandList->SetGraphicsRootConstantBufferView(
+                static_cast<UINT>(DX12RootParameterIndex::PerFrameCBV), m_frameConstants);
+
+            // CS も同じ Root Signature を使う。描画の設定とは別に持たれるので両方へ設定する
+            commandList->SetComputeRootSignature(m_rootSignature);
+            commandList->SetComputeRootConstantBufferView(
                 static_cast<UINT>(DX12RootParameterIndex::PerFrameCBV), m_frameConstants);
         }
         return DX12CommandRecorder(*this, commandList);

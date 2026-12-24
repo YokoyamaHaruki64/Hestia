@@ -22,18 +22,20 @@
 
 namespace Hestia
 {
-    /// @brief 画面用のテクスチャの名前の番号。全ビューで共通
+    /// @brief 画面用のテクスチャの名前の番号。全ビューで共通で、シェーダーも同じ番号で引く
     using TextureId = std::uint32_t;
 
-    inline constexpr TextureId MAX_VIEW_TEXTURES = 128;     // 名前の数の上限
+    inline constexpr TextureId MAX_VIEW_TEXTURES = 128;     // 名前の数の上限。Core.hlsl の textureIndices の大きさと一致させる
     inline constexpr TextureId NO_TEXTURE = UINT32_MAX;
 
-    /// @brief エンジンが用意する名前の番号
+    /// @brief エンジンが用意する名前の番号。Core.hlsl の #define と一致させる
     namespace ViewTextureId
     {
         enum : TextureId
         {
+            SceneColor,
             SceneDepth,
+            PreviousSceneColor,
             FinalColor,             // 表示・UI・BackBuffer へのコピーが使う
             ShadowMap,              // カスケードごとの深度配列。大きさは画面に依らない
             Count
@@ -44,7 +46,8 @@ namespace Hestia
     struct ViewTextureDesc
     {
         std::string name;
-        DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;       // 資源の形式
+        std::string owner;                              // 宣言した .scrsh のパス。エンジンのものは空
+        DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;       // 資源の形式。UNKNOWN は、名前が使われただけで宣言がまだない
         DXGI_FORMAT srv = DXGI_FORMAT_UNKNOWN;
         DXGI_FORMAT uav = DXGI_FORMAT_UNKNOWN;
         DXGI_FORMAT rtv = DXGI_FORMAT_UNKNOWN;
@@ -57,11 +60,23 @@ namespace Hestia
         std::array<float, 4> clearColor{};              // 作成時の最適クリア値と一致させる
     };
 
-    /// @brief 画面用のテクスチャの名前の一覧
-    /// @note 実体は持たない。実体は、並んだ Pass に合わせてビューごとに ViewTextures が作る
+    /// @brief 画面用のテクスチャの名前の一覧。エンジンの名前に、.scrsh の Textures で宣言した名前を足していく
+    /// @note 実体は持たない。実体は、並んだ Pass に合わせてビューごとに ViewTextures が作る。
+    /// Find と Declare はメインスレッドから呼ぶ。Get は、番号を受け取った後ならどのスレッドからでも呼べる
     class TextureCatalog
     {
     public:
+        /// @brief 名前の番号を返す。初めての名前には番号を割り当て、宣言は後からでもよい
+        /// @note 数の上限（固定の設計値）を超えたら Fatal で終了する
+        static TextureId Find(std::string_view name);
+
+        /// @brief 名前の形式と大きさを決める。同じ owner からは何度でも宣言し直せる
+        /// @param format RGBA16Float などの形式の名前
+        /// @param owner 宣言した .scrsh のパス
+        /// @return エンジンか他の .scrsh が使っている名前や、知らない形式: false
+        static bool Declare(std::string_view name, std::uint32_t divisor, std::string_view format,
+            const std::string& owner, std::string& error);
+
         static const ViewTextureDesc& Get(TextureId id);
     };
 }

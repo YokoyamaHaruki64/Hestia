@@ -24,6 +24,7 @@ namespace Hestia
 {
     class PropertyLayout;
     struct MaterialPropertyDesc;
+    struct PackedProperties;
 
     /// @brief シェーダーの既定値から変えた値だけを、Property の名前で持つ
     /// @note どの宣言に対する値かは持たない。宣言が変わって合わなくなった値は使わず、既定値になる
@@ -45,12 +46,17 @@ namespace Hestia
 
         std::span<const Item> GetItems() const { return m_items; }
 
+        /// @brief 既定値に変えた値を重ね、定数バッファの並びに詰める
+        PackedProperties Pack(const PropertyLayout& layout) const;
+
         /// @param failed 保存できない値（数値でない値、ファイルのない Texture）の名前を足す
         SerializedValue::Map Save(std::vector<std::string>& failed) const;
 
         /// @brief 保存した値で置き換える
         /// @param failed 宣言にない名前、重なった名前、型の合わない値の名前を足す。それらは既定値になる
         void Load(const SerializedValue::Map& fields, const PropertyLayout& layout, std::vector<std::string>& failed);
+
+        bool operator==(const PropertyValues& other) const;
 
     private:
         std::vector<Item> m_items;

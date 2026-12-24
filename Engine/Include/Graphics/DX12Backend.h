@@ -56,11 +56,11 @@ namespace Hestia
         RenderPipeline m_pipeline;
         std::uint64_t m_viewFrame = 0;                  // ビューを描いたフレームの番号。前フレームの画像が続いているかを見る
 
-        // 1 つのジョブで記録する Pass
+        // 1 つのジョブで続けて記録する Pass。連続する CS はリストを分けないよう 1 つにまとめる
         struct PassJob
         {
             std::uint32_t viewIndex;
-            const GraphPass* pass;                      // m_graphs の中を指す。今フレームだけ有効
+            std::span<const GraphPass> passes;          // m_graphs の中の範囲。今フレームだけ有効
         };
         std::vector<RenderGraph> m_graphs;              // ビューの添字で引く。毎フレーム組み立て直す
         std::vector<PassJob> m_passJobs;                // ビューの順、Pass の順。そのまま提出順になる
@@ -86,6 +86,8 @@ namespace Hestia
         void SyncMaterial(const MaterialSyncData& data);
         /// @brief 資源と Material の同期後に、Clear・削除・追加と更新の順で永続描画列を更新する
         void SyncStatic(const StaticRenderableChanges& changes);
+        /// @brief .scrsh の PSO を作り、Pass を登録する
+        void RegisterScreenEffect(const ScreenEffect& effect);
         void AddOverlayHook(std::unique_ptr<IOverlayHook> hook);
         void ClearOverlayHooks();
 
@@ -154,10 +156,10 @@ namespace Hestia
         // パスが読むだけで済むよう、Static の再パック、PSO の作成、定数の転送を済ませる
         void PrepareResources();
         // 1 つのビューの Pass を並べ、テクスチャの実体・指す画像・バリアを決める。画像の状態の追跡を進めるのはここだけ
-        void BuildGraph(const RenderView& view, RenderGraph& graph);
+        void BuildGraph(const RenderView& view, RenderGraph& graph, const RenderSettings& settings);
         // 全 Pass の準備をし、記録するジョブを並べる
         void PreparePasses(const PassExecuteContext& context);
-        // ジョブの Pass を、バリア・クリア・Execute の順で記録する
+        // ジョブの Pass を順に、バリア・クリア・Execute の順で記録する
         void RunPassJob(const PassExecuteContext& context, std::size_t jobIndex);
         // Pass のジョブをワーカーへ発行し、先頭の 1 件を自分で処理して残りの完了を待つ
         void ExecutePasses(const PassExecuteContext& context);

@@ -141,6 +141,7 @@ namespace Hestia
             bool ReadBlock(ShaderBlock& block, ShaderFile* file);
             bool ReadProperties(std::vector<MaterialPropertyDesc>& properties);
             bool ReadInstanceStruct(ShaderFile& file);
+            bool ReadTextures(std::vector<ShaderTexture>& textures);
             bool ReadSetting(std::vector<ShaderSetting>& settings);
             bool ReadHlsl(ShaderBlock& block);
             // 入口の #pragma の行なら block へ記録し、isEntry を true にする
@@ -294,6 +295,8 @@ namespace Hestia
                     succeeded = ReadHlsl(block);
                 else if (file && Consume("Properties"))
                     succeeded = ReadProperties(file->properties);
+                else if (file && Consume("Textures"))
+                    succeeded = ReadTextures(file->textures);
                 else if (file && Consume("["))
                     succeeded = ReadInstanceStruct(*file);
                 else if (file && m_token.text == "Pass")
@@ -385,6 +388,31 @@ namespace Hestia
             return true;
         }
 
+        bool Parser::ReadTextures(std::vector<ShaderTexture>& textures)
+        {
+            // Name (1/2, RGBA16Float) の並び
+            if (!Expect("{"))
+                return false;
+            while (!Consume("}"))
+            {
+                const Token start = m_token;
+                ShaderTexture texture{ .line = GetLine(start.offset) };
+                std::int32_t numerator = 1;
+                std::int32_t divisor = 1;
+                if (!ReadIdentifier(texture.name, "a texture name") || !Expect("(") || !ReadNumber(numerator) ||
+                    (Consume("/") && !ReadNumber(divisor)))
+                    return false;
+                if (numerator != 1 || divisor < 1)
+                    return Fail(start, "texture size must be 1 or 1/N of the screen");
+                texture.divisor = static_cast<std::uint32_t>(divisor);
+                if (!Expect(",") || !ReadIdentifier(texture.format, "a texture format") || !Expect(")"))
+                    return false;
+                Consume(";");
+                textures.push_back(std::move(texture));
+            }
+            return true;
+        }
+
         bool Parser::ReadSetting(std::vector<ShaderSetting>& settings)
         {
             const Token start = m_token;
@@ -440,7 +468,7 @@ namespace Hestia
         bool Parser::ReadEntry(std::string_view line, std::size_t lineOffset, ShaderBlock& block, bool& isEntry)
         {
             // DSL が扱わない pragma は、HLSL のものとしてそのまま残す
-            constexpr std::array<std::string_view, 3> STAGES{ "vertex", "pixel", "surface" };
+            constexpr std::array<std::string_view, 4> STAGES{ "vertex", "pixel", "surface", "screen" };
             const auto pragma = ReadToken(line, ReadToken(line, 0).End());
             const auto stage = ReadToken(line, pragma.End());
             isEntry = pragma.text == "pragma" && std::ranges::contains(STAGES, stage.text);

@@ -39,6 +39,7 @@ namespace Hestia
             { ".png", AssetType::Texture },
             { ".matsh", AssetType::MaterialShader },
             { ".material", AssetType::Material },
+            { ".scrsh", AssetType::ScreenEffect },
             { ".prefab", AssetType::Prefab },
             { ".scene", AssetType::Scene },
             { ".cpp", AssetType::Script },
@@ -52,6 +53,7 @@ namespace Hestia
             case AssetType::Texture: return "Texture";
             case AssetType::MaterialShader: return "MaterialShader";
             case AssetType::Material: return "Material";
+            case AssetType::ScreenEffect: return "ScreenEffect";
             case AssetType::Prefab: return "Prefab";
             case AssetType::Scene: return "Scene";
             case AssetType::Script: return "Script";

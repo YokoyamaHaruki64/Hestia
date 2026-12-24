@@ -170,6 +170,12 @@
     <ClCompile Include="Source\Graphics\RenderGraph.cpp">
       <Filter>_Source\Graphics</Filter>
     </ClCompile>
+    <ClCompile Include="Source\Graphics\ComputePass.cpp">
+      <Filter>_Source\Graphics</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Asset\ScreenEffectLoader.cpp">
+      <Filter>_Source\Asset</Filter>
+    </ClCompile>
     <ClCompile Include="Source\Editor\Panel\MaterialPropertyField.cpp">
       <Filter>_Source\Editor\Panel</Filter>
     </ClCompile>
@@ -475,8 +481,14 @@
     <ClInclude Include="Include\Graphics\RenderGraph.h">
       <Filter>_Include\Graphics</Filter>
     </ClInclude>
+    <ClInclude Include="Include\Asset\ScreenEffect.h">
+      <Filter>_Include\Asset</Filter>
+    </ClInclude>
     <ClInclude Include="Include\Asset\MaterialPropertySerialization.h">
       <Filter>_Include\Asset</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\Graphics\ComputePass.h">
+      <Filter>_Include\Graphics</Filter>
     </ClInclude>
     <ClInclude Include="Include\Asset\ShaderLoading.h">
       <Filter>_Include\Asset</Filter>

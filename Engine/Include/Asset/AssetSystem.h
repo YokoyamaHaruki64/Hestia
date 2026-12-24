@@ -22,6 +22,7 @@
 #include "Asset/AssetStorage.h"
 #include "Asset/Material.h"
 #include "Asset/MaterialShader.h"
+#include "Asset/ScreenEffect.h"
 
 namespace Hestia
 {

@@ -30,7 +30,8 @@ namespace Hestia
     // 共通 Root Signature のパラメータ位置
     enum class DX12RootParameterIndex
     {
-        PerFrameCBV, CameraCBV, LightCBV, PerMaterialCBV, DrawConstants, InstancesSRV, Count
+        PerFrameCBV, CameraCBV, LightCBV, PerMaterialCBV, DrawConstants, InstancesSRV,
+        TexturesCBV, Count
     };
 
     /// @brief D3D12／DXGI の呼び出しの結果を確かめ、失敗なら HRESULT を付けて Fatal で終了する

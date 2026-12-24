@@ -16,6 +16,7 @@
 
 #include "Asset/Material.h"
 #include "Asset/MaterialShader.h"
+#include "Asset/ScreenEffect.h"
 #include "Graphics/RenderPassUtility.h"
 #include "Graphics/ShadowPass.h"
 #include "Job/JobSystem.h"
@@ -241,6 +242,7 @@ namespace Hestia
 #if HESTIA_PROFILE_COUNTERS
         m_lightName = light.name.empty() ? "DirectionalLight" : light.name;
 #endif
+        const auto& settings = packet.settings;
         if (!m_views.empty())
             ++m_viewFrame;
         m_graphs.resize(m_views.size());
@@ -252,7 +254,7 @@ namespace Hestia
             view.drawsShadow = constants.cascadeCount != 0;
 
             // テクスチャを Pass に合わせてから、このビューの値を決める
-            BuildGraph(view, m_graphs[viewIndex]);
+            BuildGraph(view, m_graphs[viewIndex], settings);
             const auto& textures = *view.textures;
             const auto* shadowMap = textures.FindImage(ViewTextureId::ShadowMap);
             constants.shadowMapIndex = shadowMap ? shadowMap->srv : m_descriptors.GetNullShadowMapIndex();
@@ -280,10 +282,10 @@ namespace Hestia
         return true;
     }
 
-    void DX12Backend::BuildGraph(const RenderView& view, RenderGraph& graph)
+    void DX12Backend::BuildGraph(const RenderView& view, RenderGraph& graph, const RenderSettings& settings)
     {
         graph.Clear();
-        m_pipeline.AddPasses(graph, view);
+        m_pipeline.AddPasses(graph, view, settings);
 
         // 並んだ Pass の使い方が前と違うときだけ、GPU を待って実体を作り直す
         auto& textures = *view.textures;
@@ -294,9 +296,11 @@ namespace Hestia
             textures.Recreate(m_device.GetDevice(), m_descriptors, usages);
         }
 
-        // 名前が指す画像とバリアを決める
+        // 名前が指す画像を決め、シェーダーが引く番号の表を転送する
         textures.BeginFrame(m_viewFrame);
-        graph.Build(textures);
+        graph.Build(textures, m_resources.BlackTexture().srvIndex);
+        for (auto& pass : graph.GetPasses())
+            pass.textureTable = m_frames.UploadDrawData(std::as_bytes(std::span(pass.textureIndices)));
     }
 
     void DX12Backend::PrepareResources()
@@ -371,6 +375,15 @@ namespace Hestia
             data.boundsCenter, data.boundsExtents, data.overrides);
     }
 
+    void DX12Backend::RegisterScreenEffect(const ScreenEffect& effect)
+    {
+        // 演出の途中で ON にしたときに引っかからないよう、PSO をここで作る
+        const std::string name(effect.name);
+        for (const auto& pass : effect.passes)
+            m_pipelines.PrepareComputePipeline(m_device.GetDevice(), pass.computeShader, name + "." + pass.name);
+        m_pipeline.RegisterScreenEffect(effect);
+    }
+
     void DX12Backend::PreparePasses(const PassExecuteContext& context)
     {
         HE_PROFILE_BREAKDOWN(RenderBreakdownCategory::FrameSetup);
@@ -379,9 +392,16 @@ namespace Hestia
         m_passJobs.clear();
         for (std::uint32_t viewIndex = 0; viewIndex < m_views.size(); ++viewIndex)
         {
+            // CS の Pass は書き込み先が宣言の最後にある。続いている間は同じジョブにまとめる
+            const auto isCompute = [](const GraphPass& pass) { return pass.textures.back().access == TextureAccess::Write; };
             const auto passes = m_graphs[viewIndex].GetPasses();
-            for (const auto& pass : passes)
-                m_passJobs.push_back({ viewIndex, &pass });
+            for (std::size_t first = 0, count = 0; first < passes.size(); first += count)
+            {
+                count = 1;
+                while (isCompute(passes[first]) && first + count < passes.size() && isCompute(passes[first + count]))
+                    ++count;
+                m_passJobs.push_back({ viewIndex, passes.subspan(first, count) });
+            }
 
 #if HESTIA_PROFILER_ENABLED && HESTIA_PROFILE_GPU
             // 中で分けた区間がジョブの中で親を指せるよう、発行前に予約する
@@ -403,20 +423,23 @@ namespace Hestia
 
     void DX12Backend::RunPassJob(const PassExecuteContext& context, std::size_t jobIndex)
     {
-        const auto& [viewIndex, pass] = m_passJobs[jobIndex];
+        const auto& [viewIndex, passes] = m_passJobs[jobIndex];
         auto& output = m_passOutputs[jobIndex];
-        auto* commandList = output.GetRecorder(m_frames).GetCommandList();
+        for (const auto& pass : passes)
+        {
+            auto* commandList = output.GetRecorder(m_frames).GetCommandList();
 #if HESTIA_PROFILER_ENABLED && HESTIA_PROFILE_GPU
-        m_frames.WriteGpuTimestamp(commandList, pass->gpuScope, false);
+            m_frames.WriteGpuTimestamp(commandList, pass.gpuScope, false);
 #endif
-        RenderGraph::RecordBegin(commandList, m_descriptors, *pass);
-        pass->pass->Execute(context, viewIndex, *pass, output);
+            RenderGraph::RecordBegin(commandList, m_descriptors, pass);
+            pass.pass->Execute(context, viewIndex, pass, output);
 
-        // Pass が自分のリストへ分けて記録していれば、区間の終わりはその後ろのリストに置く
+            // Pass が自分のリストへ分けて記録していれば、区間の終わりはその後ろのリストに置く
 #if HESTIA_PROFILER_ENABLED && HESTIA_PROFILE_GPU
-        if (pass->gpuScope != NO_PARENT_SCOPE)
-            m_frames.WriteGpuTimestamp(output.GetRecorder(m_frames).GetCommandList(), pass->gpuScope, true);
+            if (pass.gpuScope != NO_PARENT_SCOPE)
+                m_frames.WriteGpuTimestamp(output.GetRecorder(m_frames).GetCommandList(), pass.gpuScope, true);
 #endif
+        }
         output.CloseRecorder();
     }
 

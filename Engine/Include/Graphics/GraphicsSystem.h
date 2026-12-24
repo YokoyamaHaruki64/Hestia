@@ -20,6 +20,7 @@
 #include <array>
 #include <condition_variable>
 #include <cstddef>
+#include <filesystem>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -70,6 +71,9 @@ namespace Hestia
 
         /// @brief 次の Render で使う平行光を提出する。最初の提出を採用する
         static void SubmitDirectionalLight(const DirectionalLightData& light);
+
+        /// @brief 読み込んだ .scrsh を描画できるようにする。未初期化なら何もしない
+        static void RegisterScreenEffect(const ScreenEffect& effect);
 
         /// @brief 現在適用されているゲームの描画サイズをピクセルで返す
         /// @return 未初期化時は {0, 0}
@@ -123,6 +127,10 @@ namespace Hestia
         void Finalize();
         void Render();
 
+        /// @brief 必ず 1 回かける ToneMap を読み込む。読めなければ Fatal で終了する
+        /// @pre AssetSystem の初期化後
+        void LoadToneMap();
+
         void SetPresentTarget(const RenderTarget* target);
         void SetMissingMaterial(const Material* material);
         void AddOverlayHook(std::unique_ptr<IOverlayHook> hook);
@@ -173,6 +181,7 @@ namespace Hestia
         std::string m_gameCameraName = "DefaultCamera";
 #endif
         std::optional<DirectionalLightData> m_directionalLight; // 今フレーム最初に提出された平行光。Render で packet へ移す
+        const ScreenEffect* m_toneMap = nullptr;            // AssetSystem から借用
         CameraClearMode m_cameraClearMode = CameraClearMode::ClearColor; // 次の Render だけに使い、Render ごとに ClearColor へ戻す
         const Material* m_gameBackgroundMaterial = nullptr; // 次の Render だけに使う背景 Material。AssetSystem から借用
         bool m_autoSubmitGameCamera = true;                 // Editor 構成ではゲームカメラを Editor が提出するため false

@@ -20,6 +20,7 @@
 #include <cstddef>
 #include <memory>
 #include <queue>
+#include <span>
 #include <unordered_map>
 #include <vector>
 
@@ -51,6 +52,8 @@ namespace Hestia
         const DXTexture* GetTexture(AssetHandle<Texture> handle) const { return m_gpuTextures.Get(handle); }
         /// @brief 解決済み Texture の SRV インデックスを取得し、未解決時は fallback を使用する
         uint32_t ResolveTextureIndex(AssetHandle<Texture> handle, const DXTexture& fallback) const;
+        /// @brief .scrsh の値に Texture の SRV インデックスを書き込み、転送できる定数にする
+        std::vector<std::byte> ResolveConstants(const PackedProperties& properties) const;
         void SyncMaterial(const MaterialSyncData& data);
         const DXMaterial* GetMaterial(AssetHandle<Material> handle) const { return m_gpuMaterials.Get(handle); }
         const DXMaterial* GetMaterial(const Material* material) const;
@@ -68,6 +71,9 @@ namespace Hestia
 #endif
 
     private:
+        // Texture の SRV インデックスを、定数の決まった位置へ書き込む
+        void WriteTextureIndices(std::span<std::byte> constants, std::span<const MaterialTextureSync> textures) const;
+
         // 転送が終わるまで解放できない Resource と、解放可能になる Fence 値の組
         struct WaitingResource
         {

@@ -63,11 +63,23 @@ namespace Hestia
         entry->constantBuffer = data.constantBuffer;
 
         // MaterialShader が検証済みの配置へ永続 SRV インデックスを書き込む
-        for (const auto& texture : data.textures)
+        WriteTextureIndices(entry->constantBuffer, data.textures);
+    }
+
+    void DX12Resources::WriteTextureIndices(std::span<std::byte> constants, std::span<const MaterialTextureSync> textures) const
+    {
+        for (const auto& texture : textures)
         {
             const auto srvIndex = ResolveTextureIndex(texture.handle, texture.blackFallback ? m_blackTexture : m_whiteTexture);
-            std::memcpy(entry->constantBuffer.data() + texture.offset, &srvIndex, sizeof(srvIndex));
+            std::memcpy(constants.data() + texture.offset, &srvIndex, sizeof(srvIndex));
         }
+    }
+
+    std::vector<std::byte> DX12Resources::ResolveConstants(const PackedProperties& properties) const
+    {
+        auto constants = properties.constants;
+        WriteTextureIndices(constants, properties.textures);
+        return constants;
     }
 
     const DXMaterial* DX12Resources::GetMaterial(const Material* material) const
@@ -456,7 +468,7 @@ namespace Hestia
         const auto barrier = CD3DX12_RESOURCE_BARRIER::Transition(
             texture.resource.Get(),
             D3D12_RESOURCE_STATE_COPY_DEST,
-            D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+            D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
         commandList->ResourceBarrier(1, &barrier);
         KeepUntilUploaded(uploadResource, texture.resource);
 

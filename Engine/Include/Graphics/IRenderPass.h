@@ -230,7 +230,11 @@ namespace Hestia
     struct GraphPass
     {
         IRenderPass* pass = nullptr;                    // 非所有
+        bool enabled = true;                            // false のものは Build が取り除く
+        const PackedProperties* properties = nullptr;   // .scrsh の値。フレームの設定から借用し、null は使わない
         std::vector<PassTexture> textures;              // 宣言の uses と同じ並び。書かれていないものを読む分は除く
+        std::array<std::uint32_t, MAX_VIEW_TEXTURES> textureIndices{};  // シェーダーが名前の番号で引く SRV。読む名前以外は黒
+        D3D12_GPU_VIRTUAL_ADDRESS textureTable = 0;     // 今フレームに転送した textureIndices
         std::vector<D3D12_RESOURCE_BARRIER> barriers;
         std::uint16_t gpuScope = NO_PARENT_SCOPE;       // バリアを含む Pass 全体の GPU 区間
     };
@@ -249,7 +253,7 @@ namespace Hestia
 
         /// @brief 1 ビュー分を準備して記録する。ジョブの中で呼ばれる
         /// @param viewIndex context.views の添字。パスはビューごとの作業データをこの添字で選ぶ
-        /// @param node 使う画像
+        /// @param node 使う画像と値
         /// @note 読むのは context だけで、書くのは自分のビューごとの作業データと output だけ。
         /// 状態遷移とクリアは RenderGraph が先に記録するため、パスは描画先の設定と描画だけを記録する。
         /// 中で分割したジョブは HelpWait で待ち、戻る時点で全作業を終える

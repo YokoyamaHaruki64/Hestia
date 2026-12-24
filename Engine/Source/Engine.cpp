@@ -189,6 +189,8 @@ namespace Hestia
 
         m_assets.Initialize(m_gameProjectRoot / "Assets", m_sdkRoot / "BuiltinAssets");
 
+        m_graphics.LoadToneMap();
+
         if (const auto* missing = AssetSystem::Get(AssetSystem::Load<Material>("Materials/MissingMaterial.material")))
             m_graphics.SetMissingMaterial(missing);
 

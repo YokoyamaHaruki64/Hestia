@@ -37,6 +37,7 @@ namespace Hestia
     class Material;
     class MaterialShader;
     class RenderTarget;
+    class ScreenEffect;
 
     inline constexpr int DX12_FRAME_COUNT = 2;              // 同時に記録・実行するフレーム数。受け渡し枠の数も兼ねる
     struct MaterialTextureSync
@@ -44,6 +45,13 @@ namespace Hestia
         uint32_t offset;                                // constantBuffer 内で SRV インデックスを書くバイト位置
         AssetHandle<Texture> handle;
         bool blackFallback = false;                     // 未設定・未解決なら黒 Texture で補う（既定は白）
+    };
+
+    /// @brief .scrsh の Properties の値を、定数バッファの配置に詰めたもの
+    struct PackedProperties
+    {
+        std::vector<std::byte> constants;               // Texture の位置は空。レンダー側が SRV インデックスを書く
+        std::vector<MaterialTextureSync> textures;
     };
 
     /// @brief メインスレッドからレンダースレッドへ送る Material 同期データ
@@ -116,6 +124,20 @@ namespace Hestia
         std::int32_t priority = 0;                      // 小さいほど先に描く。同値は提出順
     };
 
+    /// @brief 画面にかける効果 1 つと、その値
+    struct ScreenEffectDraw
+    {
+        const ScreenEffect* effect = nullptr;           // AssetSystem から借用
+        bool enabled = true;
+        PackedProperties properties;
+    };
+
+    /// @brief ポストプロセスの設定
+    struct RenderSettings
+    {
+        std::vector<ScreenEffectDraw> effects;          // かける順
+    };
+
     /// @brief メインスレッドからレンダースレッドへ受け渡す 1 フレーム分の値データ
     struct RenderFramePacket
     {
@@ -126,6 +148,7 @@ namespace Hestia
         std::optional<DirectionalLightData> light;      // 未提出時は Backend の確認用ライトを影なしで使う
         RenderObjects objects;                          // Dynamic の描画対象。行の値はフレームをまたいで残る
         std::vector<UIDrawItem> uiItems;
+        RenderSettings settings;                        // Render が毎フレーム全体を置き換える
 
         void Clear()
         {

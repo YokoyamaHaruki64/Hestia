@@ -14,42 +14,117 @@
 #include "Graphics/TextureCatalog.h"
 
 #include "Graphics/DX12Support.h"
+#include "Log/Logger.h"
 #include "Utility/Include/Color.h"
 
-#include <array>
+#include <algorithm>
+#include <utility>
 
 namespace Hestia
 {
     namespace
     {
-        // CS は sRGB 形式の UAV へ書けないため、sRGB の色は資源を TYPELESS にして使い方ごとに形式を選ぶ
-        std::array<ViewTextureDesc, ViewTextureId::Count> MakeDescs()
+        constexpr std::string_view PREVIOUS_PREFIX = "Previous";
+
+        struct Storage
+        {
+            std::array<ViewTextureDesc, MAX_VIEW_TEXTURES> descs;
+            TextureId count = ViewTextureId::Count;
+
+            Storage();
+        };
+
+        // エンジンの名前を登録する。CS は sRGB 形式の UAV へ書けないため、sRGB の色は資源を TYPELESS にして使い方ごとに形式を選ぶ
+        Storage::Storage()
         {
             using namespace ViewTextureId;
             constexpr auto NONE = DXGI_FORMAT_UNKNOWN;
-            std::array<ViewTextureDesc, Count> descs;
-            const auto srgb = [&descs](TextureId id, const char* name)
+            const auto color = [this](TextureId id, const char* name, DXGI_FORMAT format)
+            {
+                descs[id] = { .name = name, .format = format, .srv = format, .uav = format, .rtv = format };
+            };
+            const auto srgb = [this](TextureId id, const char* name)
             {
                 descs[id] = { .name = name, .format = DXGI_FORMAT_R8G8B8A8_TYPELESS, .srv = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB,
                     .uav = DXGI_FORMAT_R8G8B8A8_UNORM, .rtv = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB };
             };
 
+            color(SceneColor, "SceneColor", DXGI_FORMAT_R16G16B16A16_FLOAT);
             // 何も描かれていない画素の色。Camera の背景に Material を使わないときに見える
             const auto background = Color::FromSRGB(0.1f, 0.4f, 0.5f);
+            descs[SceneColor].clearColor = { background.r, background.g, background.b, background.a };
             srgb(FinalColor, "FinalColor");
-            descs[FinalColor].clearColor = { background.r, background.g, background.b, background.a };
+            descs[PreviousSceneColor] = { .name = "PreviousSceneColor", .previousOf = SceneColor };
             descs[SceneDepth] = { .name = "SceneDepth", .format = DXGI_FORMAT_R24G8_TYPELESS,
                 .srv = DXGI_FORMAT_R24_UNORM_X8_TYPELESS, .uav = NONE, .rtv = NONE, .dsv = DXGI_FORMAT_D24_UNORM_S8_UINT };
             descs[ShadowMap] = { .name = "ShadowMap", .format = DXGI_FORMAT_R32_TYPELESS, .srv = DX12_SHADOW_SRV_FORMAT,
                 .uav = NONE, .rtv = NONE, .dsv = DX12_SHADOW_DEPTH_FORMAT, .fixedSize = DX12_SHADOW_MAP_SIZE,
                 .arraySize = 4, .optional = true };
-            return descs;
         }
+
+        // 最初に使うときに、エンジンの名前を入れて作る
+        Storage& GetStorage()
+        {
+            static Storage s_storage;
+            return s_storage;
+        }
+    }
+
+    TextureId TextureCatalog::Find(std::string_view name)
+    {
+        auto& [descs, count] = GetStorage();
+        const auto found = std::ranges::find(descs.begin(), descs.begin() + count, name, &ViewTextureDesc::name);
+        if (found != descs.begin() + count)
+            return static_cast<TextureId>(found - descs.begin());
+
+        // 前フレームの画像を指す名前は、元の名前と結び付けておく
+        const auto previousOf = name.starts_with(PREVIOUS_PREFIX) && name.size() > PREVIOUS_PREFIX.size()
+            ? Find(name.substr(PREVIOUS_PREFIX.size())) : NO_TEXTURE;
+        if (count >= MAX_VIEW_TEXTURES)
+            Logger::Fatal("Exceeded the maximum number of view textures while adding '" + std::string(name) + "'");
+        descs[count] = { .name = std::string(name), .previousOf = previousOf };
+        return count++;
+    }
+
+    bool TextureCatalog::Declare(std::string_view name, std::uint32_t divisor, std::string_view format,
+        const std::string& owner, std::string& error)
+    {
+        constexpr std::pair<std::string_view, DXGI_FORMAT> FORMATS[] = {
+            { "RGBA16Float", DXGI_FORMAT_R16G16B16A16_FLOAT },
+            { "R11G11B10Float", DXGI_FORMAT_R11G11B10_FLOAT },
+            { "RGBA8", DXGI_FORMAT_R8G8B8A8_UNORM },
+            { "R16Float", DXGI_FORMAT_R16_FLOAT },
+        };
+        const auto found = std::ranges::find(FORMATS, format, &std::pair<std::string_view, DXGI_FORMAT>::first);
+        if (found == std::end(FORMATS))
+        {
+            error = "unsupported texture format '" + std::string(format) + "'";
+            return false;
+        }
+        if (name.starts_with(PREVIOUS_PREFIX))
+        {
+            error = "texture names starting with 'Previous' refer to the previous frame and cannot be declared";
+            return false;
+        }
+
+        // 名前は全体で共有するので、エンジンと他の .scrsh の名前とは重ねられない
+        const auto id = Find(name);
+        auto& desc = GetStorage().descs[id];
+        if (desc.format != DXGI_FORMAT_UNKNOWN && desc.owner != owner)
+        {
+            error = "texture '" + std::string(name) + "' is already declared by " +
+                (desc.owner.empty() ? "the engine" : "'" + desc.owner + "'");
+            return false;
+        }
+        if (desc.srv == found->second && desc.divisor == divisor)
+            return true;
+        desc = { .name = std::string(name), .owner = owner, .format = found->second, .srv = found->second,
+            .uav = found->second, .divisor = divisor };
+        return true;
     }
 
     const ViewTextureDesc& TextureCatalog::Get(TextureId id)
     {
-        static const auto s_descs = MakeDescs();
-        return s_descs[id];
+        return GetStorage().descs[id];
     }
 }

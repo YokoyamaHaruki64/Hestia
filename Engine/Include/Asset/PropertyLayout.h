@@ -42,7 +42,7 @@ namespace Hestia
     /// @pre constants は、property の配置を決めた PropertyLayout の大きさを持つ
     void WriteConstant(std::span<std::byte> constants, const MaterialPropertyDesc& property, const MaterialPropertyValue& value);
 
-    /// @brief .matsh の Properties の宣言と、定数バッファの中の配置
+    /// @brief .matsh と .scrsh の Properties の宣言と、定数バッファの中の配置
     class PropertyLayout
     {
     public:

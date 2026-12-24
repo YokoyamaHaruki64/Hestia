@@ -60,7 +60,16 @@ namespace Hestia
         MaterialPropertyValue defaultValue;
     };
 
-    /// @brief .matsh の中身。書かれていることをそのまま持つ
+    /// @brief Textures の 1 項目
+    struct ShaderTexture
+    {
+        std::string name;
+        std::uint32_t divisor = 1;              // 画面の大きさを割る数
+        std::string format;
+        std::size_t line = 0;
+    };
+
+    /// @brief .matsh と .scrsh の中身。どちらも同じ構文なので、書かれていることをそのまま持つ
     struct ShaderFile
     {
         std::string kind;                       // MaterialShader など、先頭の語
@@ -68,6 +77,7 @@ namespace Hestia
         std::vector<MaterialPropertyDesc> properties;
         std::string instanceStructName;         // [InstancedStruct] がなければ空
         std::vector<ShaderInstanceField> instanceFields;
+        std::vector<ShaderTexture> textures;
         std::vector<ShaderBlock> passes;
     };
 

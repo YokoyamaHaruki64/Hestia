@@ -29,15 +29,20 @@ namespace Hestia
         void Clear() { m_passes.clear(); }
 
         /// @param pass Build の結果を使い終わるまで借用する
-        void Add(IRenderPass& pass) { m_passes.push_back({ .pass = &pass }); }
+        void Add(IRenderPass& pass, bool enabled = true, const PackedProperties* properties = nullptr)
+        {
+            m_passes.push_back({ .pass = &pass, .enabled = enabled, .properties = properties });
+        }
 
         /// @brief 並んだ Pass が使う名前と、名前ごとに要る画像の枚数を数える
-        /// @note 前に書く Pass が並んでいない名前を読む Pass は、最初の 1 回だけログにエラーを出す
+        /// @note ON にした瞬間に作り直さなくて済むよう、OFF の Pass も数える。
+        /// 前に書く Pass が並んでいない名前を読む Pass は、最初の 1 回だけログにエラーを出す
         TextureUsages CollectUsages();
 
-        /// @brief Pass ごとの画像とバリアを決めて、画像の状態の追跡を進める
+        /// @brief OFF の Pass を除き、残りの Pass の画像とバリアを決めて、画像の状態の追跡を進める
         /// @param textures CollectUsages の結果で作った実体。BeginFrame を呼んだ直後のもの
-        void Build(ViewTextures& textures);
+        /// @param blackTexture 書かれていない名前を読むときに代わりに使う、黒い画像の SRV の番号
+        void Build(ViewTextures& textures, std::uint32_t blackTexture);
 
         /// @brief Pass の前のバリアとクリアを記録する
         static void RecordBegin(ID3D12GraphicsCommandList* commandList, const DX12Descriptors& descriptors,

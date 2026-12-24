@@ -60,7 +60,7 @@ namespace Hestia
             {
                 for (const auto& pass : material->shader->GetPasses())
                 {
-                    if (pass.info.renderType == RenderType::Forward)
+                    if (pass.info.renderType == RenderType::UI)
                         m_draws.push_back({ &ui, mesh, material, &pass, index, image });
                 }
             }

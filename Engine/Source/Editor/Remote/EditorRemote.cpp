@@ -51,7 +51,8 @@ namespace Hestia
         constexpr std::array<const char*, static_cast<std::size_t>(RenderPassStage::Count)> RENDER_PASS_STAGES = {
             "Build", "Sort", "Record" };
         constexpr std::array<const char*, static_cast<std::size_t>(GpuBreakdownCategory::Count)> GPU_CATEGORIES = {
-            "Shadow", "Forward Opaque", "Background", "Forward Transparent", "UI", "Overlay", "Others" };
+            "Shadow", "Forward Opaque", "Background", "Forward Transparent",
+            "Post Process", "UI", "Overlay", "Others" };
 
         // 起動したユーザーだけに接続を許すセキュリティ記述子を作る。失敗は nullptr
         PSECURITY_DESCRIPTOR CreateUserOnlyDescriptor()

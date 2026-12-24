@@ -14,7 +14,10 @@
 #include "Profiler/Profiler.h"
 #include "Graphics/GraphicsSystem.h"
 
+#include "Asset/AssetSystem.h"
 #include "Asset/Material.h"
+#include "Asset/PropertyValues.h"
+#include "Asset/ScreenEffect.h"
 #include "Graphics/DX12Backend.h"
 #include "Graphics/RenderCommand.h"
 #include "Job/JobSystem.h"
@@ -109,6 +112,7 @@ namespace Hestia
         m_readIndex = DX12_FRAME_COUNT;
         m_stopRequested = false;
         m_directionalLight.reset();
+        m_toneMap = nullptr;
         if (s_instance == this)
             s_instance = nullptr;
     }
@@ -293,6 +297,20 @@ namespace Hestia
             s_instance->m_directionalLight = light;
     }
 
+    void GraphicsSystem::RegisterScreenEffect(const ScreenEffect& effect)
+    {
+        if (s_instance)
+            s_instance->EnqueueCommand(std::make_unique<RegisterScreenEffectCommand>(effect));
+    }
+
+    void GraphicsSystem::LoadToneMap()
+    {
+        // SDK の一部なので、読めなければ壊れた環境とみなして終了する
+        m_toneMap = AssetSystem::Get(AssetSystem::Load<ScreenEffect>("Shaders/ScreenShaders/ToneMap.scrsh"));
+        if (!m_toneMap)
+            Logger::Fatal("Could not load the built-in ToneMap. See the log for details.");
+    }
+
     Vector2 GraphicsSystem::GetScreenSize()
     {
         assert(s_instance);
@@ -386,6 +404,12 @@ namespace Hestia
         writeSlot.packet.profileMode = m_currentProfileMode;
         writeSlot.packet.totalTime = TimeSystem::TotalTime();
         writeSlot.packet.light = std::exchange(m_directionalLight, std::nullopt);
+
+        // 画面にかける効果は、既定の値の ToneMap だけにする
+        auto& settings = writeSlot.packet.settings;
+        settings = {};
+        if (m_toneMap)
+            settings.effects.push_back({ m_toneMap, true, PropertyValues{}.Pack(m_toneMap->layout) });
 
         // 番号を配り終えたので、カリングする行数を確定する
         writeSlot.packet.objects.count = m_renderIds.GetEnd();

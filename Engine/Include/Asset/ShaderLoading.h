@@ -28,7 +28,7 @@ namespace Hestia
 {
     inline constexpr PropertyBuffer MATERIAL_PROPERTIES{ "PerMaterial", MATERIAL_CONSTANT_BUFFER_REGISTER };    // Properties の置き場所
 
-    /// @brief シェーダーの DSL のファイルを読み、既定の Texture まで読み込む
+    /// @brief シェーダーの DSL のファイルを読み、既定の Texture まで読み込む。.matsh と .scrsh で共通
     /// @param path UTF-8 の物理パス
     /// @param kind MaterialShader など、ファイルの先頭に書くべき語
     /// @param filePath 絶対パスの出力先。診断と include の解決に使う

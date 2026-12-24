@@ -146,6 +146,19 @@ namespace Hestia
         MaterialSyncData m_data;
     };
 
+    /// @brief 読み込んだ .scrsh の PSO を作るコマンド
+    class RegisterScreenEffectCommand final : public IRenderCommand
+    {
+    public:
+        explicit RegisterScreenEffectCommand(const ScreenEffect& effect) : m_effect(effect) {}
+
+        RenderCommandOrder GetOrder() const override { return RenderCommandOrder::ResourceUpload; }
+        void Execute(DX12Backend& backend) override { backend.RegisterScreenEffect(m_effect); }
+
+    private:
+        const ScreenEffect& m_effect;                   // AssetSystem から借用
+    };
+
 
     /// @brief 1 フレーム分の Static の変化をまとめて永続描画列へ反映する
     class SyncStaticRenderablesCommand final : public IRenderCommand

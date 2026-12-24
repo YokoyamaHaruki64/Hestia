@@ -83,7 +83,7 @@ namespace Hestia
             auto& depth = pipeline.depthStencil;
             if (key == "RenderType")
                 return SetChoice(info.renderType, value, { { "GBuffer", RenderType::GBuffer }, { "Forward", RenderType::Forward },
-                    { "ShadowCaster", RenderType::ShadowCaster } });
+                    { "ShadowCaster", RenderType::ShadowCaster }, { "UI", RenderType::UI } });
             if (key == "RenderQueue")
                 return SetRenderQueue(info.renderQueue, value);
             if (key == "ShadingModel")
@@ -310,6 +310,8 @@ namespace Hestia
         InstanceLayout instances;
         if (!properties)
             error = "invalid Properties";
+        else if (!file.textures.empty())
+            error = "MaterialShader does not accept Textures";
         else if (file.passes.empty())
             error = "MaterialShader requires at least one Pass";
         if (!error.empty() || !CheckShaderEntries(file.root, {}, error) || !CreateInstanceLayout(file, instances, error))

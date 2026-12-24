@@ -42,6 +42,21 @@ namespace Hestia
             m_items.push_back({ property.name, std::move(value) });
     }
 
+    PackedProperties PropertyValues::Pack(const PropertyLayout& layout) const
+    {
+        PackedProperties result;
+        result.constants.resize(layout.GetConstantBufferSize());
+        for (const auto& property : layout.GetProperties())
+        {
+            const auto& value = Get(property);
+            const auto* texture = std::get_if<AssetHandle<Texture>>(&value);
+            if (texture && property.offset != UINT32_MAX)
+                result.textures.push_back({ property.offset, *texture, property.blackFallback });
+            WriteConstant(result.constants, property, value);
+        }
+        return result;
+    }
+
     SerializedValue::Map PropertyValues::Save(std::vector<std::string>& failed) const
     {
         SerializedValue::Map fields;
@@ -71,5 +86,13 @@ namespace Hestia
             loaded.push_back(name);
             Set(*property, std::move(*value));
         }
+    }
+
+    bool PropertyValues::operator==(const PropertyValues& other) const
+    {
+        return std::ranges::equal(m_items, other.m_items, [](const Item& left, const Item& right)
+        {
+            return left.name == right.name && Material::PropertyValuesEqual(left.value, right.value);
+        });
     }
 }

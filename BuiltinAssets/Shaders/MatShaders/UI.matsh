@@ -1,7 +1,7 @@
 // UI の色付き矩形に MainImage を合成する
 MaterialShader "UI"
 {
-    RenderType = Forward;
+    RenderType = UI;
 
     Pass "UI"
     {

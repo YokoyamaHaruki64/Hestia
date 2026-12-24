@@ -96,6 +96,12 @@ namespace Hestia
     void SetViewTarget(DX12CommandRecorder& recorder, const PassExecuteContext& context, const RenderView& view,
         const GraphPass& node);
 
+    /// @brief 画面の大きさの CS を 1 回記録する
+    /// @param constants b5 に渡す値
+    /// @param size 書き込み先の画素数
+    void RecordDispatch(ID3D12GraphicsCommandList* commandList, ID3D12PipelineState* pipeline,
+        std::span<const std::uint32_t> constants, const std::array<std::uint32_t, 2>& size);
+
     /// @brief RecordBatchRanges の記録範囲の設定
     struct RecordRangeDesc
     {

@@ -175,6 +175,17 @@ namespace Hestia
         commandList->RSSetScissorRects(1, &view.textures->GetScissor());
         recorder.BindCamera(view.cameraAddress);
         recorder.BindLight(view.lightAddress);
+        recorder.BindTextures(node.textureTable);
+    }
+
+    void RecordDispatch(ID3D12GraphicsCommandList* commandList, ID3D12PipelineState* pipeline,
+        std::span<const std::uint32_t> constants, const std::array<std::uint32_t, 2>& size)
+    {
+        constexpr std::uint32_t GROUP_SIZE = 8;
+        commandList->SetPipelineState(pipeline);
+        commandList->SetComputeRoot32BitConstants(static_cast<UINT>(DX12RootParameterIndex::DrawConstants),
+            static_cast<UINT>(constants.size()), constants.data(), 0);
+        commandList->Dispatch((size[0] + GROUP_SIZE - 1) / GROUP_SIZE, (size[1] + GROUP_SIZE - 1) / GROUP_SIZE, 1);
     }
 
     RenderCounters RecordBatchRanges(const PassExecuteContext& context, std::span<const RenderItem> items,

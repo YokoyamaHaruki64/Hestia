@@ -46,7 +46,7 @@ namespace Hestia
     using RenderPassTimes = std::array<float, static_cast<std::size_t>(RenderPassStage::Count)>;  // ms
     enum class GpuBreakdownCategory : std::uint8_t
     {
-        Shadow, ForwardOpaque, Background, ForwardTransparent, UI, Overlay, Others, Count
+        Shadow, ForwardOpaque, Background, ForwardTransparent, PostProcess, UI, Overlay, Others, Count
     };
 
     enum class FrameValidFlags : std::uint8_t { Main = 1, Render = 2, Complete = 3, Gpu = 4, Memory = 8, Ecs = 16 };

@@ -30,7 +30,8 @@ namespace Hestia
     {
         GBuffer,
         Forward,
-        ShadowCaster
+        ShadowCaster,
+        UI              // ToneMap の後の FinalColor へ描く
     };
 
     enum class RenderQueue : std::uint16_t
