@@ -137,6 +137,9 @@
     <ClCompile Include="Source\Graphics\TextureCatalog.cpp" />
     <ClCompile Include="Source\Graphics\RenderPipeline.cpp" />
     <ClCompile Include="Source\Graphics\LightingPass.cpp" />
+    <ClCompile Include="Source\Editor\Panel\LightingWindow.cpp">
+      <ExcludedFromBuild Condition="'$(HestiaEditor)'!='1'">true</ExcludedFromBuild>
+    </ClCompile>
     <ClCompile Include="Source\Editor\Panel\MaterialPropertyField.cpp">
       <ExcludedFromBuild Condition="'$(HestiaEditor)'!='1'">true</ExcludedFromBuild>
     </ClCompile>
@@ -238,6 +241,7 @@
     <ClInclude Include="Include\Graphics\TextureCatalog.h" />
     <ClInclude Include="Include\Graphics\RenderPipeline.h" />
     <ClInclude Include="Include\Graphics\LightingPass.h" />
+    <ClInclude Include="Include\Editor\Panel\LightingWindow.h" />
     <ClInclude Include="Include\Editor\Panel\MaterialPropertyField.h" />
     <ClInclude Include="Include\Asset\ShaderLoading.h" />
     <ClInclude Include="Include\Asset\LightingLibrary.h" />

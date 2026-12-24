@@ -18,11 +18,16 @@
 
 namespace Hestia
 {
+    class PropertyLayout;
+    class PropertyValues;
     struct MaterialPropertyDesc;
 
-    /// @brief Property の値を、型と範囲に合う欄で編集する
+    /// @brief Property の値を、型と範囲に合う欄で編集する。Material Editor と Lighting Window が使う
     InspectorEditState DrawMaterialProperty(const char* name, const MaterialPropertyDesc& property,
         MaterialPropertyValue& value, InspectorItemFlags flags);
+
+    /// @brief 宣言順に全 Property の欄を描く
+    InspectorEditState DrawPropertyValues(const PropertyLayout& layout, PropertyValues& values, InspectorItemFlags flags);
 }
 
 #endif // _MATERIAL_PROPERTY_FIELD_H_

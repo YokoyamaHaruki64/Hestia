@@ -19,7 +19,7 @@ struct ImGuiWindow;
 
 namespace Hestia
 {
-    enum class EditorWindowKind { Game, Scene, Hierarchy, Inspector, AssetBrowser, Performance, MaterialEditor };
+    enum class EditorWindowKind { Game, Scene, Hierarchy, Inspector, AssetBrowser, Performance, MaterialEditor, Lighting };
     enum class EditorWindowState { None, SemiSelect, Select };
 
     /// @brief 各パネルの状態と、ImGui のフォーカスとの対応を持つ。

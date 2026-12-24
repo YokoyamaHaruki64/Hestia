@@ -185,6 +185,9 @@
     <ClCompile Include="Source\Editor\Panel\MaterialPropertyField.cpp">
       <Filter>_Source\Editor\Panel</Filter>
     </ClCompile>
+    <ClCompile Include="Source\Editor\Panel\LightingWindow.cpp">
+      <Filter>_Source\Editor\Panel</Filter>
+    </ClCompile>
     <ClCompile Include="Source\Graphics\LightingPass.cpp">
       <Filter>_Source\Graphics</Filter>
     </ClCompile>
@@ -515,6 +518,9 @@
       <Filter>_Include\Asset</Filter>
     </ClInclude>
     <ClInclude Include="Include\Editor\Panel\MaterialPropertyField.h">
+      <Filter>_Include\Editor\Panel</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\Editor\Panel\LightingWindow.h">
       <Filter>_Include\Editor\Panel</Filter>
     </ClInclude>
     <ClInclude Include="Include\Graphics\LightingPass.h">

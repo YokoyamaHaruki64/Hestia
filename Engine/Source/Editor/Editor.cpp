@@ -141,6 +141,7 @@ namespace Hestia
         m_semiSelectedWindow = nullptr;
         m_assetBrowser = {};
         m_materialEditor = {};
+        m_lightingWindow = {};
         m_files = {};
         m_hierarchy = {};
         m_inspector = {};
@@ -267,6 +268,7 @@ namespace Hestia
         {
             HE_PROFILE_SCOPE("MaterialEditor");
             m_materialEditor.Draw(*m_files.GetDatabase(), m_commands, CanEditScene());
+            m_lightingWindow.Draw(m_commands, CanEditScene());
         }
 
         UpdateWindowFocus();
@@ -563,7 +565,7 @@ namespace Hestia
 
         // 同じパネルの子領域へ移った場合は、対象と準選択をそのまま使う
         EditorWindow* windows[] = { &m_gameWindow, &m_sceneWindow, &m_hierarchy, &m_inspector, &m_assetBrowser, &m_profilerWindow,
-            &m_materialEditor };
+            &m_materialEditor, &m_lightingWindow };
         const auto found = std::ranges::find_if(windows, &EditorWindow::HasFocus);
         auto* next = found != std::end(windows) ? *found : nullptr;
         if (next == m_activeWindow)

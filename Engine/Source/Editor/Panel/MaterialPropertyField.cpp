@@ -18,7 +18,8 @@
 #include <variant>
 
 #include "Asset/AssetSystem.h"
-#include "Asset/MaterialProperty.h"
+#include "Asset/PropertyLayout.h"
+#include "Asset/PropertyValues.h"
 #include "Editor/InspectorUI.h"
 
 namespace Hestia
@@ -68,5 +69,23 @@ namespace Hestia
                 return edit;
             }
         }, value);
+    }
+
+    InspectorEditState DrawPropertyValues(const PropertyLayout& layout, PropertyValues& values, InspectorItemFlags flags)
+    {
+        InspectorEditState result;
+        for (const auto& property : layout.GetProperties())
+        {
+            auto value = values.Get(property);
+            ImGui::PushID(property.name.c_str());
+            const auto& label = property.displayName.empty() ? property.name : property.displayName;
+            const auto edit = DrawMaterialProperty(label.c_str(), property, value, flags);
+            ImGui::PopID();
+            result.active |= edit.active;
+            result.changed |= edit.changed;
+            if (edit.changed)
+                values.Set(property, std::move(value));
+        }
+        return result;
     }
 }

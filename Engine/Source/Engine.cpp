@@ -191,7 +191,7 @@ namespace Hestia
         m_assets.Initialize(m_gameProjectRoot / "Assets", m_sdkRoot / "BuiltinAssets");
 
         // .matsh は .litsh の番号と本文を使うので、Material より先に全 .litsh を読む
-        LightingLibrary::Initialize();
+        LightingLibrary::Initialize(m_gameProjectRoot / "ProjectSettings" / "Lighting.yaml");
         m_graphics.LoadToneMap();
 
         if (const auto* missing = AssetSystem::Get(AssetSystem::Load<Material>("Materials/MissingMaterial.material")))
