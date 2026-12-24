@@ -12,6 +12,7 @@
 
 #include "pch.h"
 #include "Asset/AssetTraits.h"
+#include "Asset/LightingLibrary.h"
 #include "Asset/Material.h"
 #include "Asset/ShaderLoading.h"
 #include "Graphics/DX12Support.h"
@@ -31,8 +32,10 @@ namespace Hestia
         struct PassSource
         {
             MaterialShaderPass pass;
+            std::string shadingModel;                   // 書かれていなければ空
+            const LightingShader* lighting = nullptr;   // Forward で光を計算するときだけ使う
             std::string vertexEntry;
-            std::string pixelEntry;                     // ShadowCaster は空でもよい
+            std::string pixelEntry;                     // GBuffer では #pragma surface の関数。ShadowCaster は空でもよい
         };
 
         template<class T>
@@ -87,7 +90,12 @@ namespace Hestia
             if (key == "RenderQueue")
                 return SetRenderQueue(info.renderQueue, value);
             if (key == "ShadingModel")
-                return value == "None";
+            {
+                source.shadingModel = value;
+                return true;
+            }
+            if (key == "SSRReceive")
+                return SetChoice(info.receivesSSR, value, ON_OFF);
             if (key == "Fill")
                 return SetChoice(pipeline.rasterizer.fill, value, { { "Solid", FillMode::Solid }, { "Wireframe", FillMode::Wireframe } });
             if (key == "Cull")
@@ -137,19 +145,35 @@ namespace Hestia
             };
             auto& info = out.pass.info;
             info.name = block.name;
-            // GBuffer Pass はまだ実装していない
-            if (info.renderType == RenderType::GBuffer)
-                return fail("GBuffer Pass compilation is not implemented");
+            const bool gbuffer = info.renderType == RenderType::GBuffer;
             out.vertexEntry = block.FindEntry("vertex");
-            out.pixelEntry = block.FindEntry("pixel");
+            out.pixelEntry = block.FindEntry(gbuffer ? "surface" : "pixel");
             if (!block.hasHlsl)
                 return fail("Pass requires an HLSL block");
-            if (!CheckShaderEntries(block, { "vertex", "pixel" }, error))
+            if (!CheckShaderEntries(block, { "vertex", gbuffer ? "surface" : "pixel" }, error))
                 return false;
             if (out.vertexEntry.empty())
                 return fail("Pass requires '#pragma vertex'");
             if (out.pixelEntry.empty() && info.renderType != RenderType::ShadowCaster)
-                return fail("Pass requires '#pragma pixel'");
+                return fail(gbuffer ? "GBuffer Pass requires '#pragma surface'" : "Pass requires '#pragma pixel'");
+
+            // 省略と「使わない」を区別し、書き忘れた面が光らない原因に気づけるようにする
+            if (gbuffer && out.shadingModel.empty())
+                return fail("GBuffer Pass requires ShadingModel. Write None to skip lighting");
+            if (gbuffer && (info.renderQueue > static_cast<std::uint16_t>(RenderQueue::GeometryLast) ||
+                out.pass.pipeline.blend != BlendMode::None))
+                return fail("GBuffer Pass must be opaque: RenderQueue up to 2500 and no Blend");
+            if (out.shadingModel.empty() || out.shadingModel == "None")
+                return true;
+
+            // 光の計算を名前から番号へ変える。GBuffer の DefaultLit は、.litsh を読んでいなくても番号が決まっている
+            if (!gbuffer && info.renderType != RenderType::Forward)
+                return fail("only GBuffer and Forward Passes accept ShadingModel");
+            const auto* lighting = LightingLibrary::Find(out.shadingModel);
+            if (!lighting && !(gbuffer && out.shadingModel == DEFAULT_LIT_NAME))
+                return fail("ShadingModel '" + out.shadingModel + "' does not exist or could not be loaded");
+            info.shadingModel = lighting ? lighting->id : DEFAULT_LIT_ID;
+            out.lighting = gbuffer ? nullptr : lighting;
             return true;
         }
 
@@ -194,10 +218,22 @@ namespace Hestia
             return source + " };\nStructuredBuffer<" + name + "> Instances : register(t0);\nstatic uint __hestia_instanceID;\n";
         }
 
+        // GBuffer の Pass に足す、前フレームの行列と座標の受け渡し。Common.hlsl の変換関数が書き込む
+        constexpr std::string_view MOTION_VECTOR_DECLARATIONS =
+            "#define HESTIA_MOTION_VECTOR 1\n"
+            "struct _HestiaPreviousWorld { row_major float4x4 worldMatrix; };\n"
+            "#define PreviousWorlds(index) _HestiaPreviousWorlds[index].worldMatrix\n"
+            "StructuredBuffer<_HestiaPreviousWorld> _HestiaPreviousWorlds : register(t1);\n"
+            "static float4 __hestia_previousWorld;\n"
+            "static float4 __hestia_currentClip;\n"
+            "static float4 __hestia_previousClip;\n";
+
         // 利用者の VS と PS を包み、エンジンの値を受け渡す入口を作る。
         // PS が引数を取らないときも両方の Stage で並びが揃うよう、エンジンの値は構造体の先頭に置く
         bool GenerateEntries(const PassSource& source, std::string& hlsl, std::string& error)
         {
+            const auto& info = source.pass.info;
+            const bool gbuffer = info.renderType == RenderType::GBuffer;
             const bool hasPixel = !source.pixelEntry.empty();
             ShaderFunction vertex;
             ShaderFunction pixel;
@@ -209,6 +245,13 @@ namespace Hestia
             if (pixel.argumentCount > 1)
             {
                 error = "'" + source.pixelEntry + "' must take no arguments or only the vertex output";
+                return false;
+            }
+            // この関数を通らないと Motion Vector が間違い、映り込みがずれるだけで原因に気づきにくい
+            if (gbuffer && (hlsl.find("TransformWorldToClip") == std::string::npos ||
+                hlsl.find("TransformLocalToWorld") == std::string::npos))
+            {
+                error = "GBuffer Pass must compute its position with TransformLocalToWorld and TransformWorldToClip";
                 return false;
             }
 
@@ -227,19 +270,27 @@ namespace Hestia
             hlsl += "\nstruct _HestiaVertexOutput\n{\n";
             if (hasPixel)
                 hlsl += "    nointerpolation uint instanceID : HESTIA_INSTANCE_ID;\n";
+            if (gbuffer)
+                hlsl += "    float4 currentClip : HESTIA_CURRENT_CLIP;\n    float4 previousClip : HESTIA_PREVIOUS_CLIP;\n";
             hlsl += "    " + vertex.returnType + " user" + semantic(vertex) + ";\n};\n"
                 "_HestiaVertexOutput _HestiaVertexMain(" + parameters + ")\n{\n"
                 "    __hestia_instanceID = " + instanceID + ";\n    _HestiaVertexOutput output;\n"
                 "    output.user = " + source.vertexEntry + "(" + vertex.arguments + ");\n";
             if (hasPixel)
                 hlsl += "    output.instanceID = __hestia_instanceID;\n";
+            if (gbuffer)
+                hlsl += "    output.currentClip = __hestia_currentClip;\n    output.previousClip = __hestia_previousClip;\n";
             hlsl += "    return output;\n}\n";
             if (!hasPixel)
                 return true;
 
-            hlsl += pixel.attributes + pixel.returnType + " _HestiaPixelMain(_HestiaVertexOutput input)" + semantic(pixel) +
-                "\n{\n    __hestia_instanceID = input.instanceID;\n    return " + source.pixelEntry + "(" +
-                (pixel.argumentCount == 0 ? "" : "input.user") + ");\n}\n";
+            // GBuffer では、利用者が返す SurfaceData を GBuffer の形式に詰める
+            const auto call = source.pixelEntry + "(" + (pixel.argumentCount == 0 ? "" : "input.user") + ")";
+            const auto metadata = info.shadingModel | (info.receivesSSR ? 0x100u : 0u);
+            hlsl += pixel.attributes + (gbuffer ? "GBufferOutput" : pixel.returnType) + " _HestiaPixelMain(_HestiaVertexOutput input)" +
+                (gbuffer ? std::string{} : semantic(pixel)) + "\n{\n    __hestia_instanceID = input.instanceID;\n    return " +
+                (gbuffer ? "EncodeGBuffer(" + call + ", " + std::to_string(metadata) +
+                    "u, GetScreenUV(input.previousClip) - GetScreenUV(input.currentClip))" : call) + ";\n}\n";
             return true;
         }
 
@@ -326,8 +377,17 @@ namespace Hestia
             if (!ReadPass(file.root, block, source, error))
                 return nullptr;
 
+            // Forward は .litsh の本文を先に置き、EvaluateForwardLighting を使えるようにする
             ShaderCompileDesc desc{ .path = path, .includeFolders = { builtinRoot } };
-            auto hlsl = shared + block.hlsl;
+            std::string hlsl;
+            if (source.pass.info.renderType == RenderType::GBuffer)
+                hlsl = MOTION_VECTOR_DECLARATIONS;
+            else if (source.lighting)
+            {
+                hlsl = source.lighting->forwardSource;
+                desc.includeFolders.push_back(source.lighting->sourceFolder);
+            }
+            hlsl += shared + block.hlsl;
             const auto failPass = [&]
             {
                 error = "Pass '" + block.name + "': " + error;

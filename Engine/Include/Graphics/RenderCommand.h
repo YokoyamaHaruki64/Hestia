@@ -159,6 +159,22 @@ namespace Hestia
         const ScreenEffect& m_effect;                   // AssetSystem から借用
     };
 
+    /// @brief .litsh の PSO を作り、値を置き換えるコマンド
+    class SyncShadingModelCommand final : public IRenderCommand
+    {
+    public:
+        SyncShadingModelCommand(const LightingShader& shader, PackedProperties properties)
+            : m_shader(shader), m_properties(std::move(properties))
+        {
+        }
+
+        RenderCommandOrder GetOrder() const override { return RenderCommandOrder::MaterialSync; }
+        void Execute(DX12Backend& backend) override { backend.SyncShadingModel(m_shader, std::move(m_properties)); }
+
+    private:
+        const LightingShader& m_shader;                 // AssetSystem から借用
+        PackedProperties m_properties;
+    };
 
     /// @brief 1 フレーム分の Static の変化をまとめて永続描画列へ反映する
     class SyncStaticRenderablesCommand final : public IRenderCommand

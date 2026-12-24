@@ -54,6 +54,7 @@ namespace Hestia
         bool m_staticInstancesStale = false;            // Material の Shader が差し替わり、Static の再パックが要る
 
         RenderPipeline m_pipeline;
+        std::vector<ShadingModel> m_shadingModels;
         std::uint64_t m_viewFrame = 0;                  // ビューを描いたフレームの番号。前フレームの画像が続いているかを見る
 
         // 1 つのジョブで続けて記録する Pass。連続する CS はリストを分けないよう 1 つにまとめる
@@ -88,6 +89,8 @@ namespace Hestia
         void SyncStatic(const StaticRenderableChanges& changes);
         /// @brief .scrsh の PSO を作り、Pass を登録する
         void RegisterScreenEffect(const ScreenEffect& effect);
+        /// @brief .litsh の PSO を作り、値を置き換える
+        void SyncShadingModel(const LightingShader& shader, PackedProperties properties);
         void AddOverlayHook(std::unique_ptr<IOverlayHook> hook);
         void ClearOverlayHooks();
 
@@ -156,7 +159,8 @@ namespace Hestia
         // パスが読むだけで済むよう、Static の再パック、PSO の作成、定数の転送を済ませる
         void PrepareResources();
         // 1 つのビューの Pass を並べ、テクスチャの実体・指す画像・バリアを決める。画像の状態の追跡を進めるのはここだけ
-        void BuildGraph(const RenderView& view, RenderGraph& graph, const RenderSettings& settings);
+        void BuildGraph(const RenderView& view, RenderGraph& graph, const RenderSettings& settings,
+            const Matrix4x4_SIMD& viewProjection);
         // 全 Pass の準備をし、記録するジョブを並べる
         void PreparePasses(const PassExecuteContext& context);
         // ジョブの Pass を順に、バリア・クリア・Execute の順で記録する

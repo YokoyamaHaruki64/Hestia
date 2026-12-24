@@ -21,6 +21,7 @@
 #include "Asset/AssetDB.h"
 #include "Asset/AssetStorage.h"
 #include "Asset/Material.h"
+#include "Asset/LightingShader.h"
 #include "Asset/MaterialShader.h"
 #include "Asset/ScreenEffect.h"
 

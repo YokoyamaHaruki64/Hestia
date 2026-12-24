@@ -28,8 +28,8 @@ namespace Hestia
 {
     ForwardRenderPass::ForwardRenderPass() : IRenderPass({ "Forward", {
         { ViewTextureId::ShadowMap, TextureAccess::Read },
-        { ViewTextureId::SceneColor, TextureAccess::RenderTarget, true },
-        { ViewTextureId::SceneDepth, TextureAccess::DepthWrite, true } } })
+        { ViewTextureId::SceneColor, TextureAccess::RenderTarget },
+        { ViewTextureId::SceneDepth, TextureAccess::DepthWrite } } })
     {
     }
 

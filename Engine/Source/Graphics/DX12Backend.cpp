@@ -14,6 +14,7 @@
 #include "Profiler/Profiler.h"
 #include "Graphics/DX12Backend.h"
 
+#include "Asset/LightingShader.h"
 #include "Asset/Material.h"
 #include "Asset/MaterialShader.h"
 #include "Asset/ScreenEffect.h"
@@ -28,6 +29,12 @@
 
 namespace Hestia
 {
+    namespace
+    {
+        // 何も描かれていない画素の色。Camera の背景に Material を使わないときに見える
+        const Color BACKGROUND_COLOR = Color::FromSRGB(0.1f, 0.4f, 0.5f);
+    }
+
     void DX12Backend::AddOverlayHook(std::unique_ptr<IOverlayHook> hook)
     {
         if (!hook)
@@ -98,6 +105,7 @@ namespace Hestia
         m_passJobs.clear();
         m_graphs.clear();
         m_pipeline.Finalize();
+        m_shadingModels.clear();
         m_submitLists.clear();
         m_world.Clear();
         m_views.clear();
@@ -170,7 +178,7 @@ namespace Hestia
 
         // Frame Setup で確定した資源と計画を、パスのジョブは読むだけにする
         PassExecuteContext context{ m_frames, m_resources, m_descriptors, m_pipelines, m_world, m_views,
-            packet.uiItems, m_missingMaterial };
+            m_shadingModels, packet.uiItems, m_missingMaterial };
 #if HESTIA_PROFILER_ENABLED && HESTIA_PROFILE_COUNTERS
         context.lightName = m_lightName;
         context.countStats = Profiler::IsRecordingRenderFrame();
@@ -182,6 +190,7 @@ namespace Hestia
             PreparePasses(context);
             ExecutePasses(context);
             SubmitPasses();
+            m_world.StorePreviousMatrices();
         }
         EndFrameInternal(slotIndex);
     }
@@ -254,13 +263,28 @@ namespace Hestia
             view.drawsShadow = constants.cascadeCount != 0;
 
             // テクスチャを Pass に合わせてから、このビューの値を決める
-            BuildGraph(view, m_graphs[viewIndex], settings);
+            Matrix4x4_SIMD viewProjection;
+            Matrix4x4_SIMD::Multiply(view.camera.view, view.camera.projection, viewProjection);
+            BuildGraph(view, m_graphs[viewIndex], settings, viewProjection);
             const auto& textures = *view.textures;
+            const auto& viewport = textures.GetViewport();
             const auto* shadowMap = textures.FindImage(ViewTextureId::ShadowMap);
             constants.shadowMapIndex = shadowMap ? shadowMap->srv : m_descriptors.GetNullShadowMapIndex();
 
             // カメラ定数、Forward 用ライト定数、カスケードごとのライト定数を今フレームの Upload 領域へ書く
-            const CameraShaderConstants camera{ view.camera.view, view.camera.projection, view.camera.position };
+            const CameraShaderConstants camera{
+                .view = view.camera.view,
+                .projection = view.camera.projection,
+                .position = view.camera.position,
+                .frameIndex = static_cast<std::uint32_t>(m_viewFrame & 0xffff),
+                .viewProjection = viewProjection,
+                .inverseViewProjection = Matrix4x4_SIMD::Inverse(viewProjection),
+                .previousViewProjection = textures.GetPreviousViewProjection(),
+                .ambientColor = { settings.ambientColor.r, settings.ambientColor.g, settings.ambientColor.b },
+                .hasPreviousFrame = textures.FindImage(ViewTextureId::PreviousSceneColor) != nullptr,
+                .backgroundColor = BACKGROUND_COLOR,
+                .screenSize = { viewport.Width, viewport.Height }
+            };
             view.cameraAddress = m_frames.UploadDrawData(std::as_bytes(std::span(&camera, 1)));
             view.lightAddress = m_frames.UploadDrawData(std::as_bytes(std::span(&constants, 1)));
             for (std::size_t cascade = 0; cascade < constants.cascadeCount; ++cascade)
@@ -282,7 +306,8 @@ namespace Hestia
         return true;
     }
 
-    void DX12Backend::BuildGraph(const RenderView& view, RenderGraph& graph, const RenderSettings& settings)
+    void DX12Backend::BuildGraph(const RenderView& view, RenderGraph& graph, const RenderSettings& settings,
+        const Matrix4x4_SIMD& viewProjection)
     {
         graph.Clear();
         m_pipeline.AddPasses(graph, view, settings);
@@ -297,7 +322,7 @@ namespace Hestia
         }
 
         // 名前が指す画像を決め、シェーダーが引く番号の表を転送する
-        textures.BeginFrame(m_viewFrame);
+        textures.BeginFrame(m_viewFrame, viewProjection);
         graph.Build(textures, m_resources.BlackTexture().srvIndex);
         for (auto& pass : graph.GetPasses())
             pass.textureTable = m_frames.UploadDrawData(std::as_bytes(std::span(pass.textureIndices)));
@@ -323,6 +348,11 @@ namespace Hestia
                 m_pipelines.PrepareMaterialPipeline(device, *material.shader, pass);
             m_frames.PrepareMaterial(material);
         });
+
+        // .litsh の値は全ビューで共通なので 1 回だけ転送する
+        for (auto& model : m_shadingModels)
+            model.address = model.properties.constants.empty() ? 0
+                : m_frames.UploadDrawData(m_resources.ResolveConstants(model.properties));
     }
 
     void DX12Backend::SyncMaterial(const MaterialSyncData& data)
@@ -382,6 +412,14 @@ namespace Hestia
         for (const auto& pass : effect.passes)
             m_pipelines.PrepareComputePipeline(m_device.GetDevice(), pass.computeShader, name + "." + pass.name);
         m_pipeline.RegisterScreenEffect(effect);
+    }
+
+    void DX12Backend::SyncShadingModel(const LightingShader& shader, PackedProperties properties)
+    {
+        if (m_shadingModels.size() <= shader.id)
+            m_shadingModels.resize(shader.id + 1);
+        m_shadingModels[shader.id] = { &shader, std::move(properties) };
+        m_pipelines.PrepareComputePipeline(m_device.GetDevice(), shader.computeShader, shader.name);
     }
 
     void DX12Backend::PreparePasses(const PassExecuteContext& context)

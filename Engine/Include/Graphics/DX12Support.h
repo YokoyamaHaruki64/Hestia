@@ -31,7 +31,7 @@ namespace Hestia
     enum class DX12RootParameterIndex
     {
         PerFrameCBV, CameraCBV, LightCBV, PerMaterialCBV, DrawConstants, InstancesSRV,
-        TexturesCBV, Count
+        ShadingModelCBV, PreviousWorldsSRV, TexturesCBV, Count
     };
 
     /// @brief D3D12／DXGI の呼び出しの結果を確かめ、失敗なら HRESULT を付けて Fatal で終了する

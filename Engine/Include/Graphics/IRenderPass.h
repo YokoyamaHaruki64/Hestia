@@ -37,6 +37,7 @@ namespace Hestia
     class DX12Descriptors;
     class DX12Pipelines;
     class IRenderPass;
+    class LightingShader;
     class RenderTarget;
     class RenderWorld;
     struct DXMaterial;
@@ -128,6 +129,14 @@ namespace Hestia
         std::array<Matrix4x4_SIMD, 4> shadowViewProjections{};             // カリングと Shader で共用する光源側の行列
     };
 
+    /// @brief .litsh の CS と値。並びの添字が ShadingModel の番号で、0 は使わない
+    struct ShadingModel
+    {
+        const LightingShader* shader = nullptr;         // AssetSystem から借用。未登録の番号は null
+        PackedProperties properties;
+        D3D12_GPU_VIRTUAL_ADDRESS address = 0;          // 今フレームに転送した properties。値がなければ 0
+    };
+
     /// @brief パスの実行が読む、Frame Setup で確定したフレームの資源と計画
     /// @note PSO と Material 定数は Frame Setup で解決済み。frames はスレッドセーフな操作（BeginRecord など）にだけ使う
     struct PassExecuteContext
@@ -138,6 +147,7 @@ namespace Hestia
         const DX12Pipelines& pipelines;
         const RenderWorld& world;
         std::span<const RenderView> views;
+        std::span<const ShadingModel> shadingModels;
         std::span<const UIDrawItem> uiItems;
         const Material* missingMaterial = nullptr;      // 未指定の Slot の代替。AssetSystem から借用
         std::string_view lightName;                     // 影の統計の項目名。件数を数えない構成では空

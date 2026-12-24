@@ -165,6 +165,21 @@ namespace Hestia
         m_missingMaterial = nullptr;
     }
 
+    void RenderWorld::StorePreviousMatrices()
+    {
+        if (!m_objects)
+            return;
+
+        // 空の行は無効にし、次にその番号を使う物が前の物の行列を読まないようにする
+        const auto count = m_objects->count;
+        m_previousMatrices.resize(count);
+        m_previousValid.resize(count);
+        if (count > 0)
+            std::memcpy(m_previousMatrices.data(), m_objects->matrices.data(), count * sizeof(Matrix4x4_SIMD));
+        for (std::size_t row = 0; row < count; ++row)
+            m_previousValid[row] = !m_objects->bounds.IsEmpty(row);
+    }
+
     void RenderWorld::Clear()
     {
         ClearStatic();
@@ -234,7 +249,8 @@ namespace Hestia
         };
 
         // 1 オブジェクトの SubMesh を対象 Pass ごとに展開し、並べ替えのキーまで作る
-        const auto append = [&](const DXMesh& mesh, const Matrix4x4_SIMD& world, const Vector3& center,
+        const auto append = [&](const DXMesh& mesh, const Matrix4x4_SIMD& world, const Matrix4x4_SIMD& previousWorld,
+            const Vector3& center,
             const auto& resolveMaterial, const auto& resolveInstance)
         {
             for (std::size_t index = 0; index < mesh.subMeshes.size(); ++index)
@@ -259,12 +275,13 @@ namespace Hestia
                     if (item == out.items.size())
                     {
                         const auto resolved = resolveInstance(index, shader);
-                        out.items.push_back({ &mesh, material, &shader, index, &world, resolved.packed, resolved.overrides });
+                        out.items.push_back({ &mesh, material, &shader, index, &world, resolved.packed, resolved.overrides,
+                            &previousWorld });
                     }
 
                     // 影は RenderQueue で順番を変えないので 0 にして、同じ描画状態をまとめる
-                    const bool forward = view.renderType == RenderType::Forward;
-                    const std::uint16_t queue = forward ? pass.info.renderQueue : 0;
+                    const bool shadow = view.renderType == RenderType::ShadowCaster;
+                    const std::uint16_t queue = shadow ? 0 : pass.info.renderQueue;
                     if (queue <= static_cast<std::uint16_t>(RenderQueue::GeometryLast))
                     {
                         const auto high = SortKey::MakeOpaqueHigh(queue, shader.GetHandle().index, passIndex);
@@ -294,7 +311,9 @@ namespace Hestia
                     continue;
 
                 const auto& materials = objects.materials[row];
-                append(*mesh, objects.matrices[row], objects.bounds.GetCenter(row),
+                const auto& world = objects.matrices[row];
+                const bool hasPrevious = row < m_previousValid.size() && m_previousValid[row] != 0;
+                append(*mesh, world, hasPrevious ? m_previousMatrices[row] : world, objects.bounds.GetCenter(row),
                     [&](std::size_t subMesh)
                     {
                         // 未指定の Slot には代替 Material を割り当てる
@@ -318,7 +337,8 @@ namespace Hestia
         counters.staticVisible += visibleIndices.size();
         for (const auto index : visibleIndices)
         {
-            append(*m_staticMeshes[index], m_staticWorldMatrices[index], m_staticBounds.GetCenter(index),
+            const auto& world = m_staticWorldMatrices[index];
+            append(*m_staticMeshes[index], world, world, m_staticBounds.GetCenter(index),
                 [&](std::size_t subMesh) { return m_staticMaterials[index][subMesh]; },
                 [&](std::size_t subMesh, const MaterialShader& shader) -> ResolvedInstance
                 {

@@ -1,7 +1,7 @@
 #ifndef _HESTIA_SCREEN_HLSL_
 #define _HESTIA_SCREEN_HLSL_
 
-#include "Core.hlsl"
+#include "GBuffer.hlsl"
 
 // 画面のテクスチャを読む関数。CS では Sample を使えないので、代わりにこれを使う
 

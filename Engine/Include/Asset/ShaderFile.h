@@ -69,7 +69,7 @@ namespace Hestia
         std::size_t line = 0;
     };
 
-    /// @brief .matsh と .scrsh の中身。どちらも同じ構文なので、書かれていることをそのまま持つ
+    /// @brief .matsh・.scrsh・.litsh の中身。どれも同じ構文なので、書かれていることをそのまま持つ
     struct ShaderFile
     {
         std::string kind;                       // MaterialShader など、先頭の語

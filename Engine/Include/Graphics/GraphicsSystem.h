@@ -38,6 +38,7 @@ namespace Hestia
 {
     class DX12Backend;
     class IRenderCommand;
+    class LightingShader;
 
     class GraphicsSystem
     {
@@ -74,6 +75,8 @@ namespace Hestia
 
         /// @brief 読み込んだ .scrsh を描画できるようにする。未初期化なら何もしない
         static void RegisterScreenEffect(const ScreenEffect& effect);
+        /// @brief .litsh の CS と値をレンダー側へ渡す。未初期化なら何もしない
+        static void SyncShadingModel(const LightingShader& shader, PackedProperties properties);
 
         /// @brief 現在適用されているゲームの描画サイズをピクセルで返す
         /// @return 未初期化時は {0, 0}
@@ -168,6 +171,8 @@ namespace Hestia
 
         std::array<FrameSlot, DX12_FRAME_COUNT> m_slots;
         RenderIdAllocator m_renderIds;                      // 全枠で共通の行の番号
+        std::vector<std::uint32_t> m_pendingRenderIds;      // 返却されたが、行をまだ空にしていない番号
+        std::vector<std::uint32_t> m_retiredRenderIds;      // 今フレームで空の行を渡す番号。次のフレームから再利用できる
         std::array<std::vector<std::uint32_t>, DX12_FRAME_COUNT> m_releasedRows; // その枠を次に書くとき空にする行。メインだけが触る
         std::mutex m_mutex;                                 // m_writeIndex の更新、m_readIndex、m_stopRequested を保護
         std::condition_variable m_cv;                       // 枠の引き渡しと消化完了をメインとレンダーの双方へ通知

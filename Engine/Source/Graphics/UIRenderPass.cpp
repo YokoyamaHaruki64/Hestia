@@ -112,7 +112,7 @@ namespace Hestia
             // Canvas の投影が変わったときだけ UI 用の Camera 定数を更新する
             if (cameraAddress == 0 || std::memcmp(&lastProjection, &ui.projection, sizeof(lastProjection)) != 0)
             {
-                const CameraShaderConstants camera{ .projection = ui.projection };
+                const CameraShaderConstants camera{ .projection = ui.projection, .viewProjection = ui.projection };
                 cameraAddress = recorder.Upload(std::as_bytes(std::span(&camera, 1)));
                 if (cameraAddress == 0)
                     continue;

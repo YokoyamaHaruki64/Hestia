@@ -22,6 +22,7 @@
 #include <string_view>
 
 #include "API/SceneAPI.h"
+#include "Asset/LightingLibrary.h"
 #include "Graphics/Camera.h"
 #include "Graphics/DX12Support.h"
 #include "ECSProcess/Rendering/StaticRenderSync.h"
@@ -189,6 +190,8 @@ namespace Hestia
 
         m_assets.Initialize(m_gameProjectRoot / "Assets", m_sdkRoot / "BuiltinAssets");
 
+        // .matsh は .litsh の番号と本文を使うので、Material より先に全 .litsh を読む
+        LightingLibrary::Initialize();
         m_graphics.LoadToneMap();
 
         if (const auto* missing = AssetSystem::Get(AssetSystem::Load<Material>("Materials/MissingMaterial.material")))
@@ -418,6 +421,7 @@ namespace Hestia
 
         // Graphicsが保持する描画提出の借用参照をAssetの解放前に解除
         m_graphics.Finalize();
+        LightingLibrary::Finalize();
         m_assets.Finalize();
         m_time.Finalize();
         m_applicationAPI = ApplicationAPI{};

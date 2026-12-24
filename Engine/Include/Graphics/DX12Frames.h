@@ -67,6 +67,10 @@ namespace Hestia
         bool BindInstances(const InstanceLayout& layout, std::span<const DrawCommand> commands,
             std::span<const RenderItem> items);
 
+        /// @brief 同じ並びで前フレームの World 行列を転送する。GBuffer の Pass だけが使う
+        /// @pre BindInstances が同じ commands で成功している
+        void BindPreviousWorlds(std::span<const DrawCommand> commands, std::span<const RenderItem> items);
+
         /// @brief Shader の要求 Stream を接続して解決済み SubMesh を描画する
         void DrawMesh(const DX12Resources& resources, const DXMesh& mesh, const SubMesh& range,
             PrimitiveTopologyType topology, std::span<const VertexStream> streams, UINT instanceCount);

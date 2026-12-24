@@ -16,6 +16,8 @@
 #include "Asset/ScreenEffect.h"
 #include "Graphics/ComputePass.h"
 #include "Graphics/ForwardRenderPass.h"
+#include "Graphics/GBufferPass.h"
+#include "Graphics/LightingPass.h"
 #include "Graphics/ShadowPass.h"
 #include "Graphics/UIRenderPass.h"
 
@@ -28,6 +30,8 @@ namespace Hestia
     {
         // この並びがそのまま実行順になる
         m_passes.push_back(std::make_unique<ShadowPass>());
+        m_passes.push_back(std::make_unique<GBufferPass>());
+        m_passes.push_back(std::make_unique<LightingPass>());
         m_passes.push_back(std::make_unique<ForwardRenderPass>());
         m_effectPosition = m_passes.size();
         m_passes.push_back(std::make_unique<UIRenderPass>());

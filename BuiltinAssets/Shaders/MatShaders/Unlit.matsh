@@ -22,7 +22,7 @@ MaterialShader "Unlit"
     PSInput_Sprite VSMain(UnlitInput input)
     {
         PSInput_Sprite output;
-        output.position = mul(mul(TransformLocalToWorld(input.position * _Scale), view), proj);
+        output.position = TransformWorldToClip(TransformLocalToWorld(input.position * _Scale));
         output.uv = input.uv;
         output.color = 1;
         return output;

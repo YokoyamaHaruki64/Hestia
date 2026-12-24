@@ -47,7 +47,7 @@ namespace Hestia
         bool blackFallback = false;                     // 未設定・未解決なら黒 Texture で補う（既定は白）
     };
 
-    /// @brief .scrsh の Properties の値を、定数バッファの配置に詰めたもの
+    /// @brief .scrsh と .litsh の Properties の値を、定数バッファの配置に詰めたもの
     struct PackedProperties
     {
         std::vector<std::byte> constants;               // Texture の位置は空。レンダー側が SRV インデックスを書く
@@ -132,9 +132,10 @@ namespace Hestia
         PackedProperties properties;
     };
 
-    /// @brief ポストプロセスの設定
+    /// @brief 間接光とポストプロセスの設定
     struct RenderSettings
     {
+        Color ambientColor{ 0.08f, 0.08f, 0.08f, 1.0f };
         std::vector<ScreenEffectDraw> effects;          // かける順
     };
 

@@ -1,6 +1,8 @@
 #ifndef _HESTIA_SHADOW_HLSL_
 #define _HESTIA_SHADOW_HLSL_
 
+#include "Core.hlsl"
+
 cbuffer LightBuffer : register(b2)
 {
     float4x4 shadowViewProjections[4];

@@ -128,6 +128,7 @@
     <ClCompile Include="Source\Asset\AssetSystem.cpp" />
     <ClCompile Include="Source\API\AssetAPI.cpp" />
     <ClCompile Include="Source\Graphics\DX12Device.cpp" />
+    <ClCompile Include="Source\Asset\LightingShaderLoader.cpp" />
     <ClCompile Include="Source\Asset\ShaderLoading.cpp" />
     <ClCompile Include="Source\Graphics\ShaderCompiler.cpp" />
     <ClCompile Include="Source\Asset\ShaderFile.cpp" />
@@ -135,10 +136,13 @@
     <ClCompile Include="Source\Asset\PropertyLayout.cpp" />
     <ClCompile Include="Source\Graphics\TextureCatalog.cpp" />
     <ClCompile Include="Source\Graphics\RenderPipeline.cpp" />
+    <ClCompile Include="Source\Graphics\LightingPass.cpp" />
     <ClCompile Include="Source\Editor\Panel\MaterialPropertyField.cpp">
       <ExcludedFromBuild Condition="'$(HestiaEditor)'!='1'">true</ExcludedFromBuild>
     </ClCompile>
     <ClCompile Include="Source\Asset\ScreenEffectLoader.cpp" />
+    <ClCompile Include="Source\Asset\LightingLibrary.cpp" />
+    <ClCompile Include="Source\Graphics\GBufferPass.cpp" />
     <ClCompile Include="Source\Graphics\ComputePass.cpp" />
     <ClCompile Include="Source\Graphics\RenderGraph.cpp" />
     <ClCompile Include="Source\Graphics\ViewTextures.cpp" />
@@ -233,10 +237,14 @@
     <ClInclude Include="Include\Asset\PropertyLayout.h" />
     <ClInclude Include="Include\Graphics\TextureCatalog.h" />
     <ClInclude Include="Include\Graphics\RenderPipeline.h" />
+    <ClInclude Include="Include\Graphics\LightingPass.h" />
     <ClInclude Include="Include\Editor\Panel\MaterialPropertyField.h" />
     <ClInclude Include="Include\Asset\ShaderLoading.h" />
+    <ClInclude Include="Include\Asset\LightingLibrary.h" />
+    <ClInclude Include="Include\Graphics\GBufferPass.h" />
     <ClInclude Include="Include\Graphics\ComputePass.h" />
     <ClInclude Include="Include\Asset\MaterialPropertySerialization.h" />
+    <ClInclude Include="Include\Asset\LightingShader.h" />
     <ClInclude Include="Include\Asset\ScreenEffect.h" />
     <ClInclude Include="Include\Graphics\RenderGraph.h" />
     <ClInclude Include="Include\Graphics\ViewTextures.h" />

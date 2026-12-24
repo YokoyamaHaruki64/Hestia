@@ -468,7 +468,8 @@ namespace Hestia
         bool Parser::ReadEntry(std::string_view line, std::size_t lineOffset, ShaderBlock& block, bool& isEntry)
         {
             // DSL が扱わない pragma は、HLSL のものとしてそのまま残す
-            constexpr std::array<std::string_view, 4> STAGES{ "vertex", "pixel", "surface", "screen" };
+            constexpr std::array<std::string_view, 7> STAGES{ "vertex", "pixel", "surface", "screen",
+                "direct", "indirect_diffuse", "indirect_specular" };
             const auto pragma = ReadToken(line, ReadToken(line, 0).End());
             const auto stage = ReadToken(line, pragma.End());
             isEntry = pragma.text == "pragma" && std::ranges::contains(STAGES, stage.text);

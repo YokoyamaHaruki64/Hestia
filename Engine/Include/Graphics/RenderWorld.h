@@ -83,6 +83,10 @@ namespace Hestia
         /// @return range の中で判定した候補と可視の件数
         CullingCounters CullFrustum(const CullView& view, const CullRange& range, VisibleSet& out) const;
 
+        /// @brief 今フレームの Dynamic の行列を、次のフレームのために写す
+        /// @pre 全ビューの記録が終わっている
+        void StorePreviousMatrices();
+
         std::size_t StaticCount() const { return m_staticBounds.Size(); }
         std::size_t DynamicCount() const { return m_objects ? m_objects->count : 0; }
         /// @brief 全登録を破棄する
@@ -113,6 +117,10 @@ namespace Hestia
         const RenderObjects* m_objects = nullptr;
         const DX12Resources* m_resources = nullptr;
         const DXMaterial* m_missingMaterial = nullptr;
+
+        // 前フレームの行列。renderId を添字にする。Static は動かないので持たない
+        std::vector<Matrix4x4_SIMD> m_previousMatrices;
+        std::vector<std::uint8_t> m_previousValid;      // 0 は前フレームで空の行。今の行列を代わりに使う
     };
 }
 

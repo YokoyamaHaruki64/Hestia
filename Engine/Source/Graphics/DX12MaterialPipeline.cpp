@@ -70,7 +70,7 @@ namespace Hestia
             desc.PS = { pipeline.pixelShader.data(), pipeline.pixelShader.size() };
         desc.InputLayout = { inputElements.data(), static_cast<UINT>(inputElements.size()) };
 
-        // 色の出力先は RenderType ごとに 1 通り。形式は TextureCatalog に合わせる
+        // 色の出力先は RenderType ごとに 1 通り。並びと形式は GBufferOutput と ViewTextureCatalog に合わせる
         const auto setTargets = [&desc](std::initializer_list<DXGI_FORMAT> formats)
         {
             desc.NumRenderTargets = static_cast<UINT>(formats.size());
@@ -78,6 +78,10 @@ namespace Hestia
         };
         switch (type)
         {
+        case RenderType::GBuffer:
+            setTargets({ DXGI_FORMAT_R8G8B8A8_UNORM_SRGB, DXGI_FORMAT_R16G16_UNORM, DXGI_FORMAT_R8G8B8A8_UNORM,
+                DXGI_FORMAT_R11G11B10_FLOAT, DXGI_FORMAT_R16_UINT, DXGI_FORMAT_R16G16_FLOAT });
+            break;
         case RenderType::Forward:      setTargets({ DXGI_FORMAT_R16G16B16A16_FLOAT }); break;
         case RenderType::UI:           setTargets({ DXGI_FORMAT_R8G8B8A8_UNORM_SRGB }); break;
         case RenderType::ShadowCaster: break;

@@ -43,6 +43,8 @@ namespace Hestia
 
     inline constexpr uint32_t MATERIAL_CONSTANT_BUFFER_REGISTER = 3; // Root Signature と生成 HLSL の PerMaterial で共有する b 番号
 
+    inline constexpr uint32_t SHADING_MODEL_CONSTANT_BUFFER_REGISTER = 6; // .litsh の Properties
+
     struct DXTexture
     {
         ComPtr<ID3D12Resource> resource;
@@ -63,14 +65,25 @@ namespace Hestia
     };
     static_assert(sizeof(PerFrameConstants) == 4);
 
-    /// @brief b1 で GPU に渡す行列とワールド位置
+    /// @brief b1 で GPU に渡す、ビューごとの値。Core.hlsl の CameraBuffer と並びを一致させる
     struct CameraShaderConstants
     {
         Matrix4x4_SIMD view = Matrix4x4_SIMD::Identity();
         Matrix4x4_SIMD projection = Matrix4x4_SIMD::Identity();
         Vector3 position{};
+        std::uint32_t frameIndex = 0;                   // レイの向きを毎フレーム変えるための番号
+        Matrix4x4_SIMD viewProjection = Matrix4x4_SIMD::Identity();
+        Matrix4x4_SIMD inverseViewProjection = Matrix4x4_SIMD::Identity();
+        Matrix4x4_SIMD previousViewProjection = Matrix4x4_SIMD::Identity();
+        Vector3 ambientColor{};
+        std::uint32_t hasPreviousFrame = 0;             // PreviousSceneColor に前フレームの画面が入っているか
+        Color backgroundColor{};
+        Vector2 screenSize{};
+        Vector2 padding{};
     };
-    static_assert(sizeof(CameraShaderConstants) == 144 && offsetof(CameraShaderConstants, position) == 128);
+    static_assert(sizeof(CameraShaderConstants) == 384 && offsetof(CameraShaderConstants, position) == 128 &&
+        offsetof(CameraShaderConstants, viewProjection) == 144 && offsetof(CameraShaderConstants, ambientColor) == 336 &&
+        offsetof(CameraShaderConstants, backgroundColor) == 352 && offsetof(CameraShaderConstants, screenSize) == 368);
 
     /// @brief ShadowCaster と Forward が同じビューで参照する照明定数
     struct LightConstants
@@ -128,6 +141,7 @@ namespace Hestia
         const Matrix4x4_SIMD* world;                    // 受け渡し枠か Static の行列。全ビューの記録が終わるまで借用する
         const std::byte* packedInstance = nullptr;      // Static の上書き済みインスタンスデータ。null は行列と既定値から作る
         std::span<const InstancePropertyOverride> overrides{}; // Dynamic の上書き値。BindInstances でパックする
+        const Matrix4x4_SIMD* previousWorld = nullptr;  // 前フレームの行列。GBuffer の収集だけが設定する
     };
 }
 

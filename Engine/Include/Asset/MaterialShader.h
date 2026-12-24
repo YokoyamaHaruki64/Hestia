@@ -113,7 +113,8 @@ namespace Hestia
         std::string name;
         RenderType renderType = RenderType::GBuffer;
         std::uint16_t renderQueue = static_cast<std::uint16_t>(RenderQueue::Geometry);    // 0..RenderQueue::Max。名前付き Queue との差分も許す
-        uint8_t shadingModelID = 0;                     // GBuffer Pass の ShadingModel を描画側で識別する番号。Deferred 描画の導入まで未使用
+        std::uint8_t shadingModel = 0;                  // ShadingModel の番号。0 は None
+        bool receivesSSR = true;                        // GBuffer Pass の面に SSR を掛けるか
     };
 
     struct MaterialShaderPass

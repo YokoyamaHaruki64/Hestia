@@ -1740,26 +1740,6 @@ MaterialShader "Test/NormalTangent"
         }
     }
 
-    TEST_F(MaterialShaderLoaderTest, RejectsUnsupportedGBufferBeforeRegistration)
-    {
-        ExpectRejectedSource(R"(
-MaterialShader "Test/Unsupported"
-{
-    Pass
-    {
-        RenderType = GBuffer;
-        ShadingModel = None;
-        HLSL_BEGIN
-        #pragma vertex VSMain
-        #pragma surface SurfaceMain
-        float4 VSMain(float3 position : POSITION) : SV_Position { return float4(position, 1); }
-        float4 SurfaceMain() : SV_Target { return float4(1, 1, 1, 1); }
-        HLSL_END
-    }
-}
-)", "GBuffer Pass compilation is not implemented");
-    }
-
     TEST_F(MaterialShaderLoaderTest, RejectsHlslCompilationFailureBeforeRegistration)
     {
         ExpectRejectedSource(R"(

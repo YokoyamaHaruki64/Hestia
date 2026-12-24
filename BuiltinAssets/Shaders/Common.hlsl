@@ -3,6 +3,7 @@
 
 // 物体ごとのデータ（Instances）を使う .matsh 用の関数
 #include "Core.hlsl"
+#include "GBuffer.hlsl"
 
 
 struct PSInput_Default
@@ -29,9 +30,32 @@ float4x4 GetWorldMatrix()
     return Instances[__hestia_instanceID].worldMatrix;
 }
 
+// 頂点座標は TransformLocalToWorld と TransformWorldToClip を組で使って求める。
+// GBuffer の Pass では、この 2 つの関数が前フレームの座標も求めて Motion Vector に使う
 float4 TransformLocalToWorld(float3 localPosition)
 {
+#ifdef HESTIA_MOTION_VECTOR
+    __hestia_previousWorld = mul(float4(localPosition, 1.0f), PreviousWorlds(__hestia_instanceID));
+#endif
     return mul(float4(localPosition, 1.0f), GetWorldMatrix());
+}
+
+float4 TransformWorldToClip(float4 worldPosition)
+{
+    const float4 clip = mul(worldPosition, viewProjection);
+#ifdef HESTIA_MOTION_VECTOR
+    __hestia_currentClip = clip;
+    __hestia_previousClip = mul(__hestia_previousWorld, previousViewProjection);
+#endif
+    return clip;
+}
+
+// 頂点をワールド空間で変形したとき（風揺れなど）、前フレームの変形量を渡す
+void OffsetPreviousWorld(float3 offset)
+{
+#ifdef HESTIA_MOTION_VECTOR
+    __hestia_previousWorld.xyz += offset;
+#endif
 }
 
 float3 TransformLocalNormalToWorld(float3 localNormal)

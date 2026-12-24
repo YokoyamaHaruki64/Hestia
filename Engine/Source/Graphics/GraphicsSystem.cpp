@@ -198,7 +198,14 @@ namespace Hestia
         // ジョブの中では伸ばせないので、番号を配る前に全員が入る行数にする
         auto& objects = s_instance->m_slots[s_instance->m_writeIndex].packet.objects;
         s_instance->m_renderIds.Prepare(JobSystem::GetWorkerCount() + 1);
-        objects.Grow(s_instance->m_renderIds.GetCapacityFor(rendererCount));
+
+        // 前の物の行列を次の物が前フレームの値として読まないよう、空の行を 1 回渡してから再利用する
+        auto& retired = s_instance->m_retiredRenderIds;
+        for (const auto id : retired)
+            s_instance->m_renderIds.Release(id);
+        retired.clear();
+        retired.swap(s_instance->m_pendingRenderIds);
+        objects.Grow(s_instance->m_renderIds.GetCapacityFor(rendererCount + retired.size()));
 
         // 番号を配り直す前に空にし、新しい持ち主が書いた値を消さないようにする
         auto& released = s_instance->m_releasedRows[s_instance->m_writeIndex];
@@ -222,7 +229,7 @@ namespace Hestia
         // 引き渡した枠は描画中のことがあるので触らず、どの枠も次に書く直前に空にする
         for (auto& rows : s_instance->m_releasedRows)
             rows.push_back(id);
-        s_instance->m_renderIds.Release(id);
+        s_instance->m_pendingRenderIds.push_back(id);
     }
 
     bool GraphicsSystem::SubmitUI(const UIDrawItem& item)
@@ -301,6 +308,12 @@ namespace Hestia
     {
         if (s_instance)
             s_instance->EnqueueCommand(std::make_unique<RegisterScreenEffectCommand>(effect));
+    }
+
+    void GraphicsSystem::SyncShadingModel(const LightingShader& shader, PackedProperties properties)
+    {
+        if (s_instance)
+            s_instance->EnqueueCommand(std::make_unique<SyncShadingModelCommand>(shader, std::move(properties)));
     }
 
     void GraphicsSystem::LoadToneMap()

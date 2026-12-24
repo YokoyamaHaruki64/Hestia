@@ -247,6 +247,13 @@ namespace Hestia
             if (!recorder.BindInstances(item.shader->GetInstanceLayout(),
                 commands.subspan(batch.first, batch.count), items))
                 continue;
+            if (pass.info.renderType == RenderType::GBuffer)
+                recorder.BindPreviousWorlds(commands.subspan(batch.first, batch.count), items);
+
+            // Forward が取り込んだ .litsh の値を渡す。GBuffer の面は Lighting が計算する
+            else if (const auto model = pass.info.shadingModel; model < context.shadingModels.size() && context.shadingModels[model].address != 0)
+                commandList->SetGraphicsRootConstantBufferView(
+                    static_cast<UINT>(DX12RootParameterIndex::ShadingModelCBV), context.shadingModels[model].address);
             commandList->SetPipelineState(pipeline);
 
             // Pass のトポロジと Stream で SubMesh の範囲を描画する

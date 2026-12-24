@@ -32,8 +32,13 @@ namespace Hestia
 
         // UI の画像と CS の入出力の番号は b5、インスタンスの StructuredBuffer は t0 に渡す
         rootParams[static_cast<UINT>(DX12RootParameterIndex::DrawConstants)].InitAsConstants(8, 5);
-        static_assert(rootParamCount == 7);
+        static_assert(rootParamCount == 9);
         rootParams[static_cast<UINT>(DX12RootParameterIndex::InstancesSRV)].InitAsShaderResourceView(0);
+
+        // .litsh の Properties は b6、GBuffer が使う前フレームの World 行列は t1 に渡す
+        rootParams[static_cast<UINT>(DX12RootParameterIndex::ShadingModelCBV)].InitAsConstantBufferView(
+            SHADING_MODEL_CONSTANT_BUFFER_REGISTER);
+        rootParams[static_cast<UINT>(DX12RootParameterIndex::PreviousWorldsSRV)].InitAsShaderResourceView(1);
 
         // 画面用のテクスチャの番号の表は b7 に渡す
         rootParams[static_cast<UINT>(DX12RootParameterIndex::TexturesCBV)].InitAsConstantBufferView(7);

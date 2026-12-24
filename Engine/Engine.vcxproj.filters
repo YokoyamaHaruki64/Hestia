@@ -173,11 +173,20 @@
     <ClCompile Include="Source\Graphics\ComputePass.cpp">
       <Filter>_Source\Graphics</Filter>
     </ClCompile>
+    <ClCompile Include="Source\Graphics\GBufferPass.cpp">
+      <Filter>_Source\Graphics</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Asset\LightingLibrary.cpp">
+      <Filter>_Source\Asset</Filter>
+    </ClCompile>
     <ClCompile Include="Source\Asset\ScreenEffectLoader.cpp">
       <Filter>_Source\Asset</Filter>
     </ClCompile>
     <ClCompile Include="Source\Editor\Panel\MaterialPropertyField.cpp">
       <Filter>_Source\Editor\Panel</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Graphics\LightingPass.cpp">
+      <Filter>_Source\Graphics</Filter>
     </ClCompile>
     <ClCompile Include="Source\Graphics\RenderPipeline.cpp">
       <Filter>_Source\Graphics</Filter>
@@ -198,6 +207,9 @@
       <Filter>_Source\Graphics</Filter>
     </ClCompile>
     <ClCompile Include="Source\Asset\ShaderLoading.cpp">
+      <Filter>_Source\Asset</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Asset\LightingShaderLoader.cpp">
       <Filter>_Source\Asset</Filter>
     </ClCompile>
     <ClCompile Include="Source\Graphics\DX12Device.cpp">
@@ -484,17 +496,29 @@
     <ClInclude Include="Include\Asset\ScreenEffect.h">
       <Filter>_Include\Asset</Filter>
     </ClInclude>
+    <ClInclude Include="Include\Asset\LightingShader.h">
+      <Filter>_Include\Asset</Filter>
+    </ClInclude>
     <ClInclude Include="Include\Asset\MaterialPropertySerialization.h">
       <Filter>_Include\Asset</Filter>
     </ClInclude>
     <ClInclude Include="Include\Graphics\ComputePass.h">
       <Filter>_Include\Graphics</Filter>
     </ClInclude>
+    <ClInclude Include="Include\Graphics\GBufferPass.h">
+      <Filter>_Include\Graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\Asset\LightingLibrary.h">
+      <Filter>_Include\Asset</Filter>
+    </ClInclude>
     <ClInclude Include="Include\Asset\ShaderLoading.h">
       <Filter>_Include\Asset</Filter>
     </ClInclude>
     <ClInclude Include="Include\Editor\Panel\MaterialPropertyField.h">
       <Filter>_Include\Editor\Panel</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\Graphics\LightingPass.h">
+      <Filter>_Include\Graphics</Filter>
     </ClInclude>
     <ClInclude Include="Include\Graphics\RenderPipeline.h">
       <Filter>_Include\Graphics</Filter>

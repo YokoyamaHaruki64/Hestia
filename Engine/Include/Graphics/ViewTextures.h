@@ -65,7 +65,8 @@ namespace Hestia
 
         /// @brief 描くフレームの先頭で、前フレームの画像を決めて「今の画像」を空にする
         /// @param frame 描画したフレームごとに 1 増える番号。直前の番号で描いていなければ、前フレームは使えない
-        void BeginFrame(std::uint64_t frame);
+        /// @param viewProjection 今のフレームの行列。次のフレームで前の行列として返す
+        void BeginFrame(std::uint64_t frame, const Matrix4x4_SIMD& viewProjection);
 
         /// @brief 名前が今指す画像を返す。前フレームを指す名前なら、前フレームで最初に書かれた画像
         /// @return このフレームでまだ書かれていないか、前フレームが使えなければ nullptr
@@ -83,6 +84,8 @@ namespace Hestia
 
         /// @brief その名前のテクスチャの画素数
         std::array<std::uint32_t, 2> GetSize(TextureId id) const;
+        /// @brief 前に描いたフレームの行列。続けて描いていなければ今の行列
+        const Matrix4x4_SIMD& GetPreviousViewProjection() const { return m_previousViewProjection; }
         const D3D12_VIEWPORT& GetViewport() const { return m_viewport; }
         const D3D12_RECT& GetScissor() const { return m_scissor; }
 
@@ -107,6 +110,8 @@ namespace Hestia
         TextureUsages m_usages{};                       // 今の実体を作ったときの使い方
         std::uint32_t m_descriptorStart = UINT32_MAX;   // 前半の MAX_IMAGES 個が SRV、後半が UAV
         bool m_sizeChanged = false;
+        Matrix4x4_SIMD m_viewProjection = Matrix4x4_SIMD::Identity();
+        Matrix4x4_SIMD m_previousViewProjection = Matrix4x4_SIMD::Identity();
         std::uint64_t m_lastFrame = 0;                  // 最後に描いたフレームの番号。0 は作り直した直後
         D3D12_VIEWPORT m_viewport{};
         D3D12_RECT m_scissor{};

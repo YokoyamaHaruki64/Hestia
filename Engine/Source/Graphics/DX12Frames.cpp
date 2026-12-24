@@ -154,6 +154,20 @@ namespace Hestia
         return true;
     }
 
+    void DX12CommandRecorder::BindPreviousWorlds(std::span<const DrawCommand> commands, std::span<const RenderItem> items)
+    {
+        // インスタンスの幅は行列以上なので、BindInstances が収まった件数なら必ず 1 ページに収まる
+        D3D12_GPU_VIRTUAL_ADDRESS address = 0;
+        auto* destination = Allocate(sizeof(Matrix4x4_SIMD) * commands.size(), address);
+        for (const auto& command : commands)
+        {
+            std::memcpy(destination, items[command.renderItemIndex].previousWorld, sizeof(Matrix4x4_SIMD));
+            destination += sizeof(Matrix4x4_SIMD);
+        }
+        m_commandList->SetGraphicsRootShaderResourceView(
+            static_cast<UINT>(DX12RootParameterIndex::PreviousWorldsSRV), address);
+    }
+
     void DX12CommandRecorder::DrawMesh(const DX12Resources& resources, const DXMesh& mesh, const SubMesh& range,
         PrimitiveTopologyType topology, std::span<const VertexStream> streams, UINT instanceCount)
     {

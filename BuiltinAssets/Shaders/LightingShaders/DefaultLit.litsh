@@ -1,0 +1,6 @@
+// 標準の PBR。どの計算も書かず、PBR.hlsl の関数をそのまま使う
+LightingShader "DefaultLit"
+{
+    HLSL_BEGIN
+    HLSL_END
+}

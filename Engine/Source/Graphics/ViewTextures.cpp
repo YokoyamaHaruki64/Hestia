@@ -133,7 +133,7 @@ namespace Hestia
         }
     }
 
-    void ViewTextures::BeginFrame(std::uint64_t frame)
+    void ViewTextures::BeginFrame(std::uint64_t frame, const Matrix4x4_SIMD& viewProjection)
     {
         // 直前のフレームで描いていれば、そのとき最初に書いた画像がそのまま残っている
         const bool continued = m_lastFrame != 0 && m_lastFrame + 1 == frame;
@@ -144,6 +144,8 @@ namespace Hestia
             name.current = NO_IMAGE;
         }
         m_lastFrame = frame;
+        m_previousViewProjection = continued ? m_viewProjection : viewProjection;
+        m_viewProjection = viewProjection;
     }
 
     ViewImage* ViewTextures::FindImage(TextureId id)

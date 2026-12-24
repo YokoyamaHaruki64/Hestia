@@ -37,6 +37,12 @@ namespace Hestia
             SceneDepth,
             PreviousSceneColor,
             FinalColor,             // 表示・UI・BackBuffer へのコピーが使う
+            GBuffer0,
+            GBuffer1,
+            GBuffer2,
+            GBuffer3,
+            MaterialMetadata,
+            MotionVector,
             ShadowMap,              // カスケードごとの深度配列。大きさは画面に依らない
             Count
         };

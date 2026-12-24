@@ -15,7 +15,6 @@
 
 #include "Graphics/DX12Support.h"
 #include "Log/Logger.h"
-#include "Utility/Include/Color.h"
 
 #include <algorithm>
 #include <utility>
@@ -50,10 +49,13 @@ namespace Hestia
             };
 
             color(SceneColor, "SceneColor", DXGI_FORMAT_R16G16B16A16_FLOAT);
-            // 何も描かれていない画素の色。Camera の背景に Material を使わないときに見える
-            const auto background = Color::FromSRGB(0.1f, 0.4f, 0.5f);
-            descs[SceneColor].clearColor = { background.r, background.g, background.b, background.a };
             srgb(FinalColor, "FinalColor");
+            srgb(GBuffer0, "GBuffer0");
+            color(GBuffer1, "GBuffer1", DXGI_FORMAT_R16G16_UNORM);
+            color(GBuffer2, "GBuffer2", DXGI_FORMAT_R8G8B8A8_UNORM);
+            color(GBuffer3, "GBuffer3", DXGI_FORMAT_R11G11B10_FLOAT);
+            color(MaterialMetadata, "MaterialMetadata", DXGI_FORMAT_R16_UINT);
+            color(MotionVector, "MotionVector", DXGI_FORMAT_R16G16_FLOAT);
             descs[PreviousSceneColor] = { .name = "PreviousSceneColor", .previousOf = SceneColor };
             descs[SceneDepth] = { .name = "SceneDepth", .format = DXGI_FORMAT_R24G8_TYPELESS,
                 .srv = DXGI_FORMAT_R24_UNORM_X8_TYPELESS, .uav = NONE, .rtv = NONE, .dsv = DXGI_FORMAT_D24_UNORM_S8_UINT };

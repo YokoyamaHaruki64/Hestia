@@ -32,7 +32,7 @@ MaterialShader "Sprite"
         PSInput_Sprite VSMain(SpriteInput input)
         {
             PSInput_Sprite output;
-            output.position = mul(mul(TransformLocalToWorld(input.position), view), proj);
+            output.position = TransformWorldToClip(TransformLocalToWorld(input.position));
             output.uv = input.uv;
             output.color = input.color;
             return output;
