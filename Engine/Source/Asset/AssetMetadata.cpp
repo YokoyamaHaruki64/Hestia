@@ -112,6 +112,15 @@ namespace Hestia
                 !(info.guid = AssetMetadata::ParseGuid({ guid.val().str, guid.val().len })))
                 return MetaError(error, path, "Invalid or missing GUID");
 
+            // 色空間は、データ用の Texture だけが書く
+            const auto colorSpace = root.find_child("colorSpace");
+            if (colorSpace.readable())
+            {
+                if (info.type != AssetType::Texture || !colorSpace.has_val() ||
+                    (colorSpace.val() != "linear" && colorSpace.val() != "srgb"))
+                    return MetaError(error, path, "colorSpace must be 'linear' or 'srgb' on a Texture");
+                info.linear = colorSpace.val() == "linear";
+            }
             return true;
         }
 
@@ -123,6 +132,8 @@ namespace Hestia
             root["version"].save(1);
             root["type"].save(ryml::to_csubstr(TypeName(info.type)));
             root["guid"].save(ryml::to_csubstr(AssetMetadata::FormatGuid(info.guid)));
+            if (info.linear)
+                root["colorSpace"].set_val("linear");
             // 全項目を書いてから新規 .meta を公開し、既存の GUID を上書きしない
             if (WinFileSystem::WriteFile(path, false, WriteYaml, &tree))
                 return true;

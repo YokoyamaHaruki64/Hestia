@@ -31,6 +31,11 @@ namespace Hestia
                 const uint32_t encoded = field ? 1u : 0u;
                 std::memcpy(out, &encoded, sizeof(encoded));
             }
+            else if constexpr (std::is_same_v<T, HDRColor>)
+            {
+                const Color scaled = field.GetScaled();
+                std::memcpy(out, &scaled, sizeof(scaled));
+            }
             else if constexpr (!std::is_same_v<T, AssetHandle<Texture>>)
                 std::memcpy(out, &field, sizeof(field));
         }, value);

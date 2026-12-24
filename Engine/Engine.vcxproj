@@ -135,6 +135,9 @@
     <ClCompile Include="Source\Asset\PropertyLayout.cpp" />
     <ClCompile Include="Source\Graphics\TextureCatalog.cpp" />
     <ClCompile Include="Source\Graphics\RenderPipeline.cpp" />
+    <ClCompile Include="Source\Editor\Panel\MaterialPropertyField.cpp">
+      <ExcludedFromBuild Condition="'$(HestiaEditor)'!='1'">true</ExcludedFromBuild>
+    </ClCompile>
     <ClCompile Include="Source\Graphics\RenderGraph.cpp" />
     <ClCompile Include="Source\Graphics\ViewTextures.cpp" />
     <ClCompile Include="Source\Graphics\DX12Descriptors.cpp" />
@@ -228,6 +231,7 @@
     <ClInclude Include="Include\Asset\PropertyLayout.h" />
     <ClInclude Include="Include\Graphics\TextureCatalog.h" />
     <ClInclude Include="Include\Graphics\RenderPipeline.h" />
+    <ClInclude Include="Include\Editor\Panel\MaterialPropertyField.h" />
     <ClInclude Include="Include\Asset\ShaderLoading.h" />
     <ClInclude Include="Include\Asset\MaterialPropertySerialization.h" />
     <ClInclude Include="Include\Graphics\RenderGraph.h" />

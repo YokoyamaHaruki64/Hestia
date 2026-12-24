@@ -147,12 +147,14 @@ namespace Hestia
         /// @brief 4 成分をスライダーで編集する。全軸に同じ範囲を使う
         InspectorEditState SliderVector4(const char* name, Vector4& value, float minimum, float maximum, InspectorItemFlags flags);
 
-        /// @brief RGB を編集し、アルファ値を保持する
+        /// @brief リニアの色を sRGB の見た目で編集し、アルファ値を保持する
         InspectorEditState ColorRGB(const char* name, Color& value, InspectorItemFlags flags);
         /// @brief 3 成分のベクトルを RGB として編集する
         InspectorEditState ColorRGB(const char* name, Vector3& value, InspectorItemFlags flags);
-        /// @brief RGBA を編集する
+        /// @brief リニアの色を sRGB の見た目で編集する。アルファは変換しない
         InspectorEditState ColorRGBA(const char* name, Color& value, InspectorItemFlags flags);
+        /// @brief 光る色を、色と段数の 2 行で編集する
+        InspectorEditState ColorHDR(const char* name, HDRColor& value, InspectorItemFlags flags);
         /// @brief 4 成分のベクトルを RGBA として編集する
         InspectorEditState ColorRGBA(const char* name, Vector4& value, InspectorItemFlags flags);
 

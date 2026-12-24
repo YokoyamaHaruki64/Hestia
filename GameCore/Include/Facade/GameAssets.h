@@ -150,6 +150,9 @@ namespace HestiaGame
         bool SetColor(std::string_view name, const Color& value) const { return SetProperty(name, value); }
         Color GetColor(std::string_view name) const { return GetProperty<Color>(name); }
 
+        bool SetHDRColor(std::string_view name, const HDRColor& value) const { return SetProperty(name, value); }
+        HDRColor GetHDRColor(std::string_view name) const { return GetProperty<HDRColor>(name); }
+
         bool SetMatrix3x3(std::string_view name, const Matrix3x3& value) const { return SetProperty(name, value); }
         Matrix3x3 GetMatrix3x3(std::string_view name) const { return GetProperty<Matrix3x3>(name); }
 

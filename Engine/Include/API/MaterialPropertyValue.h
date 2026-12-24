@@ -27,7 +27,7 @@ namespace Hestia
 {
     using MaterialPropertyID = uint64_t;
     using MaterialPropertyValue = std::variant<
-        bool, int32_t, float, Vector2, Vector3, Vector4, Color,
+        bool, int32_t, float, Vector2, Vector3, Vector4, Color, HDRColor,
         Matrix3x3, Matrix4x4, AssetHandle<Texture>>;
 }
 

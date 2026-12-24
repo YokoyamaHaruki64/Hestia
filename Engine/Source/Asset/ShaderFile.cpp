@@ -100,7 +100,7 @@ namespace Hestia
             { "bool", false }, { "int", std::int32_t{} }, { "float", 0.0f }, { "range", 0.0f },
             { "float2", Vector2{} }, { "float3", Vector3{} }, { "float4", Vector4{} },
             { "vector2", Vector2{} }, { "vector3", Vector3{} }, { "vector4", Vector4{} },
-            { "color", Color{} },
+            { "color", Color{} }, { "hdrcolor", HDRColor{} },
             { "float3x3", Matrix3x3{} }, { "float4x4", Matrix4x4{} },
             { "matrix3x3", Matrix3x3{} }, { "matrix4x4", Matrix4x4{} },
             { "texture2d", AssetHandle<Texture>{} }, { "2d", AssetHandle<Texture>{} },

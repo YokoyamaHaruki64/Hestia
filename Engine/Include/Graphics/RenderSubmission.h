@@ -74,7 +74,7 @@ namespace Hestia
     struct DirectionalLightData
     {
         Vector3 direction; // 光の進行方向
-        Vector3 color;                                  // intensity を掛ける前の色
+        Color color;                                    // リニア。intensity を掛ける前の色
         float intensity;                                // 0 以下は影を描かない
 #if HESTIA_PROFILE_COUNTERS
         std::string name;
@@ -109,7 +109,7 @@ namespace Hestia
     {
         Matrix4x4_SIMD worldMatrix = Matrix4x4_SIMD::Identity();
         Matrix4x4_SIMD projection = Matrix4x4_SIMD::Identity(); // Canvas の投影。View は単位行列として扱う
-        Vector4 color{ 1.0f, 1.0f, 1.0f, 1.0f };
+        Color color{ 1.0f, 1.0f, 1.0f, 1.0f };          // リニア
         AssetHandle<Mesh> mesh;
         const Material* material = nullptr;             // null は代替 Material
         AssetHandle<Texture> mainImage;                 // 無効な Handle は白 Texture

@@ -380,7 +380,8 @@ namespace Hestia
         cpu.ptr += static_cast<SIZE_T>(slot) * m_srvStride;
 
         D3D12_SHADER_RESOURCE_VIEW_DESC view{};
-        view.Format = resource ? resource->GetDesc().Format : DXGI_FORMAT_R8G8B8A8_UNORM;
+        // FinalColor は型なしの資源。値は sRGB に変換済みなので、そのまま読む形式を選ぶ
+        view.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
         view.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
         view.Shader4ComponentMapping = D3D12_ENCODE_SHADER_4_COMPONENT_MAPPING(
             D3D12_SHADER_COMPONENT_MAPPING_FROM_MEMORY_COMPONENT_0,

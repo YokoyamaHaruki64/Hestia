@@ -68,6 +68,8 @@ namespace Hestia
                 return EncodeFloats(std::array{ item.x, item.y, item.z, item.w });
             else if constexpr (std::is_same_v<T, Color>)
                 return EncodeFloats(std::array{ item.r, item.g, item.b, item.a });
+            else if constexpr (std::is_same_v<T, HDRColor>)
+                return EncodeFloats(std::array{ item.color.r, item.color.g, item.color.b, item.color.a, item.intensity });
             else if constexpr (std::is_same_v<T, Matrix3x3> || std::is_same_v<T, Matrix4x4>)
             {
                 SerializedValue::Array rows;
@@ -146,9 +148,10 @@ namespace Hestia
                 return decoded;
             }
             else if constexpr (std::is_same_v<T, Vector2> || std::is_same_v<T, Vector3> ||
-                std::is_same_v<T, Vector4> || std::is_same_v<T, Color>)
+                std::is_same_v<T, Vector4> || std::is_same_v<T, Color> || std::is_same_v<T, HDRColor>)
             {
-                constexpr size_t count = std::is_same_v<T, Vector2> ? 2 : std::is_same_v<T, Vector3> ? 3 : 4;
+                constexpr size_t count = std::is_same_v<T, Vector2> ? 2 : std::is_same_v<T, Vector3> ? 3 :
+                    std::is_same_v<T, HDRColor> ? 5 : 4;
                 float components[count];
                 if (!DecodeFloats(value, components))
                     return std::nullopt;
@@ -156,6 +159,8 @@ namespace Hestia
                     return T{ components[0], components[1] };
                 else if constexpr (count == 3)
                     return T{ components[0], components[1], components[2] };
+                else if constexpr (count == 5)
+                    return T{ { components[0], components[1], components[2], components[3] }, components[4] };
                 else
                     return T{ components[0], components[1], components[2], components[3] };
             }

@@ -40,7 +40,7 @@ namespace Hestia
             const auto direction = TransformProcess::GetWorldRotation(entity.GetHandle()).Forward();
             const auto& [color, intensity] = lights[index];
             DirectionalLightData submission{ direction,
-                { std::max(0.0f, color.x), std::max(0.0f, color.y), std::max(0.0f, color.z) },
+                { std::max(0.0f, color.r), std::max(0.0f, color.g), std::max(0.0f, color.b) },
                 std::max(0.0f, intensity) };
 #if HESTIA_PROFILE_COUNTERS
             const auto* name = ECSSystem::GetComponent<const Name>(entity.GetHandle());

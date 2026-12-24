@@ -79,7 +79,7 @@ namespace
 
         // 光源の値はそのまま写す
         EXPECT_EQ(constants.direction, SUN.direction);
-        EXPECT_EQ(constants.color, SUN.color);
+        EXPECT_EQ(constants.color, Vector3(SUN.color.r, SUN.color.g, SUN.color.b));
         EXPECT_FLOAT_EQ(constants.intensity, SUN.intensity);
 
         // 終端は Near から影の距離までを累積比で分けた位置。最後は影の距離に一致する

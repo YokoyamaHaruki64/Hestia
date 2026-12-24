@@ -314,7 +314,15 @@ namespace Hestia
                 std::same_as<Value, Vector4> || std::same_as<Value, Quaternion>)
                 return InspectorDetail::MakeDrag<Value>(0.1f);
             else if constexpr (std::same_as<Value, Color>)
-                return [](EntityHandle, const char* name, Value& value, InspectorItemFlags flags) { return ColorRGBA(name, value, flags); };
+                return [](EntityHandle, const char* name, Value& value, InspectorItemFlags flags)
+                {
+                    return InspectorUI::ColorRGBA(name, value, flags);
+                };
+            else if constexpr (std::same_as<Value, HDRColor>)
+                return [](EntityHandle, const char* name, Value& value, InspectorItemFlags flags)
+                {
+                    return InspectorUI::ColorHDR(name, value, flags);
+                };
             else if constexpr (InspectorDetail::IsVector<Value>)
             {
                 // 全要素で 1 つの描画（入力の途中の状態を含む）を共用し、ImGui ID で操作中の要素を区別する

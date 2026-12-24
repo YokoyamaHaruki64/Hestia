@@ -14,7 +14,7 @@
 #define _DIRECTIONAL_LIGHT_H_
 
 #include "Engine/Include/API/SerializeFields.h"
-#include "Utility/Include/Math/Vector3.h"
+#include "Utility/Include/Color.h"
 
 namespace Hestia
 {
@@ -23,7 +23,7 @@ namespace Hestia
     /// @brief World Rotation のローカル +Z へ光を当てる平行光
     struct DirectionalLight
     {
-        Vector3 color{ 1.0f, 1.0f, 1.0f };
+        Color color{ 1.0f, 1.0f, 1.0f, 1.0f };         // リニア
         float intensity = 2.5f;
 
         SERIALIZE_FIELDS(

@@ -199,7 +199,7 @@ namespace Hestia
         LightConstants constants{
             .direction = light.direction,
             .intensity = light.intensity,
-            .color = light.color,
+            .color = { light.color.r, light.color.g, light.color.b },
             .cascadeCount = camera.cascadeCount
         };
         const float shadowNear = camera.frustum.nearZ;

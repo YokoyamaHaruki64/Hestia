@@ -5,7 +5,7 @@ entities:
     components:
       "TransformHierarchy": {}
       "DirectionalLight":
-        "color": [1e+00,1e+00,1e+00]
+        "color": [1e+00,1e+00,1e+00,1e+00]
         "intensity": 2.5e+00
       "Tag":
         "value": ""

@@ -39,7 +39,7 @@ namespace Hestia
         // Pass の RenderType から出力先が一意に決まるので PSO を Pass 単位で保持する
         const auto type = pass.info.renderType;
         const bool shadow = type == RenderType::ShadowCaster;
-        if (!device || !m_rootSignature || (!shadow && type != RenderType::Forward))
+        if (!device || !m_rootSignature)
             return;
 
         // 作成に失敗して null で記録した Pass も含め、キャッシュ済みなら作り直さない
@@ -69,10 +69,17 @@ namespace Hestia
         if (!pipeline.pixelShader.empty())
             desc.PS = { pipeline.pixelShader.data(), pipeline.pixelShader.size() };
         desc.InputLayout = { inputElements.data(), static_cast<UINT>(inputElements.size()) };
-        if (!shadow)
+
+        // 色の出力先は RenderType ごとに 1 通り。形式は TextureCatalog に合わせる
+        const auto setTargets = [&desc](std::initializer_list<DXGI_FORMAT> formats)
         {
-            desc.NumRenderTargets = 1;
-            desc.RTVFormats[0] = DXGI_FORMAT_R8G8B8A8_UNORM;
+            desc.NumRenderTargets = static_cast<UINT>(formats.size());
+            std::ranges::copy(formats, desc.RTVFormats);
+        };
+        switch (type)
+        {
+        case RenderType::Forward:      setTargets({ DXGI_FORMAT_R8G8B8A8_UNORM_SRGB }); break;
+        case RenderType::ShadowCaster: break;
         }
         desc.DSVFormat = shadow ? DX12_SHADOW_DEPTH_FORMAT : DXGI_FORMAT_D24_UNORM_S8_UINT;
         desc.SampleMask = UINT_MAX;

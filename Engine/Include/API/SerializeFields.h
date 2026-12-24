@@ -76,6 +76,9 @@ namespace Hestia
                 return { SerializedValue::Array{
                     {double{value.r}}, {double{value.g}}, {double{value.b}}, {double{value.a}} } };
 
+            else if constexpr (std::is_same_v<Value, HDRColor>)
+                return { SerializedValue::Array{ {double{value.color.r}}, {double{value.color.g}},
+                    {double{value.color.b}}, {double{value.color.a}}, {double{value.intensity}} } };
             else if constexpr (IsVector<Value>)
             {
                 using Element = typename Value::value_type;
@@ -135,7 +138,8 @@ namespace Hestia
                     return static_cast<T>(*item);
             }
             else if constexpr (IsVector<T> || std::is_same_v<T, Vector2> || std::is_same_v<T, Vector3> ||
-                std::is_same_v<T, Vector4> || std::is_same_v<T, Quaternion> || std::is_same_v<T, Color>)
+                std::is_same_v<T, Vector4> || std::is_same_v<T, Quaternion> || std::is_same_v<T, Color> ||
+                std::is_same_v<T, HDRColor>)
             {
                 const auto* items = std::get_if<SerializedValue::Array>(&value.value);
                 if (!items)
@@ -156,7 +160,8 @@ namespace Hestia
                 }
                 else
                 {
-                    constexpr size_t count = std::is_same_v<T, Vector2> ? 2 : std::is_same_v<T, Vector3> ? 3 : 4;
+                    constexpr size_t count = std::is_same_v<T, Vector2> ? 2 : std::is_same_v<T, Vector3> ? 3 :
+                        std::is_same_v<T, HDRColor> ? 5 : 4;
                     if (items->size() != count)
                         return std::nullopt;
                     float values[count];
@@ -171,6 +176,8 @@ namespace Hestia
                         return T(values[0], values[1]);
                     else if constexpr (count == 3)
                         return T(values[0], values[1], values[2]);
+                    else if constexpr (count == 5)
+                        return T{ { values[0], values[1], values[2], values[3] }, values[4] };
                     else
                         return T(values[0], values[1], values[2], values[3]);
                 }

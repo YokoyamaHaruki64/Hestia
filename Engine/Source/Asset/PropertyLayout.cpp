@@ -42,6 +42,8 @@ namespace Hestia
             {
                 if constexpr (std::is_same_v<T, bool> || std::is_same_v<T, AssetHandle<Texture>>)
                     return sizeof(std::uint32_t);
+                else if constexpr (std::is_same_v<T, HDRColor>)
+                    return sizeof(Color);
                 else if constexpr (std::is_same_v<T, Matrix3x3>)
                     return REGISTER_SIZE * 2 + sizeof(float) * 3;
                 else
@@ -96,6 +98,12 @@ namespace Hestia
             {
                 const std::uint32_t flag = item ? 1u : 0u;
                 std::memcpy(out, &flag, sizeof(flag));
+            }
+            else if constexpr (std::is_same_v<T, HDRColor>)
+            {
+                // シェーダーへは段数を掛けた後の色だけを渡す
+                const Color scaled = item.GetScaled();
+                std::memcpy(out, &scaled, sizeof(scaled));
             }
             else if constexpr (std::is_same_v<T, Matrix3x3>)
             {

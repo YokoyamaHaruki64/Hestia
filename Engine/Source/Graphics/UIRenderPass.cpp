@@ -130,7 +130,7 @@ namespace Hestia
             // UI の World 行列を Instances の先頭に、頂点色を後ろに置く
             ImageConstants constants{ ui.worldMatrix, {} };
             constants.colors.fill(ColorVertex{{
-                ui.color.x, ui.color.y, ui.color.z, ui.color.w
+                ui.color.r, ui.color.g, ui.color.b, ui.color.a
             }});
             const auto address = recorder.Upload(std::as_bytes(std::span(&constants, 1)));
             if (address == 0)

@@ -170,6 +170,9 @@
     <ClCompile Include="Source\Graphics\RenderGraph.cpp">
       <Filter>_Source\Graphics</Filter>
     </ClCompile>
+    <ClCompile Include="Source\Editor\Panel\MaterialPropertyField.cpp">
+      <Filter>_Source\Editor\Panel</Filter>
+    </ClCompile>
     <ClCompile Include="Source\Graphics\RenderPipeline.cpp">
       <Filter>_Source\Graphics</Filter>
     </ClCompile>
@@ -477,6 +480,9 @@
     </ClInclude>
     <ClInclude Include="Include\Asset\ShaderLoading.h">
       <Filter>_Include\Asset</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\Editor\Panel\MaterialPropertyField.h">
+      <Filter>_Include\Editor\Panel</Filter>
     </ClInclude>
     <ClInclude Include="Include\Graphics\RenderPipeline.h">
       <Filter>_Include\Graphics</Filter>

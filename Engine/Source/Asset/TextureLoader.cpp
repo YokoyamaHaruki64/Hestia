@@ -31,7 +31,8 @@ namespace Hestia
         DirectX::TexMetadata metadata = {};
         DirectX::ScratchImage decodedImage;
         const HRESULT loadResult = DirectX::LoadFromWICFile(
-            filePath.c_str(), DirectX::WIC_FLAGS_NONE, &metadata, decodedImage);
+            filePath.c_str(), source.info.linear ? DirectX::WIC_FLAGS_IGNORE_SRGB : DirectX::WIC_FLAGS_DEFAULT_SRGB,
+            &metadata, decodedImage);
         if (FAILED(loadResult) || metadata.dimension != DirectX::TEX_DIMENSION_TEXTURE2D ||
             metadata.arraySize != 1 || metadata.mipLevels != 1 ||
             metadata.width > std::numeric_limits<uint32_t>::max() ||
@@ -41,8 +42,8 @@ namespace Hestia
             return nullptr;
         }
 
-        // 元画像の sRGB 指定を保ったまま RGBA8 へ揃える
-        const bool isSrgb = DirectX::IsSRGB(metadata.format);
+        // 画素の値は変えずに RGBA8 へ揃え、sRGB からリニアへの変換は GPU のサンプリングに任せる
+        const bool isSrgb = !source.info.linear;
         const DXGI_FORMAT targetFormat = isSrgb
             ? DXGI_FORMAT_R8G8B8A8_UNORM_SRGB
             : DXGI_FORMAT_R8G8B8A8_UNORM;
