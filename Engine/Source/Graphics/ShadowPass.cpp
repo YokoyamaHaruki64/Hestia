@@ -141,10 +141,11 @@ namespace Hestia
                 { FrustumPlanes::FromViewProjection(camera.viewProjection), RenderType::ShadowCaster }, draws, result);
 
             // 各リストが、自分のカスケードの深度と行列を設定して記録する
+            const auto cameraAddress = context.frames.UploadDrawData(AsBytes(camera));
             const auto setup = [&](DX12CommandRecorder& recorder)
             {
                 SetViewTarget(recorder, context, view, node, index);
-                recorder.BindCamera(recorder.Upload(AsBytes(camera)));
+                recorder.BindCamera(cameraAddress);
             };
             render = RecordBatchRanges(context, draws.visible.items, draws.visible.commands, draws.batches,
                 { JobName("Shadow Record"), CASCADE_NAMES[index], GpuBreakdownCategory::Shadow, node.gpuScope }, setup, result);

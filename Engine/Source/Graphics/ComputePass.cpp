@@ -39,7 +39,7 @@ namespace Hestia
         recorder.BindComputeView(view.cameraAddress, view.lightAddress, node.textureTable);
         if (!node.properties->constants.empty())
             commandList->SetComputeRootConstantBufferView(DX12RootParameterIndex::PerMaterialCBV,
-                recorder.Upload(context.resources.ResolveConstants(*node.properties)));
+                context.frames.UploadDrawData(context.resources.ResolveConstants(*node.properties)));
         RecordDispatch(commandList, context.pipelines.FindComputePipeline(*m_shader), std::span(outputs).first(count),
             *node.textures.back().image);
         output.AddTime(RenderPassStage::Record, ElapsedMs(start));

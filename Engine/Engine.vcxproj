@@ -159,6 +159,8 @@
     <ClCompile Include="Source\Graphics\DX12Presentation.cpp" />
     <ClCompile Include="Source\Graphics\DX12Pipelines.cpp" />
     <ClCompile Include="Source\Graphics\DX12Resources.cpp" />
+    <ClCompile Include="Source\Graphics\DX12CommandRecorder.cpp" />
+    <ClCompile Include="Source\Graphics\DX12GpuTimer.cpp" />
     <ClCompile Include="Source\Graphics\DX12Frames.cpp" />
     <ClCompile Include="Source\Graphics\ForwardRenderPass.cpp" />
     <ClCompile Include="Source\Graphics\RenderPassUtility.cpp" />
@@ -264,6 +266,8 @@
     <ClInclude Include="Include\Graphics\DX12Presentation.h" />
     <ClInclude Include="Include\Graphics\DX12Pipelines.h" />
     <ClInclude Include="Include\Graphics\DX12Resources.h" />
+    <ClInclude Include="Include\Graphics\DX12CommandRecorder.h" />
+    <ClInclude Include="Include\Graphics\DX12GpuTimer.h" />
     <ClInclude Include="Include\Graphics\DX12Frames.h" />
     <ClInclude Include="Include\Graphics\IRenderPass.h" />
     <ClInclude Include="Include\Graphics\OverlayHook.h" />

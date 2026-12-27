@@ -105,7 +105,7 @@ namespace Hestia
     /// @brief バッチ列を範囲に分け、範囲ごとに記録器を借りて setup の後に記録し、範囲の順にリストを output へ足す
     /// @return 記録した描画件数。context.countStats が false なら空。output に Record の CPU 時間を加える
     /// @note バッチがなければリストを作らない。setup は複数のスレッドから同時に呼ばれる。
-    /// PSO・Material・インスタンスのいずれかを設定できないバッチは記録しない
+    /// PSO か Material を設定できないバッチは記録しない
     RenderCounters RecordBatchRanges(const PassExecuteContext& context, std::span<const RenderItem> items,
         std::span<const DrawCommand> commands, std::span<const DrawBatch> batches, const RecordRangeDesc& desc,
         const std::function<void(DX12CommandRecorder&)>& setup, PassOutput& output);

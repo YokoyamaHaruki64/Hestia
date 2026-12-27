@@ -37,7 +37,6 @@ namespace Hestia
     class DX12Backend
     {
         SIZE m_clientSize{};                            // BackBuffer の寸法。最小化中は {0, 0}
-        bool m_presentMain = false;                     // 今フレームでメイン SwapChain へ出力するか
         const RenderTarget* m_gameTarget = nullptr;     // メインスレッド所有のゲーム描画先。識別キーとして借用する
         const RenderTarget* m_presentTarget = nullptr;  // BackBuffer へコピーする描画先。null はコピーなし
         const Material* m_missingMaterial = nullptr;    // 未指定 Slot の代替。AssetSystem から借用
@@ -65,7 +64,7 @@ namespace Hestia
         std::vector<RenderGraph> m_graphs;              // ビューの添字で引く。毎フレーム組み立て直す
         std::vector<PassJob> m_passJobs;                // ビューの順、Pass の順。そのまま提出順になる
         std::vector<PassOutput> m_passOutputs;          // m_passJobs と同じ添字。容量をフレームをまたいで残す
-        std::vector<ID3D12CommandList*> m_submitLists;  // 全ジョブのリストを提出順に並べたもの
+        std::vector<ID3D12CommandList*> m_submitLists;  // 今フレームで送るリスト。計測の開始、全ジョブ、画面への出力の順に並べる
 
     public:
         DX12Backend() = default;
@@ -147,10 +146,14 @@ namespace Hestia
 #if HESTIA_TEST
         bool m_forceWarp = false;
 #endif
+        // 最小化中は、メイン SwapChain へ出力しない
+        bool IsMinimized() const { return m_clientSize.cx == 0; }
         // ビューと定数を確定し、提出の解決まで済ませる
         bool BeginFrameInternal(const RenderFramePacket& packet);
-        // 作業列を空にし、オーバーレイ・送信・Present までを行う
+        // 画面への出力を記録し、全リストの送信、Present、フレーム完了の Signal の順に積む
         void EndFrameInternal(std::size_t slotIndex);
+        // 描画先のコピーとオーバーレイを BackBuffer へ記録する。Present するものがなければ false を返す
+        bool RecordOutput(DX12CommandRecorder& recorder, std::size_t slotIndex);
         // SubMesh 順に Material を解決し、未指定の Slot には代替 Material を割り当てる
         void ResolveMaterials(const DXMesh& mesh, std::span<const Material* const> slots,
             std::vector<const DXMaterial*>& materials) const;

@@ -105,9 +105,7 @@ namespace Hestia
             if (cameraAddress == 0 || std::memcmp(&lastProjection, &ui.projection, sizeof(lastProjection)) != 0)
             {
                 const CameraShaderConstants camera{ .projection = ui.projection, .viewProjection = ui.projection };
-                cameraAddress = recorder.Upload(AsBytes(camera));
-                if (cameraAddress == 0)
-                    continue;
+                cameraAddress = context.frames.UploadDrawData(AsBytes(camera));
                 lastProjection = ui.projection;
                 recorder.BindCamera(cameraAddress);
             }
@@ -122,9 +120,7 @@ namespace Hestia
             constants.colors.fill(ColorVertex{{
                 ui.color.r, ui.color.g, ui.color.b, ui.color.a
             }});
-            const auto address = recorder.Upload(AsBytes(constants));
-            if (address == 0)
-                continue;
+            const auto address = context.frames.UploadDrawData(AsBytes(constants));
             commandList->SetGraphicsRootShaderResourceView(DX12RootParameterIndex::InstancesSRV, address);
 
             // Pass が要求する Stream を接続し、Color だけは UI の色を書いた領域へ差し替える
@@ -141,7 +137,7 @@ namespace Hestia
                 continue;
 
             commandList->SetPipelineState(pipeline);
-            commandList->IASetPrimitiveTopology(DX12Frames::ToPrimitiveTopology(pass.pipeline.topology));
+            commandList->IASetPrimitiveTopology(DX12CommandRecorder::ToPrimitiveTopology(pass.pipeline.topology));
             commandList->IASetVertexBuffers(0, static_cast<UINT>(views.size()), views.data());
             commandList->IASetIndexBuffer(&item.mesh->indexView);
             commandList->DrawIndexedInstanced(

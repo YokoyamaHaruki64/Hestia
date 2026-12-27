@@ -115,74 +115,42 @@ namespace Hestia
         CreateBackBufferViews(device, descriptors);
     }
 
-    void DX12Presentation::TransitionTargetsForOverlay(ID3D12GraphicsCommandList* cmd,
-        std::span<ViewTextures* const> drawnTargets)
+    D3D12_CPU_DESCRIPTOR_HANDLE DX12Presentation::BeginOutput(ID3D12GraphicsCommandList* commandList,
+        const DX12Descriptors& descriptors, ViewTextures* source)
     {
-        // オーバーレイのフックが描画済みの Color を SRV として読めるようにする
-        for (auto* target : drawnTargets)
-            target->Transition(cmd, ViewTextureId::FinalColor, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-    }
-
-    D3D12_CPU_DESCRIPTOR_HANDLE DX12Presentation::PrepareBackBufferForOverlay(ID3D12GraphicsCommandList* cmd,
-        const DX12Descriptors& descriptors, bool clearBackBuffer)
-    {
-        // コピー元がない場合に、BackBuffer を直接オーバーレイの描画先にする
-        TransitionBackBuffer(cmd, D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_RENDER_TARGET);
-        const auto rtv = GetCurrentBackBufferRtv(descriptors);
-        if (clearBackBuffer)
+        const auto index = m_swapChain->GetCurrentBackBufferIndex();
+        const auto rtv = descriptors.GetRTVHandle(m_backBufferRtvIndices[index]);
+        if (source)
         {
-            constexpr float background[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
-            cmd->ClearRenderTargetView(rtv, background, 0, nullptr);
+            // コピー元は、オーバーレイが SRV として読める状態に戻す
+            source->Transition(commandList, ViewTextureId::FinalColor, D3D12_RESOURCE_STATE_COPY_SOURCE);
+            TransitionBackBuffer(commandList, D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_COPY_DEST);
+            commandList->CopyResource(m_backBuffers[index].Get(),
+                source->FindImage(ViewTextureId::FinalColor)->resource.Get());
+            source->Transition(commandList, ViewTextureId::FinalColor, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+            TransitionBackBuffer(commandList, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_RENDER_TARGET);
         }
-        cmd->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
+        else
+        {
+            constexpr float BACKGROUND[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
+            TransitionBackBuffer(commandList, D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_RENDER_TARGET);
+            commandList->ClearRenderTargetView(rtv, BACKGROUND, 0, nullptr);
+        }
+        commandList->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
         return rtv;
     }
 
-    void DX12Presentation::RecordBackBufferCopy(ID3D12GraphicsCommandList* commandList,
-        const DX12Descriptors& descriptors, ViewTextures& source, bool keepAsRenderTarget)
+    void DX12Presentation::EndOutput(ID3D12GraphicsCommandList* commandList)
     {
-        // ランタイムの描画出力を BackBuffer へコピーする
-        auto* color = source.FindImage(ViewTextureId::FinalColor)->resource.Get();
-        const size_t backBufferIndex = m_swapChain->GetCurrentBackBufferIndex();
-
-        source.Transition(commandList, ViewTextureId::FinalColor, D3D12_RESOURCE_STATE_COPY_SOURCE);
-        TransitionBackBuffer(commandList, D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_COPY_DEST);
-
-        commandList->CopyResource(
-            m_backBuffers[backBufferIndex].Get(),
-            color);
-
-        if (keepAsRenderTarget)
-        {
-            // 後続のオーバーレイ描画に備えて BackBuffer を RTV、コピー元を SRV 状態にする
-            source.Transition(commandList, ViewTextureId::FinalColor, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-            TransitionBackBuffer(commandList, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_RENDER_TARGET);
-            const auto rtv = GetCurrentBackBufferRtv(descriptors);
-            commandList->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
-            return;
-        }
-
-        // オーバーレイなしでは BackBuffer を Present 可能にする。コピー元は次のフレームの RenderGraph が遷移する
-        TransitionBackBuffer(commandList, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_PRESENT);
+        TransitionBackBuffer(commandList, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PRESENT);
     }
 
-    void DX12Presentation::EndOverlayDraw(ID3D12GraphicsCommandList* cmd)
-    {
-        TransitionBackBuffer(cmd, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PRESENT);
-    }
-
-    void DX12Presentation::TransitionBackBuffer(ID3D12GraphicsCommandList* cmd, D3D12_RESOURCE_STATES before,
+    void DX12Presentation::TransitionBackBuffer(ID3D12GraphicsCommandList* commandList, D3D12_RESOURCE_STATES before,
         D3D12_RESOURCE_STATES after) const
     {
         const auto barrier = CD3DX12_RESOURCE_BARRIER::Transition(
             m_backBuffers[m_swapChain->GetCurrentBackBufferIndex()].Get(), before, after);
-        cmd->ResourceBarrier(1, &barrier);
-    }
-
-    D3D12_CPU_DESCRIPTOR_HANDLE DX12Presentation::GetCurrentBackBufferRtv(const DX12Descriptors& descriptors) const
-    {
-        const auto index = m_swapChain->GetCurrentBackBufferIndex();
-        return descriptors.GetRTVHandle(m_backBufferRtvIndices[index]);
+        commandList->ResourceBarrier(1, &barrier);
     }
 
     void DX12Presentation::Present()

@@ -242,6 +242,12 @@
     <ClCompile Include="Source\Graphics\DX12Resources.cpp">
       <Filter>_Source\Graphics</Filter>
     </ClCompile>
+    <ClCompile Include="Source\Graphics\DX12CommandRecorder.cpp">
+      <Filter>_Source\Graphics</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Graphics\DX12GpuTimer.cpp">
+      <Filter>_Source\Graphics</Filter>
+    </ClCompile>
     <ClCompile Include="Source\Graphics\DX12Frames.cpp">
       <Filter>_Source\Graphics</Filter>
     </ClCompile>
@@ -575,6 +581,12 @@
       <Filter>_Include\Graphics</Filter>
     </ClInclude>
     <ClInclude Include="Include\Graphics\DX12Resources.h">
+      <Filter>_Include\Graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\Graphics\DX12CommandRecorder.h">
+      <Filter>_Include\Graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="Include\Graphics\DX12GpuTimer.h">
       <Filter>_Include\Graphics</Filter>
     </ClInclude>
     <ClInclude Include="Include\Graphics\DX12Frames.h">

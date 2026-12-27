@@ -260,8 +260,7 @@ namespace Hestia
 
                 // 全バッチを Shader 共通の Instances に接続する
                 const auto instances = commands.subspan(batch.first, batch.count);
-                if (!recorder.BindInstances(item.shader->GetInstanceLayout(), instances, items))
-                    continue;
+                recorder.BindInstances(item.shader->GetInstanceLayout(), instances, items);
 
                 // GBuffer は前フレームの行列、Forward は取り込んだ .litsh の値を使う
                 const auto model = pass.info.shadingModel;

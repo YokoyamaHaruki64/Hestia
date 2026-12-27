@@ -17,9 +17,7 @@
 #include "Graphics/ViewTextures.h"
 #include "Profiler/ProfilerTypes.h"
 #include <dxgi1_6.h>
-#include <span>
 #include <unordered_map>
-#include <vector>
 
 namespace Hestia
 {
@@ -42,14 +40,13 @@ namespace Hestia
         /// @pre Direct Queue が既存の描画資源を使い終わっていること
         void ResizeBackBuffers(ID3D12Device* device, DX12Descriptors& descriptors, int width, int height);
 
-        void TransitionTargetsForOverlay(ID3D12GraphicsCommandList* cmd, std::span<ViewTextures* const> drawnTargets);
-        D3D12_CPU_DESCRIPTOR_HANDLE PrepareBackBufferForOverlay(ID3D12GraphicsCommandList* cmd,
-            const DX12Descriptors& descriptors, bool clearBackBuffer);
-        /// @pre source の FinalColor が描画済み
-        void RecordBackBufferCopy(ID3D12GraphicsCommandList* commandList, const DX12Descriptors& descriptors,
-            ViewTextures& source, bool keepAsRenderTarget);
-        void EndOverlayDraw(ID3D12GraphicsCommandList* cmd);
-        D3D12_CPU_DESCRIPTOR_HANDLE GetCurrentBackBufferRtv(const DX12Descriptors& descriptors) const;
+        /// @brief BackBuffer へ source の画面を写し、その上に重ねて描ける状態にする
+        /// @param source FinalColor を描画済みの描画先。null なら黒で消す
+        /// @return 描画先に設定した BackBuffer の RTV
+        D3D12_CPU_DESCRIPTOR_HANDLE BeginOutput(ID3D12GraphicsCommandList* commandList,
+            const DX12Descriptors& descriptors, ViewTextures* source);
+        /// @brief BackBuffer を Present できる状態にする
+        void EndOutput(ID3D12GraphicsCommandList* commandList);
 
         /// @brief メイン SwapChain を Present する。失敗は Fatal
         void Present();
@@ -68,7 +65,7 @@ namespace Hestia
         // SwapChain から全 BackBuffer の参照を取得し直す
         void GetBackBuffers();
         // 現在の BackBuffer を指定した状態間で遷移する
-        void TransitionBackBuffer(ID3D12GraphicsCommandList* cmd, D3D12_RESOURCE_STATES before,
+        void TransitionBackBuffer(ID3D12GraphicsCommandList* commandList, D3D12_RESOURCE_STATES before,
             D3D12_RESOURCE_STATES after) const;
 
         static constexpr int MAX_BACKBUFFER_COUNT = 3;

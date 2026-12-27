@@ -75,11 +75,6 @@ namespace Hestia
         m_presentation.EnsureTarget(m_gameTarget, screenSize.cx, screenSize.cy);
 
         // 転送と描画でフェンスを共用し、Material と System の既定 Texture を先に用意する
-        UINT64 timestampFrequency = 0;
-#if HESTIA_PROFILER_ENABLED && HESTIA_PROFILE_GPU
-        timestampFrequency = m_device.GetTimestampFrequency();
-#endif
-        m_frames.CreateCommandLists(m_device.GetDevice(), timestampFrequency);
         m_resources.Initialize(m_device.GetDevice());
         m_device.CreateFence();
         m_resources.CreateDefaultTextures(m_device, m_descriptors);
@@ -87,6 +82,7 @@ namespace Hestia
 
         // フレームを受け付ける前に、固定の描画設定を確保する
         m_pipelines.Initialize(m_device.GetDevice());
+        m_frames.Initialize(m_device, m_descriptors.GetShaderVisibleHeap(), m_pipelines.GetRootSignature());
         m_pipeline.Initialize();
 
         m_clientSize = { width, height };
@@ -177,12 +173,9 @@ namespace Hestia
 
     bool DX12Backend::BeginFrameInternal(const RenderFramePacket& packet)
     {
-        // BackBuffer が 0 寸法の最小化中はメイン SwapChain へ出力しない
-        m_views.clear();
-        m_presentMain = m_clientSize.cx > 0 && m_clientSize.cy > 0;
-
         // 最小化中かつオーバーレイ・描画先ともになければこのフレームは描画しない
-        if (!m_presentMain && packet.cameras.empty() && m_overlayHooks.empty())
+        m_views.clear();
+        if (IsMinimized() && packet.cameras.empty() && m_overlayHooks.empty())
             return false;
 
         // 描画先を確保できたカメラだけをビューとして積む
@@ -205,14 +198,15 @@ namespace Hestia
 #endif
         }
 
-        const PerFrameConstants frameConstants{ packet.totalTime };
-        // GPU 計測を行う構成だけフレーム番号を渡し、0 は計測なしを表す
-        std::uint64_t gpuFrameId = 0;
-#if HESTIA_PROFILER_ENABLED && HESTIA_PROFILE_GPU
-        gpuFrameId = packet.frameNumber;
-#endif
-        m_frames.BeginDraw(m_device, m_pipelines, m_descriptors, !m_views.empty(), frameConstants,
-            gpuFrameId, packet.profileMode);
+        // 前にこの枠を使った GPU の作業を待つ。計測するフレームは、最初に送るリストへ全体の開始を記録する
+        m_frames.BeginFrame({ packet.totalTime });
+        auto& gpuTimer = m_frames.GetGpuTimer();
+        if (gpuTimer.BeginFrame(packet.frameNumber, packet.profileMode))
+        {
+            auto recorder = m_frames.BeginRecord();
+            gpuTimer.WriteFrameBegin(recorder.GetCommandList());
+            m_submitLists.push_back(recorder.Close());
+        }
 
         HE_PROFILE_BREAKDOWN(RenderBreakdownCategory::FrameSetup);
 
@@ -389,15 +383,13 @@ namespace Hestia
             for (const auto job : passes | std::views::chunk_by(sharesJob))
                 m_passJobs.push_back({ viewIndex, job });
 
-#if HESTIA_PROFILER_ENABLED && HESTIA_PROFILE_GPU
             // 中で分けた区間がジョブの中で親を指せるよう、発行前に予約する
             for (auto& pass : passes)
             {
                 const auto& desc = pass.pass->GetDesc();
                 if (desc.category != GpuBreakdownCategory::Count)
-                    pass.gpuScope = m_frames.AllocateGpuScope(desc.name.data(), desc.category, NO_PARENT_SCOPE);
+                    pass.gpuScope = m_frames.GetGpuTimer().AllocateScope(desc.name.data(), desc.category);
             }
-#endif
         }
 
         // 出力は容量を残して使い回す
@@ -411,20 +403,17 @@ namespace Hestia
     {
         const auto& [viewIndex, passes] = m_passJobs[jobIndex];
         auto& output = m_passOutputs[jobIndex];
+        auto& gpuTimer = m_frames.GetGpuTimer();
         for (const auto& pass : passes)
         {
             auto* commandList = output.GetRecorder(m_frames).GetCommandList();
-#if HESTIA_PROFILER_ENABLED && HESTIA_PROFILE_GPU
-            m_frames.WriteGpuTimestamp(commandList, pass.gpuScope, false);
-#endif
+            gpuTimer.WriteTimestamp(commandList, pass.gpuScope, false);
             RenderGraph::RecordBegin(commandList, m_descriptors, pass);
             pass.pass->Execute(context, viewIndex, pass, output);
 
             // Pass が自分のリストへ分けて記録していれば、区間の終わりはその後ろのリストに置く
-#if HESTIA_PROFILER_ENABLED && HESTIA_PROFILE_GPU
             if (pass.gpuScope != NO_PARENT_SCOPE)
-                m_frames.WriteGpuTimestamp(output.GetRecorder(m_frames).GetCommandList(), pass.gpuScope, true);
-#endif
+                gpuTimer.WriteTimestamp(output.GetRecorder(m_frames).GetCommandList(), pass.gpuScope, true);
         }
         output.CloseRecorder();
     }
@@ -457,7 +446,6 @@ namespace Hestia
     void DX12Backend::SubmitPasses()
     {
         HE_PROFILE_BREAKDOWN(RenderBreakdownCategory::Submit);
-        m_submitLists.clear();
         for (std::size_t jobIndex = 0; jobIndex < m_passJobs.size(); ++jobIndex)
         {
             const auto& lists = m_passOutputs[jobIndex].commandLists;
@@ -483,24 +471,76 @@ namespace Hestia
 
     void DX12Backend::EndFrameInternal(std::size_t slotIndex)
     {
-        // 描画したビューの描画先を、オーバーレイ用の状態遷移と BackBuffer コピーへ渡す
-        std::vector<ViewTextures*> drawnTargets;
-        drawnTargets.reserve(m_views.size());
-        for (const auto& view : m_views)
-            drawnTargets.push_back(view.textures);
+        // 画面への出力は、最後に送るリストへレンダースレッドが記録する
+        auto recorder = m_frames.BeginRecord();
+        const bool presents = RecordOutput(recorder, slotIndex);
 
-        // まだ描いていない描画先は、コピー元にならない
-        auto* presentTarget = m_presentTarget ? m_presentation.FindTarget(m_presentTarget) : nullptr;
-        if (presentTarget && !presentTarget->FindImage(ViewTextureId::FinalColor))
-            presentTarget = nullptr;
-        m_frames.EndDraw(m_device, m_presentation, m_descriptors,
-            m_presentMain, presentTarget, drawnTargets, m_overlayHooks, slotIndex, m_submitLists);
+        // 並べたリストを 1 回で送る
+        {
+            HE_PROFILE_BREAKDOWN(RenderBreakdownCategory::Submit);
+            m_frames.GetGpuTimer().WriteFrameEnd(recorder.GetCommandList());
+            m_submitLists.push_back(recorder.Close());
+
+            HE_PROFILE_SCOPE("Execute Command Lists");
+            m_device.GetQueue()->ExecuteCommandLists(static_cast<UINT>(m_submitLists.size()), m_submitLists.data());
+        }
+
+        // 切り離したウィンドウの送信と Present も、フレームの完了を示す Signal より前に積む
+        {
+            HE_PROFILE_BREAKDOWN(RenderBreakdownCategory::OverlayRender);
+            HE_PROFILE_SCOPE("Submit Platform Windows");
+            for (const auto& hook : m_overlayHooks)
+                hook->PostExecute();
+        }
+        if (presents)
+        {
+            HE_PROFILE_BREAKDOWN(RenderBreakdownCategory::OverlayRender);
+            HE_PROFILE_SCOPE("Present");
+            m_presentation.Present();
+        }
+        m_frames.EndFrame();
+
         m_views.clear();
         m_submitLists.clear();
 #if HESTIA_PROFILER_ENABLED
         if (Profiler::IsRecordingRenderFrame())
             CollectMemoryStats();
 #endif
+    }
+
+    bool DX12Backend::RecordOutput(DX12CommandRecorder& recorder, std::size_t slotIndex)
+    {
+        // まだ描いていない描画先は、コピー元にならない
+        auto* source = m_presentation.FindTarget(m_presentTarget);
+        if (source && !source->FindImage(ViewTextureId::FinalColor))
+            source = nullptr;
+        if (!source && m_overlayHooks.empty())
+            return false;
+
+        // 最小化中は BackBuffer に触らず、フックにも commandList を渡さないで記録させない
+        HE_PROFILE_GPU_SCOPE(recorder, "Overlay", GpuBreakdownCategory::Overlay);
+        auto* commandList = recorder.GetCommandList();
+        const bool presents = !IsMinimized();
+        OverlayContext overlay{ .device = m_device.GetDevice(), .slotIndex = slotIndex, .presentation = &m_presentation };
+        if (presents)
+        {
+            overlay.commandList = commandList;
+            overlay.backBufferRtv = m_presentation.BeginOutput(commandList, m_descriptors, source);
+        }
+
+        // 描画済みの画面を SRV として読めるようにしてから、登録順に重ねる
+        for (const auto& view : m_views)
+            view.textures->Transition(commandList, ViewTextureId::FinalColor, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        {
+            HE_PROFILE_BREAKDOWN(RenderBreakdownCategory::OverlayRender);
+            HE_PROFILE_SCOPE("Record Main Overlay");
+            for (const auto& hook : m_overlayHooks)
+                hook->RecordMain(overlay);
+        }
+
+        if (presents)
+            m_presentation.EndOutput(commandList);
+        return presents;
     }
 
 #if HESTIA_PROFILER_ENABLED

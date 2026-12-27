@@ -161,16 +161,11 @@ namespace Hestia
         if (!m_commandQueue || !m_fence)
             return;
 
-        // 新しい番号を Signal し、すでに完了していれば待たずに戻る
         const UINT64 fenceValue = NextFenceValue();
         CheckDX12Result(m_commandQueue->Signal(m_fence.Get(), fenceValue), "Failed to signal the GPU wait.");
-        if (m_fence->GetCompletedValue() >= fenceValue)
-            return;
-
-        CheckDX12Result(m_fence->SetEventOnCompletion(fenceValue, m_fenceEvent), "Failed to set the fence event.");
-        if (WaitForSingleObject(m_fenceEvent, INFINITE) != WAIT_OBJECT_0)
-            Logger::Fatal("Failed to wait for the GPU (Win32 " + std::to_string(GetLastError()) + ")");
+        WaitForFenceValue(fenceValue);
     }
+
     void DX12Device::Finalize()
     {
         // Queue を待った後に呼び出し、次回初期化に備えて番号も戻す。

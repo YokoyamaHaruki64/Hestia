@@ -44,6 +44,9 @@ namespace Hestia
         return std::as_bytes(std::span(&value, 1));
     }
 
+    /// @brief CBV と Root SRV の開始アドレスに必要な 256 バイト境界へ切り上げる
+    constexpr std::size_t Align256(std::size_t size) { return (size + 255) & ~std::size_t{ 255 }; }
+
     /// @brief D3D12／DXGI の呼び出しの結果を確かめ、失敗なら HRESULT を付けて Fatal で終了する
     /// @param message 失敗した操作の説明
     /// @param source Fatal の記録に残す呼び出し位置
