@@ -13,6 +13,8 @@
 #ifndef _RENDER_WORLD_H_
 #define _RENDER_WORLD_H_
 
+#include <memory>
+
 #include "Graphics/BoundsSoA.h"
 #include "Graphics/IRenderPass.h"
 #include "Graphics/RenderObjects.h"
@@ -94,24 +96,38 @@ namespace Hestia
 
     private:
         // 上書き値を持つ Static の SubMesh ごとに、パック済みのインスタンスデータを保持する
-        struct StaticSubMeshCache
+        struct InstanceCache
         {
             const MaterialShader* shader = nullptr;     // パック時のレイアウトの元。Material の Shader 差し替えを検出する
             std::vector<std::byte> bytes;               // 空はインスタンス用フィールドなし
         };
 
+        // 上書き値のコピーと、それを詰めたインスタンスデータ
+        struct StaticOverrides
+        {
+            std::vector<InstancePropertyOverride> values; // Shader 差し替え時の再パックに使う
+            std::vector<InstanceCache> caches;          // SubMesh 順
+        };
+
+        // Static の登録 1 件分。境界箱と行列は、カリングと記録で続けて読むので別の配列に分ける
+        struct StaticItem
+        {
+            EntityHandle entity;                        // 世代の照合と、末尾移動時の逆引き更新に使う
+            const DXMesh* mesh = nullptr;               // DX12Resources から借用
+            std::vector<const DXMaterial*> materials;   // SubMesh 順
+            std::unique_ptr<StaticOverrides> overrides; // 上書きがない個体は持たない
+        };
+
+        // 上書き値を持つ登録の、パックしたときから Shader が変わった SubMesh だけを詰め直す
+        static void RefreshCaches(StaticItem& item, const Matrix4x4_SIMD& worldMatrix);
         // range の可視物を out の末尾へ足し、件数を counters へ加える
         void AppendVisible(const CullView& view, const CullRange& range, VisibleSet& out, CullingCounters& counters) const;
 
-        // Static は以下の密配列を同じ添字で対応させ、削除時は末尾と入れ替えて詰める
+        // Static は 3 つの密配列を同じ添字で対応させ、削除時は末尾で埋めて詰める
         BoundsSoA m_staticBounds;
+        std::vector<Matrix4x4_SIMD> m_staticMatrices;
+        std::vector<StaticItem> m_staticItems;
         std::vector<uint32_t> m_staticSparse;           // Entity の index から密配列の添字への逆引き。UINT32_MAX は未登録
-        std::vector<EntityHandle> m_staticEntities;     // 世代の照合と、末尾移動時の逆引き更新に使う
-        std::vector<const DXMesh*> m_staticMeshes;      // DX12Resources から借用
-        std::vector<std::vector<const DXMaterial*>> m_staticMaterials; // SubMesh 順
-        std::vector<Matrix4x4_SIMD> m_staticWorldMatrices;
-        std::vector<std::vector<InstancePropertyOverride>> m_staticOverrides; // 上書き値のコピー。Shader 差し替え時の再パックに使う
-        std::vector<std::vector<StaticSubMeshCache>> m_staticSubMeshCaches; // 上書きがない個体は空。Shader の差し替えは RefreshStaticInstances で詰め直す
 
         // Dynamic は受け渡し枠の配列をそのまま読み、Mesh と Material は Handle の index で引く
         const RenderObjects* m_objects = nullptr;

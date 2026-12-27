@@ -56,54 +56,28 @@ namespace Hestia
             m_staticSparse.resize(entity.index + 1, UINT32_MAX);
         auto& dense = m_staticSparse[entity.index];
 
-        // 未登録なら各密配列の末尾へ追加、登録済みなら同じ行を更新する
+        // 未登録なら密配列の末尾へ追加し、登録済みなら同じ行を置き換える
         if (dense == UINT32_MAX)
         {
             dense = static_cast<uint32_t>(StaticCount());
             m_staticBounds.PushBack(boundsCenter, boundsExtents);
-            m_staticEntities.push_back(entity);
-            m_staticMeshes.push_back(mesh);
-            m_staticMaterials.emplace_back();
-            m_staticWorldMatrices.push_back(worldMatrix);
-            m_staticOverrides.emplace_back();
-            m_staticSubMeshCaches.emplace_back();
+            m_staticMatrices.push_back(worldMatrix);
+            m_staticItems.emplace_back();
         }
         else
         {
             m_staticBounds.Set(dense, boundsCenter, boundsExtents);
-            m_staticEntities[dense] = entity;
-            m_staticMeshes[dense] = mesh;
-            m_staticWorldMatrices[dense] = worldMatrix;
+            m_staticMatrices[dense] = worldMatrix;
         }
-        m_staticMaterials[dense] = std::move(subMeshMaterials);
+        auto& item = m_staticItems[dense];
+        item = { .entity = entity, .mesh = mesh, .materials = std::move(subMeshMaterials) };
 
-        auto& stored = m_staticOverrides[dense];
-        auto& caches = m_staticSubMeshCaches[dense];
-        // 上書きがなければ行列と既定値から作れるため、キャッシュを持たない
-        if (overrides.empty())
+        // 上書きがある個体だけ、SubMesh ごとのレイアウトで完成データを作る。なければ行列と既定値から作れる
+        if (!overrides.empty())
         {
-            stored = {};
-            caches = {};
-            return;
-        }
-
-        // 上書きがある個体だけ、SubMesh ごとのレイアウトで完成データを作る
-        stored.assign(overrides.begin(), overrides.end());
-        caches.resize(m_staticMaterials[dense].size());
-        for (std::size_t index = 0; index < caches.size(); ++index)
-        {
-            const auto* material = m_staticMaterials[dense][index];
-            auto& cache = caches[index];
-            cache.shader = material ? material->shader : nullptr;
-            if (!cache.shader || cache.shader->GetInstanceLayout().fields.empty())
-            {
-                cache.bytes.clear();
-                continue;
-            }
-
-            const auto& layout = cache.shader->GetInstanceLayout();
-            cache.bytes.resize(layout.stride);
-            PackInstance(cache.bytes.data(), layout, worldMatrix, overrides);
+            item.overrides = std::make_unique<StaticOverrides>(std::vector(overrides.begin(), overrides.end()),
+                std::vector<InstanceCache>(item.materials.size()));
+            RefreshCaches(item, worldMatrix);
         }
     }
 
@@ -113,41 +87,29 @@ namespace Hestia
             return;
         // 同じ index を再利用した別世代の登録は削除しない
         const auto dense = m_staticSparse[entity.index];
-        if (dense == UINT32_MAX || m_staticEntities[dense] != entity)
+        if (dense == UINT32_MAX || m_staticItems[dense].entity != entity)
             return;
 
         // 末尾を移す場合だけ移動先の逆引きを更新する
         if (dense + 1 != StaticCount())
         {
-            m_staticEntities[dense] = m_staticEntities.back();
-            m_staticSparse[m_staticEntities[dense].index] = dense;
-            m_staticMeshes[dense] = m_staticMeshes.back();
-            m_staticMaterials[dense] = std::move(m_staticMaterials.back());
-            m_staticWorldMatrices[dense] = m_staticWorldMatrices.back();
-            m_staticOverrides[dense] = std::move(m_staticOverrides.back());
-            m_staticSubMeshCaches[dense] = std::move(m_staticSubMeshCaches.back());
+            m_staticMatrices[dense] = m_staticMatrices.back();
+            m_staticItems[dense] = std::move(m_staticItems.back());
+            m_staticSparse[m_staticItems[dense].entity.index] = dense;
         }
 
         m_staticSparse[entity.index] = UINT32_MAX;
         m_staticBounds.SwapAndPop(dense);
-        m_staticEntities.pop_back();
-        m_staticMeshes.pop_back();
-        m_staticMaterials.pop_back();
-        m_staticWorldMatrices.pop_back();
-        m_staticOverrides.pop_back();
-        m_staticSubMeshCaches.pop_back();
+        m_staticMatrices.pop_back();
+        m_staticItems.pop_back();
     }
 
     void RenderWorld::ClearStatic()
     {
         m_staticSparse.clear();
         m_staticBounds.Clear();
-        m_staticEntities.clear();
-        m_staticMeshes.clear();
-        m_staticMaterials.clear();
-        m_staticWorldMatrices.clear();
-        m_staticOverrides.clear();
-        m_staticSubMeshCaches.clear();
+        m_staticMatrices.clear();
+        m_staticItems.clear();
     }
 
     void RenderWorld::BeginDynamicFrame(const RenderObjects& objects, const DX12Resources& resources,
@@ -183,30 +145,32 @@ namespace Hestia
 
     void RenderWorld::RefreshStaticInstances()
     {
-        // 上書き値を持つ個体だけキャッシュを持つので、それ以外は SubMesh を見ずに飛ばす
-        for (std::size_t dense = 0; dense < m_staticSubMeshCaches.size(); ++dense)
+        for (std::size_t dense = 0; dense < m_staticItems.size(); ++dense)
         {
-            auto& caches = m_staticSubMeshCaches[dense];
-            for (std::size_t subMesh = 0; subMesh < caches.size(); ++subMesh)
-            {
-                // パック時の Shader と今の Shader が同じなら、レイアウトも同じなので詰め直さない
-                const auto* material = m_staticMaterials[dense][subMesh];
-                const auto* shader = material ? material->shader : nullptr;
-                auto& cache = caches[subMesh];
-                if (cache.shader == shader)
-                    continue;
+            if (m_staticItems[dense].overrides)
+                RefreshCaches(m_staticItems[dense], m_staticMatrices[dense]);
+        }
+    }
 
-                cache.shader = shader;
-                if (!shader || shader->GetInstanceLayout().fields.empty())
-                {
-                    cache.bytes.clear();
-                    continue;
-                }
+    void RenderWorld::RefreshCaches(StaticItem& item, const Matrix4x4_SIMD& worldMatrix)
+    {
+        auto& [values, caches] = *item.overrides;
+        for (std::size_t subMesh = 0; subMesh < caches.size(); ++subMesh)
+        {
+            // パック時の Shader と今の Shader が同じなら、レイアウトも同じなので詰め直さない
+            const auto* material = item.materials[subMesh];
+            const auto* shader = material ? material->shader : nullptr;
+            auto& cache = caches[subMesh];
+            if (cache.shader == shader)
+                continue;
 
-                const auto& layout = shader->GetInstanceLayout();
-                cache.bytes.resize(layout.stride);
-                PackInstance(cache.bytes.data(), layout, m_staticWorldMatrices[dense], m_staticOverrides[dense]);
-            }
+            cache = { shader };
+            if (!shader || shader->GetInstanceLayout().fields.empty())
+                continue;
+
+            const auto& layout = shader->GetInstanceLayout();
+            cache.bytes.resize(layout.stride);
+            PackInstance(cache.bytes.data(), layout, worldMatrix, values);
         }
     }
 
@@ -332,16 +296,16 @@ namespace Hestia
         counters.staticVisible += visibleIndices.size();
         for (const auto index : visibleIndices)
         {
-            const auto& world = m_staticWorldMatrices[index];
-            append(*m_staticMeshes[index], world, world, m_staticBounds.GetCenter(index),
-                [&](std::size_t subMesh) { return m_staticMaterials[index][subMesh]; },
+            const auto& item = m_staticItems[index];
+            const auto& world = m_staticMatrices[index];
+            append(*item.mesh, world, world, m_staticBounds.GetCenter(index),
+                [&](std::size_t subMesh) { return item.materials[subMesh]; },
                 [&](std::size_t subMesh, const MaterialShader& shader) -> ResolvedInstance
                 {
                     // キャッシュは Frame Setup の RefreshStaticInstances で今の Shader に揃っている
-                    const auto& caches = m_staticSubMeshCaches[index];
-                    if (caches.empty())
+                    if (!item.overrides)
                         return {};
-                    const auto& cache = caches[subMesh];
+                    const auto& cache = item.overrides->caches[subMesh];
                     assert(cache.shader == &shader);
                     return { cache.bytes.empty() ? nullptr : cache.bytes.data(), {} };
                 });
