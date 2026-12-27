@@ -107,10 +107,16 @@ float3 GetWorldPosition(float2 uv, float depth)
     return position.xyz / position.w;
 }
 
+// カメラが透視投影か。平行投影なら false
+bool IsPerspective()
+{
+    return abs(proj[2][3]) > 0.5f;
+}
+
 // SceneDepth の値から、カメラからの奥行きを求める。透視投影と平行投影のどちらでも使える
 float GetViewDepth(float depth)
 {
-    return abs(proj[2][3]) > 0.5f ? proj[3][2] / (depth - proj[2][2]) : (depth - proj[3][2]) / proj[2][2];
+    return IsPerspective() ? proj[3][2] / (depth - proj[2][2]) : (depth - proj[3][2]) / proj[2][2];
 }
 
 #endif // _HESTIA_GBUFFER_HLSL_

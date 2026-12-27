@@ -13,9 +13,11 @@
 #ifndef _DX12_SUPPORT_H_
 #define _DX12_SUPPORT_H_
 
+#include <cstddef>
 #include <cstdint>
 #include <format>
 #include <source_location>
+#include <span>
 #include <string_view>
 
 #include "Graphics/DX12Types.h"
@@ -24,15 +26,23 @@
 namespace Hestia
 {
     inline constexpr UINT DX12_SHADOW_MAP_SIZE = 2048;      // 各カスケードの一辺（ピクセル）
-    inline constexpr DXGI_FORMAT DX12_SHADOW_DEPTH_FORMAT = DXGI_FORMAT_D32_FLOAT;
-    inline constexpr DXGI_FORMAT DX12_SHADOW_SRV_FORMAT = DXGI_FORMAT_R32_FLOAT;
 
-    // 共通 Root Signature のパラメータ位置
-    enum class DX12RootParameterIndex
+    /// @brief 共通 Root Signature のパラメータ位置
+    namespace DX12RootParameterIndex
     {
-        PerFrameCBV, CameraCBV, LightCBV, PerMaterialCBV, DrawConstants, InstancesSRV,
-        ShadingModelCBV, PreviousWorldsSRV, TexturesCBV, Count
-    };
+        enum : UINT
+        {
+            PerFrameCBV, CameraCBV, LightCBV, PerMaterialCBV, DrawConstants, InstancesSRV,
+            ShadingModelCBV, PreviousWorldsSRV, TexturesCBV, Count
+        };
+    }
+
+    /// @brief 値を、そのまま GPU へ転送するバイト列として見る
+    template<class T>
+    std::span<const std::byte> AsBytes(const T& value)
+    {
+        return std::as_bytes(std::span(&value, 1));
+    }
 
     /// @brief D3D12／DXGI の呼び出しの結果を確かめ、失敗なら HRESULT を付けて Fatal で終了する
     /// @param message 失敗した操作の説明

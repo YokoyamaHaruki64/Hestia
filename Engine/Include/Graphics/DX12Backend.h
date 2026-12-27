@@ -158,9 +158,8 @@ namespace Hestia
             std::vector<const DXMaterial*>& materials) const;
         // パスが読むだけで済むよう、Static の再パック、PSO の作成、定数の転送を済ませる
         void PrepareResources();
-        // 1 つのビューの Pass を並べ、テクスチャの実体・指す画像・バリアを決める。画像の状態の追跡を進めるのはここだけ
-        void BuildGraph(const RenderView& view, RenderGraph& graph, const RenderSettings& settings,
-            const Matrix4x4_SIMD& viewProjection);
+        // 1 つのビューの Pass を並べ、使うテクスチャとバリア、シェーダーへ渡す値を決める。画像の状態の追跡を進めるのはここだけ
+        void SetupView(RenderView& view, RenderGraph& graph, const DirectionalLightData& light, const RenderSettings& settings);
         // 全 Pass の準備をし、記録するジョブを並べる
         void PreparePasses(const PassExecuteContext& context);
         // ジョブの Pass を順に、バリア・クリア・Execute の順で記録する

@@ -52,9 +52,9 @@ namespace Hestia
         const auto& lightingUses = m_passes[m_lightingPosition]->GetDesc().uses;
         const bool beforeLighting = std::ranges::any_of(effect.passes, [&](const ScreenEffectPass& pass)
         {
-            return std::ranges::any_of(lightingUses, [&](const TextureUse& use)
+            return std::ranges::any_of(pass.outputs, [&](TextureId id)
             {
-                return use.access == TextureAccess::Read && std::ranges::contains(pass.outputs, use.texture);
+                return std::ranges::contains(lightingUses, TextureUse{ id, TextureAccess::Read });
             });
         });
         auto& [position, passes] = m_effects[&effect];
@@ -68,7 +68,7 @@ namespace Hestia
                 uses.push_back({ input, TextureAccess::Read });
             for (const auto output : pass.outputs)
                 uses.push_back({ output, TextureAccess::Write });
-            passes.push_back(ComputePass({ pass.name, std::move(uses), category }, pass.computeShader));
+            passes.emplace_back(RenderPassDesc{ pass.name, std::move(uses), category }, pass.computeShader);
         }
     }
 
@@ -93,10 +93,8 @@ namespace Hestia
             }
 
             // ビューが使わない Pass は、テクスチャも要らないので並べない
-            const auto feature = m_passes[index]->GetDesc().feature;
-            if ((feature == RenderFeature::Shadow && !view.drawsShadow) || (feature == RenderFeature::UI && !view.renderUI))
-                continue;
-            graph.Add(*m_passes[index]);
+            if (m_passes[index]->IsUsed(view))
+                graph.Add(*m_passes[index]);
         }
     }
 }

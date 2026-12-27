@@ -15,7 +15,6 @@
 
 #include <cstdint>
 #include <optional>
-#include <vector>
 
 #include "Asset/PropertyValues.h"
 #include "Editor/Panel/EditorWindow.h"
@@ -33,8 +32,8 @@ namespace Hestia
         void Draw(EditorCommandHistory& commands, bool editing);
 
     private:
-        std::uint8_t m_selected = 1;                                // 選んだモデルの番号
-        std::optional<PropertyValues> m_before;      // 編集を始める前の値。編集中だけ持つ
+        std::uint8_t m_selected = 1;                    // 選んだモデルの番号
+        std::optional<PropertyValues> m_before;         // 編集を始める前の値。編集中だけ持つ
     };
 }
 

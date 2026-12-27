@@ -53,8 +53,6 @@ namespace Hestia
     private:
         // 書く Pass のない名前を読んでいることを、Pass と名前の組ごとに 1 回だけログに出す
         void ReportUnwritten(const IRenderPass& pass, TextureId texture);
-        // 使う画像を足し、要るバリアを決めて画像の状態を進める
-        static void AddTexture(GraphPass& pass, const PassTexture& texture, ViewImage& image);
 
         std::vector<GraphPass> m_passes;
         std::vector<std::pair<const IRenderPass*, TextureId>> m_reported;   // エラーを出し終えた組。毎フレーム出さないため

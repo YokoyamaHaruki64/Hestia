@@ -55,6 +55,14 @@ namespace Hestia
     {
         bool changed = false;
         bool active = false;
+
+        /// @brief 複数の欄の状態を 1 つにまとめる
+        InspectorEditState& operator|=(const InspectorEditState& other)
+        {
+            changed |= other.changed;
+            active |= other.active;
+            return *this;
+        }
     };
 
     /// @brief Property の編集用コピーを描画して変更する関数。描画中の Entity を受け取る
@@ -149,14 +157,10 @@ namespace Hestia
 
         /// @brief リニアの色を sRGB の見た目で編集し、アルファ値を保持する
         InspectorEditState ColorRGB(const char* name, Color& value, InspectorItemFlags flags);
-        /// @brief 3 成分のベクトルを RGB として編集する
-        InspectorEditState ColorRGB(const char* name, Vector3& value, InspectorItemFlags flags);
         /// @brief リニアの色を sRGB の見た目で編集する。アルファは変換しない
         InspectorEditState ColorRGBA(const char* name, Color& value, InspectorItemFlags flags);
         /// @brief 光る色を、色と段数の 2 行で編集する
         InspectorEditState ColorHDR(const char* name, HDRColor& value, InspectorItemFlags flags);
-        /// @brief 4 成分のベクトルを RGBA として編集する
-        InspectorEditState ColorRGBA(const char* name, Vector4& value, InspectorItemFlags flags);
 
         /// @brief Asset の参照欄を描画する。参照は解除でき、Material は editor から開ける（editor は省略可）
         InspectorEditState DropAsset(const char* name, AssetGuid& value, AssetType expectedType, Editor* editor,
@@ -190,8 +194,7 @@ namespace Hestia
 
                 if (edit.changed)
                     value[index] = std::move(element);
-                state.changed |= edit.changed;
-                state.active |= edit.active;
+                state |= edit;
             }
             return state;
         }

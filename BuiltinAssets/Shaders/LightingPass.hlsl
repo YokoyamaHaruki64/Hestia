@@ -53,16 +53,11 @@ void HestiaLightingMain(uint3 id : SV_DispatchThreadID)
     if (model != hestiaShadingModel)
         return;
 
-    const float2 uv = (id.xy + 0.5f) / screenSize;
-    const SurfaceData surface = LoadSurface(id.xy);
-    ViewData viewData;
-    const float depth = SceneDepth[id.xy].x;
-    viewData.worldPosition = GetWorldPosition(uv, depth);
-    viewData.direction = normalize(cameraPos - viewData.worldPosition);
-
     // 間接光は先に計算されたものを受け取り、足りない分を環境色で補う
+    const float2 uv = (id.xy + 0.5f) / screenSize;
+    const float depth = SceneDepth[id.xy].x;
     const float3 irradiance = SampleIndirectDiffuse(uv, GetViewDepth(depth));
     const float4 reflection = IndirectSpecular[id.xy];
     const float3 radiance = lerp(ambientColor, reflection.rgb, reflection.a);
-    output[id.xy] = float4(_HestiaEvaluateLighting(surface, viewData, irradiance, radiance), 1.0f);
+    output[id.xy] = float4(_HestiaEvaluateLighting(LoadSurface(id.xy), GetWorldPosition(uv, depth), irradiance, radiance), 1.0f);
 }

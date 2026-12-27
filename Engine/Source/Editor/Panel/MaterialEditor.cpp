@@ -13,9 +13,7 @@
 #include "pch.h"
 #include "Editor/Panel/MaterialEditor.h"
 
-#include <type_traits>
 #include <utility>
-#include <variant>
 
 #include "Asset/AssetDB.h"
 #include "Asset/AssetSystem.h"
@@ -99,9 +97,7 @@ namespace Hestia
         {
             const auto id = Material::MakePropertyID(property.name);
             auto value = *material.FindPropertyValue(id);
-            ImGui::PushID(property.name.c_str());
-            const auto& label = property.displayName.empty() ? property.name : property.displayName;
-            const auto edit = DrawMaterialProperty(label.c_str(), property, value, flags);
+            const auto edit = DrawMaterialProperty(property, value, flags);
 
             // 同じ Property の操作が続く間は同じ番号を使い、ドラッグ中の変更を 1 件の履歴にまとめる
             if (edit.active && (m_dragId == 0 || m_dragProperty != id))
@@ -114,7 +110,6 @@ namespace Hestia
             if (edit.changed)
                 commands.EnqueueMaterialEdit(std::make_unique<SetMaterialPropertyCmd>(m_material, id, std::move(value)),
                     edit.active ? m_dragId : 0);
-            ImGui::PopID();
         }
     }
 }

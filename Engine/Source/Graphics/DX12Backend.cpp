@@ -22,6 +22,7 @@
 #include "Graphics/ShadowPass.h"
 #include "Job/JobSystem.h"
 #include <algorithm>
+#include <ranges>
 
 #pragma comment(lib, "d3d12.lib")
 #pragma comment(lib, "dxgi.lib")
@@ -163,9 +164,7 @@ namespace Hestia
 
     bool DX12Backend::ResizeRenderTarget(const RenderTarget* target, int width, int height)
     {
-        if (!m_isInitialized || !target)
-            return false;
-        return m_presentation.EnsureTarget(target, width, height) != nullptr;
+        return m_isInitialized && m_presentation.EnsureTarget(target, width, height);
     }
 
     void DX12Backend::RenderFrame(RenderFramePacket& packet, std::size_t slotIndex)
@@ -211,15 +210,10 @@ namespace Hestia
         // 描画先を確保できたカメラだけをビューとして積む
         for (const auto& submission : packet.cameras)
         {
-            if (!submission.target)
-                continue;
-
             // メインスレッド所有の target は読まず、提出時に写した寸法を使う
-            const int width = submission.targetWidth;
-            const int height = submission.targetHeight;
             auto* textures = m_presentation.FindTarget(submission.target);
             if (!textures)
-                textures = m_presentation.EnsureTarget(submission.target, width, height);
+                textures = m_presentation.EnsureTarget(submission.target, submission.targetWidth, submission.targetHeight);
             if (!textures)
                 continue;
 
@@ -251,54 +245,14 @@ namespace Hestia
 #if HESTIA_PROFILE_COUNTERS
         m_lightName = light.name.empty() ? "DirectionalLight" : light.name;
 #endif
-        const auto& settings = packet.settings;
-        if (!m_views.empty())
-            ++m_viewFrame;
-        m_graphs.resize(m_views.size());
-        for (std::size_t viewIndex = 0; viewIndex < m_views.size(); ++viewIndex)
-        {
-            // 影を描くかどうかで Pass の並びが変わるため、光源定数を先に作る
-            auto& view = m_views[viewIndex];
-            auto constants = ShadowPass::BuildLightConstants(view.camera, light);
-            view.drawsShadow = constants.cascadeCount != 0;
-
-            // テクスチャを Pass に合わせてから、このビューの値を決める
-            Matrix4x4_SIMD viewProjection;
-            Matrix4x4_SIMD::Multiply(view.camera.view, view.camera.projection, viewProjection);
-            BuildGraph(view, m_graphs[viewIndex], settings, viewProjection);
-            const auto& textures = *view.textures;
-            const auto& viewport = textures.GetViewport();
-            const auto* shadowMap = textures.FindImage(ViewTextureId::ShadowMap);
-            constants.shadowMapIndex = shadowMap ? shadowMap->srv : m_descriptors.GetNullShadowMapIndex();
-
-            // カメラ定数、Forward 用ライト定数、カスケードごとのライト定数を今フレームの Upload 領域へ書く
-            const CameraShaderConstants camera{
-                .view = view.camera.view,
-                .projection = view.camera.projection,
-                .position = view.camera.position,
-                .frameIndex = static_cast<std::uint32_t>(m_viewFrame & 0xffff),
-                .viewProjection = viewProjection,
-                .inverseViewProjection = Matrix4x4_SIMD::Inverse(viewProjection),
-                .previousViewProjection = textures.GetPreviousViewProjection(),
-                .ambientColor = { settings.ambientColor.r, settings.ambientColor.g, settings.ambientColor.b },
-                .hasPreviousFrame = textures.FindImage(ViewTextureId::PreviousSceneColor) != nullptr,
-                .backgroundColor = BACKGROUND_COLOR,
-                .screenSize = { viewport.Width, viewport.Height }
-            };
-            view.cameraAddress = m_frames.UploadDrawData(std::as_bytes(std::span(&camera, 1)));
-            view.lightAddress = m_frames.UploadDrawData(std::as_bytes(std::span(&constants, 1)));
-            for (std::size_t cascade = 0; cascade < constants.cascadeCount; ++cascade)
-            {
-                // カリングにも Shader に渡すものと同じ光源側余白込みの行列を使う
-                view.shadowViewProjections[cascade] = constants.shadowViewProjections[cascade];
-                constants.cascadeIndex = static_cast<std::uint32_t>(cascade);
-                view.shadowLightAddresses[cascade] = m_frames.UploadDrawData(std::as_bytes(std::span(&constants, 1)));
-            }
-        }
 
         // Dynamic の配列は写さず、全ビューの記録が終わるまで枠のものを読む
         if (!m_views.empty())
         {
+            ++m_viewFrame;
+            m_graphs.resize(m_views.size());
+            for (std::size_t viewIndex = 0; viewIndex < m_views.size(); ++viewIndex)
+                SetupView(m_views[viewIndex], m_graphs[viewIndex], light, packet.settings);
             m_world.BeginDynamicFrame(packet.objects, m_resources, m_resources.GetMaterial(m_missingMaterial));
             PrepareResources();
         }
@@ -306,9 +260,11 @@ namespace Hestia
         return true;
     }
 
-    void DX12Backend::BuildGraph(const RenderView& view, RenderGraph& graph, const RenderSettings& settings,
-        const Matrix4x4_SIMD& viewProjection)
+    void DX12Backend::SetupView(RenderView& view, RenderGraph& graph, const DirectionalLightData& light,
+        const RenderSettings& settings)
     {
+        // 影を描くかどうかで Pass の並びが変わるため、光源の値を先に作る
+        view.light = ShadowPass::BuildLightConstants(view.camera, light);
         graph.Clear();
         m_pipeline.AddPasses(graph, view, settings);
 
@@ -322,10 +278,29 @@ namespace Hestia
         }
 
         // 名前が指す画像を決め、シェーダーが引く番号の表を転送する
+        Matrix4x4_SIMD viewProjection;
+        Matrix4x4_SIMD::Multiply(view.camera.view, view.camera.projection, viewProjection);
         textures.BeginFrame(m_viewFrame, viewProjection);
         graph.Build(textures, m_resources.BlackTexture().srvIndex);
         for (auto& pass : graph.GetPasses())
-            pass.textureTable = m_frames.UploadDrawData(std::as_bytes(std::span(pass.textureIndices)));
+            pass.textureTable = m_frames.UploadDrawData(AsBytes(pass.textureIndices));
+
+        // カメラと光源の値を今フレームの Upload 領域へ書く
+        view.constants = {
+            .view = view.camera.view,
+            .projection = view.camera.projection,
+            .position = view.camera.position,
+            .frameIndex = static_cast<std::uint32_t>(m_viewFrame & 0xffff),
+            .viewProjection = viewProjection,
+            .inverseViewProjection = Matrix4x4_SIMD::Inverse(viewProjection),
+            .previousViewProjection = textures.GetPreviousViewProjection(),
+            .ambientColor = { settings.ambientColor.r, settings.ambientColor.g, settings.ambientColor.b },
+            .hasPreviousFrame = textures.FindImage(ViewTextureId::PreviousSceneColor) != nullptr,
+            .backgroundColor = BACKGROUND_COLOR,
+            .screenSize = textures.GetSize()
+        };
+        view.cameraAddress = m_frames.UploadDrawData(AsBytes(view.constants));
+        view.lightAddress = m_frames.UploadDrawData(AsBytes(view.light));
     }
 
     void DX12Backend::PrepareResources()
@@ -408,9 +383,8 @@ namespace Hestia
     void DX12Backend::RegisterScreenEffect(const ScreenEffect& effect)
     {
         // 演出の途中で ON にしたときに引っかからないよう、PSO をここで作る
-        const std::string name(effect.name);
         for (const auto& pass : effect.passes)
-            m_pipelines.PrepareComputePipeline(m_device.GetDevice(), pass.computeShader, name + "." + pass.name);
+            m_pipelines.PrepareComputePipeline(m_device.GetDevice(), pass.computeShader, effect.name + "." + pass.name);
         m_pipeline.RegisterScreenEffect(effect);
     }
 
@@ -427,19 +401,15 @@ namespace Hestia
         HE_PROFILE_BREAKDOWN(RenderBreakdownCategory::FrameSetup);
         m_pipeline.Prepare(context);
 
+        // CS の Pass は書き込み先が宣言の最後にある。続いている間は同じジョブにまとめる
+        const auto isCompute = [](const GraphPass& pass) { return pass.textures.back().access == TextureAccess::Write; };
+        const auto sharesJob = [&](const GraphPass& left, const GraphPass& right) { return isCompute(left) && isCompute(right); };
         m_passJobs.clear();
         for (std::uint32_t viewIndex = 0; viewIndex < m_views.size(); ++viewIndex)
         {
-            // CS の Pass は書き込み先が宣言の最後にある。続いている間は同じジョブにまとめる
-            const auto isCompute = [](const GraphPass& pass) { return pass.textures.back().access == TextureAccess::Write; };
             const auto passes = m_graphs[viewIndex].GetPasses();
-            for (std::size_t first = 0, count = 0; first < passes.size(); first += count)
-            {
-                count = 1;
-                while (isCompute(passes[first]) && first + count < passes.size() && isCompute(passes[first + count]))
-                    ++count;
-                m_passJobs.push_back({ viewIndex, passes.subspan(first, count) });
-            }
+            for (const auto job : passes | std::views::chunk_by(sharesJob))
+                m_passJobs.push_back({ viewIndex, job });
 
 #if HESTIA_PROFILER_ENABLED && HESTIA_PROFILE_GPU
             // 中で分けた区間がジョブの中で親を指せるよう、発行前に予約する

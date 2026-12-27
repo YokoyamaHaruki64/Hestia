@@ -20,7 +20,6 @@
 #include <cstddef>
 #include <memory>
 #include <queue>
-#include <span>
 #include <unordered_map>
 #include <vector>
 

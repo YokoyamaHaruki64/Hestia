@@ -76,7 +76,7 @@ ScreenEffectShader "SSGI"
 
         // 前フレームで同じ面が見えていたときだけ混ぜ、現れたばかりの面に残像を出さない
         const float4 previousClip = mul(float4(GetWorldPosition(uv, depth), 1.0f), previousViewProjection);
-        const float expected = abs(proj[2][3]) > 0.5f ? previousClip.w : viewDepth;
+        const float expected = IsPerspective() ? previousClip.w : viewDepth;
         const float stored = SampleScreenPoint(previousHistory, previousUV).a;
         if (abs(stored - expected) >= expected * DEPTH_TOLERANCE)
             return float4(current, viewDepth);

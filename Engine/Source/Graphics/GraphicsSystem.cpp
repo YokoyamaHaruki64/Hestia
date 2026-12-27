@@ -243,13 +243,13 @@ namespace Hestia
         return true;
     }
 
-
     void GraphicsSystem::SyncStaticRenderables(StaticRenderableChanges changes)
     {
         assert(s_instance);
         if (!changes.IsEmpty())
             s_instance->EnqueueCommand(std::make_unique<SyncStaticRenderablesCommand>(std::move(changes)));
     }
+
     void GraphicsSystem::SubmitCamera(const CameraSubmission& submission)
     {
         assert(s_instance);
@@ -305,16 +305,12 @@ namespace Hestia
             s_instance->m_directionalLight = light;
     }
 
-    bool GraphicsSystem::AcceptsRenderSettings(std::int32_t priority)
-    {
-        return s_instance && (!s_instance->m_settings || priority > s_instance->m_settingsPriority);
-    }
-
-    void GraphicsSystem::SubmitRenderSettings(RenderSettings settings, std::int32_t priority)
+    void GraphicsSystem::SubmitRenderSettings(RenderSettings settings)
     {
         assert(s_instance);
-        s_instance->m_settings = std::move(settings);
-        s_instance->m_settingsPriority = priority;
+        auto& current = s_instance->m_settings;
+        if (!current || settings.priority > current->priority)
+            current = std::move(settings);
     }
 
     void GraphicsSystem::RegisterScreenEffect(const ScreenEffect& effect)
@@ -395,7 +391,6 @@ namespace Hestia
             rowPitch == 0 || slicePitch == 0)
             return false;
 
-
         // 所有者がない画素はコマンドの消化まで有効とは限らないため、コピーして所有させる
         if (!pixelOwner)
         {
@@ -422,7 +417,6 @@ namespace Hestia
             if (dirty)
                 EnqueueCommand(std::make_unique<SyncMaterialCommand>(DX12Resources::BuildMaterialSyncData(*dirty)));
         }
-
 
         // フレーム全体の値と、今フレーム最初に提出された平行光を Packet へ移す
         auto& writeSlot = m_slots[m_writeIndex];

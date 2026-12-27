@@ -15,18 +15,13 @@
 #include "Graphics/ShadowPass.h"
 
 #include "Asset/MaterialShader.h"
-#include "D3DX12/d3dx12.h"
-#include "Graphics/DX12Descriptors.h"
-#include "Graphics/DX12Frames.h"
-#include "Graphics/DX12Pipelines.h"
+#include "Graphics/DX12Support.h"
 #include "Graphics/RenderPassUtility.h"
 #include "Graphics/RenderWorld.h"
-#include "Graphics/ViewTextures.h"
 #include "Utility/Include/Math/H_SIMDMath.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <functional>
 
 namespace Hestia
 {
@@ -37,7 +32,7 @@ namespace Hestia
     }
 
     ShadowPass::ShadowPass() : IRenderPass({ "Shadow", { { ViewTextureId::ShadowMap, TextureAccess::DepthWrite, true } },
-        GpuBreakdownCategory::Shadow, RenderFeature::Shadow })
+        GpuBreakdownCategory::Shadow })
     {
     }
 
@@ -132,65 +127,42 @@ namespace Hestia
         // カスケードを並列に処理する。各カスケードは自分の作業データにだけ書く
         HE_PROFILE_SCOPE("Shadow");
         const auto& view = context.views[viewIndex];
-        auto& work = m_views[viewIndex];
-        const auto cascadeCount = std::min<std::size_t>(view.camera.cascadeCount, MAX_CASCADES);
-        RunRanges(JobName("Shadow Cascade"), static_cast<std::uint32_t>(cascadeCount), [&](std::uint32_t cascade)
+        auto& cascades = m_views[viewIndex];
+        const auto cascadeCount = view.light.cascadeCount;
+        RunRanges(JobName("Shadow Cascade"), cascadeCount, [&](std::uint32_t index)
         {
-            ExecuteCascade(context, view, cascade, node.gpuScope, work.cascades[cascade]);
+            // カメラの行列だけを光源側の行列に替え、その視錐台で ShadowCaster を集める
+            HE_PROFILE_SCOPE("Shadow Cascade");
+            auto& [draws, result, render, culling] = cascades[index];
+            result.Clear();
+            auto camera = view.constants;
+            camera.viewProjection = view.light.shadowViewProjections[index];
+            culling = BuildDrawList(context.world,
+                { FrustumPlanes::FromViewProjection(camera.viewProjection), RenderType::ShadowCaster }, draws, result);
+
+            // 各リストが、自分のカスケードの深度と行列を設定して記録する
+            const auto setup = [&](DX12CommandRecorder& recorder)
+            {
+                SetViewTarget(recorder, context, view, node, index);
+                recorder.BindCamera(recorder.Upload(AsBytes(camera)));
+            };
+            render = RecordBatchRanges(context, draws.visible.items, draws.visible.commands, draws.batches,
+                { JobName("Shadow Record"), CASCADE_NAMES[index], GpuBreakdownCategory::Shadow, node.gpuScope }, setup, result);
         });
 
         // バリアとクリアのリストの後ろへ、カスケードの順にリスト・時間・件数を集める。時間は範囲ごとに測った分だけを足し、待ちを重ねない
         output.CloseRecorder();
         if (context.countStats)
             output.stats.push_back({ context.lightName, RenderStatsKind::LightShadow, 0, {}, {} });
-        for (std::size_t cascade = 0; cascade < cascadeCount; ++cascade)
+        for (std::uint32_t index = 0; index < cascadeCount; ++index)
         {
-            const auto& result = work.cascades[cascade];
-            output.commandLists.insert(output.commandLists.end(),
-                result.output.commandLists.begin(), result.output.commandLists.end());
+            const auto& [draws, result, render, culling] = cascades[index];
+            output.commandLists.insert(output.commandLists.end(), result.commandLists.begin(), result.commandLists.end());
             for (std::size_t stage = 0; stage < output.times.size(); ++stage)
-                output.times[stage] += result.output.times[stage];
+                output.times[stage] += result.times[stage];
             if (context.countStats)
-                output.stats.push_back({ CASCADE_NAMES[cascade], RenderStatsKind::Pass, 1, result.render, result.culling });
+                output.stats.push_back({ CASCADE_NAMES[index], RenderStatsKind::Pass, 1, render, culling });
         }
-    }
-
-    void ShadowPass::ExecuteCascade(const PassExecuteContext& context, const RenderView& view, std::size_t cascade,
-        std::uint16_t gpuParent, PerCascade& work)
-    {
-        HE_PROFILE_SCOPE("Shadow Cascade");
-        work.output.Clear();
-        auto& times = work.output.times;
-
-        // Build：光源の視錐台で ShadowCaster を集める
-        work.culling = CullFrustumInRanges(context.world,
-            CullView{ FrustumPlanes::FromViewProjection(view.shadowViewProjections[cascade]), RenderType::ShadowCaster },
-            work.visible, work.parts, times[static_cast<std::size_t>(RenderPassStage::Build)]);
-
-        // Sort：同じ描画状態のインスタンスをバッチにまとめる
-        {
-            const auto start = ProfileClock::now();
-            SortCommandsByKey(work.visible.commands, work.sortScratch);
-            BuildBatches(work.visible.commands, work.visible.items, work.batches);
-            times[static_cast<std::size_t>(RenderPassStage::Sort)] += ElapsedMs(start);
-        }
-
-        // Record：各リストが対象スライスの DSV とカスケードの Light 定数を設定して記録する。クリアは済んでいる
-        const auto dsv = context.descriptors.GetDSVHandle(view.textures->FindImage(ViewTextureId::ShadowMap)->dsvs[cascade]);
-        const auto setup = [&view, dsv, cascade](DX12CommandRecorder& recorder)
-        {
-            const CD3DX12_VIEWPORT viewport(0.0f, 0.0f, DX12_SHADOW_MAP_SIZE, DX12_SHADOW_MAP_SIZE);
-            const CD3DX12_RECT scissor(0, 0, DX12_SHADOW_MAP_SIZE, DX12_SHADOW_MAP_SIZE);
-            auto* commandList = recorder.GetCommandList();
-            commandList->OMSetRenderTargets(0, nullptr, FALSE, &dsv);
-            commandList->RSSetViewports(1, &viewport);
-            commandList->RSSetScissorRects(1, &scissor);
-            recorder.BindCamera(view.cameraAddress);
-            recorder.BindLight(view.shadowLightAddresses[cascade]);
-        };
-        work.render = RecordBatchRanges(context, work.visible.items, work.visible.commands, work.batches,
-            { JobName("Shadow Record"), CASCADE_NAMES[cascade], GpuBreakdownCategory::Shadow, gpuParent },
-            setup, work.output);
     }
 
     LightConstants ShadowPass::BuildLightConstants(const CameraConstants& camera, const DirectionalLightData& light)

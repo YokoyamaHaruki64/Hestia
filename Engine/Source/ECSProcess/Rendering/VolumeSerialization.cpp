@@ -41,12 +41,11 @@ namespace Hestia
         // 保存した一覧で置き換える。読めない効果と、入れる一覧が違う効果は外す
         bool SetEffects(EntityHandle entity, std::vector<VolumeEffect> Volume::* member, const SerializedValue& value, bool isHDR)
         {
-            auto* volume = ECSSystem::GetComponent<Volume>(entity);
             const auto* items = std::get_if<SerializedValue::Array>(&value.value);
-            if (!volume || !items)
+            if (!items)
                 return false;
 
-            auto& effects = volume->*member;
+            auto& effects = ECSSystem::GetComponent<Volume>(entity)->*member;
             effects.clear();
             for (const auto& item : *items)
             {
@@ -96,12 +95,11 @@ namespace Hestia
 
     bool Volume::SetToneMap(EntityHandle entity, const SerializedValue& value)
     {
-        auto* volume = ECSSystem::GetComponent<Volume>(entity);
         const auto* fields = std::get_if<SerializedValue::Map>(&value.value);
-        if (!volume || !fields)
+        if (!fields)
             return false;
         if (const auto* effect = GraphicsSystem::GetToneMap())
-            volume->toneMap.Load(*fields, effect->layout, "Volume ToneMap");
+            ECSSystem::GetComponent<Volume>(entity)->toneMap.Load(*fields, effect->layout, "Volume ToneMap");
         return true;
     }
 }

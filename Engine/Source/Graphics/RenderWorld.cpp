@@ -167,15 +167,10 @@ namespace Hestia
 
     void RenderWorld::StorePreviousMatrices()
     {
-        if (!m_objects)
-            return;
-
         // 空の行は無効にし、次にその番号を使う物が前の物の行列を読まないようにする
         const auto count = m_objects->count;
-        m_previousMatrices.resize(count);
+        m_previousMatrices.assign(m_objects->matrices.begin(), m_objects->matrices.begin() + count);
         m_previousValid.resize(count);
-        if (count > 0)
-            std::memcpy(m_previousMatrices.data(), m_objects->matrices.data(), count * sizeof(Matrix4x4_SIMD));
         for (std::size_t row = 0; row < count; ++row)
             m_previousValid[row] = !m_objects->bounds.IsEmpty(row);
     }

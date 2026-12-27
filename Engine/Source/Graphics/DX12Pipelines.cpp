@@ -21,27 +21,18 @@ namespace Hestia
 {
     void DX12Pipelines::Initialize(ID3D12Device* device)
     {
-        // 全 Pass で共通の Root CBV を Frame b0、Camera b1、Light b2、Material b3 に配置する
-        constexpr auto rootParamCount = static_cast<UINT>(DX12RootParameterIndex::Count);
-        std::array<CD3DX12_ROOT_PARAMETER, rootParamCount> rootParams{};
-        rootParams[static_cast<UINT>(DX12RootParameterIndex::PerFrameCBV)].InitAsConstantBufferView(0);
-        rootParams[static_cast<UINT>(DX12RootParameterIndex::CameraCBV)].InitAsConstantBufferView(1);
-        rootParams[static_cast<UINT>(DX12RootParameterIndex::LightCBV)].InitAsConstantBufferView(2);
-        rootParams[static_cast<UINT>(DX12RootParameterIndex::PerMaterialCBV)].InitAsConstantBufferView(
-            MATERIAL_CONSTANT_BUFFER_REGISTER);
-
-        // UI の画像と CS の入出力の番号は b5、インスタンスの StructuredBuffer は t0 に渡す
-        rootParams[static_cast<UINT>(DX12RootParameterIndex::DrawConstants)].InitAsConstants(8, 5);
-        static_assert(rootParamCount == 9);
-        rootParams[static_cast<UINT>(DX12RootParameterIndex::InstancesSRV)].InitAsShaderResourceView(0);
-
-        // .litsh の Properties は b6、GBuffer が使う前フレームの World 行列は t1 に渡す
-        rootParams[static_cast<UINT>(DX12RootParameterIndex::ShadingModelCBV)].InitAsConstantBufferView(
-            SHADING_MODEL_CONSTANT_BUFFER_REGISTER);
-        rootParams[static_cast<UINT>(DX12RootParameterIndex::PreviousWorldsSRV)].InitAsShaderResourceView(1);
-
-        // 画面用のテクスチャの番号の表は b7 に渡す
-        rootParams[static_cast<UINT>(DX12RootParameterIndex::TexturesCBV)].InitAsConstantBufferView(7);
+        // 全 Pass で共通の Root 引数を、シェーダーの register に合わせて配置する
+        using namespace DX12RootParameterIndex;
+        std::array<CD3DX12_ROOT_PARAMETER, Count> rootParams{};
+        rootParams[PerFrameCBV].InitAsConstantBufferView(0);
+        rootParams[CameraCBV].InitAsConstantBufferView(1);
+        rootParams[LightCBV].InitAsConstantBufferView(2);
+        rootParams[PerMaterialCBV].InitAsConstantBufferView(MATERIAL_CONSTANT_BUFFER_REGISTER);
+        rootParams[DrawConstants].InitAsConstants(8, 5);            // UI の画像と、CS の書き込み先の番号
+        rootParams[ShadingModelCBV].InitAsConstantBufferView(SHADING_MODEL_CONSTANT_BUFFER_REGISTER);
+        rootParams[TexturesCBV].InitAsConstantBufferView(7);
+        rootParams[InstancesSRV].InitAsShaderResourceView(0);
+        rootParams[PreviousWorldsSRV].InitAsShaderResourceView(1);  // GBuffer だけが使う
 
         // Static Samplerの設定
         std::array<D3D12_STATIC_SAMPLER_DESC, 6> staticSamplers{};
@@ -62,7 +53,7 @@ namespace Hestia
             return sampler;
         };
 
-        // s0〜s4 は Common.hlsl の Sampler 宣言と対応させる。s4 は U だけ Wrap し V・W を Clamp する
+        // s0〜s4 は Core.hlsl の Sampler 宣言と対応させる。s4 は U だけ Wrap し V・W を Clamp する
         staticSamplers[0] = CreateSampler(
             D3D12_FILTER_MIN_MAG_MIP_LINEAR,
             D3D12_TEXTURE_ADDRESS_MODE_WRAP, 0);
@@ -89,7 +80,7 @@ namespace Hestia
 
         // RootSignatureの作成
         D3D12_ROOT_SIGNATURE_DESC rootSignatureDesc{};
-        rootSignatureDesc.NumParameters = rootParamCount;
+        rootSignatureDesc.NumParameters = static_cast<UINT>(rootParams.size());
         rootSignatureDesc.pParameters = rootParams.data();
         rootSignatureDesc.NumStaticSamplers = static_cast<UINT>(staticSamplers.size());
         rootSignatureDesc.pStaticSamplers = staticSamplers.data();

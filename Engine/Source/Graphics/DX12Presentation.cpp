@@ -26,7 +26,7 @@ namespace Hestia
 {
     ID3D12Resource* OverlayContext::GetColor(const RenderTarget* target) const
     {
-        const auto* found = presentation ? presentation->FindTarget(target) : nullptr;
+        auto* found = presentation ? presentation->FindTarget(target) : nullptr;
         const auto* image = found ? found->FindImage(ViewTextureId::FinalColor) : nullptr;
         return image ? image->resource.Get() : nullptr;
     }
@@ -87,38 +87,20 @@ namespace Hestia
             descriptors.CreateRenderTargetView(device, m_backBuffers[index].Get(), m_backBufferRtvIndices[index]);
     }
 
-    bool DX12Presentation::HasTargetWithSize(const RenderTarget* key, int width, int height) const
-    {
-        const auto* target = FindTarget(key);
-        return target && target->GetScissor().right == width && target->GetScissor().bottom == height;
-    }
-
     ViewTextures* DX12Presentation::EnsureTarget(const RenderTarget* key, int width, int height)
     {
         if (!key || width <= 0 || height <= 0)
             return nullptr;
 
-        // 寸法が一致する既存の描画先はそのまま使う
-        if (HasTargetWithSize(key, width, height))
-            return FindTarget(key);
-
-        // 実体は、次に描くときに RenderGraph の使い方に合わせて作る
         auto& target = m_targets[key];
-        if (!target)
-            target = std::make_unique<ViewTextures>();
-        target->SetSize(width, height);
-        return target.get();
+        target.SetSize(width, height);
+        return &target;
     }
 
     ViewTextures* DX12Presentation::FindTarget(const RenderTarget* key)
     {
-        return const_cast<ViewTextures*>(std::as_const(*this).FindTarget(key));
-    }
-
-    const ViewTextures* DX12Presentation::FindTarget(const RenderTarget* key) const
-    {
         const auto found = m_targets.find(key);
-        return found != m_targets.end() ? found->second.get() : nullptr;
+        return found != m_targets.end() ? &found->second : nullptr;
     }
 
     void DX12Presentation::ResizeBackBuffers(ID3D12Device* device, DX12Descriptors& descriptors, int width, int height)
@@ -138,10 +120,7 @@ namespace Hestia
     {
         // オーバーレイのフックが描画済みの Color を SRV として読めるようにする
         for (auto* target : drawnTargets)
-        {
-            if (target)
-                target->Transition(cmd, ViewTextureId::FinalColor, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-        }
+            target->Transition(cmd, ViewTextureId::FinalColor, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     }
 
     D3D12_CPU_DESCRIPTOR_HANDLE DX12Presentation::PrepareBackBufferForOverlay(ID3D12GraphicsCommandList* cmd,
@@ -220,7 +199,7 @@ namespace Hestia
             backBuffer.Reset();
         m_swapChain.Reset();
         for (auto& index : m_backBufferRtvIndices)
-            index = -1;
+            index = NO_DESCRIPTOR;
         m_allowTearing = false;
     }
 }

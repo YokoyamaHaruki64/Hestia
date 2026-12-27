@@ -16,18 +16,17 @@
 #include "D3DX12/d3dx12.h"
 #include "Graphics/DX12Descriptors.h"
 #include "Graphics/DX12Support.h"
-#include "Log/Logger.h"
 #include "Utility/Include/StringUtils.h"
-
-#include <algorithm>
 
 namespace Hestia
 {
     void ViewTextures::SetSize(int width, int height)
     {
-        m_viewport = { 0.0f, 0.0f, static_cast<float>(width), static_cast<float>(height), 0.0f, 1.0f };
-        m_scissor = { 0, 0, width, height };
-        m_sizeChanged = true;
+        if (width == m_width && height == m_height)
+            return;
+        m_width = width;
+        m_height = height;
+        m_usages = {};
 
         // 大きさの違う古い画像を表示やコピーに使わせない
         for (auto& name : m_names)
@@ -36,100 +35,75 @@ namespace Hestia
 
     void ViewTextures::Recreate(ID3D12Device* device, DX12Descriptors& descriptors, const TextureUsages& usages)
     {
-        // Descriptor の場所は最初の 1 回だけ確保し、以降は同じ番号へ上書きする
-        if (m_descriptorStart == UINT32_MAX)
-            m_descriptorStart = descriptors.AllocateRange(MAX_IMAGES * 2);
-
         // 新しい資源と同時に持って VRAM の山を作らないよう、古い資源を先に全部手放す
         for (auto& image : m_images)
             image.resource.Reset();
         m_usages = usages;
-        m_sizeChanged = false;
         m_lastFrame = 0;
 
+        // Descriptor の位置を使い回すため、入れ物は減らさない
         std::uint32_t count = 0;
         for (TextureId id = 0; id < MAX_VIEW_TEXTURES; ++id)
         {
             m_names[id] = { .offset = count };
-            count += usages[id].imageCount;
-        }
-        if (count > MAX_IMAGES)
-            Logger::Fatal("Exceeded the maximum number of images in one view");
-
-        // RTV と DSV の位置を使い回すため、入れ物は減らさない
-        if (m_images.size() < count)
-            m_images.resize(count);
-        for (TextureId id = 0; id < MAX_VIEW_TEXTURES; ++id)
-        {
-            for (std::uint32_t index = 0; index < usages[id].imageCount; ++index)
-                CreateImage(device, descriptors, id, m_images[m_names[id].offset + index]);
+            for (std::uint32_t index = 0; index < usages[id].imageCount; ++index, ++count)
+            {
+                if (count == m_images.size())
+                    m_images.emplace_back();
+                CreateImage(device, descriptors, id, m_images[count]);
+            }
         }
     }
 
     void ViewTextures::CreateImage(ID3D12Device* device, DX12Descriptors& descriptors, TextureId id, ViewImage& image)
     {
         const auto& desc = TextureCatalog::Get(id);
-        const auto& usage = m_usages[id];
-        const auto [width, height] = GetSize(id);
+        const auto flags = m_usages[id].flags;
+        const bool isArray = desc.arraySize > 1;
+        const bool isDepth = (flags & D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL) != 0;
+        const bool isRenderTarget = (flags & D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET) != 0;
+        const auto width = desc.fixedSize != 0 ? desc.fixedSize : (m_width + desc.divisor - 1) / desc.divisor;
+        const auto height = desc.fixedSize != 0 ? desc.fixedSize : (m_height + desc.divisor - 1) / desc.divisor;
 
-        // 使い方に合わせたフラグと、最適なクリア値を決める
-        auto flags = D3D12_RESOURCE_FLAG_NONE;
-        if (usage.renderTarget)
-            flags |= D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
-        if (usage.depth)
-            flags |= D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
-        if (usage.unordered)
-            flags |= D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
-        const CD3DX12_CLEAR_VALUE colorClear(desc.rtv, desc.clearColor.data());
+        // 描画先にするものには、RenderGraph が使うクリア値を最適なクリア値として渡す
+        const CD3DX12_CLEAR_VALUE colorClear(desc.rtv, VIEW_TEXTURE_CLEAR_COLOR);
         const CD3DX12_CLEAR_VALUE depthClear(desc.dsv, 1.0f, 0);
-        const auto* clear = usage.depth ? &depthClear : usage.renderTarget ? &colorClear : nullptr;
-
         const CD3DX12_HEAP_PROPERTIES heap(D3D12_HEAP_TYPE_DEFAULT);
         const auto resourceDesc = CD3DX12_RESOURCE_DESC::Tex2D(desc.format, width, height, desc.arraySize, 1, 1, 0, flags);
         image.state = D3D12_RESOURCE_STATE_COMMON;
-        CheckDX12Result(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &resourceDesc, image.state, clear,
+        CheckDX12Result(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &resourceDesc, image.state,
+            isDepth ? &depthClear : isRenderTarget ? &colorClear : nullptr,
             IID_PPV_ARGS(image.resource.ReleaseAndGetAddressOf())), "Failed to create view texture " + desc.name + ".");
-        image.resource->SetName(PathFromUtf8(desc.name).c_str());
+        auto* resource = image.resource.Get();
+        resource->SetName(PathFromUtf8(desc.name).c_str());
 
-        // Descriptor の番号は、画像の並びの位置で決まる
-        const bool isArray = desc.arraySize > 1;
-        const auto slot = static_cast<std::uint32_t>(&image - m_images.data());
-        image.srv = m_descriptorStart + slot;
-        image.uav = m_descriptorStart + MAX_IMAGES + slot;
-        D3D12_SHADER_RESOURCE_VIEW_DESC srv{};
-        srv.Format = desc.srv;
-        srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-        srv.ViewDimension = isArray ? D3D12_SRV_DIMENSION_TEXTURE2DARRAY : D3D12_SRV_DIMENSION_TEXTURE2D;
+        // 資源と読み書きで形式が違うことがあるので、使い方ごとの形式で Descriptor を作る
+        D3D12_SHADER_RESOURCE_VIEW_DESC srv{ .Format = desc.srv,
+            .ViewDimension = isArray ? D3D12_SRV_DIMENSION_TEXTURE2DARRAY : D3D12_SRV_DIMENSION_TEXTURE2D,
+            .Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING };
         if (isArray)
             srv.Texture2DArray = { .MipLevels = 1, .ArraySize = desc.arraySize };
         else
-            srv.Texture2D.MipLevels = 1;
-        descriptors.WriteShaderResourceView(device, image.resource.Get(), image.srv, srv);
+            srv.Texture2D = { .MipLevels = 1 };
+        descriptors.CreateShaderResourceView(device, resource, image.srv, &srv);
 
-        if (usage.unordered)
+        if (flags & D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS)
         {
-            D3D12_UNORDERED_ACCESS_VIEW_DESC uav{};
-            uav.Format = desc.uav;
-            uav.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE2D;
-            descriptors.WriteUnorderedAccessView(device, image.resource.Get(), image.uav, uav);
+            const D3D12_UNORDERED_ACCESS_VIEW_DESC uav{ .Format = desc.uav, .ViewDimension = D3D12_UAV_DIMENSION_TEXTURE2D };
+            descriptors.CreateUnorderedAccessView(device, resource, image.uav, &uav);
         }
-
-        if (usage.renderTarget)
+        if (isRenderTarget)
         {
-            D3D12_RENDER_TARGET_VIEW_DESC rtv{};
-            rtv.Format = desc.rtv;
-            rtv.ViewDimension = D3D12_RTV_DIMENSION_TEXTURE2D;
-            descriptors.CreateRenderTargetView(device, image.resource.Get(), image.rtv, &rtv);
+            const D3D12_RENDER_TARGET_VIEW_DESC rtv{ .Format = desc.rtv, .ViewDimension = D3D12_RTV_DIMENSION_TEXTURE2D };
+            descriptors.CreateRenderTargetView(device, resource, image.rtv, &rtv);
         }
 
         // 深度は 1 枚ずつ書けるよう、配列の要素ごとに DSV を作る
-        for (UINT slice = 0; usage.depth && slice < desc.arraySize; ++slice)
+        for (UINT slice = 0; isDepth && slice < desc.arraySize; ++slice)
         {
-            D3D12_DEPTH_STENCIL_VIEW_DESC dsv{};
-            dsv.Format = desc.dsv;
-            dsv.ViewDimension = D3D12_DSV_DIMENSION_TEXTURE2DARRAY;
+            D3D12_DEPTH_STENCIL_VIEW_DESC dsv{ .Format = desc.dsv, .ViewDimension = D3D12_DSV_DIMENSION_TEXTURE2DARRAY };
             dsv.Texture2DArray = { .FirstArraySlice = slice, .ArraySize = 1 };
-            descriptors.CreateDepthStencilView(device, image.resource.Get(), image.dsvs[slice], &dsv);
+            descriptors.CreateDepthStencilView(device, resource, image.dsvs[slice], &dsv);
         }
     }
 
@@ -185,14 +159,5 @@ namespace Hestia
         const auto barrier = CD3DX12_RESOURCE_BARRIER::Transition(image->resource.Get(), image->state, state);
         commandList->ResourceBarrier(1, &barrier);
         image->state = state;
-    }
-
-    std::array<std::uint32_t, 2> ViewTextures::GetSize(TextureId id) const
-    {
-        const auto& desc = TextureCatalog::Get(id);
-        if (desc.fixedSize != 0)
-            return { desc.fixedSize, desc.fixedSize };
-        const auto divide = [&desc](LONG size) { return (static_cast<std::uint32_t>(size) + desc.divisor - 1) / desc.divisor; };
-        return { divide(m_scissor.right), divide(m_scissor.bottom) };
     }
 }

@@ -35,40 +35,25 @@ namespace Hestia
         /// @return 照明定数。光が弱い・影の距離が 0 以下・投影を計算できない場合は cascadeCount = 0（影なし）
         static LightConstants BuildLightConstants(const CameraConstants& camera, const DirectionalLightData& light);
 
+        bool IsUsed(const RenderView& view) const override { return view.light.cascadeCount != 0; }
         void Prepare(const PassExecuteContext& context) override { m_views.resize(context.views.size()); }
 
         /// @brief カスケードを並列に収集・バッチ化・記録し、カスケードの順にリストを出力する
-        /// @note カメラの外から落ちる影も拾えるよう、カメラではなく光源の視錐台で収集する。
-        /// ShadowMap の遷移と各スライスのクリアは RenderGraph が先に記録する
+        /// @note カメラの外から落ちる影も拾えるよう、カメラではなく光源の視錐台で収集する
         void Execute(const PassExecuteContext& context, std::uint32_t viewIndex, const GraphPass& node,
             PassOutput& output) override;
 
     private:
-        static constexpr std::size_t MAX_CASCADES = 4;
-
         // カスケードごとの作業データ。カスケードは並列に処理するため、互いに共有しない
-        struct PerCascade
+        struct Cascade
         {
-            VisibleSet visible;
-            std::vector<VisibleSet> parts;              // 範囲カリングの範囲ごとの収集先
-            std::vector<DrawCommand> sortScratch;       // 基数ソートの振り分け先
-            std::vector<DrawBatch> batches;             // Sort で確定し、同じカスケードの Record まで保持する
+            DrawList draws;
             PassOutput output;                          // このカスケードのリストと時間。Execute がカスケードの順に集める
             RenderCounters render;
             CullingCounters culling;
         };
 
-        // ビューごとの作業データ
-        struct PerView
-        {
-            std::array<PerCascade, MAX_CASCADES> cascades;
-        };
-
-        // 1 カスケード分を収集・バッチ化・記録する
-        static void ExecuteCascade(const PassExecuteContext& context, const RenderView& view, std::size_t cascade,
-            std::uint16_t gpuParent, PerCascade& work);
-
-        std::vector<PerView> m_views;                   // ビューの添字で引く。容量はフレームをまたいで残す
+        std::vector<std::array<Cascade, 4>> m_views;    // ビューの添字で引く。容量はフレームをまたいで残す
     };
 }
 

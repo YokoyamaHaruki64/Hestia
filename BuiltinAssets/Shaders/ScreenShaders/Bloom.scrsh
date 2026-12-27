@@ -22,8 +22,6 @@ ScreenEffectShader "Bloom"
     }
 
     SHARED_HLSL_BEGIN
-    #include "../Screen.hlsl"
-
     float GetLuminance(float3 color)
     {
         return dot(color, float3(0.2126f, 0.7152f, 0.0722f));
@@ -56,10 +54,9 @@ ScreenEffectShader "Bloom"
     {
         const float2 texel = GetTexelSize(source);
         float3 sum = SampleScreen(source, uv).rgb * 4.0f;
-        sum += SampleScreen(source, uv + texel * float2(-1.0f, -1.0f)).rgb;
-        sum += SampleScreen(source, uv + texel * float2(1.0f, -1.0f)).rgb;
-        sum += SampleScreen(source, uv + texel * float2(-1.0f, 1.0f)).rgb;
-        sum += SampleScreen(source, uv + texel * float2(1.0f, 1.0f)).rgb;
+        [unroll]
+        for (uint index = 0; index < 4; ++index)
+            sum += SampleScreen(source, uv + (float2(index & 1, index >> 1) * 2.0f - 1.0f) * texel).rgb;
         return float4(sum / 8.0f, 1.0f);
     }
 

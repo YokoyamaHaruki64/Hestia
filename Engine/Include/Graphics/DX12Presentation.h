@@ -17,7 +17,6 @@
 #include "Graphics/ViewTextures.h"
 #include "Profiler/ProfilerTypes.h"
 #include <dxgi1_6.h>
-#include <memory>
 #include <span>
 #include <unordered_map>
 #include <vector>
@@ -34,15 +33,10 @@ namespace Hestia
         void CreateSwapChain(IDXGIFactory7* dxgiFactory, ID3D12CommandQueue* queue, HWND hWnd, int width, int height);
         void CreateBackBufferViews(ID3D12Device* device, DX12Descriptors& descriptors);
 
-        /// @brief 指定キーの描画先が目標寸法と一致して利用可能か確認する
-        bool HasTargetWithSize(const RenderTarget* key, int width, int height) const;
-
         /// @brief 指定したキーのビューのテクスチャを、指定寸法に揃える。実体は次に描くときに作り直す
         /// @return ビューのテクスチャ。キーが null か寸法が 0 以下なら nullptr
         ViewTextures* EnsureTarget(const RenderTarget* key, int width, int height);
-
         ViewTextures* FindTarget(const RenderTarget* key);
-        const ViewTextures* FindTarget(const RenderTarget* key) const;
 
         /// @brief BackBuffer をクライアント領域に合わせて再作成する
         /// @pre Direct Queue が既存の描画資源を使い終わっていること
@@ -80,9 +74,9 @@ namespace Hestia
         static constexpr int MAX_BACKBUFFER_COUNT = 3;
         ComPtr<IDXGISwapChain4> m_swapChain;
         ComPtr<ID3D12Resource> m_backBuffers[MAX_BACKBUFFER_COUNT];
-        int m_backBufferRtvIndices[MAX_BACKBUFFER_COUNT] = { -1, -1, -1 }; // リサイズ後も同じ RTV 位置へ作り直す
+        std::uint32_t m_backBufferRtvIndices[MAX_BACKBUFFER_COUNT] = { NO_DESCRIPTOR, NO_DESCRIPTOR, NO_DESCRIPTOR }; // リサイズ後も同じ RTV 位置へ作り直す
         bool m_allowTearing = false;                    // CreateSwapChain で判定し、ResizeBuffers と Present のフラグにも使う
-        std::unordered_map<const RenderTarget*, std::unique_ptr<ViewTextures>> m_targets;    // キーはメインスレッド所有の RenderTarget。値は読まない
+        std::unordered_map<const RenderTarget*, ViewTextures> m_targets;    // キーはメインスレッド所有の RenderTarget。中身は読まない
     };
 }
 

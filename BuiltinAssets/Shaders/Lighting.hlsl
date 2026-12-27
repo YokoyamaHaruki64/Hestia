@@ -12,13 +12,17 @@
 #define HESTIA_INDIRECT_SPECULAR EvaluateIndirectSpecularPBR
 #endif
 
-float3 _HestiaEvaluateLighting(SurfaceData surface, ViewData viewData, float3 irradiance, float3 radiance)
+float3 _HestiaEvaluateLighting(SurfaceData surface, float3 worldPosition, float3 irradiance, float3 radiance)
 {
+    ViewData viewData;
+    viewData.worldPosition = worldPosition;
+    viewData.direction = normalize(cameraPos - worldPosition);
+
     // 光の進行方向と逆向きが、面から光への向きになる
     LightData light;
     light.direction = -normalize(lightDirection);
     light.color = lightColor * lightIntensity;
-    light.shadow = SampleDirectionalShadow(viewData.worldPosition, surface.normal);
+    light.shadow = SampleDirectionalShadow(worldPosition, surface.normal);
     return surface.emission + HESTIA_DIRECT(surface, viewData, light) +
         HESTIA_INDIRECT_DIFFUSE(surface, viewData, irradiance) +
         HESTIA_INDIRECT_SPECULAR(surface, viewData, radiance);
@@ -27,8 +31,5 @@ float3 _HestiaEvaluateLighting(SurfaceData surface, ViewData viewData, float3 ir
 // Forward のピクセルシェーダーから、GBuffer と同じ光の計算を使う。間接光は環境色だけになる
 float3 EvaluateForwardLighting(SurfaceData surface, float3 worldPosition)
 {
-    ViewData viewData;
-    viewData.worldPosition = worldPosition;
-    viewData.direction = normalize(cameraPos - worldPosition);
-    return _HestiaEvaluateLighting(surface, viewData, ambientColor, ambientColor);
+    return _HestiaEvaluateLighting(surface, worldPosition, ambientColor, ambientColor);
 }

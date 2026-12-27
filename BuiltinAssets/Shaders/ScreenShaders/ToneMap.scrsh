@@ -13,7 +13,6 @@ ScreenEffectShader "ToneMap"
 
         HLSL_BEGIN
         #pragma screen ToneMap
-        #include "../Screen.hlsl"
 
         // Khronos PBR Neutral。暗い色と中間の色はほぼ変えず、明るい部分だけを圧縮する
         float3 CompressPBRNeutral(float3 color)

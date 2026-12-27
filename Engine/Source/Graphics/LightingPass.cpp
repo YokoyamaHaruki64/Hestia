@@ -34,22 +34,19 @@ namespace Hestia
     {
         const auto start = ProfileClock::now();
         const auto& view = context.views[viewIndex];
-        const auto& target = node.textures.back();
+        const auto& target = *node.textures.back().image;
         auto& recorder = output.GetRecorder(context.frames);
         auto* commandList = recorder.GetCommandList();
         recorder.BindComputeView(view.cameraAddress, view.lightAddress, node.textureTable);
 
         for (std::uint32_t model = 1; model < context.shadingModels.size(); ++model)
         {
-            const auto& shadingModel = context.shadingModels[model];
-            if (!shadingModel.shader)
-                continue;
-            if (shadingModel.address != 0)
-                commandList->SetComputeRootConstantBufferView(
-                    static_cast<UINT>(DX12RootParameterIndex::ShadingModelCBV), shadingModel.address);
-            RecordDispatch(commandList, context.pipelines.FindComputePipeline(shadingModel.shader->computeShader),
-                std::array{ target.image->uav, model }, view.textures->GetSize(target.id));
+            const auto& [shader, properties, address] = context.shadingModels[model];
+            if (address != 0)
+                commandList->SetComputeRootConstantBufferView(DX12RootParameterIndex::ShadingModelCBV, address);
+            RecordDispatch(commandList, context.pipelines.FindComputePipeline(shader->computeShader),
+                std::array{ target.uav, model }, target);
         }
-        output.times[static_cast<std::size_t>(RenderPassStage::Record)] += ElapsedMs(start);
+        output.AddTime(RenderPassStage::Record, ElapsedMs(start));
     }
 }

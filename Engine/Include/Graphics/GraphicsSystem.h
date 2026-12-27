@@ -20,7 +20,6 @@
 #include <array>
 #include <condition_variable>
 #include <cstddef>
-#include <filesystem>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -73,10 +72,9 @@ namespace Hestia
         /// @brief 次の Render で使う平行光を提出する。最初の提出を採用する
         static void SubmitDirectionalLight(const DirectionalLightData& light);
 
-        /// @brief 提出済みの設定より priority が大きければ true。設定を組み立てる前に確かめる
-        static bool AcceptsRenderSettings(std::int32_t priority);
         /// @brief 次の Render で使う間接光とポストプロセスの設定を提出する。提出しなければ既定値になる
-        static void SubmitRenderSettings(RenderSettings settings, std::int32_t priority);
+        /// @note priority が一番大きいものを使う。同じなら先に提出したものを使う
+        static void SubmitRenderSettings(RenderSettings settings);
         /// @brief 組み込みの ToneMap。値を Volume が変えるときに、宣言を調べるために使う
         static const ScreenEffect* GetToneMap() { return s_instance ? s_instance->m_toneMap : nullptr; }
         /// @brief 読み込んだ .scrsh を描画できるようにする。未初期化なら何もしない
@@ -193,7 +191,6 @@ namespace Hestia
 #endif
         std::optional<DirectionalLightData> m_directionalLight; // 今フレーム最初に提出された平行光。Render で packet へ移す
         std::optional<RenderSettings> m_settings;           // 今フレームに提出された設定。Render で packet へ移す
-        std::int32_t m_settingsPriority = 0;                // m_settings があるときだけ有効
         const ScreenEffect* m_toneMap = nullptr;            // AssetSystem から借用
         CameraClearMode m_cameraClearMode = CameraClearMode::ClearColor; // 次の Render だけに使い、Render ごとに ClearColor へ戻す
         const Material* m_gameBackgroundMaterial = nullptr; // 次の Render だけに使う背景 Material。AssetSystem から借用

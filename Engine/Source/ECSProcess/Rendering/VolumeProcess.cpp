@@ -70,19 +70,16 @@ namespace Hestia
             if (entities[index].IsActive() && (!best || volumes[index].priority > best->priority))
                 best = &volumes[index];
         }
-        if (!best || !GraphicsSystem::AcceptsRenderSettings(best->priority))
+        if (!best)
             return;
 
-        // 描画中に値が変わっても影響しないよう、設定をすべて値で写す
-        RenderSettings settings;
-        settings.ambientColor = best->ambient.GetScaled();
-
-        // 並びの順に 1 本にまとめる。ToneMap は必ず 1 回実行する
+        // 描画中に値が変わっても影響しないよう、すべて値で写す。効果は並びの順に 1 本にまとめ、ToneMap は必ず 1 回実行する
+        RenderSettings settings{ best->priority, best->ambient.GetScaled() };
         AddEffects(settings.effects, best->hdr);
         if (const auto* toneMap = GraphicsSystem::GetToneMap())
             settings.effects.push_back({ toneMap, true, best->toneMap.Pack(toneMap->layout) });
         AddEffects(settings.effects, best->sdr);
-        GraphicsSystem::SubmitRenderSettings(std::move(settings), best->priority);
+        GraphicsSystem::SubmitRenderSettings(std::move(settings));
     }
 
     bool VolumeProcess::IsValid(EntityHandle entity) noexcept

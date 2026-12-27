@@ -15,7 +15,6 @@
 
 #include <dxgiformat.h>
 
-#include <array>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -65,7 +64,6 @@ namespace Hestia
         std::uint16_t arraySize = 1;                    // 2 以上は深度の配列。4 まで
         TextureId previousOf = NO_TEXTURE;              // 前フレームの画像を指す名前なら、元の名前の番号
         bool optional = false;                          // 書く Pass がなくてもエラーにしない
-        std::array<float, 4> clearColor{};              // 作成時の最適クリア値と一致させる
     };
 
     /// @brief 画面用のテクスチャの名前の一覧。エンジンの名前に、.scrsh の Textures で宣言した名前を足していく

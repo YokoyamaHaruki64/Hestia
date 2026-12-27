@@ -89,22 +89,21 @@ namespace Hestia
         const auto tree = YamlReader::Read(PathFromUtf8(path), error);
         if (!tree)
             return fail(error);
-        const auto root = tree->crootref();
-        if (!root.is_map())
-            return fail("expected a YAML map");
+        const auto document = ReadYamlValue(tree->crootref());
+        const auto* root = document ? std::get_if<SerializedValue::Map>(&document->value) : nullptr;
+        if (!root)
+            return fail("expected a YAML map of readable values");
 
         // 版と、version・shader・任意の properties 以外のキーがないことを確認する
-        const auto properties = root.find_child("properties");
-        const auto versionValue = ReadYamlValue(root.find_child("version"));
-        if (!versionValue || SerializeDetail::FromSerializedValue<uint32_t>(*versionValue) != MATERIAL_VERSION)
+        const auto* version = FindField<int64_t>(*root, "version");
+        if (!version || *version != MATERIAL_VERSION)
             return fail("unsupported Material version");
-        if (root.num_children() != (properties.readable() ? 3u : 2u) ||
-            (properties.readable() && !properties.is_map()))
+        const auto* properties = FindField<SerializedValue::Map>(*root, "properties");
+        if (root->size() != (properties ? 3u : 2u))
             return fail("expected version, shader and optional properties");
 
         // Property の型と既定値を得るため、先に MaterialShader をロードする
-        const auto shaderValue = ReadYamlValue(root.find_child("shader"));
-        const auto* shaderRef = shaderValue ? std::get_if<AssetGuid>(&shaderValue->value) : nullptr;
+        const auto* shaderRef = FindField<AssetGuid>(*root, "shader");
         if (!shaderRef || !*shaderRef)
             return fail("invalid MaterialShader reference");
         auto* shader = AssetSystem::Get(AssetSystem::Load<MaterialShader>(*shaderRef));
@@ -114,14 +113,10 @@ namespace Hestia
         // 既定値を持つ一時Materialに差分を適用し、全項目が揃ってから登録する
         auto material = std::make_unique<Material>();
         material->SetShader(shader);
-        if (properties.readable())
+        if (properties)
         {
-            const auto stored = ReadYamlValue(properties);
-            const auto* fields = stored ? std::get_if<SerializedValue::Map>(&stored->value) : nullptr;
-            if (!fields)
-                return fail("invalid properties");
             PropertyValues values;
-            if (!values.Load(*fields, shader->GetPropertyLayout(), "Material [" + path + "]"))
+            if (!values.Load(*properties, shader->GetPropertyLayout(), "Material [" + path + "]"))
                 return nullptr;
             for (const auto& item : values.GetItems())
                 material->SetProperty(Material::MakePropertyID(item.name), item.value);

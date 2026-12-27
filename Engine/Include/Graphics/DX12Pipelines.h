@@ -29,12 +29,12 @@ namespace Hestia
         /// @brief 共通の Root Signature と InputLayout を作る。D3D12 の失敗は Fatal
         void Initialize(ID3D12Device* device);
         void Finalize();
-        /// @brief Forward または ShadowCaster の PSO を Pass の定義から作成する。作成済みなら何もしない
+        /// @brief Pass の定義から PSO を作成する。作成済みなら何もしない
         /// @pre pass はキャッシュの解放まで有効な登録済み Shader に属する
         /// @note Frame Setup でだけ呼ぶ。記録中は FindMaterialPipeline で読むだけにする
         void PrepareMaterialPipeline(ID3D12Device* device, const MaterialShader& shader, const MaterialShaderPass& pass);
         /// @brief Frame Setup で作成済みの PSO を返す
-        /// @return 作成済みの PSO / 対象外の Pass、作成に失敗した Pass、未作成の Pass: null
+        /// @return 作成済みの PSO / 作成に失敗した Pass、未作成の Pass: null
         ID3D12PipelineState* FindMaterialPipeline(const MaterialShader& shader, const MaterialShaderPass& pass) const;
 
         /// @brief CS の PSO を作る。作成済みなら何もしない。失敗は Fatal

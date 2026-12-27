@@ -13,6 +13,8 @@
 #ifndef _SERIALIZE_FIELDS_H_
 #define _SERIALIZE_FIELDS_H_
 
+#include <array>
+#include <bit>
 #include <functional>
 #include <limits>
 #include <optional>
@@ -40,6 +42,14 @@ namespace Hestia
         template<class Element, class Allocator>
         inline constexpr bool IsVector<std::vector<Element, Allocator>> = true;
 
+        // float だけが並ぶ型の判定。メモリ上の並びの順に、数値の配列として保存する
+        template<class T>
+        inline constexpr bool IsFloatTuple = std::is_same_v<T, Vector2> || std::is_same_v<T, Vector3> ||
+            std::is_same_v<T, Vector4> || std::is_same_v<T, Quaternion> || std::is_same_v<T, Color> || std::is_same_v<T, HDRColor>;
+
+        template<class T>
+        using FloatArray = std::array<float, sizeof(T) / sizeof(float)>;
+
         // Registry が宣言した C++ 型の値を、YAML と共有する保存値へ変換する
         template<class T>
         SerializedValue ToSerializedValue(const T& value)
@@ -65,24 +75,14 @@ namespace Hestia
             else if constexpr (std::is_same_v<Value, float> || std::is_same_v<Value, double>)
                 return { static_cast<double>(value) };
 
-            // 数学型の成分順を固定し、vectorの要素は同じ変換に戻す
-            else if constexpr (std::is_same_v<Value, Vector2>)
-                return { SerializedValue::Array{ {double{value.x}}, {double{value.y}} } };
-
-            else if constexpr (std::is_same_v<Value, Vector3>)
-                return { SerializedValue::Array{ {double{value.x}}, {double{value.y}}, {double{value.z}} } };
-
-            else if constexpr (std::is_same_v<Value, Vector4> || std::is_same_v<Value, Quaternion>)
-                return { SerializedValue::Array{
-                    {double{value.x}}, {double{value.y}}, {double{value.z}}, {double{value.w}} } };
-
-            else if constexpr (std::is_same_v<Value, Color>)
-                return { SerializedValue::Array{
-                    {double{value.r}}, {double{value.g}}, {double{value.b}}, {double{value.a}} } };
-
-            else if constexpr (std::is_same_v<Value, HDRColor>)
-                return { SerializedValue::Array{ {double{value.color.r}}, {double{value.color.g}},
-                    {double{value.color.b}}, {double{value.color.a}}, {double{value.intensity}} } };
+            // 数学型と色は数値の配列にし、vectorの要素は同じ変換に戻す
+            else if constexpr (IsFloatTuple<Value>)
+            {
+                SerializedValue::Array items;
+                for (const float item : std::bit_cast<FloatArray<Value>>(value))
+                    items.push_back({ double{ item } });
+                return { std::move(items) };
+            }
             else if constexpr (IsVector<Value>)
             {
                 using Element = typename Value::value_type;
@@ -143,9 +143,7 @@ namespace Hestia
                 if (const auto* item = std::get_if<uint64_t>(&value.value))
                     return static_cast<T>(*item);
             }
-            else if constexpr (IsVector<T> || std::is_same_v<T, Vector2> || std::is_same_v<T, Vector3> ||
-                std::is_same_v<T, Vector4> || std::is_same_v<T, Quaternion> || std::is_same_v<T, Color> ||
-                std::is_same_v<T, HDRColor>)
+            else if constexpr (IsVector<T> || IsFloatTuple<T>)
             {
                 const auto* items = std::get_if<SerializedValue::Array>(&value.value);
                 if (!items)
@@ -166,26 +164,17 @@ namespace Hestia
                 }
                 else
                 {
-                    constexpr size_t count = std::is_same_v<T, Vector2> ? 2 : std::is_same_v<T, Vector3> ? 3 :
-                        std::is_same_v<T, HDRColor> ? 5 : 4;
-                    if (items->size() != count)
+                    FloatArray<T> values;
+                    if (items->size() != values.size())
                         return std::nullopt;
-                    float values[count];
-                    for (size_t i = 0; i < count; ++i)
+                    for (std::size_t index = 0; index < values.size(); ++index)
                     {
-                        const auto decoded = FromSerializedValue<float>((*items)[i]);
+                        const auto decoded = FromSerializedValue<float>((*items)[index]);
                         if (!decoded)
                             return std::nullopt;
-                        values[i] = *decoded;
+                        values[index] = *decoded;
                     }
-                    if constexpr (count == 2)
-                        return T(values[0], values[1]);
-                    else if constexpr (count == 3)
-                        return T(values[0], values[1], values[2]);
-                    else if constexpr (count == 5)
-                        return T{ { values[0], values[1], values[2], values[3] }, values[4] };
-                    else
-                        return T(values[0], values[1], values[2], values[3]);
+                    return std::bit_cast<T>(values);
                 }
             }
             return std::nullopt;

@@ -53,27 +53,25 @@ namespace Hestia
         return address;
     }
 
-    void DX12CommandRecorder::BindCamera(D3D12_GPU_VIRTUAL_ADDRESS address)
+    void DX12CommandRecorder::BindView(D3D12_GPU_VIRTUAL_ADDRESS camera, D3D12_GPU_VIRTUAL_ADDRESS light,
+        D3D12_GPU_VIRTUAL_ADDRESS textures)
     {
-        m_commandList->SetGraphicsRootConstantBufferView(static_cast<UINT>(DX12RootParameterIndex::CameraCBV), address);
-    }
-
-    void DX12CommandRecorder::BindLight(D3D12_GPU_VIRTUAL_ADDRESS address)
-    {
-        m_commandList->SetGraphicsRootConstantBufferView(static_cast<UINT>(DX12RootParameterIndex::LightCBV), address);
-    }
-
-    void DX12CommandRecorder::BindTextures(D3D12_GPU_VIRTUAL_ADDRESS address)
-    {
-        m_commandList->SetGraphicsRootConstantBufferView(static_cast<UINT>(DX12RootParameterIndex::TexturesCBV), address);
+        m_commandList->SetGraphicsRootConstantBufferView(DX12RootParameterIndex::CameraCBV, camera);
+        m_commandList->SetGraphicsRootConstantBufferView(DX12RootParameterIndex::LightCBV, light);
+        m_commandList->SetGraphicsRootConstantBufferView(DX12RootParameterIndex::TexturesCBV, textures);
     }
 
     void DX12CommandRecorder::BindComputeView(D3D12_GPU_VIRTUAL_ADDRESS camera, D3D12_GPU_VIRTUAL_ADDRESS light,
         D3D12_GPU_VIRTUAL_ADDRESS textures)
     {
-        m_commandList->SetComputeRootConstantBufferView(static_cast<UINT>(DX12RootParameterIndex::CameraCBV), camera);
-        m_commandList->SetComputeRootConstantBufferView(static_cast<UINT>(DX12RootParameterIndex::LightCBV), light);
-        m_commandList->SetComputeRootConstantBufferView(static_cast<UINT>(DX12RootParameterIndex::TexturesCBV), textures);
+        m_commandList->SetComputeRootConstantBufferView(DX12RootParameterIndex::CameraCBV, camera);
+        m_commandList->SetComputeRootConstantBufferView(DX12RootParameterIndex::LightCBV, light);
+        m_commandList->SetComputeRootConstantBufferView(DX12RootParameterIndex::TexturesCBV, textures);
+    }
+
+    void DX12CommandRecorder::BindCamera(D3D12_GPU_VIRTUAL_ADDRESS address)
+    {
+        m_commandList->SetGraphicsRootConstantBufferView(DX12RootParameterIndex::CameraCBV, address);
     }
 
     bool DX12CommandRecorder::BindMaterial(const DXMaterial& material)
@@ -84,8 +82,7 @@ namespace Hestia
             return false;
 
         // SRV インデックスを含む定数を全 Pass で同じ Root CBV から読む
-        m_commandList->SetGraphicsRootConstantBufferView(
-            static_cast<UINT>(DX12RootParameterIndex::PerMaterialCBV), address);
+        m_commandList->SetGraphicsRootConstantBufferView(DX12RootParameterIndex::PerMaterialCBV, address);
         return true;
     }
 
@@ -149,8 +146,7 @@ namespace Hestia
         }
 
         // 書き込んだインスタンス列を Root SRV として接続する
-        m_commandList->SetGraphicsRootShaderResourceView(
-            static_cast<UINT>(DX12RootParameterIndex::InstancesSRV), address);
+        m_commandList->SetGraphicsRootShaderResourceView(DX12RootParameterIndex::InstancesSRV, address);
         return true;
     }
 
@@ -164,8 +160,7 @@ namespace Hestia
             std::memcpy(destination, items[command.renderItemIndex].previousWorld, sizeof(Matrix4x4_SIMD));
             destination += sizeof(Matrix4x4_SIMD);
         }
-        m_commandList->SetGraphicsRootShaderResourceView(
-            static_cast<UINT>(DX12RootParameterIndex::PreviousWorldsSRV), address);
+        m_commandList->SetGraphicsRootShaderResourceView(DX12RootParameterIndex::PreviousWorldsSRV, address);
     }
 
     void DX12CommandRecorder::DrawMesh(const DX12Resources& resources, const DXMesh& mesh, const SubMesh& range,
@@ -290,7 +285,7 @@ namespace Hestia
         if (hasViews)
         {
             // 定数は 1 ページに収まり、確保の D3D12 の失敗は Fatal のため、アドレスは常に有効
-            m_frameConstants = UploadDrawData(std::as_bytes(std::span(&constants, 1)));
+            m_frameConstants = UploadDrawData(AsBytes(constants));
         }
 
 #if HESTIA_PROFILE_GPU
@@ -341,12 +336,12 @@ namespace Hestia
             commandList->SetDescriptorHeaps(1, heaps);
             commandList->SetGraphicsRootSignature(m_rootSignature);
             commandList->SetGraphicsRootConstantBufferView(
-                static_cast<UINT>(DX12RootParameterIndex::PerFrameCBV), m_frameConstants);
+                DX12RootParameterIndex::PerFrameCBV, m_frameConstants);
 
             // CS も同じ Root Signature を使う。描画の設定とは別に持たれるので両方へ設定する
             commandList->SetComputeRootSignature(m_rootSignature);
             commandList->SetComputeRootConstantBufferView(
-                static_cast<UINT>(DX12RootParameterIndex::PerFrameCBV), m_frameConstants);
+                DX12RootParameterIndex::PerFrameCBV, m_frameConstants);
         }
         return DX12CommandRecorder(*this, commandList);
     }

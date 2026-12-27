@@ -43,7 +43,7 @@ namespace Hestia
         return node.readable() && node.has_val() && ParseNumber(YamlView(node.val()), value);
     }
 
-    /// @brief YAMLのスカラー、配列またはAssetGuidを保存値へ変換する
+    /// @brief YAMLのスカラー、配列、名前と値の組、AssetGuidを保存値へ変換する
     std::optional<SerializedValue> ReadYamlValue(ryml::ConstNodeRef node);
 
     /// @brief 保存値を指定のノードへ書き込む

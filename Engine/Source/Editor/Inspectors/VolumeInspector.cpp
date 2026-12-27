@@ -14,7 +14,7 @@
 #include "ECSProcess/Rendering/VolumeProcess.h"
 
 #include <algorithm>
-#include <string>
+#include <optional>
 #include <utility>
 
 #include "Asset/AssetDB.h"
@@ -58,19 +58,20 @@ namespace Hestia
             return added;
         }
 
-        InspectorEditState DrawEffects(std::vector<VolumeEffect>& effects, bool isHDR, InspectorItemFlags flags)
+        // HDR か SDR の効果の一覧を描く
+        template<bool IsHDR>
+        InspectorEditState DrawEffects(EntityHandle, const char*, std::vector<VolumeEffect>& effects, InspectorItemFlags flags)
         {
             // 描画中に並びを変えないよう、移動と削除は最後にまとめて行う
-            const char* payload = isHDR ? "HESTIA_VOLUME_HDR" : "HESTIA_VOLUME_SDR";
-            constexpr std::size_t NONE = static_cast<std::size_t>(-1);
-            std::size_t removed = NONE;
-            std::pair<std::size_t, std::size_t> moved{ NONE, NONE };
+            constexpr const char* PAYLOAD = IsHDR ? "HESTIA_VOLUME_HDR" : "HESTIA_VOLUME_SDR";
+            std::optional<std::size_t> removed;
+            std::optional<std::pair<std::size_t, std::size_t>> moved;   // 元の位置と、入れる位置
             InspectorEditState result;
             ImGui::BeginDisabled(IsReadOnly(flags));
             for (std::size_t index = 0; index < effects.size(); ++index)
             {
                 auto& item = effects[index];
-                const std::string name(item.effect->name);
+                const auto& name = item.effect->name;
                 ImGui::PushID(name.c_str());
                 result.changed |= ImGui::Checkbox("##Enabled", &item.enabled);
                 ImGui::SameLine();
@@ -81,13 +82,13 @@ namespace Hestia
                 // 見出しをつかんで、同じ一覧の中だけで並べ替える
                 if (ImGui::BeginDragDropSource())
                 {
-                    ImGui::SetDragDropPayload(payload, &index, sizeof(index));
+                    ImGui::SetDragDropPayload(PAYLOAD, &index, sizeof(index));
                     ImGui::TextUnformatted(name.c_str());
                     ImGui::EndDragDropSource();
                 }
                 if (ImGui::BeginDragDropTarget())
                 {
-                    if (const auto* dropped = ImGui::AcceptDragDropPayload(payload))
+                    if (const auto* dropped = ImGui::AcceptDragDropPayload(PAYLOAD))
                         moved = { *static_cast<const std::size_t*>(dropped->Data), index };
                     ImGui::EndDragDropTarget();
                 }
@@ -97,27 +98,25 @@ namespace Hestia
 
                 if (open)
                 {
-                    const auto edit = DrawPropertyValues(item.effect->layout, item.properties, flags);
-                    result.changed |= edit.changed;
-                    result.active |= edit.active;
+                    result |= DrawPropertyValues(item.effect->layout, item.properties, flags);
                     ImGui::TreePop();
                 }
                 ImGui::PopID();
             }
 
-            if (moved.first != NONE && moved.first != moved.second)
+            if (moved && moved->first != moved->second)
             {
-                auto item = std::move(effects[moved.first]);
-                effects.erase(effects.begin() + moved.first);
-                effects.insert(effects.begin() + moved.second, std::move(item));
+                auto item = std::move(effects[moved->first]);
+                effects.erase(effects.begin() + moved->first);
+                effects.insert(effects.begin() + moved->second, std::move(item));
                 result.changed = true;
             }
-            else if (removed != NONE)
+            else if (removed)
             {
-                effects.erase(effects.begin() + removed);
+                effects.erase(effects.begin() + *removed);
                 result.changed = true;
             }
-            result.changed |= DrawAddEffect(effects, isHDR);
+            result.changed |= DrawAddEffect(effects, IsHDR);
             ImGui::EndDisabled();
             return result;
         }
@@ -130,11 +129,7 @@ namespace Hestia
             .Header("Lighting")
             .Property<&Volume::ambient>("Ambient")
             .Header("HDR")
-            .Property<&Volume::hdr>("HDR")
-                .Custom([](EntityHandle, const char*, std::vector<VolumeEffect>& value, InspectorItemFlags flags)
-                {
-                    return DrawEffects(value, true, flags);
-                })
+            .Property<&Volume::hdr>("HDR").Custom(&DrawEffects<true>)
             .Header("Tone Map")
             .Property<&Volume::toneMap>("Tone Map")
                 .Custom([](EntityHandle, const char*, PropertyValues& value, InspectorItemFlags flags)
@@ -143,11 +138,7 @@ namespace Hestia
                     return effect ? DrawPropertyValues(effect->layout, value, flags) : InspectorEditState{};
                 })
             .Header("SDR")
-            .Property<&Volume::sdr>("SDR")
-                .Custom([](EntityHandle, const char*, std::vector<VolumeEffect>& value, InspectorItemFlags flags)
-                {
-                    return DrawEffects(value, false, flags);
-                });
+            .Property<&Volume::sdr>("SDR").Custom(&DrawEffects<false>);
         return builder.Build();
     }
 }

@@ -37,11 +37,11 @@ namespace Hestia
         auto& recorder = output.GetRecorder(context.frames);
         auto* commandList = recorder.GetCommandList();
         recorder.BindComputeView(view.cameraAddress, view.lightAddress, node.textureTable);
-        if (node.properties && !node.properties->constants.empty())
-            commandList->SetComputeRootConstantBufferView(static_cast<UINT>(DX12RootParameterIndex::PerMaterialCBV),
+        if (!node.properties->constants.empty())
+            commandList->SetComputeRootConstantBufferView(DX12RootParameterIndex::PerMaterialCBV,
                 recorder.Upload(context.resources.ResolveConstants(*node.properties)));
         RecordDispatch(commandList, context.pipelines.FindComputePipeline(*m_shader), std::span(outputs).first(count),
-            view.textures->GetSize(node.textures.back().id));
-        output.times[static_cast<std::size_t>(RenderPassStage::Record)] += ElapsedMs(start);
+            *node.textures.back().image);
+        output.AddTime(RenderPassStage::Record, ElapsedMs(start));
     }
 }

@@ -15,8 +15,7 @@ struct ScreenHit
 // 見えている面から、レイがどれだけ奥にいるかを返す。負なら手前にいる
 float GetDepthBehindSurface(float3 position)
 {
-    const float sceneDepth = SceneDepth.SampleLevel(ClampPointSampler, position.xy, 0).x;
-    return GetViewDepth(position.z) - GetViewDepth(sceneDepth);
+    return GetViewDepth(position.z) - GetViewDepth(SampleScreenPoint(SceneDepth, position.xy).x);
 }
 
 // origin から direction へ、画面上で等間隔に進む。jitter は 0～1 で、最初の一歩をずらす
@@ -88,12 +87,12 @@ ScreenHit TraceScreen(float3 origin, float3 direction, float maxDistance, uint s
 // 今の画面の位置に見えている点の、前フレームの色を読む。a は読めたとき 1
 float4 SamplePreviousColor(float2 uv, out float2 previousUV)
 {
-    previousUV = uv + MotionVector.SampleLevel(ClampPointSampler, uv, 0).xy;
+    previousUV = uv + SampleScreenPoint(MotionVector, uv).xy;
     if (any(previousUV < 0.0f) || any(previousUV > 1.0f))
         return 0.0f;
 
     // 1 画素の異常値がフレームをまたいで広がらないようにする
-    float3 color = PreviousSceneColor.SampleLevel(ClampLinearSampler, previousUV, 0).rgb;
+    float3 color = SampleScreen(PreviousSceneColor, previousUV).rgb;
     color = select(isfinite(color), clamp(color, 0.0f, 64.0f), 0.0f);
     return float4(color, 1.0f);
 }

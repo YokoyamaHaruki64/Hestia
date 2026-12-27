@@ -93,7 +93,7 @@ namespace Hestia
         std::size_t count;
     };
 
-    /// @brief 収集した可視物。パスのビューごとの作業データとして持ち、容量をフレームをまたいで残す
+    /// @brief 収集した可視物
     struct VisibleSet
     {
         std::vector<uint32_t> indices;                  // カリングの作業配列
@@ -110,6 +110,16 @@ namespace Hestia
         }
     };
 
+    /// @brief 1 つの視点から見える物と、描く順に並べた Draw。パスがビューごとに持ち、容量をフレームをまたいで残す
+    struct DrawList
+    {
+        VisibleSet visible;
+        std::vector<DrawBatch> batches;                 // 不透明と影。同じ描画状態を 1 Draw にまとめる
+        std::vector<DrawBatch> transparentBatches;      // 透明。奥から手前の順を守るため 1 件ずつ描く
+        std::vector<VisibleSet> parts;                  // 範囲カリングの範囲ごとの収集先
+        std::vector<DrawCommand> sortScratch;           // 基数ソートの振り分け先
+    };
+
     /// @brief Frame Setup で確定する 1 ビュー分の描画設定。パスの実行中は読むだけ
     struct RenderView
     {
@@ -119,20 +129,19 @@ namespace Hestia
         CameraClearMode clearMode;
         const DXMaterial* backgroundMaterial = nullptr; // clearMode が Material のビューで全画面に描く。未同期なら null
         bool renderUI = false;
-        bool drawsShadow = false;                       // 影の範囲を計算でき、ShadowMap へ描く
 #if HESTIA_PROFILE_COUNTERS
         std::string name;
 #endif
-        D3D12_GPU_VIRTUAL_ADDRESS cameraAddress = 0;                        // 今フレームの Upload 領域に書いたカメラ定数
-        D3D12_GPU_VIRTUAL_ADDRESS lightAddress = 0;                         // Forward 用のライト定数
-        std::array<D3D12_GPU_VIRTUAL_ADDRESS, 4> shadowLightAddresses{};    // cascadeIndex だけ変えたカスケードごとのライト定数
-        std::array<Matrix4x4_SIMD, 4> shadowViewProjections{};             // カリングと Shader で共用する光源側の行列
+        CameraShaderConstants constants{};              // シェーダーへ渡すカメラの値。カリングにも同じ行列を使う
+        LightConstants light{};
+        D3D12_GPU_VIRTUAL_ADDRESS cameraAddress = 0;    // 今フレームの Upload 領域に書いた constants
+        D3D12_GPU_VIRTUAL_ADDRESS lightAddress = 0;     // 同じく light
     };
 
     /// @brief .litsh の CS と値。並びの添字が ShadingModel の番号で、0 は使わない
     struct ShadingModel
     {
-        const LightingShader* shader = nullptr;         // AssetSystem から借用。未登録の番号は null
+        const LightingShader* shader = nullptr;         // AssetSystem から借用。光を計算しない 0 番だけが null
         PackedProperties properties;
         D3D12_GPU_VIRTUAL_ADDRESS address = 0;          // 今フレームに転送した properties。値がなければ 0
     };
@@ -172,6 +181,8 @@ namespace Hestia
         std::vector<PassStatsEntry> stats;              // 深さ優先の順。countStats のときだけ書く
         RenderPassTimes times{};                        // 段階ごとの CPU 時間。分割したジョブの分も合計する
 
+        void AddTime(RenderPassStage stage, float elapsedMs) { times[static_cast<std::size_t>(stage)] += elapsedMs; }
+
         /// @brief 記録中のリストを返す。なければ借りて始める
         DX12CommandRecorder& GetRecorder(DX12Frames& frames)
         {
@@ -210,13 +221,12 @@ namespace Hestia
 
     struct TextureUse
     {
-        TextureId texture;
+        TextureId id;
         TextureAccess access;
         bool clear = false;     // Pass の前にクリアする。RenderTarget と DepthWrite だけ
-    };
 
-    /// @brief ビューによって使わない機能
-    enum class RenderFeature { Always, Shadow, UI };
+        bool operator==(const TextureUse&) const = default;
+    };
 
     /// @brief Pass の宣言。作った後は変わらない
     struct RenderPassDesc
@@ -224,15 +234,11 @@ namespace Hestia
         std::string_view name;                          // Fatal の本文と GPU 区間に出す。Pass より長く生存する文字列
         std::vector<TextureUse> uses;                   // 読むもの、書くものの順
         GpuBreakdownCategory category = GpuBreakdownCategory::Count; // Count は、Pass の中で区間を分けて測るもの
-        RenderFeature feature = RenderFeature::Always;
     };
 
-    /// @brief TextureUse の名前を、RenderGraph が実際の画像に置き換えたもの
-    struct PassTexture
+    /// @brief TextureUse に、名前が指す実際の画像を足したもの。RenderGraph が決める
+    struct PassTexture : TextureUse
     {
-        TextureId id;
-        TextureAccess access;
-        bool clear;
         const ViewImage* image;                         // ViewTextures が所有。今フレームだけ有効
     };
 
@@ -257,6 +263,8 @@ namespace Hestia
         virtual ~IRenderPass() = default;
 
         const RenderPassDesc& GetDesc() const { return m_desc; }
+        /// @return このビューに描くものがない: false。Pass を並べず、テクスチャも作らない
+        virtual bool IsUsed(const RenderView& view) const { (void)view; return true; }
 
         /// @brief 全ビューで共通の準備と、ビューごとの作業データの用意をする。Frame Setup で 1 回呼ばれる
         virtual void Prepare(const PassExecuteContext& context) { (void)context; }
@@ -273,12 +281,6 @@ namespace Hestia
     private:
         RenderPassDesc m_desc;
     };
-
-    /// @brief 確定済みバッチごとに PSO・Material・インスタンスを設定して描画を記録する
-    /// @return 記録した描画件数。context.countStats が false なら空
-    /// @note PSO・Material・インスタンスのいずれかを設定できないバッチは記録しない
-    RenderCounters RecordDrawBatches(DX12CommandRecorder& recorder, std::span<const RenderItem> items,
-        std::span<const DrawCommand> commands, std::span<const DrawBatch> batches, const PassExecuteContext& context);
 }
 
 #endif // _I_RENDER_PASS_H_

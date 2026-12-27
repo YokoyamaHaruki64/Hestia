@@ -49,15 +49,14 @@ namespace Hestia
         /// @return 転送先のアドレス。1 ページに収まらない大きさは 0
         D3D12_GPU_VIRTUAL_ADDRESS Upload(std::span<const std::byte> bytes);
 
-        /// @brief Frame Setup で書き込んだカメラ定数を接続する
-        void BindCamera(D3D12_GPU_VIRTUAL_ADDRESS address);
-        /// @brief ShadowCaster と Forward が読む LightConstants を接続する
-        void BindLight(D3D12_GPU_VIRTUAL_ADDRESS address);
-        /// @brief シェーダーが名前の番号で引く、テクスチャの番号の表を接続する
-        void BindTextures(D3D12_GPU_VIRTUAL_ADDRESS address);
-        /// @brief CS が読むカメラ定数、ライト定数、テクスチャの番号の表を接続する
+        /// @brief 描画が読むカメラ定数、ライト定数、テクスチャの番号の表を接続する
+        void BindView(D3D12_GPU_VIRTUAL_ADDRESS camera, D3D12_GPU_VIRTUAL_ADDRESS light,
+            D3D12_GPU_VIRTUAL_ADDRESS textures);
+        /// @brief BindView と同じものを、CS が読めるように接続する
         void BindComputeView(D3D12_GPU_VIRTUAL_ADDRESS camera, D3D12_GPU_VIRTUAL_ADDRESS light,
             D3D12_GPU_VIRTUAL_ADDRESS textures);
+        /// @brief カメラ定数だけを差し替える
+        void BindCamera(D3D12_GPU_VIRTUAL_ADDRESS address);
 
         /// @brief Frame Setup で転送済みの Material 定数を Root CBV に接続する
         /// @return 成功: true / 未転送または転送に失敗: false

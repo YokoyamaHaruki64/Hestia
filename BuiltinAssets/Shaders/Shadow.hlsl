@@ -3,6 +3,7 @@
 
 #include "Core.hlsl"
 
+// C++ の LightConstants と並びを一致させる
 cbuffer LightBuffer : register(b2)
 {
     float4x4 shadowViewProjections[4];
@@ -13,19 +14,10 @@ cbuffer LightBuffer : register(b2)
     float4 shadowCascadeFarDistances;
     float4 shadowCascadeBlendStarts;
     float4 shadowCascadeWorldTexelSizes;
-    uint shadowCascadeCount;
-    uint shadowCascadeIndex;
-    uint shadowMapIndex;
-    uint shadowPadding;
+    uint shadowCascadeCount;            // 0 なら影なし
 };
 
-#define ShadowMap GetTexture2DArrayFloat(shadowMapIndex)
 SamplerComparisonState ShadowComparisonSampler : register(s5);
-
-float4 TransformToShadowClip(float4 worldPosition)
-{
-    return mul(worldPosition, shadowViewProjections[shadowCascadeIndex]);
-}
 
 float SampleShadowCascade(float3 worldPosition, float3 normalOffsetPerTexel, uint cascadeIndex)
 {

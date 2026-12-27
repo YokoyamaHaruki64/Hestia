@@ -196,7 +196,7 @@ namespace Hestia
         }
 
         /// @brief RGB のみ編集する
-        InspectorPropertyBuilder& ColorRGB() requires (std::same_as<T, Color> || std::same_as<T, Vector3>)
+        InspectorPropertyBuilder& ColorRGB() requires std::same_as<T, Color>
         {
             if (SelectWidget())
                 m_property.m_draw = [](EntityHandle, const char* name, T& value, InspectorItemFlags flags)
@@ -207,7 +207,7 @@ namespace Hestia
         }
 
         /// @brief RGBA を編集する
-        InspectorPropertyBuilder& ColorRGBA() requires (std::same_as<T, Color> || std::same_as<T, Vector4>)
+        InspectorPropertyBuilder& ColorRGBA() requires std::same_as<T, Color>
         {
             if (SelectWidget())
                 m_property.m_draw = [](EntityHandle, const char* name, T& value, InspectorItemFlags flags)

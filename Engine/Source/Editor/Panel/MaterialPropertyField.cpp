@@ -13,7 +13,6 @@
 #include "pch.h"
 #include "Editor/Panel/MaterialPropertyField.h"
 
-#include <algorithm>
 #include <type_traits>
 #include <variant>
 
@@ -24,10 +23,12 @@
 
 namespace Hestia
 {
-    InspectorEditState DrawMaterialProperty(const char* name, const MaterialPropertyDesc& property,
-        MaterialPropertyValue& value, InspectorItemFlags flags)
+    InspectorEditState DrawMaterialProperty(const MaterialPropertyDesc& property, MaterialPropertyValue& value,
+        InspectorItemFlags flags)
     {
-        return std::visit([&](auto& item) -> InspectorEditState
+        const char* name = (property.displayName.empty() ? property.name : property.displayName).c_str();
+        ImGui::PushID(property.name.c_str());
+        const auto result = std::visit([&](auto& item) -> InspectorEditState
         {
             using Value = std::decay_t<decltype(item)>;
             using namespace InspectorUI;
@@ -69,6 +70,8 @@ namespace Hestia
                 return edit;
             }
         }, value);
+        ImGui::PopID();
+        return result;
     }
 
     InspectorEditState DrawPropertyValues(const PropertyLayout& layout, PropertyValues& values, InspectorItemFlags flags)
@@ -77,14 +80,10 @@ namespace Hestia
         for (const auto& property : layout.GetProperties())
         {
             auto value = values.Get(property);
-            ImGui::PushID(property.name.c_str());
-            const auto& label = property.displayName.empty() ? property.name : property.displayName;
-            const auto edit = DrawMaterialProperty(label.c_str(), property, value, flags);
-            ImGui::PopID();
-            result.active |= edit.active;
-            result.changed |= edit.changed;
+            const auto edit = DrawMaterialProperty(property, value, flags);
             if (edit.changed)
                 values.Set(property, std::move(value));
+            result |= edit;
         }
         return result;
     }

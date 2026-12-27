@@ -134,6 +134,7 @@ namespace Hestia
     /// @brief 間接光とポストプロセスの設定。使う Volume の値を写したもの
     struct RenderSettings
     {
+        std::int32_t priority = 0;                      // 提出されたうち、一番大きいものだけを使う
         Color ambientColor{ 0.08f, 0.08f, 0.08f, 1.0f };
         std::vector<ScreenEffectDraw> effects;          // HDR、ToneMap、SDR の順。Lighting の前か後かは RenderPipeline が決める
     };

@@ -48,11 +48,6 @@ Texture2D GetTexture2D(uint index)
     return GetResource<Texture2D>(index);
 }
 
-Texture2DArray<float> GetTexture2DArrayFloat(uint index)
-{
-    return GetResource<Texture2DArray<float> >(index);
-}
-
 float4 Sample2D(uint index, SamplerState samplerState, float2 uv)
 {
     return GetTexture2D(index).Sample(samplerState, uv);
@@ -70,5 +65,6 @@ float4 Sample2D(uint index, SamplerState samplerState, float2 uv)
 #define GBuffer3 GetTexture2D(GetScreenTextureIndex(7))
 #define MaterialMetadata GetResource<Texture2D<uint> >(GetScreenTextureIndex(8))
 #define MotionVector GetTexture2D(GetScreenTextureIndex(9))
+#define ShadowMap GetResource<Texture2DArray<float> >(GetScreenTextureIndex(12))
 
 #endif // _HESTIA_CORE_HLSL_

@@ -91,7 +91,7 @@ namespace Hestia
     {
         // ファイルがないのは、まだ何も変えていないプロジェクトの正常な状態
         std::error_code status;
-        if (s_settingsPath.empty() || !std::filesystem::exists(s_settingsPath, status))
+        if (!std::filesystem::exists(s_settingsPath, status))
             return;
 
         std::string error;
@@ -123,7 +123,7 @@ namespace Hestia
         }
     }
 
-    bool LightingLibrary::Save()
+    void LightingLibrary::Save()
     {
         ryml::Tree tree;
         auto root = tree.rootref();
@@ -140,6 +140,6 @@ namespace Hestia
             WriteYamlValue(model["shader"], { AssetSystem::GetReference(entry.shader->handle) });
             WriteYamlValue(model["properties"], { entry.values.Save("Lighting settings of " + entry.shader->name) });
         }
-        return WinFileSystem::WriteFile(s_settingsPath, true, WriteYaml, &tree);
+        WinFileSystem::WriteFile(s_settingsPath, true, WriteYaml, &tree);
     }
 }

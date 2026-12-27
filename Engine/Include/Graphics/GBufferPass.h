@@ -24,23 +24,12 @@ namespace Hestia
     public:
         GBufferPass();
 
-        void Prepare(const PassExecuteContext& context) override { m_views.resize(context.views.size()); }
-
-        /// @brief Build → Sort → Record の順に処理する。分け方は ForwardRenderPass と同じ
+        void Prepare(const PassExecuteContext& context) override { m_drawLists.resize(context.views.size()); }
         void Execute(const PassExecuteContext& context, std::uint32_t viewIndex, const GraphPass& node,
             PassOutput& output) override;
 
     private:
-        // ビューごとの作業データ。同じパスの別ビューと共有しない
-        struct PerView
-        {
-            VisibleSet visible;
-            std::vector<VisibleSet> parts;              // 範囲カリングの範囲ごとの収集先
-            std::vector<DrawCommand> sortScratch;       // 基数ソートの振り分け先
-            std::vector<DrawBatch> batches;
-        };
-
-        std::vector<PerView> m_views;                   // ビューの添字で引く。容量はフレームをまたいで残す
+        std::vector<DrawList> m_drawLists;              // ビューの添字で引く
     };
 }
 

@@ -49,7 +49,7 @@ namespace Hestia
         /// @brief 値を置き換え、次のフレームから反映する
         static void SetValues(const LightingShader& shader, PropertyValues values);
         /// @brief 変えた値を Lighting.yaml へ保存する。失敗は Error を記録する
-        static bool Save();
+        static void Save();
 
     private:
         // 保存した値を読み、宣言と合う分だけを反映する
