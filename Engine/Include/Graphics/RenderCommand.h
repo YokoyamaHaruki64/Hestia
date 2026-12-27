@@ -21,7 +21,6 @@
 #include "Asset/AssetData.h"
 #include "Graphics/DX12Backend.h"
 #include "Graphics/DX12Types.h"
-#include "Log/Logger.h"
 
 namespace Hestia
 {
@@ -58,8 +57,7 @@ namespace Hestia
 
         void Execute(DX12Backend& backend) override
         {
-            if (m_mesh && !backend.UploadMesh(m_handle, *m_mesh))
-                Logger::Error("Mesh GPU upload failed on render thread");
+            backend.UploadMesh(m_handle, *m_mesh);
         }
 
     private:
@@ -91,8 +89,7 @@ namespace Hestia
 
         void Execute(DX12Backend& backend) override
         {
-            if (!backend.UploadTexture(m_handle, m_desc, m_pixels, m_rowPitch, m_slicePitch))
-                Logger::Error("Texture GPU upload failed on render thread");
+            backend.UploadTexture(m_handle, m_desc, m_pixels, m_rowPitch, m_slicePitch);
         }
 
     private:

@@ -21,6 +21,7 @@
 #include "Graphics/DX12Backend.h"
 #include "Graphics/RenderCommand.h"
 #include "Job/JobSystem.h"
+#include "Log/Logger.h"
 #include "Time/TimeSystem.h"
 #include <algorithm>
 #include <utility>
@@ -364,20 +365,14 @@ namespace Hestia
         return true;
     }
 
-    bool GraphicsSystem::UploadMesh(AssetHandle<Mesh> handle, const Mesh& mesh)
+    void GraphicsSystem::UploadMesh(AssetHandle<Mesh> handle, const Mesh& mesh)
     {
-        assert(s_instance && s_instance->m_dx12Backend);
-        auto& self = *s_instance;
-        if (!handle.IsValid() || !mesh.IsValid() ||
-            mesh.handle.index != handle.index || mesh.handle.generation != handle.generation)
-            return false;
-
         // CPU Mesh を借用したままコマンドで渡し、レンダースレッドで転送する
-        self.EnqueueCommand(std::make_unique<UploadMeshCommand>(handle, &mesh));
-        return true;
+        assert(s_instance);
+        s_instance->EnqueueCommand(std::make_unique<UploadMeshCommand>(handle, &mesh));
     }
 
-    bool GraphicsSystem::UploadTexture(
+    void GraphicsSystem::UploadTexture(
         AssetHandle<Texture> handle,
         const TextureDesc& desc,
         const void* pixels,
@@ -385,25 +380,10 @@ namespace Hestia
         size_t slicePitch,
         std::shared_ptr<const void> pixelOwner)
     {
-        assert(s_instance && s_instance->m_dx12Backend);
-        auto& self = *s_instance;
-        if (!handle.IsValid() || !desc.IsValid() || !pixels ||
-            rowPitch == 0 || slicePitch == 0)
-            return false;
-
-        // 所有者がない画素はコマンドの消化まで有効とは限らないため、コピーして所有させる
-        if (!pixelOwner)
-        {
-            auto copy = std::make_shared<std::vector<std::byte>>(
-                static_cast<const std::byte*>(pixels),
-                static_cast<const std::byte*>(pixels) + slicePitch);
-            pixels = copy->data();
-            pixelOwner = std::move(copy);
-        }
-
-        self.EnqueueCommand(std::make_unique<UploadTextureCommand>(
+        // コマンドの消化まで画素が残るよう、所有者ごと渡す
+        assert(s_instance);
+        s_instance->EnqueueCommand(std::make_unique<UploadTextureCommand>(
             handle, desc, pixels, rowPitch, slicePitch, std::move(pixelOwner)));
-        return true;
     }
 
     void GraphicsSystem::Render()

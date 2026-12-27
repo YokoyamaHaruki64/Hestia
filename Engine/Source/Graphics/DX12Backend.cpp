@@ -89,15 +89,12 @@ namespace Hestia
         m_pipelines.Initialize(m_device.GetDevice());
         m_pipeline.Initialize();
 
-        // 全資源がそろってからフレームの受け付けを開始する
         m_clientSize = { width, height };
-        m_isInitialized = true;
     }
 
     void DX12Backend::Finalize()
     {
-        // 新規要求を止め、アップロードや描画が参照している資源の使用が終わってから解放する。
-        m_isInitialized = false;
+        // アップロードや描画が参照している資源の使用が終わってから解放する。
         m_device.WaitForGPU();
 
         // 資源を借用する作業列とフックを先に捨て、所有資源は依存される側を後に解放する
@@ -125,46 +122,30 @@ namespace Hestia
 
     void DX12Backend::Update()
     {
-        if (m_isInitialized)
-            m_resources.Update(m_device);
+        m_resources.Update(m_device);
     }
 
-    bool DX12Backend::ResizeBackBuffer(int width, int height)
+    void DX12Backend::ResizeBackBuffer(int width, int height)
     {
-        if (!m_isInitialized)
-            return false;
-
         // 最小化中は BackBuffer を作り直さず、{0, 0} にして Present だけを止める
         if (width <= 0 || height <= 0)
         {
             m_clientSize = { 0, 0 };
-            return true;
+            return;
         }
 
         if (m_clientSize.cx == width && m_clientSize.cy == height)
-            return true;
+            return;
 
         // GPU が旧 BackBuffer を使い終えてから作り直す
         m_device.WaitForGPU();
         m_presentation.ResizeBackBuffers(m_device.GetDevice(), m_descriptors, width, height);
         m_clientSize = { width, height };
-        return true;
     }
 
-    bool DX12Backend::ResizeScreen(int width, int height)
+    void DX12Backend::ResizeRenderTarget(const RenderTarget* target, int width, int height)
     {
-        if (!ResizeRenderTarget(m_gameTarget, width, height))
-            return false;
-
-        // オーバーレイなしの Game 構成では BackBuffer も同じ寸法に揃える
-        if (m_overlayHooks.empty() && m_presentTarget == m_gameTarget)
-            return ResizeBackBuffer(width, height);
-        return true;
-    }
-
-    bool DX12Backend::ResizeRenderTarget(const RenderTarget* target, int width, int height)
-    {
-        return m_isInitialized && m_presentation.EnsureTarget(target, width, height);
+        m_presentation.EnsureTarget(target, width, height);
     }
 
     void DX12Backend::RenderFrame(RenderFramePacket& packet, std::size_t slotIndex)
@@ -196,9 +177,6 @@ namespace Hestia
 
     bool DX12Backend::BeginFrameInternal(const RenderFramePacket& packet)
     {
-        if (!m_isInitialized)
-            return false;
-
         // BackBuffer が 0 寸法の最小化中はメイン SwapChain へ出力しない
         m_views.clear();
         m_presentMain = m_clientSize.cx > 0 && m_clientSize.cy > 0;
@@ -546,14 +524,14 @@ namespace Hestia
     }
 #endif
 
-    bool DX12Backend::UploadMesh(AssetHandle<Mesh> handle, const Mesh& mesh)
+    void DX12Backend::UploadMesh(AssetHandle<Mesh> handle, const Mesh& mesh)
     {
-        return m_isInitialized && m_resources.UploadMesh(m_device, handle, mesh);
+        m_resources.UploadMesh(m_device, handle, mesh);
     }
 
-    bool DX12Backend::UploadTexture(AssetHandle<Texture> handle, const TextureDesc& desc,
+    void DX12Backend::UploadTexture(AssetHandle<Texture> handle, const TextureDesc& desc,
         const void* pixels, size_t rowPitch, size_t slicePitch)
     {
-        return m_isInitialized && m_resources.UploadTexture(m_device, m_descriptors, handle, desc, pixels, rowPitch, slicePitch);
+        m_resources.UploadTexture(m_device, m_descriptors, handle, desc, pixels, rowPitch, slicePitch);
     }
 }

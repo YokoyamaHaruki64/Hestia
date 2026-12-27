@@ -101,18 +101,19 @@ namespace Hestia
         CameraSubmission GetGameCameraSubmission() const;
 
         /// @brief Mesh の頂点 Stream と Index を GPU へ登録
-        /// @pre Graphics の初期化から終了までの間に呼ぶ（Asset の登録後処理が使う）
-        static bool UploadMesh(AssetHandle<Mesh> handle, const Mesh& mesh);
+        /// @pre 検証と登録が済んだ Mesh を、Graphics の初期化から終了までの間に渡す（Asset の登録後処理が使う）
+        static void UploadMesh(AssetHandle<Mesh> handle, const Mesh& mesh);
 
         /// @brief Texture 画素を GPU へ登録
-        /// @pre Graphics の初期化から終了までの間に呼ぶ（Asset の登録後処理が使う）
-        static bool UploadTexture(
+        /// @param pixelOwner 転送が済むまで pixels を保持する所有者
+        /// @pre 検証と登録が済んだ Texture を、Graphics の初期化から終了までの間に渡す（Asset の登録後処理が使う）
+        static void UploadTexture(
             AssetHandle<Texture> handle,
             const TextureDesc& desc,
             const void* pixels,
             size_t rowPitch,
             size_t slicePitch,
-            std::shared_ptr<const void> pixelOwner = {});
+            std::shared_ptr<const void> pixelOwner);
 
         GraphicsSystem();
         ~GraphicsSystem();

@@ -36,7 +36,6 @@ namespace Hestia
     /// @brief GraphicsSystem からの要求を受け、各機能クラスの初期化順と連携を管理する。
     class DX12Backend
     {
-        bool m_isInitialized = false;                  // Initialize から Finalize まで true。未初期化の Graphics での Upload・描画を断る
         SIZE m_clientSize{};                            // BackBuffer の寸法。最小化中は {0, 0}
         bool m_presentMain = false;                     // 今フレームでメイン SwapChain へ出力するか
         const RenderTarget* m_gameTarget = nullptr;     // メインスレッド所有のゲーム描画先。識別キーとして借用する
@@ -106,19 +105,18 @@ namespace Hestia
 #endif
         void Finalize();
         void Update();
-        bool ResizeBackBuffer(int width, int height);
-        bool ResizeScreen(int width, int height);
-        bool ResizeRenderTarget(const RenderTarget* target, int width, int height);
+        void ResizeBackBuffer(int width, int height);
+        void ResizeRenderTarget(const RenderTarget* target, int width, int height);
         void WaitForGPU() { m_device.WaitForGPU(); }
 
         /// @brief カメラ提出一覧を受け取り、1フレーム分の描画・オーバーレイ・Presentを実行する
         void RenderFrame(RenderFramePacket& packet, std::size_t slotIndex);
 
         /// @brief CPU Mesh の Stream と Index を Default Heap Buffer へ登録
-        bool UploadMesh(AssetHandle<Mesh> handle, const Mesh& mesh);
+        void UploadMesh(AssetHandle<Mesh> handle, const Mesh& mesh);
 
         /// @brief RGBA8 Texture を作成して画素を同じ Direct Queue へ送信
-        bool UploadTexture(
+        void UploadTexture(
             AssetHandle<Texture> handle,
             const TextureDesc& desc,
             const void* pixels,
