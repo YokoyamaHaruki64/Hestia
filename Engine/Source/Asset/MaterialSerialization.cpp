@@ -12,10 +12,10 @@
 
 #include "pch.h"
 #include "Asset/AssetTraits.h"
-#include "Asset/MaterialPropertySerialization.h"
-#include "Asset/PropertyValues.h"
 #include "Asset/AssetMetadata.h"
 #include "Asset/AssetSystem.h"
+#include "Asset/MaterialPropertySerialization.h"
+#include "Asset/PropertyValues.h"
 #include "Utility/Include/StringUtils.h"
 #include "Log/Logger.h"
 #include "Engine/Include/API/SerializeFields.h"
@@ -47,51 +47,51 @@ namespace Hestia
         }
     }
 
-        // Property 値を保存形式へ変換する。Texture は永続参照、ベクトルと行列は配列にする
-        std::optional<SerializedValue> EncodeProperty(const MaterialPropertyValue& value)
+    // Property 値を保存形式へ変換する。Texture は永続参照、ベクトルと行列は配列にする
+    std::optional<SerializedValue> EncodeProperty(const MaterialPropertyValue& value)
+    {
+        return std::visit([]<class T>(const T& item) -> std::optional<SerializedValue>
         {
-            return std::visit([]<class T>(const T& item) -> std::optional<SerializedValue>
+            if constexpr (std::is_same_v<T, AssetHandle<Texture>>)
             {
-                if constexpr (std::is_same_v<T, AssetHandle<Texture>>)
+                // 永続参照を持たない有効な Texture は復元できないため保存しない
+                const auto ref = AssetSystem::GetReference(item);
+                if (item.IsValid() && !ref)
+                    return std::nullopt;
+                return SerializedValue{ ref };
+            }
+            else if constexpr (std::is_same_v<T, Vector2>)
+                return EncodeFloats(std::array{ item.x, item.y });
+            else if constexpr (std::is_same_v<T, Vector3>)
+                return EncodeFloats(std::array{ item.x, item.y, item.z });
+            else if constexpr (std::is_same_v<T, Vector4>)
+                return EncodeFloats(std::array{ item.x, item.y, item.z, item.w });
+            else if constexpr (std::is_same_v<T, Color>)
+                return EncodeFloats(std::array{ item.r, item.g, item.b, item.a });
+            else if constexpr (std::is_same_v<T, Matrix3x3> || std::is_same_v<T, Matrix4x4>)
+            {
+                SerializedValue::Array rows;
+                rows.reserve(std::size(item.m));
+                for (const auto& row : item.m)
                 {
-                    // 永続参照を持たない有効な Texture は復元できないため保存しない
-                    const auto ref = AssetSystem::GetReference(item);
-                    if (item.IsValid() && !ref)
+                    auto encoded = EncodeFloats(row);
+                    if (!encoded)
                         return std::nullopt;
-                    return SerializedValue{ ref };
+                    rows.push_back(std::move(*encoded));
                 }
-                else if constexpr (std::is_same_v<T, Vector2>)
-                    return EncodeFloats(std::array{ item.x, item.y });
-                else if constexpr (std::is_same_v<T, Vector3>)
-                    return EncodeFloats(std::array{ item.x, item.y, item.z });
-                else if constexpr (std::is_same_v<T, Vector4>)
-                    return EncodeFloats(std::array{ item.x, item.y, item.z, item.w });
-                else if constexpr (std::is_same_v<T, Color>)
-                    return EncodeFloats(std::array{ item.r, item.g, item.b, item.a });
-                else if constexpr (std::is_same_v<T, Matrix3x3> || std::is_same_v<T, Matrix4x4>)
+                return SerializedValue{ std::move(rows) };
+            }
+            else
+            {
+                if constexpr (std::is_same_v<T, float>)
                 {
-                    SerializedValue::Array rows;
-                    rows.reserve(std::size(item.m));
-                    for (const auto& row : item.m)
-                    {
-                        auto encoded = EncodeFloats(row);
-                        if (!encoded)
-                            return std::nullopt;
-                        rows.push_back(std::move(*encoded));
-                    }
-                    return SerializedValue{ std::move(rows) };
+                    if (!std::isfinite(item))
+                        return std::nullopt;
                 }
-                else
-                {
-                    if constexpr (std::is_same_v<T, float>)
-                    {
-                        if (!std::isfinite(item))
-                            return std::nullopt;
-                    }
-                    return SerializeDetail::ToSerializedValue(item);
-                }
-            }, value);
-        }
+                return SerializeDetail::ToSerializedValue(item);
+            }
+        }, value);
+    }
 
     namespace
     {
@@ -112,62 +112,62 @@ namespace Hestia
         }
     }
 
-        // 保存値を Shader 定義の型で解釈して Property 値へ戻す
-        std::optional<MaterialPropertyValue> DecodeProperty(const SerializedValue& value,
-            const MaterialPropertyDesc& property)
+    // 保存値を Shader 定義の型で解釈して Property 値へ戻す
+    std::optional<MaterialPropertyValue> DecodeProperty(const SerializedValue& value,
+        const MaterialPropertyDesc& property)
+    {
+        // Shaderの定義から期待する型を得て、配列の各成分と参照も検証する
+        return std::visit([&]<class T>(const T&) -> std::optional<MaterialPropertyValue>
         {
-            // Shaderの定義から期待する型を得て、配列の各成分と参照も検証する
-            return std::visit([&]<class T>(const T&) -> std::optional<MaterialPropertyValue>
+            if constexpr (std::is_same_v<T, AssetHandle<Texture>>)
             {
-                if constexpr (std::is_same_v<T, AssetHandle<Texture>>)
-                {
-                    const auto* ref = std::get_if<AssetGuid>(&value.value);
-                    if (!ref)
-                        return std::nullopt;
-                    // 空の参照は既定 Texture を表す
-                    if (!*ref)
-                        return T{};
+                const auto* ref = std::get_if<AssetGuid>(&value.value);
+                if (!ref)
+                    return std::nullopt;
+                // 空の参照は既定 Texture を表す
+                if (!*ref)
+                    return T{};
 
-                    const auto handle = AssetSystem::Load<Texture>(*ref);
-                    if (handle.IsValid())
-                        return handle;
-                }
-                else if constexpr (std::is_same_v<T, Matrix3x3> || std::is_same_v<T, Matrix4x4>)
+                const auto handle = AssetSystem::Load<Texture>(*ref);
+                if (handle.IsValid())
+                    return handle;
+            }
+            else if constexpr (std::is_same_v<T, Matrix3x3> || std::is_same_v<T, Matrix4x4>)
+            {
+                T decoded{};
+                const auto* rows = std::get_if<SerializedValue::Array>(&value.value);
+                if (!rows || rows->size() != std::size(decoded.m))
+                    return std::nullopt;
+                for (size_t i = 0; i < rows->size(); ++i)
                 {
-                    T decoded{};
-                    const auto* rows = std::get_if<SerializedValue::Array>(&value.value);
-                    if (!rows || rows->size() != std::size(decoded.m))
+                    if (!DecodeFloats((*rows)[i], decoded.m[i]))
                         return std::nullopt;
-                    for (size_t i = 0; i < rows->size(); ++i)
-                    {
-                        if (!DecodeFloats((*rows)[i], decoded.m[i]))
-                            return std::nullopt;
-                    }
-                    return decoded;
                 }
-                else if constexpr (std::is_same_v<T, Vector2> || std::is_same_v<T, Vector3> ||
-                    std::is_same_v<T, Vector4> || std::is_same_v<T, Color>)
-                {
-                    constexpr size_t count = std::is_same_v<T, Vector2> ? 2 : std::is_same_v<T, Vector3> ? 3 : 4;
-                    float components[count];
-                    if (!DecodeFloats(value, components))
-                        return std::nullopt;
-                    if constexpr (count == 2)
-                        return T{ components[0], components[1] };
-                    else if constexpr (count == 3)
-                        return T{ components[0], components[1], components[2] };
-                    else
-                        return T{ components[0], components[1], components[2], components[3] };
-                }
+                return decoded;
+            }
+            else if constexpr (std::is_same_v<T, Vector2> || std::is_same_v<T, Vector3> ||
+                std::is_same_v<T, Vector4> || std::is_same_v<T, Color>)
+            {
+                constexpr size_t count = std::is_same_v<T, Vector2> ? 2 : std::is_same_v<T, Vector3> ? 3 : 4;
+                float components[count];
+                if (!DecodeFloats(value, components))
+                    return std::nullopt;
+                if constexpr (count == 2)
+                    return T{ components[0], components[1] };
+                else if constexpr (count == 3)
+                    return T{ components[0], components[1], components[2] };
                 else
-                {
-                    const auto decoded = SerializeDetail::FromSerializedValue<T>(value);
-                    if (decoded && (!std::is_same_v<T, float> || std::isfinite(*decoded)))
-                        return *decoded;
-                }
-                return std::nullopt;
-            }, property.defaultValue);
-        }
+                    return T{ components[0], components[1], components[2], components[3] };
+            }
+            else
+            {
+                const auto decoded = SerializeDetail::FromSerializedValue<T>(value);
+                if (decoded && (!std::is_same_v<T, float> || std::isfinite(*decoded)))
+                    return *decoded;
+            }
+            return std::nullopt;
+        }, property.defaultValue);
+    }
 
     std::optional<ryml::Tree> Serializer<Material>::Serialize(const Material& material)
     {
