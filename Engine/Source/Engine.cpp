@@ -14,7 +14,6 @@
 #include "Engine.h"
 #include "Profiler/Profiler.h"
 
-#include <charconv>
 #include <exception>
 #include <filesystem>
 #include <fstream>
@@ -111,8 +110,7 @@ namespace Hestia
                 // 解析できない値は自動決定のまま続ける
                 const auto text = PathToUtf8(arguments[++index]);
                 std::uint32_t workers = 0;
-                const auto result = std::from_chars(text.data(), text.data() + text.size(), workers);
-                if (result.ec == std::errc{} && result.ptr == text.data() + text.size() && workers > 0)
+                if (ParseNumber(text, workers) && workers > 0)
                     options.jobs.workerCount = workers;
                 else
                     Logger::Warning("Ignored the invalid -workers value '" + text + "'");

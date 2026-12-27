@@ -15,6 +15,7 @@
 
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "Engine/Include/API/MaterialPropertyValue.h"
@@ -49,12 +50,14 @@ namespace Hestia
         /// @brief 既定値に変えた値を重ね、定数バッファの並びに詰める
         PackedProperties Pack(const PropertyLayout& layout) const;
 
-        /// @param failed 保存できない値（数値でない値、ファイルのない Texture）の名前を足す
-        SerializedValue::Map Save(std::vector<std::string>& failed) const;
+        /// @brief 変えた値を保存形式にする。保存できない値（有限でない数値、ファイルのない Texture）は、ログを出して除く
+        /// @param owner ログに出す持ち主の名前
+        SerializedValue::Map Save(std::string_view owner) const;
 
-        /// @brief 保存した値で置き換える
-        /// @param failed 宣言にない名前、重なった名前、型の合わない値の名前を足す。それらは既定値になる
-        void Load(const SerializedValue::Map& fields, const PropertyLayout& layout, std::vector<std::string>& failed);
+        /// @brief 保存した値で置き換える。宣言にない名前、重なった名前、型の合わない値は、ログを出して既定値にする
+        /// @param owner ログに出す持ち主の名前
+        /// @return すべての値を使えた: true
+        bool Load(const SerializedValue::Map& fields, const PropertyLayout& layout, std::string_view owner);
 
         bool operator==(const PropertyValues& other) const;
 

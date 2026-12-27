@@ -16,7 +16,6 @@
 #include <cstring>
 
 #include "Asset/Material.h"
-#include "Log/Logger.h"
 
 namespace Hestia
 {
@@ -45,48 +44,25 @@ namespace Hestia
         std::string name, std::vector<MaterialPropertyDesc> properties,
         uint32_t constantBufferSize, std::vector<MaterialShaderPass> passes, InstanceLayout layout, bool usesInstances)
     {
-        auto propertyLayout = PropertyLayout::Create(std::move(properties), constantBufferSize);
-        return propertyLayout ? Create(std::move(name), std::move(*propertyLayout), std::move(passes), std::move(layout), usesInstances)
-            : nullptr;
+        return Create(std::move(name), PropertyLayout(std::move(properties), constantBufferSize), std::move(passes),
+            std::move(layout), usesInstances);
     }
 
     std::unique_ptr<MaterialShader> MaterialShader::Create(std::string name, PropertyLayout properties,
         std::vector<MaterialShaderPass> passes, InstanceLayout layout, bool usesInstances)
     {
-        if (name.empty())
-        {
-            Logger::Error("MaterialShader requires a name");
-            return nullptr;
-        }
-
-        // DX12 が Stream を固定スロットとして使えるよう、作成時に範囲と重複を確認
-        for (const auto& pass : passes)
-        {
-            std::array<bool, static_cast<std::size_t>(VertexStream::Count)> usedStreams{};
-            for (const auto stream : pass.pipeline.requiredVertexStreams)
-            {
-                const auto slot = static_cast<std::size_t>(stream);
-                if (slot >= usedStreams.size() || usedStreams[slot])
-                {
-                    Logger::Error("MaterialShader Pass has an invalid or duplicate vertex stream");
-                    return nullptr;
-                }
-                usedStreams[slot] = true;
-            }
-        }
+        // 上書きのないインスタンスへそのまま写す既定値を作る
+        const auto identity = Matrix4x4::Identity();
+        layout.defaultTemplate.resize(layout.stride);
+        std::memcpy(layout.defaultTemplate.data(), &identity, sizeof(identity));
+        for (const auto& field : layout.fields)
+            WriteInstanceField(layout.defaultTemplate.data() + field.offset, field.defaultValue);
 
         // private コンストラクタのため make_unique は使えない
         auto shader = std::unique_ptr<MaterialShader>(new MaterialShader());
         shader->m_name = std::move(name);
         shader->m_properties = std::move(properties);
         shader->m_passes = std::move(passes);
-        // CPU 上だけで作る Shader も、既定の World 行列を同じ形式で保持する
-        if (layout.defaultTemplate.empty())
-        {
-            const auto identity = Matrix4x4::Identity();
-            layout.defaultTemplate.resize(layout.stride);
-            std::memcpy(layout.defaultTemplate.data(), &identity, sizeof(identity));
-        }
         shader->m_instanceLayout = std::move(layout);
         shader->m_usesInstances = usesInstances;
         return shader;

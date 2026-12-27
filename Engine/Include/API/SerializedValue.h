@@ -13,8 +13,10 @@
 #ifndef _SERIALIZED_VALUE_H_
 #define _SERIALIZED_VALUE_H_
 
+#include <algorithm>
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <variant>
 #include <vector>
 
@@ -42,6 +44,15 @@ namespace Hestia
     };
 
     inline bool SerializedValue::operator==(const SerializedValue&) const = default;
+
+    /// @brief 名前の項目を、値の型を決めて探す
+    /// @return 項目がないか、値の型が違う: nullptr
+    template<class T>
+    const T* FindField(const SerializedValue::Map& fields, std::string_view name)
+    {
+        const auto found = std::ranges::find(fields, name, &SerializedField::name);
+        return found != fields.end() ? std::get_if<T>(&found->value.value) : nullptr;
+    }
 }
 
 #endif // _SERIALIZED_VALUE_H_

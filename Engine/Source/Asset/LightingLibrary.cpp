@@ -14,13 +14,10 @@
 #include "Asset/LightingLibrary.h"
 
 #include "Asset/AssetSystem.h"
-#include "Asset/Material.h"
-#include "Asset/MaterialPropertySerialization.h"
 #include "Graphics/GraphicsSystem.h"
 #include "Log/Logger.h"
 #include "Serialize/YamlFile.h"
 #include "Utility/Include/RapidYamlIO.h"
-#include "Utility/Include/StringUtils.h"
 #include "Utility/Include/WinFileSystem.h"
 
 #include <algorithm>
@@ -112,27 +109,17 @@ namespace Hestia
         for (const auto model : models.children())
         {
             // 今はない .litsh の値は、ログに残して読み飛ばす
-            const auto shaderNode = model.is_map() ? model.find_child("shader") : ryml::ConstNodeRef{};
-            const auto saved = shaderNode.readable() ? ReadYamlValue(shaderNode) : std::nullopt;
-            const auto* guid = saved ? std::get_if<AssetGuid>(&saved->value) : nullptr;
+            const auto saved = ReadYamlValue(model);
+            const auto* fields = saved ? std::get_if<SerializedValue::Map>(&saved->value) : nullptr;
+            const auto* guid = fields ? FindField<AssetGuid>(*fields, "shader") : nullptr;
             const auto entry = std::ranges::find_if(s_entries, [guid](const Entry& candidate)
             {
                 return guid && AssetSystem::GetReference(candidate.shader->handle) == *guid;
             });
             if (entry == s_entries.end())
-            {
                 Logger::Error("The lighting settings refer to a LightingShader that is not loaded");
-                continue;
-            }
-
-            const auto properties = model.find_child("properties");
-            const auto stored = properties.readable() ? ReadYamlValue(properties) : std::nullopt;
-            const auto* fields = stored ? std::get_if<SerializedValue::Map>(&stored->value) : nullptr;
-            std::vector<std::string> failed;
-            if (fields)
-                entry->values.Load(*fields, entry->shader->layout, failed);
-            for (const auto& name : failed)
-                Logger::Error("Ignored the lighting setting '" + name + "' of '" + entry->shader->name + "'");
+            else if (const auto* values = FindField<SerializedValue::Map>(*fields, "properties"))
+                entry->values.Load(*values, entry->shader->layout, "Lighting settings of " + entry->shader->name);
         }
     }
 
@@ -151,17 +138,8 @@ namespace Hestia
             auto model = models.append_child();
             model |= ryml::MAP;
             WriteYamlValue(model["shader"], { AssetSystem::GetReference(entry.shader->handle) });
-            std::vector<std::string> failed;
-            WriteYamlValue(model["properties"], { entry.values.Save(failed) });
-            for (const auto& name : failed)
-                Logger::Error("Could not save the lighting setting '" + name + "' of '" + entry.shader->name + "'");
+            WriteYamlValue(model["properties"], { entry.values.Save("Lighting settings of " + entry.shader->name) });
         }
-
-        std::error_code status;
-        std::filesystem::create_directories(s_settingsPath.parent_path(), status);
-        if (WinFileSystem::WriteFile(s_settingsPath, true, WriteYaml, &tree))
-            return true;
-        Logger::Error("Could not save the lighting settings: " + PathToUtf8(s_settingsPath));
-        return false;
+        return WinFileSystem::WriteFile(s_settingsPath, true, WriteYaml, &tree);
     }
 }

@@ -47,17 +47,9 @@ namespace Hestia
         std::vector<ShaderSetting> settings;
         std::vector<ShaderEntry> entries;
         std::string hlsl;                       // 入口の #pragma の行は、行数を保って空にしてある
-        bool hasHlsl = false;
 
         /// @return 書かれていない: 空
         std::string FindEntry(std::string_view stage) const;
-    };
-
-    /// @brief [InstancedStruct] の 1 項目
-    struct ShaderInstanceField
-    {
-        std::string name;
-        MaterialPropertyValue defaultValue;
     };
 
     /// @brief Textures の 1 項目
@@ -76,34 +68,33 @@ namespace Hestia
         ShaderBlock root;                       // ファイル全体の設定と、全 Pass で共有する HLSL
         std::vector<MaterialPropertyDesc> properties;
         std::string instanceStructName;         // [InstancedStruct] がなければ空
-        std::vector<ShaderInstanceField> instanceFields;
+        std::vector<MaterialPropertyDesc> instanceFields;   // 名前と既定値だけを持つ
         std::vector<ShaderTexture> textures;
         std::vector<ShaderBlock> passes;
     };
 
     /// @brief シェーダーの DSL の構文を読む。設定の名前と値、必要な項目が揃っているかは確かめない
     /// @param source UTF-8 の 1 ファイル分
-    /// @param out 失敗したときは変えない
-    /// @param error 行番号と理由。成功したときは空
+    /// @param out 失敗したときの中身は使わない
+    /// @param error 最初に見つけた誤りの行番号と理由。成功したときは空
     bool ParseShaderFile(std::string_view source, ShaderFile& out, std::string& error);
 
     /// @brief 行番号を付けたエラー文を作る
     std::string FormatShaderError(std::size_t line, std::string_view reason);
 
-    /// @brief 関数を別の入口で包むための、関数の宣言
+    /// @brief 関数を別の入口で包むための、関数の宣言。書かれていない項目は空
     struct ShaderFunction
     {
-        std::string attributes;                 // [earlydepthstencil] など。なければ空
+        std::string attributes;                 // [earlydepthstencil] など
         std::string returnType;
-        std::string semantic;                   // 戻り値のセマンティクス。なければ空
-        std::string parameters;                 // 引数リストの中身。引数がなければ空
+        std::string parameters;                 // 引数リストの中身
+        std::string semantic;                   // 戻り値のセマンティクス。: SV_Target0 のように : から始まる
         std::string arguments;                  // 呼び出しに書く、引数の名前の並び
-        std::size_t argumentCount = 0;
-        std::string instanceID;                 // SV_InstanceID を受け取る引数の名前。なければ空
+        std::string instanceID;                 // SV_InstanceID を受け取る引数の名前
     };
 
     /// @brief HLSL に直接書かれた関数の定義を探す。include の先は見ない
-    bool FindShaderFunction(std::string_view hlsl, std::string_view name, ShaderFunction& out);
+    bool FindShaderFunction(std::string_view hlsl, const std::string& name, ShaderFunction& out);
 }
 
 #endif // _SHADER_FILE_H_

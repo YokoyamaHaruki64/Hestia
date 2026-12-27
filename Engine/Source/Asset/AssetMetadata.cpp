@@ -20,7 +20,6 @@
 
 #include <algorithm>
 #include <bit>
-#include <charconv>
 #include <format>
 #include <objbase.h>
 #include <optional>
@@ -72,12 +71,7 @@ namespace Hestia
 
         bool ReadId(ryml::ConstNodeRef node, uint32_t& value)
         {
-            if (!node.has_val() || node.val().empty())
-                return false;
-
-            const auto text = node.val();
-            const auto result = std::from_chars(text.begin(), text.end(), value);
-            return result.ec == std::errc{} && result.ptr == text.end() && value != 0;
+            return node.has_val() && ParseNumber({ node.val().str, node.val().len }, value) && value != 0;
         }
 
         bool ReadFile(const std::filesystem::path& path, AssetInfo& info, std::string& error)

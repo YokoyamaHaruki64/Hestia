@@ -42,12 +42,12 @@ namespace Hestia
     inline constexpr int DX12_FRAME_COUNT = 2;              // 同時に記録・実行するフレーム数。受け渡し枠の数も兼ねる
     struct MaterialTextureSync
     {
-        uint32_t offset;                                // constantBuffer 内で SRV インデックスを書くバイト位置
+        uint32_t offset;                                // 定数の中で SRV インデックスを書くバイト位置
         AssetHandle<Texture> handle;
         bool blackFallback = false;                     // 未設定・未解決なら黒 Texture で補う（既定は白）
     };
 
-    /// @brief .scrsh と .litsh の Properties の値を、定数バッファの配置に詰めたもの
+    /// @brief シェーダーの Properties の値を、定数バッファの配置に詰めたもの
     struct PackedProperties
     {
         std::vector<std::byte> constants;               // Texture の位置は空。レンダー側が SRV インデックスを書く
@@ -59,8 +59,7 @@ namespace Hestia
     {
         AssetHandle<Material> handle;
         const MaterialShader* shader = nullptr;
-        std::vector<std::byte> constantBuffer;          // メイン側の定数のコピー。SRV インデックスはレンダー側で書く
-        std::vector<MaterialTextureSync> textures;
+        PackedProperties properties;
     };
 
     /// @brief カメラの描画先と設定をフレームへ提出するデータ

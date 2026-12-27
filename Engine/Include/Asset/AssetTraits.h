@@ -93,7 +93,6 @@ namespace Hestia
     {
         /// @brief .litsh を解析・コンパイルする。番号は LightingLibrary が割り当てる
         static std::unique_ptr<LightingShader> Load(const AssetSource& source);
-        static void OnRegistered(AssetHandle<LightingShader> handle, LightingShader& shader);
     };
 
     template<>

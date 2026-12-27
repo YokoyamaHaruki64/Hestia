@@ -14,7 +14,6 @@
 #include "Asset/AssetTraits.h"
 #include "Asset/AssetMetadata.h"
 #include "Asset/AssetSystem.h"
-#include "Asset/MaterialPropertySerialization.h"
 #include "Asset/PropertyValues.h"
 #include "Utility/Include/StringUtils.h"
 #include "Log/Logger.h"
@@ -22,156 +21,11 @@
 #include "Serialize/Serializer.h"
 #include "Serialize/YamlFile.h"
 
-#include <array>
-#include <cmath>
-#include <unordered_set>
-
 namespace Hestia
 {
     namespace
     {
         constexpr uint32_t MATERIAL_VERSION = 2;    // 読み込みはこの版だけを受け付ける
-
-        // 有限な float 列を YAML 配列へ変換する。NaN と無限大は失敗
-        std::optional<SerializedValue> EncodeFloats(std::span<const float> values)
-        {
-            SerializedValue::Array result;
-            result.reserve(values.size());
-            for (const float value : values)
-            {
-                if (!std::isfinite(value))
-                    return std::nullopt;
-                result.push_back(SerializeDetail::ToSerializedValue(value));
-            }
-            return SerializedValue{ std::move(result) };
-        }
-    }
-
-    // Property 値を保存形式へ変換する。Texture は永続参照、ベクトルと行列は配列にする
-    std::optional<SerializedValue> EncodeProperty(const MaterialPropertyValue& value)
-    {
-        return std::visit([]<class T>(const T& item) -> std::optional<SerializedValue>
-        {
-            if constexpr (std::is_same_v<T, AssetHandle<Texture>>)
-            {
-                // 永続参照を持たない有効な Texture は復元できないため保存しない
-                const auto ref = AssetSystem::GetReference(item);
-                if (item.IsValid() && !ref)
-                    return std::nullopt;
-                return SerializedValue{ ref };
-            }
-            else if constexpr (std::is_same_v<T, Vector2>)
-                return EncodeFloats(std::array{ item.x, item.y });
-            else if constexpr (std::is_same_v<T, Vector3>)
-                return EncodeFloats(std::array{ item.x, item.y, item.z });
-            else if constexpr (std::is_same_v<T, Vector4>)
-                return EncodeFloats(std::array{ item.x, item.y, item.z, item.w });
-            else if constexpr (std::is_same_v<T, Color>)
-                return EncodeFloats(std::array{ item.r, item.g, item.b, item.a });
-            else if constexpr (std::is_same_v<T, HDRColor>)
-                return EncodeFloats(std::array{ item.color.r, item.color.g, item.color.b, item.color.a, item.intensity });
-            else if constexpr (std::is_same_v<T, Matrix3x3> || std::is_same_v<T, Matrix4x4>)
-            {
-                SerializedValue::Array rows;
-                rows.reserve(std::size(item.m));
-                for (const auto& row : item.m)
-                {
-                    auto encoded = EncodeFloats(row);
-                    if (!encoded)
-                        return std::nullopt;
-                    rows.push_back(std::move(*encoded));
-                }
-                return SerializedValue{ std::move(rows) };
-            }
-            else
-            {
-                if constexpr (std::is_same_v<T, float>)
-                {
-                    if (!std::isfinite(item))
-                        return std::nullopt;
-                }
-                return SerializeDetail::ToSerializedValue(item);
-            }
-        }, value);
-    }
-
-    namespace
-    {
-        // 要素数が output と一致する有限な float 配列だけを読み込む
-        bool DecodeFloats(const SerializedValue& value, std::span<float> output)
-        {
-            const auto* entries = std::get_if<SerializedValue::Array>(&value.value);
-            if (!entries || entries->size() != output.size())
-                return false;
-            for (size_t i = 0; i < output.size(); ++i)
-            {
-                const auto decoded = SerializeDetail::FromSerializedValue<float>((*entries)[i]);
-                if (!decoded || !std::isfinite(*decoded))
-                    return false;
-                output[i] = *decoded;
-            }
-            return true;
-        }
-    }
-
-    // 保存値を Shader 定義の型で解釈して Property 値へ戻す
-    std::optional<MaterialPropertyValue> DecodeProperty(const SerializedValue& value,
-        const MaterialPropertyDesc& property)
-    {
-        // Shaderの定義から期待する型を得て、配列の各成分と参照も検証する
-        return std::visit([&]<class T>(const T&) -> std::optional<MaterialPropertyValue>
-        {
-            if constexpr (std::is_same_v<T, AssetHandle<Texture>>)
-            {
-                const auto* ref = std::get_if<AssetGuid>(&value.value);
-                if (!ref)
-                    return std::nullopt;
-                // 空の参照は既定 Texture を表す
-                if (!*ref)
-                    return T{};
-
-                const auto handle = AssetSystem::Load<Texture>(*ref);
-                if (handle.IsValid())
-                    return handle;
-            }
-            else if constexpr (std::is_same_v<T, Matrix3x3> || std::is_same_v<T, Matrix4x4>)
-            {
-                T decoded{};
-                const auto* rows = std::get_if<SerializedValue::Array>(&value.value);
-                if (!rows || rows->size() != std::size(decoded.m))
-                    return std::nullopt;
-                for (size_t i = 0; i < rows->size(); ++i)
-                {
-                    if (!DecodeFloats((*rows)[i], decoded.m[i]))
-                        return std::nullopt;
-                }
-                return decoded;
-            }
-            else if constexpr (std::is_same_v<T, Vector2> || std::is_same_v<T, Vector3> ||
-                std::is_same_v<T, Vector4> || std::is_same_v<T, Color> || std::is_same_v<T, HDRColor>)
-            {
-                constexpr size_t count = std::is_same_v<T, Vector2> ? 2 : std::is_same_v<T, Vector3> ? 3 :
-                    std::is_same_v<T, HDRColor> ? 5 : 4;
-                float components[count];
-                if (!DecodeFloats(value, components))
-                    return std::nullopt;
-                if constexpr (count == 2)
-                    return T{ components[0], components[1] };
-                else if constexpr (count == 3)
-                    return T{ components[0], components[1], components[2] };
-                else if constexpr (count == 5)
-                    return T{ { components[0], components[1], components[2], components[3] }, components[4] };
-                else
-                    return T{ components[0], components[1], components[2], components[3] };
-            }
-            else
-            {
-                const auto decoded = SerializeDetail::FromSerializedValue<T>(value);
-                if (decoded && (!std::is_same_v<T, float> || std::isfinite(*decoded)))
-                    return *decoded;
-            }
-            return std::nullopt;
-        }, property.defaultValue);
     }
 
     std::optional<ryml::Tree> Serializer<Material>::Serialize(const Material& material)
@@ -185,19 +39,13 @@ namespace Hestia
             return std::nullopt;
         }
 
-        // 既定値と異なるPropertyをShaderの宣言順で保存する
+        // 既定値と異なるPropertyをShaderの宣言順で保存する。1つでも保存できなければファイルを作らない
         PropertyValues values;
         const auto current = material.GetPropertyValues();
         for (std::size_t index = 0; const auto& property : shader->GetProperties())
             values.Set(property, current[index++]);
-        std::vector<std::string> failed;
-        const auto fields = values.Save(failed);
-        if (!failed.empty())
-        {
-            Logger::Error("Could not serialize Material Property '" + failed.front() + "'");
-            return std::nullopt;
-        }
-        return Serialize(shaderRef, fields);
+        const auto fields = values.Save("Material");
+        return fields.size() == values.GetItems().size() ? Serialize(shaderRef, fields) : std::nullopt;
     }
 
     std::optional<ryml::Tree> Serializer<Material>::Serialize(const AssetGuid& shader,
@@ -273,10 +121,8 @@ namespace Hestia
             if (!fields)
                 return fail("invalid properties");
             PropertyValues values;
-            std::vector<std::string> failed;
-            values.Load(*fields, shader->GetPropertyLayout(), failed);
-            if (!failed.empty())
-                return fail("unknown, duplicate or invalid Property '" + failed.front() + "'");
+            if (!values.Load(*fields, shader->GetPropertyLayout(), "Material [" + path + "]"))
+                return nullptr;
             for (const auto& item : values.GetItems())
                 material->SetProperty(Material::MakePropertyID(item.name), item.value);
         }

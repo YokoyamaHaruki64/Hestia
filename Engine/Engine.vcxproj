@@ -256,7 +256,6 @@
     <ClInclude Include="Include\Asset\LightingLibrary.h" />
     <ClInclude Include="Include\Graphics\GBufferPass.h" />
     <ClInclude Include="Include\Graphics\ComputePass.h" />
-    <ClInclude Include="Include\Asset\MaterialPropertySerialization.h" />
     <ClInclude Include="Include\Asset\LightingShader.h" />
     <ClInclude Include="Include\Asset\ScreenEffect.h" />
     <ClInclude Include="Include\Graphics\RenderGraph.h" />

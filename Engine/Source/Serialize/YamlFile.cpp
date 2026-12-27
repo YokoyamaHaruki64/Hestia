@@ -86,11 +86,11 @@ namespace Hestia
         int64_t signedValue = 0;
         uint64_t unsignedValue = 0;
         double floatingValue = 0;
-        if (ReadYamlNumber(text, signedValue))
+        if (ParseNumber(text, signedValue))
             return SerializedValue{ signedValue };
-        if (ReadYamlNumber(text, unsignedValue))
+        if (ParseNumber(text, unsignedValue))
             return SerializedValue{ unsignedValue };
-        if (ReadYamlNumber(text, floatingValue))
+        if (ParseNumber(text, floatingValue))
             return SerializedValue{ floatingValue };
         // from_chars が扱わない YAML の無限大と NaN 表記。どれにも当たらなければ文字列とする
         if (text == ".inf" || text == "-.inf")

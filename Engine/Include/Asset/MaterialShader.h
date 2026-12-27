@@ -138,7 +138,7 @@ namespace Hestia
     {
         uint32_t stride = 64;                       // 1 インスタンスのバイト数。既定は World 行列のみ
         std::vector<InstanceFieldDesc> fields;
-        std::vector<std::byte> defaultTemplate;     // stride バイトの既定値。World は単位行列
+        std::vector<std::byte> defaultTemplate;     // stride バイトの既定値。MaterialShader::Create が作る。World は単位行列
     };
 
     /// @brief StructuredBuffer 用に数値を密に書き込む。行列は行優先
@@ -154,13 +154,12 @@ namespace Hestia
         /// @param name Shader の論理名
         /// @param properties 全 Pass の Reflection を統合済みの配置
         /// @param passes CPU 上の Pass 定義
-        /// @param layout インスタンスストライドと既定値。省略時は World 行列のみ
+        /// @param layout インスタンスのストライドとフィールド。省略時は World 行列のみ
         /// @param usesInstances いずれかの Stage が Instances を参照するか
-        /// @return 構築済み Shader。名前か頂点 Stream が不正なら nullptr
         static std::unique_ptr<MaterialShader> Create(std::string name, PropertyLayout properties,
             std::vector<MaterialShaderPass> passes, InstanceLayout layout = {}, bool usesInstances = false);
 
-        /// @brief 配置済みの Property の一覧から構築する。配置が不正でも nullptr
+        /// @brief 配置済みの Property の一覧から構築する
         /// @param constantBufferSize 共通 CBuffer のバイト数。CBV 用の余白は含めない
         static std::unique_ptr<MaterialShader> Create(
             std::string name,

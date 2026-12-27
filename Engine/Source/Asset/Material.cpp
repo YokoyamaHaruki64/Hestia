@@ -1,7 +1,7 @@
 ﻿/*=============================================================================
 
  File   : Material.cpp
- Desc   : Material の Property 値、GPU 転送用キャッシュ、Shader 参照を実装する。
+ Desc   : Material の Property 値と Shader 参照を実装する。
 
 ------------------------------------------------------------------------------
 
@@ -58,8 +58,6 @@ namespace Hestia
         // Shader 定義に依存する値を捨て、描画側へ再同期させる
         m_shader = nullptr;
         m_values.clear();
-        m_constantBuffer.clear();
-        ++m_valueRevision;
         MarkDirty();
     }
 
@@ -73,38 +71,24 @@ namespace Hestia
         if (shader == m_shader)
             return;
 
-        // 新しい定義を既定値で埋め、移行できる値だけを引き継ぐ
+        // 旧 Shader に同名・同型の Property があれば今の値を引き継ぎ、ほかは既定値にする
         std::vector<MaterialPropertyValue> values;
-        std::vector<std::byte> constants;
         if (shader != nullptr)
         {
-            values.reserve(shader->GetProperties().size());
-            constants.resize(shader->GetConstantBufferSize());
             for (const MaterialPropertyDesc& property : shader->GetProperties())
             {
-                // 旧 Shader に同名・同型の Property があれば現在値を引き継ぐ
-                const MaterialPropertyValue* value = &property.defaultValue;
                 const auto* previous = m_shader != nullptr ? m_shader->FindProperty(property.name) : nullptr;
-                if (previous && previous->defaultValue.index() == value->index())
-                    value = &m_values[previous - m_shader->GetProperties().data()];
-
-                // Texture の SRV インデックスは GPU 側の同期処理で解決する
-                values.push_back(*value);
-                WriteConstant(constants, property, *value);
+                const bool keeps = previous && previous->defaultValue.index() == property.defaultValue.index();
+                values.push_back(keeps ? m_values[previous - m_shader->GetProperties().data()] : property.defaultValue);
             }
-
-            // 新しい逆索引を登録できてから旧 Shader との参照を解除
             shader->m_materials.push_back(this);
         }
-
         if (m_shader != nullptr)
             std::erase(m_shader->m_materials, this);
 
-        // 構築済みの値とキャッシュへ差し替え、描画側へ再転送を要求する
+        // 新しい値へ差し替え、描画側へ再転送を要求する
         m_shader = shader;
         m_values = std::move(values);
-        m_constantBuffer = std::move(constants);
-        ++m_valueRevision;
         MarkDirty();
     }
 
@@ -117,16 +101,13 @@ namespace Hestia
             return false;
         }
 
-        // 値が変わらない場合は世代と dirty を進めない
+        // 値が変わったときだけ描画側へ送り直す
         MaterialPropertyValue& current = m_values[property - m_shader->GetProperties().data()];
-        if (PropertyValuesEqual(current, value))
-            return true;
-
-        // 数値は変更箇所だけキャッシュへ反映する
-        WriteConstant(m_constantBuffer, *property, value);
-        current = value;
-        ++m_valueRevision;
-        MarkDirty();
+        if (!PropertyValuesEqual(current, value))
+        {
+            current = value;
+            MarkDirty();
+        }
         return true;
     }
 

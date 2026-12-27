@@ -14,12 +14,14 @@
 #include "Asset/ShaderFile.h"
 
 #include "Asset/PropertyLayout.h"
+#include "Utility/Include/StringUtils.h"
 
 #include <algorithm>
 #include <array>
-#include <charconv>
+#include <bit>
 #include <cmath>
-#include <cstring>
+#include <map>
+#include <regex>
 #include <type_traits>
 #include <utility>
 
@@ -45,12 +47,23 @@ namespace Hestia
             std::size_t End() const { return offset + text.size(); }
         };
 
+        // Properties と [InstancedStruct] に書ける型の名前と、その型の 0。大文字と小文字は区別しない
+        const std::map<std::string_view, MaterialPropertyValue> VALUE_TYPES = {
+            { "bool", false }, { "int", std::int32_t{} }, { "float", 0.0f }, { "range", 0.0f },
+            { "float2", Vector2{} }, { "float3", Vector3{} }, { "float4", Vector4{} },
+            { "vector2", Vector2{} }, { "vector3", Vector3{} }, { "vector4", Vector4{} },
+            { "color", Color{} }, { "hdrcolor", HDRColor{} },
+            { "float3x3", Matrix3x3{} }, { "float4x4", Matrix4x4{} },
+            { "matrix3x3", Matrix3x3{} }, { "matrix4x4", Matrix4x4{} },
+            { "texture2d", AssetHandle<Texture>{} }, { "2d", AssetHandle<Texture>{} },
+        };
+
+        // 識別子と数値に使える文字を見分ける
         bool IsDigit(char c) { return c >= '0' && c <= '9'; }
-
         bool IsIdentifierStart(char c) { return c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); }
-
         bool IsWordCharacter(char c) { return IsIdentifierStart(c) || IsDigit(c) || c == '.' || c == '+' || c == '-'; }
 
+        // 関数や変数の名前に使える文字列か
         bool IsIdentifier(std::string_view text)
         {
             return !text.empty() && IsIdentifierStart(text.front()) &&
@@ -95,396 +108,336 @@ namespace Hestia
             return { TokenKind::Word, source.substr(offset, end - offset), offset };
         }
 
-        // Properties と [InstancedStruct] に書ける型の名前。大文字と小文字は区別しない
-        const std::pair<std::string_view, MaterialPropertyValue> VALUE_TYPES[] = {
-            { "bool", false }, { "int", std::int32_t{} }, { "float", 0.0f }, { "range", 0.0f },
-            { "float2", Vector2{} }, { "float3", Vector3{} }, { "float4", Vector4{} },
-            { "vector2", Vector2{} }, { "vector3", Vector3{} }, { "vector4", Vector4{} },
-            { "color", Color{} }, { "hdrcolor", HDRColor{} },
-            { "float3x3", Matrix3x3{} }, { "float4x4", Matrix4x4{} },
-            { "matrix3x3", Matrix3x3{} }, { "matrix4x4", Matrix4x4{} },
-            { "texture2d", AssetHandle<Texture>{} }, { "2d", AssetHandle<Texture>{} },
-        };
-
-        // 次の字句を 1 つ先に読みながら、構文を順に読む
+        // 次の字句を 1 つ先に読みながら、構文を順に読む。
+        // 誤りを見つけたら残りのソースを捨てる。後の読み取りは末尾に着いたものとして終わるので、途中で成否を確かめない
         class Parser
         {
         public:
-            Parser(std::string_view source, std::string& error)
-                : m_source(source), m_error(error), m_token(ReadToken(source, 0))
-            {
-            }
+            explicit Parser(std::string_view source) : m_source(source), m_token(ReadToken(source, 0)) {}
 
-            bool ReadFile(ShaderFile& file);
+            // 最初に見つけた誤り。なければ空
+            const std::string& GetError() const { return m_error; }
+
+            // MaterialShader "name" { ... } を読む。後には何も書けない
+            ShaderFile ReadFile()
+            {
+                ShaderFile file;
+                file.kind = ReadIdentifier("a shader kind such as MaterialShader");
+                const Token name = m_token;
+                file.root.name = ReadString();
+                if (file.root.name.empty())
+                    Fail(name, file.kind + " name is empty");
+                ReadBlock(file.root, &file);
+                if (m_token.kind != TokenKind::End)
+                    Fail(m_token, "unexpected token after the " + file.kind + " block");
+                return file;
+            }
 
         private:
-            // エラーを記録して false を返す
-            bool Fail(const Token& token, std::string_view reason);
-            void Advance() { m_token = ReadToken(m_source, m_token.End()); }
+            // 最初の誤りだけを記録し、残りのソースを捨てる
+            void Fail(const Token& token, std::string_view reason)
+            {
+                if (m_error.empty())
+                    m_error = FormatShaderError(GetLine(token.offset),
+                        token.kind == TokenKind::Invalid ? "unterminated comment or quoted string" : reason);
+                m_source = {};
+                m_token = {};
+            }
+
+            // offset の行番号を返す
             std::size_t GetLine(std::size_t offset) const { return std::ranges::count(m_source.substr(0, offset), '\n') + 1; }
 
-            // text と一致すれば読み進める。Expect は一致しなければエラーにする
-            bool Consume(std::string_view text);
-            bool Expect(std::string_view text);
+            // 今の字句を返し、次へ進む
+            Token Advance() { return std::exchange(m_token, ReadToken(m_source, m_token.End())); }
 
-            bool ReadIdentifier(std::string& out, std::string_view expected);
-            bool ReadString(std::string& out);
-            template<class T> bool ReadNumber(T& out);
-            template<std::size_t Count> bool ReadTuple(std::array<float, Count>& out);
+            // text と一致すれば読み進める
+            bool Consume(std::string_view text)
+            {
+                const bool matched = m_token.text == text;
+                if (matched)
+                    Advance();
+                return matched;
+            }
 
-            // 型の名前を読み、value をその型の 0 にする
-            bool ReadType(MaterialPropertyValue& value, std::string_view& type);
-            // value の型で既定値を読む。Texture は名前を読む
-            bool ReadValue(MaterialPropertyValue& value, std::string& textureName);
+            // text と一致しなければ誤りにする
+            void Expect(std::string_view text)
+            {
+                if (!Consume(text))
+                    Fail(m_token, "expected '" + std::string(text) + "'");
+            }
+
+            // 並びの終わりの } を読む。誤りを見つけた後も true を返し、繰り返しを抜けさせる
+            bool ConsumeEnd() { return Consume("}") || !m_error.empty(); }
+
+            // 識別子を読む。expected は、ここに書くべきものの説明
+            std::string ReadIdentifier(std::string_view expected)
+            {
+                if (!IsIdentifier(m_token.text))
+                    Fail(m_token, "expected " + std::string(expected));
+                return std::string(Advance().text);
+            }
+
+            // " で囲まれた文字列を読み、\" と \\ を元の文字に戻す
+            std::string ReadString()
+            {
+                if (m_token.kind != TokenKind::Quoted)
+                    Fail(m_token, "expected a double-quoted string");
+                const auto text = Advance().text;
+                std::string result;
+                for (std::size_t index = 1; index + 1 < text.size(); ++index)
+                {
+                    if (text[index] == '\\' && (text[index + 1] == '\\' || text[index + 1] == '"'))
+                        ++index;
+                    result.push_back(text[index]);
+                }
+                return result;
+            }
+
+            // 数値を読む。先頭の + と末尾の f は外す
+            template<class T>
+            T ReadNumber()
+            {
+                const Token token = Advance();
+                auto text = token.text;
+                if (text.starts_with('+') && !text.starts_with("+-"))
+                    text.remove_prefix(1);
+                if (std::is_same_v<T, float> && (text.ends_with('f') || text.ends_with('F')))
+                    text.remove_suffix(1);
+
+                T value{};
+                if (!ParseNumber(text, value) || !std::isfinite(static_cast<float>(value)))
+                    Fail(token, "invalid numeric literal");
+                return value;
+            }
+
+            // (1, 2, 3) の形の数値の組を読む
+            template<std::size_t Count>
+            std::array<float, Count> ReadTuple()
+            {
+                std::array<float, Count> values;
+                for (std::size_t index = 0; index < Count; ++index)
+                {
+                    Expect(index == 0 ? "(" : ",");
+                    values[index] = ReadNumber<float>();
+                }
+                Expect(")");
+                return values;
+            }
+
+            // 型の名前を読み、その型の 0 を返す
+            MaterialPropertyValue ReadType()
+            {
+                const Token type = Advance();
+                const auto found = VALUE_TYPES.find(ToLowerAscii(type.text));
+                if (found != VALUE_TYPES.end())
+                    return found->second;
+                Fail(type, "unsupported type '" + std::string(type.text) + "'");
+                return {};
+            }
+
+            // 宣言した型で既定値を読む。Texture は名前を読む
+            void ReadDefault(MaterialPropertyDesc& property)
+            {
+                std::visit([&]<class T>(T& value)
+                {
+                    if constexpr (std::is_same_v<T, bool>)
+                    {
+                        value = Consume("true");
+                        if (!value && !Consume("false"))
+                            Fail(m_token, "expected 'true' or 'false'");
+                    }
+                    else if constexpr (std::is_same_v<T, std::int32_t> || std::is_same_v<T, float>)
+                        value = ReadNumber<T>();
+                    else if constexpr (std::is_same_v<T, AssetHandle<Texture>>)
+                        property.defaultTexture = ReadString();
+                    else
+                        value = std::bit_cast<T>(ReadTuple<sizeof(T) / sizeof(float)>());   // 残りの型は float だけを並べたもの
+                }, property.defaultValue);
+            }
 
             // 設定と HLSL の並びを } まで読む。file は、ファイル全体の範囲を読むときだけ渡す
-            bool ReadBlock(ShaderBlock& block, ShaderFile* file);
-            bool ReadProperties(std::vector<MaterialPropertyDesc>& properties);
-            bool ReadInstanceStruct(ShaderFile& file);
-            bool ReadTextures(std::vector<ShaderTexture>& textures);
-            bool ReadSetting(std::vector<ShaderSetting>& settings);
-            bool ReadHlsl(ShaderBlock& block);
-            // 入口の #pragma の行なら block へ記録し、isEntry を true にする
-            bool ReadEntry(std::string_view line, std::size_t lineOffset, ShaderBlock& block, bool& isEntry);
+            void ReadBlock(ShaderBlock& block, ShaderFile* file)
+            {
+                Expect("{");
+                while (!ConsumeEnd())
+                {
+                    if (m_token.text == "HLSL_BEGIN" || m_token.text == "SHARED_HLSL_BEGIN")
+                        ReadHlsl(block);
+                    else if (file && Consume("Properties"))
+                        ReadProperties(file->properties);
+                    else if (file && Consume("Textures"))
+                        ReadTextures(file->textures);
+                    else if (file && Consume("["))
+                        ReadInstanceStruct(*file);
+                    else if (file && m_token.text == "Pass")
+                    {
+                        // Pass の名前は省略できる。識別子でも文字列でも書ける
+                        auto& pass = file->passes.emplace_back();
+                        pass.line = GetLine(Advance().offset);
+                        if (m_token.text != "{")
+                            pass.name = m_token.kind == TokenKind::Quoted ? ReadString() : ReadIdentifier("a Pass name");
+                        ReadBlock(pass, nullptr);
+                    }
+                    else
+                        ReadSetting(block.settings);
+                }
+            }
+
+            // _Name ("表示名", 型) = 既定値 の並びを読む。末尾の ; は省略できる
+            void ReadProperties(std::vector<MaterialPropertyDesc>& properties)
+            {
+                Expect("{");
+                while (!ConsumeEnd())
+                {
+                    const Token start = m_token;
+                    MaterialPropertyDesc property{ .name = ReadIdentifier("a property identifier") };
+                    if (std::ranges::contains(properties, property.name, &MaterialPropertyDesc::name))
+                        Fail(start, "duplicate property name '" + property.name + "'");
+                    Expect("(");
+                    property.displayName = ReadString();
+                    Expect(",");
+
+                    // Range は値の型を float のままにして、入力欄に使う範囲も持つ
+                    const Token type = m_token;
+                    property.defaultValue = ReadType();
+                    if (ToLowerAscii(type.text) == "range")
+                    {
+                        const auto range = ReadTuple<2>();
+                        if (range[0] > range[1])
+                            Fail(start, "Range minimum exceeds its maximum");
+                        property.range = range;
+                    }
+                    Expect(")");
+                    Expect("=");
+                    ReadDefault(property);
+                    Consume(";");
+                    properties.push_back(std::move(property));
+                }
+            }
+
+            // [InstancedStruct] struct Name { 型 名前 = 既定値; ... }; を読む
+            void ReadInstanceStruct(ShaderFile& file)
+            {
+                if (!file.instanceStructName.empty())
+                    Fail(m_token, "duplicate InstancedStruct");
+                Expect("InstancedStruct");
+                Expect("]");
+                Expect("struct");
+                file.instanceStructName = ReadIdentifier("an instance struct name");
+                Expect("{");
+                while (!ConsumeEnd())
+                {
+                    // HLSL の構造体にそのまま書ける型だけを使える
+                    const Token type = m_token;
+                    MaterialPropertyDesc field{ .defaultValue = ReadType() };
+                    if (type.text != GetHlslType(field.defaultValue))
+                        Fail(type, "unsupported instance field type");
+
+                    const Token name = m_token;
+                    field.name = ReadIdentifier("an instance field identifier");
+                    if (field.name == "worldMatrix")
+                        Fail(name, "the engine uses the reserved worldMatrix field");
+                    if (std::ranges::contains(file.instanceFields, field.name, &MaterialPropertyDesc::name))
+                        Fail(name, "duplicate instance field name");
+                    if (Consume("="))
+                        ReadDefault(field);
+                    Expect(";");
+                    file.instanceFields.push_back(std::move(field));
+                }
+                Consume(";");
+            }
+
+            // Name (1/2, RGBA16Float) の並びを読む
+            void ReadTextures(std::vector<ShaderTexture>& textures)
+            {
+                Expect("{");
+                while (!ConsumeEnd())
+                {
+                    const Token start = m_token;
+                    ShaderTexture texture{ .name = ReadIdentifier("a texture name"), .line = GetLine(start.offset) };
+                    Expect("(");
+                    const auto numerator = ReadNumber<std::uint32_t>();
+                    if (Consume("/"))
+                        texture.divisor = ReadNumber<std::uint32_t>();
+                    if (numerator != 1 || texture.divisor == 0)
+                        Fail(start, "texture size must be 1 or 1/N of the screen");
+                    Expect(",");
+                    texture.format = ReadIdentifier("a texture format");
+                    Expect(")");
+                    Consume(";");
+                    textures.push_back(std::move(texture));
+                }
+            }
+
+            // key = value, value; を読む
+            void ReadSetting(std::vector<ShaderSetting>& settings)
+            {
+                const Token start = m_token;
+                ShaderSetting setting{ .key = ReadIdentifier("a setting or a block"), .line = GetLine(start.offset) };
+                if (std::ranges::contains(settings, setting.key, &ShaderSetting::key))
+                    Fail(start, "duplicate setting '" + setting.key + "'");
+                Expect("=");
+                do
+                {
+                    if (m_token.kind != TokenKind::Word)
+                        Fail(m_token, "expected a setting value");
+                    setting.values.emplace_back(Advance().text);
+                } while (Consume(","));
+                Expect(";");
+                settings.push_back(std::move(setting));
+            }
+
+            // HLSL の中身は解釈せず、行の先頭に書かれた終わりの印と、入口の #pragma だけを探す
+            void ReadHlsl(ShaderBlock& block)
+            {
+                const Token begin = m_token;
+                const std::string endMarker = begin.text == "HLSL_BEGIN" ? "HLSL_END" : "SHARED_HLSL_END";
+                if (!block.hlsl.empty())
+                    Fail(begin, "duplicate HLSL block");
+                for (auto offset = begin.End(); offset < m_source.size();)
+                {
+                    const auto next = std::min(m_source.find('\n', offset), m_source.size() - 1) + 1;
+                    const auto line = m_source.substr(offset, next - offset);
+                    const auto first = ReadToken(line, 0);
+                    if (first.text == endMarker)
+                    {
+                        m_token = ReadToken(m_source, offset + first.End());
+                        return;
+                    }
+
+                    // 入口の行は空にして残し、後の行の番号を保つ
+                    const bool isEntry = first.text == "#" && ReadEntry(line, offset, block);
+                    block.hlsl += isEntry ? "\n" : line;
+                    offset = next;
+                }
+                Fail(begin, "expected '" + endMarker + "' at the beginning of a line");
+            }
+
+            // 入口の #pragma の行なら、block へ記録して true を返す。ほかの #pragma は HLSL のものとして残す
+            bool ReadEntry(std::string_view line, std::size_t lineOffset, ShaderBlock& block)
+            {
+                constexpr std::array<std::string_view, 7> STAGES{ "vertex", "pixel", "surface", "screen",
+                    "direct", "indirect_diffuse", "indirect_specular" };
+                const auto pragma = ReadToken(line, ReadToken(line, 0).End());
+                const auto stage = ReadToken(line, pragma.End());
+                if (pragma.text != "pragma" || !std::ranges::contains(STAGES, stage.text))
+                    return false;
+
+                ShaderEntry entry{ .stage = std::string(stage.text), .line = GetLine(lineOffset) };
+                const auto function = ReadToken(line, stage.End());
+                entry.function = function.text;
+                if (!IsIdentifier(entry.function) || ReadToken(line, function.End()).kind != TokenKind::End)
+                    Fail({ .offset = lineOffset }, "expected one function name after '#pragma " + entry.stage + "'");
+                if (!block.FindEntry(entry.stage).empty())
+                    Fail({ .offset = lineOffset }, "duplicate '#pragma " + entry.stage + "'");
+                block.entries.push_back(std::move(entry));
+                return true;
+            }
 
             std::string_view m_source;
-            std::string& m_error;
-            Token m_token;
+            Token m_token;          // 次に読む字句
+            std::string m_error;
         };
-
-        bool Parser::Fail(const Token& token, std::string_view reason)
-        {
-            m_error = FormatShaderError(GetLine(token.offset),
-                token.kind == TokenKind::Invalid ? "unterminated comment or quoted string" : reason);
-            return false;
-        }
-
-        bool Parser::Consume(std::string_view text)
-        {
-            if (m_token.text != text)
-                return false;
-            Advance();
-            return true;
-        }
-
-        bool Parser::Expect(std::string_view text)
-        {
-            return Consume(text) || Fail(m_token, "expected '" + std::string(text) + "'");
-        }
-
-        bool Parser::ReadIdentifier(std::string& out, std::string_view expected)
-        {
-            if (!IsIdentifier(m_token.text))
-                return Fail(m_token, "expected " + std::string(expected));
-            out = m_token.text;
-            Advance();
-            return true;
-        }
-
-        bool Parser::ReadString(std::string& out)
-        {
-            if (m_token.kind != TokenKind::Quoted)
-                return Fail(m_token, "expected a double-quoted string");
-
-            // 囲みを外し、\" と \\ を元の文字に戻す
-            const auto text = m_token.text.substr(1, m_token.text.size() - 2);
-            out.clear();
-            for (std::size_t index = 0; index < text.size(); ++index)
-            {
-                if (text[index] == '\\' && index + 1 < text.size() && (text[index + 1] == '\\' || text[index + 1] == '"'))
-                    ++index;
-                out.push_back(text[index]);
-            }
-            Advance();
-            return true;
-        }
-
-        template<class T>
-        bool Parser::ReadNumber(T& out)
-        {
-            // from_chars が受け付けない、先頭の + と末尾の f を外す
-            auto text = m_token.text;
-            if (text.starts_with('+') && !text.starts_with("+-"))
-                text.remove_prefix(1);
-            if (std::is_same_v<T, float> && (text.ends_with('f') || text.ends_with('F')))
-                text.remove_suffix(1);
-
-            const auto* end = text.data() + text.size();
-            const auto result = std::from_chars(text.data(), end, out);
-            if (m_token.kind != TokenKind::Word || result.ec != std::errc{} || result.ptr != end ||
-                !std::isfinite(static_cast<float>(out)))
-                return Fail(m_token, "invalid numeric literal");
-            Advance();
-            return true;
-        }
-
-        template<std::size_t Count>
-        bool Parser::ReadTuple(std::array<float, Count>& out)
-        {
-            for (std::size_t index = 0; index < Count; ++index)
-            {
-                if (!Expect(index == 0 ? "(" : ",") || !ReadNumber(out[index]))
-                    return false;
-            }
-            return Expect(")");
-        }
-
-        bool Parser::ReadType(MaterialPropertyValue& value, std::string_view& type)
-        {
-            type = m_token.text;
-            const auto found = std::ranges::find_if(VALUE_TYPES, [&](const auto& candidate)
-            {
-                return std::ranges::equal(candidate.first, type, {}, {}, [](char c) { return c >= 'A' && c <= 'Z' ? char(c + 32) : c; });
-            });
-            if (found == std::end(VALUE_TYPES))
-                return Fail(m_token, "unsupported property type '" + std::string(type) + "'");
-            value = found->second;
-            Advance();
-            return true;
-        }
-
-        bool Parser::ReadValue(MaterialPropertyValue& value, std::string& textureName)
-        {
-            return std::visit([&]<class T>(T& item)
-            {
-                if constexpr (std::is_same_v<T, bool>)
-                {
-                    item = Consume("true");
-                    return item || Consume("false") || Fail(m_token, "expected 'true' or 'false'");
-                }
-                else if constexpr (std::is_same_v<T, std::int32_t> || std::is_same_v<T, float>)
-                    return ReadNumber(item);
-                else if constexpr (std::is_same_v<T, AssetHandle<Texture>>)
-                    return ReadString(textureName);
-                else
-                {
-                    // 残りの型は、書いた順の float だけでできている
-                    static_assert(std::is_trivially_copyable_v<T>);
-                    std::array<float, sizeof(T) / sizeof(float)> values;
-                    if (!ReadTuple(values))
-                        return false;
-                    std::memcpy(&item, values.data(), sizeof(T));
-                    return true;
-                }
-            }, value);
-        }
-
-        bool Parser::ReadFile(ShaderFile& file)
-        {
-            // MaterialShader "name" { ... } の後には何も書けない
-            if (!ReadIdentifier(file.kind, "a shader kind such as MaterialShader"))
-                return false;
-            const Token name = m_token;
-            if (!ReadString(file.root.name))
-                return false;
-            if (file.root.name.empty())
-                return Fail(name, file.kind + " name is empty");
-            file.root.line = GetLine(name.offset);
-            return ReadBlock(file.root, &file) &&
-                (m_token.kind == TokenKind::End || Fail(m_token, "unexpected token after the " + file.kind + " block"));
-        }
-
-        bool Parser::ReadBlock(ShaderBlock& block, ShaderFile* file)
-        {
-            if (!Expect("{"))
-                return false;
-            while (!Consume("}"))
-            {
-                bool succeeded = false;
-                if (m_token.text == "HLSL_BEGIN" || m_token.text == "SHARED_HLSL_BEGIN")
-                    succeeded = ReadHlsl(block);
-                else if (file && Consume("Properties"))
-                    succeeded = ReadProperties(file->properties);
-                else if (file && Consume("Textures"))
-                    succeeded = ReadTextures(file->textures);
-                else if (file && Consume("["))
-                    succeeded = ReadInstanceStruct(*file);
-                else if (file && m_token.text == "Pass")
-                {
-                    // Pass の名前は省略できる。識別子でも文字列でも書ける
-                    auto& pass = file->passes.emplace_back();
-                    pass.line = GetLine(m_token.offset);
-                    Advance();
-                    succeeded = (m_token.text == "{" || (m_token.kind == TokenKind::Quoted ? ReadString(pass.name) :
-                        ReadIdentifier(pass.name, "a Pass name"))) && ReadBlock(pass, nullptr);
-                }
-                else
-                    succeeded = ReadSetting(block.settings);
-                if (!succeeded)
-                    return false;
-            }
-            return true;
-        }
-
-        bool Parser::ReadProperties(std::vector<MaterialPropertyDesc>& properties)
-        {
-            // _Name ("表示名", 型) = 既定値 の並び。末尾の ; は省略できる
-            if (!Expect("{"))
-                return false;
-            while (!Consume("}"))
-            {
-                const Token start = m_token;
-                MaterialPropertyDesc property;
-                std::string_view type;
-                if (!ReadIdentifier(property.name, "a property identifier"))
-                    return false;
-                if (std::ranges::contains(properties, property.name, &MaterialPropertyDesc::name))
-                    return Fail(start, "duplicate property name '" + property.name + "'");
-                if (!Expect("(") || !ReadString(property.displayName) || !Expect(",") || !ReadType(property.defaultValue, type))
-                    return false;
-
-                // Range は値の型を float のままにして、入力欄に使う範囲も持つ
-                if (type.starts_with('R') || type.starts_with('r'))
-                {
-                    std::array<float, 2> range;
-                    if (!ReadTuple(range))
-                        return false;
-                    if (range[0] > range[1])
-                        return Fail(start, "Range minimum exceeds its maximum");
-                    property.range = range;
-                }
-                if (!Expect(")") || !Expect("=") || !ReadValue(property.defaultValue, property.defaultTexture))
-                    return false;
-                Consume(";");
-                properties.push_back(std::move(property));
-            }
-            return true;
-        }
-
-        bool Parser::ReadInstanceStruct(ShaderFile& file)
-        {
-            // [InstancedStruct] struct Name { 型 名前 = 既定値; ... };
-            const Token start = m_token;
-            if (!Expect("InstancedStruct") || !Expect("]") || !Expect("struct"))
-                return false;
-            if (!file.instanceStructName.empty())
-                return Fail(start, "duplicate InstancedStruct");
-            if (!ReadIdentifier(file.instanceStructName, "an instance struct name") || !Expect("{"))
-                return false;
-
-            while (!Consume("}"))
-            {
-                // HLSL の構造体にそのまま書ける型だけを使える
-                const Token typeToken = m_token;
-                ShaderInstanceField field;
-                std::string_view type;
-                if (!ReadType(field.defaultValue, type) || type != GetHlslType(field.defaultValue))
-                    return Fail(typeToken, "unsupported instance field type");
-
-                const Token name = m_token;
-                if (!ReadIdentifier(field.name, "an instance field identifier"))
-                    return false;
-                if (field.name == "worldMatrix")
-                    return Fail(name, "the engine uses the reserved worldMatrix field");
-                if (std::ranges::contains(file.instanceFields, field.name, &ShaderInstanceField::name))
-                    return Fail(name, "duplicate instance field name");
-
-                std::string unused;
-                if ((Consume("=") && !ReadValue(field.defaultValue, unused)) || !Expect(";"))
-                    return false;
-                file.instanceFields.push_back(std::move(field));
-            }
-            Consume(";");
-            return true;
-        }
-
-        bool Parser::ReadTextures(std::vector<ShaderTexture>& textures)
-        {
-            // Name (1/2, RGBA16Float) の並び
-            if (!Expect("{"))
-                return false;
-            while (!Consume("}"))
-            {
-                const Token start = m_token;
-                ShaderTexture texture{ .line = GetLine(start.offset) };
-                std::int32_t numerator = 1;
-                std::int32_t divisor = 1;
-                if (!ReadIdentifier(texture.name, "a texture name") || !Expect("(") || !ReadNumber(numerator) ||
-                    (Consume("/") && !ReadNumber(divisor)))
-                    return false;
-                if (numerator != 1 || divisor < 1)
-                    return Fail(start, "texture size must be 1 or 1/N of the screen");
-                texture.divisor = static_cast<std::uint32_t>(divisor);
-                if (!Expect(",") || !ReadIdentifier(texture.format, "a texture format") || !Expect(")"))
-                    return false;
-                Consume(";");
-                textures.push_back(std::move(texture));
-            }
-            return true;
-        }
-
-        bool Parser::ReadSetting(std::vector<ShaderSetting>& settings)
-        {
-            const Token start = m_token;
-            ShaderSetting setting{ .line = GetLine(start.offset) };
-            if (!ReadIdentifier(setting.key, "a setting or a block"))
-                return false;
-            if (std::ranges::contains(settings, setting.key, &ShaderSetting::key))
-                return Fail(start, "duplicate setting '" + setting.key + "'");
-            if (!Expect("="))
-                return false;
-            do
-            {
-                if (m_token.kind != TokenKind::Word)
-                    return Fail(m_token, "expected a setting value");
-                setting.values.emplace_back(m_token.text);
-                Advance();
-            } while (Consume(","));
-            settings.push_back(std::move(setting));
-            return Expect(";");
-        }
-
-        bool Parser::ReadHlsl(ShaderBlock& block)
-        {
-            // HLSL の中身は解釈せず、行の先頭に書かれた終わりの印と、入口の #pragma だけを探す
-            const Token begin = m_token;
-            const std::string_view endMarker = begin.text == "HLSL_BEGIN" ? "HLSL_END" : "SHARED_HLSL_END";
-            if (block.hasHlsl)
-                return Fail(begin, "duplicate HLSL block");
-            block.hasHlsl = true;
-
-            for (auto offset = begin.End(); offset < m_source.size();)
-            {
-                const auto next = std::min(m_source.find('\n', offset), m_source.size() - 1) + 1;
-                const auto line = m_source.substr(offset, next - offset);
-                const auto indent = std::min(line.find_first_not_of(" \t"), line.size());
-                const auto content = line.substr(indent);
-                if (content.starts_with(endMarker) &&
-                    (content.size() == endMarker.size() || !IsWordCharacter(content[endMarker.size()])))
-                {
-                    m_token = ReadToken(m_source, offset + indent + endMarker.size());
-                    return true;
-                }
-
-                bool isEntry = false;
-                if (content.starts_with('#') && !ReadEntry(line, offset, block, isEntry))
-                    return false;
-                block.hlsl += isEntry ? std::string_view("\n") : line;
-                offset = next;
-            }
-            return Fail(begin, "expected '" + std::string(endMarker) + "' at the beginning of a line");
-        }
-
-        bool Parser::ReadEntry(std::string_view line, std::size_t lineOffset, ShaderBlock& block, bool& isEntry)
-        {
-            // DSL が扱わない pragma は、HLSL のものとしてそのまま残す
-            constexpr std::array<std::string_view, 7> STAGES{ "vertex", "pixel", "surface", "screen",
-                "direct", "indirect_diffuse", "indirect_specular" };
-            const auto pragma = ReadToken(line, ReadToken(line, 0).End());
-            const auto stage = ReadToken(line, pragma.End());
-            isEntry = pragma.text == "pragma" && std::ranges::contains(STAGES, stage.text);
-            if (!isEntry)
-                return true;
-
-            const auto function = ReadToken(line, stage.End());
-            const Token position{ TokenKind::Word, {}, lineOffset };
-            if (!IsIdentifier(function.text) || ReadToken(line, function.End()).kind != TokenKind::End)
-                return Fail(position, "expected one function name after '#pragma " + std::string(stage.text) + "'");
-            if (!block.FindEntry(stage.text).empty())
-                return Fail(position, "duplicate '#pragma " + std::string(stage.text) + "'");
-            block.entries.push_back({ std::string(stage.text), std::string(function.text), GetLine(lineOffset) });
-            return true;
-        }
     }
 
     std::string ShaderBlock::FindEntry(std::string_view stage) const
@@ -502,88 +455,33 @@ namespace Hestia
     {
         if (source.starts_with("\xef\xbb\xbf"))
             source.remove_prefix(3);
-        ShaderFile file;
-        error.clear();
-        if (!Parser(source, error).ReadFile(file))
-            return false;
-        out = std::move(file);
-        return true;
+        Parser parser(source);
+        out = parser.ReadFile();
+        error = parser.GetError();
+        return error.empty();
     }
 
-    bool FindShaderFunction(std::string_view hlsl, std::string_view name, ShaderFunction& out)
+    bool FindShaderFunction(std::string_view hlsl, const std::string& name, ShaderFunction& out)
     {
-        // 関数の外にある「型 名前(引数) {」の並びを定義とみなす
-        int braces = 0;
-        Token previous;
-        std::size_t attributes = std::string_view::npos;
+        // コメントを除き、字句の後ろに空白を 1 つずつ置いた形に揃える
+        std::string text;
         for (auto token = ReadToken(hlsl, 0); token.kind != TokenKind::End && token.kind != TokenKind::Invalid;
-            previous = token, token = ReadToken(hlsl, token.End()))
-        {
-            if (token.text == "{")
-                ++braces;
-            else if (token.text == "}")
-                --braces;
-            if (token.text == "}" || token.text == ";")
-                attributes = std::string_view::npos;
-            else if (braces == 0 && token.text == "[" && !IsIdentifier(previous.text) && attributes == std::string_view::npos)
-                attributes = token.offset;
-            if (braces != 0 || token.text != name || !IsIdentifier(previous.text))
-                continue;
-            const auto open = ReadToken(hlsl, token.End());
-            if (open.text != "(")
-                continue;
+            token = ReadToken(hlsl, token.End()))
+            text.append(token.text).push_back(' ');
 
-            // 引数ごとに、セマンティクス・配列・既定値より前の最後の識別子を名前とみなす
-            ShaderFunction function;
-            std::string_view argument;
-            bool named = false;
-            int depth = 1;
-            auto parameter = ReadToken(hlsl, open.End());
-            for (; parameter.kind != TokenKind::End && parameter.kind != TokenKind::Invalid;
-                parameter = ReadToken(hlsl, parameter.End()))
-            {
-                const auto text = parameter.text;
-                named |= depth == 1 && (text == ":" || text == "=" || text == "[");
-                if (depth == 1 && text == ":" &&
-                    _stricmp(std::string(ReadToken(hlsl, parameter.End()).text).c_str(), "SV_InstanceID") == 0)
-                    function.instanceID = argument;
-                if (text == "(" || text == "<" || text == "[")
-                    ++depth;
-                else if (text == ")" || text == ">" || text == "]")
-                    --depth;
-                else if (depth == 1 && !named && IsIdentifier(text))
-                    argument = text;
+        // [属性] 型 名前(引数) : 意味 { の並びを定義とみなす。宣言と呼び出しには { が続かない
+        std::smatch match;
+        const std::regex definition(R"(((?:\[ [^\]]*\] )*)(\w+) )" + name + R"( \( (?:void )?([^;{}]*)\) (: \w+ )?\{)");
+        if (!std::regex_search(text, match, definition))
+            return false;
+        out = { match[1], match[2], match[3], match[4] };
 
-                if (depth == 0 || (depth == 1 && text == ","))
-                {
-                    if (!argument.empty() && argument != "void")
-                    {
-                        function.arguments += (function.argumentCount++ == 0 ? "" : ", ") + std::string(argument);
-                        function.parameters = hlsl.substr(open.End(), parameter.offset - open.End());
-                    }
-                    argument = {};
-                    named = false;
-                    if (depth == 0)
-                        break;
-                }
-            }
-
-            // 戻り値のセマンティクスの後に本体がなければ、宣言か呼び出しなので読み飛ばす
-            auto body = ReadToken(hlsl, parameter.End());
-            if (body.text == ":")
-            {
-                const auto semantic = ReadToken(hlsl, body.End());
-                function.semantic = semantic.text;
-                body = ReadToken(hlsl, semantic.End());
-            }
-            if (body.text != "{")
-                continue;
-            function.returnType = previous.text;
-            if (attributes < previous.offset)
-                function.attributes = hlsl.substr(attributes, previous.offset - attributes);
-            out = std::move(function);
-            return true;
-        }
-        return false;
+        // 引数の名前は型の後ろにあり、セマンティクス・既定値・配列・次の引数のどれかか、末尾の前に来る
+        const std::regex argument(R"([\w>] (\w+) (?=[:=\[,]|$))");
+        for (std::sregex_iterator found(out.parameters.begin(), out.parameters.end(), argument), end; found != end; ++found)
+            out.arguments += (out.arguments.empty() ? "" : ", ") + found->str(1);
+        if (std::regex_search(out.parameters, match, std::regex(R"((\w+) : SV_InstanceID\b)", std::regex::icase)))
+            out.instanceID = match[1];
+        return true;
     }
 }

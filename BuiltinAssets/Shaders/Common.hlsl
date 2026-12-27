@@ -2,9 +2,17 @@
 #define _HESTIA_COMMON_HLSL_
 
 // 物体ごとのデータ（Instances）を使う .matsh 用の関数
-#include "Core.hlsl"
 #include "GBuffer.hlsl"
 
+#ifdef HESTIA_MOTION_VECTOR
+// 前フレームの World 行列。Instances と同じ番号で引く
+struct _HestiaPreviousWorld
+{
+    row_major float4x4 worldMatrix;
+};
+StructuredBuffer<_HestiaPreviousWorld> _HestiaPreviousWorlds : register(t1);
+static float4 __hestia_previousWorld;   // 今の頂点の、前フレームでの位置
+#endif
 
 struct PSInput_Default
 {
@@ -35,7 +43,7 @@ float4x4 GetWorldMatrix()
 float4 TransformLocalToWorld(float3 localPosition)
 {
 #ifdef HESTIA_MOTION_VECTOR
-    __hestia_previousWorld = mul(float4(localPosition, 1.0f), PreviousWorlds(__hestia_instanceID));
+    __hestia_previousWorld = mul(float4(localPosition, 1.0f), _HestiaPreviousWorlds[__hestia_instanceID].worldMatrix);
 #endif
     return mul(float4(localPosition, 1.0f), GetWorldMatrix());
 }
@@ -44,8 +52,8 @@ float4 TransformWorldToClip(float4 worldPosition)
 {
     const float4 clip = mul(worldPosition, viewProjection);
 #ifdef HESTIA_MOTION_VECTOR
-    __hestia_currentClip = clip;
-    __hestia_previousClip = mul(__hestia_previousWorld, previousViewProjection);
+    __hestia.currentClip = clip;
+    __hestia.previousClip = mul(__hestia_previousWorld, previousViewProjection);
 #endif
     return clip;
 }

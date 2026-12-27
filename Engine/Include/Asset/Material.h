@@ -29,7 +29,7 @@ namespace Hestia
     template<class T> struct Serializer;
     template<class T> class AssetStorage;
 
-    /// @brief Shader の参照と、型付き Property 値および転送用キャッシュを保持する。
+    /// @brief Shader の参照と、型付き Property 値を保持する。
     class Material
     {
     public:
@@ -51,7 +51,7 @@ namespace Hestia
         /// @brief 現在の Shader を借用する。未設定または解除済みなら nullptr。
         const MaterialShader* GetShader() const { return m_shader; }
 
-        /// @brief 型を検証して値を更新し、CBuffer キャッシュと世代、dirty を反映する
+        /// @brief 型を検証して値を更新し、変わったら dirty にする
         /// @return 設定成功: true / Property が Shader に存在しない・型が異なる: false
         /// @note Engine 内では値をそのまま渡せば MaterialPropertyValue へ暗黙に変換される
         bool SetProperty(MaterialPropertyID id, const MaterialPropertyValue& value);
@@ -73,12 +73,6 @@ namespace Hestia
             return T{};
         }
 
-        /// @brief GPU 転送用 CBuffer の View。Shader の変更または破棄まで有効。
-        std::span<const std::byte> GetConstantBuffer() const { return m_constantBuffer; }
-
-        /// @brief 値の更新または Shader の差し替えごとに進む世代。
-        uint64_t GetValueRevision() const { return m_valueRevision; }
-
         /// @brief 登録済みの識別子。未登録なら無効。
         AssetHandle<Material> GetHandle() const { return m_handle; }
 
@@ -88,7 +82,7 @@ namespace Hestia
         /// @brief Property 値の配列を借用する。現在の Shader の Property の宣言順に並び、Shader の変更まで有効
         std::span<const MaterialPropertyValue> GetPropertyValues() const { return m_values; }
 
-        /// @brief 2 つの Property 値が同じ型で等しいか。同じ値の再設定で世代と dirty を進めないために使う
+        /// @brief 2 つの Property 値が同じ型で等しいか
         static bool PropertyValuesEqual(const MaterialPropertyValue& left, const MaterialPropertyValue& right);
 
         /// @brief 前回回収以降の dirty Material 一覧を取り出し、dirty フラグを解除する
@@ -107,8 +101,6 @@ namespace Hestia
         AssetHandle<Material> m_handle;                 // 自分のHandle
         MaterialShader* m_shader = nullptr;             // 非所有の Shader 参照
         std::vector<MaterialPropertyValue> m_values;    // Property 値の配列。Shader の定義順に対応
-        std::vector<std::byte> m_constantBuffer;        // GPU 転送用 CBuffer のキャッシュ
-        uint64_t m_valueRevision = 0;                   // 値の更新または Shader の差し替えごとに進む世代
         bool m_dirty = false;                           // s_dirtyMaterials に登録済み
 
         static std::vector<Material*> s_dirtyMaterials; // 描画同期待ちの Material。破棄時に自身を外す

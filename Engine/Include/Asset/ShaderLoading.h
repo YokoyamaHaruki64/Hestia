@@ -19,10 +19,12 @@
 #include <string>
 #include <string_view>
 
+#include "Asset/AssetTraits.h"
 #include "Asset/MaterialShader.h"
 #include "Asset/PropertyLayout.h"
 #include "Asset/ShaderFile.h"
 #include "Graphics/DX12Types.h"
+#include "Log/Logger.h"
 
 namespace Hestia
 {
@@ -36,6 +38,23 @@ namespace Hestia
     /// @param filePath 絶対パスの出力先。診断と include の解決に使う
     bool LoadShaderFile(const std::string& path, std::string_view kind, std::filesystem::path& filePath,
         ShaderFile& file, std::string& error);
+
+    /// @brief シェーダーの DSL のファイルから Asset を作る。失敗したら理由をログに出し、nullptr を返す
+    /// @param compile 読んだ中身から Asset を作る関数。失敗したら error に理由を書き、nullptr を返す。path は絶対パス
+    template<class T>
+    std::unique_ptr<T> LoadShader(const AssetSource& source, std::string_view kind,
+        std::unique_ptr<T> (*compile)(const AssetSource& source, const std::filesystem::path& path, ShaderFile& file, std::string& error))
+    {
+        std::string error;
+        std::filesystem::path path;
+        ShaderFile file;
+        std::unique_ptr<T> shader;
+        if (LoadShaderFile(source.path, kind, path, file, error))
+            shader = compile(source, path, file, error);
+        if (!shader)
+            Logger::Error(std::string(kind) + " [" + source.path + "]: " + error);
+        return shader;
+    }
 
     /// @brief 範囲に書かれた入口の #pragma が、使える種類だけか確かめる
     bool CheckShaderEntries(const ShaderBlock& block, std::initializer_list<std::string_view> stages, std::string& error);

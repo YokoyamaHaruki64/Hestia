@@ -514,9 +514,6 @@
     <ClInclude Include="Include\Asset\LightingShader.h">
       <Filter>_Include\Asset</Filter>
     </ClInclude>
-    <ClInclude Include="Include\Asset\MaterialPropertySerialization.h">
-      <Filter>_Include\Asset</Filter>
-    </ClInclude>
     <ClInclude Include="Include\Graphics\ComputePass.h">
       <Filter>_Include\Graphics</Filter>
     </ClInclude>

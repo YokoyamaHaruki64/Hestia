@@ -60,25 +60,17 @@ namespace Hestia
         auto* entry = m_gpuMaterials.Get(data.handle);
         entry->shader = data.shader;
         entry->handleIndex = data.handle.index;
-        entry->constantBuffer = data.constantBuffer;
-
-        // MaterialShader が検証済みの配置へ永続 SRV インデックスを書き込む
-        WriteTextureIndices(entry->constantBuffer, data.textures);
-    }
-
-    void DX12Resources::WriteTextureIndices(std::span<std::byte> constants, std::span<const MaterialTextureSync> textures) const
-    {
-        for (const auto& texture : textures)
-        {
-            const auto srvIndex = ResolveTextureIndex(texture.handle, texture.blackFallback ? m_blackTexture : m_whiteTexture);
-            std::memcpy(constants.data() + texture.offset, &srvIndex, sizeof(srvIndex));
-        }
+        entry->constantBuffer = ResolveConstants(data.properties);
     }
 
     std::vector<std::byte> DX12Resources::ResolveConstants(const PackedProperties& properties) const
     {
         auto constants = properties.constants;
-        WriteTextureIndices(constants, properties.textures);
+        for (const auto& texture : properties.textures)
+        {
+            const auto srvIndex = ResolveTextureIndex(texture.handle, texture.blackFallback ? m_blackTexture : m_whiteTexture);
+            std::memcpy(constants.data() + texture.offset, &srvIndex, sizeof(srvIndex));
+        }
         return constants;
     }
 
@@ -90,24 +82,9 @@ namespace Hestia
 
     MaterialSyncData DX12Resources::BuildMaterialSyncData(const Material& material)
     {
-        MaterialSyncData data{};
-        data.handle = material.GetHandle();
-        data.shader = material.GetShader();
-        // 数値のパック済みデータと、Shader が実際に参照する Texture の Handle を転送する
-        const auto bytes = material.GetConstantBuffer();
-        data.constantBuffer.assign(bytes.begin(), bytes.end());
-        if (data.shader)
-        {
-            for (const auto& property : data.shader->GetProperties())
-            {
-                if (property.offset != UINT32_MAX &&
-                    std::holds_alternative<AssetHandle<Texture>>(property.defaultValue))
-                    data.textures.push_back({ property.offset,
-                        material.GetPropertyOr<AssetHandle<Texture>>(Material::MakePropertyID(property.name)),
-                        property.blackFallback });
-            }
-        }
-        return data;
+        const auto* shader = material.GetShader();
+        return { material.GetHandle(), shader,
+            shader ? shader->GetPropertyLayout().Pack(material.GetPropertyValues()) : PackedProperties{} };
     }
 
     void DX12Resources::Update(const DX12Device& device)

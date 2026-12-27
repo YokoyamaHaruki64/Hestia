@@ -15,7 +15,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -28,6 +27,8 @@ struct ID3D12ShaderReflection;
 
 namespace Hestia
 {
+    struct PackedProperties;
+
     /// @brief Properties を置く定数バッファの、HLSL での名前と b 番号
     struct PropertyBuffer
     {
@@ -38,10 +39,6 @@ namespace Hestia
     /// @brief 値の型に対応する、定数バッファの中での HLSL の型名。Texture は SRV インデックスの uint
     std::string_view GetHlslType(const MaterialPropertyValue& value);
 
-    /// @brief 値を HLSL の定数バッファの並びで書く。Texture は何も書かない
-    /// @pre constants は、property の配置を決めた PropertyLayout の大きさを持つ
-    void WriteConstant(std::span<std::byte> constants, const MaterialPropertyDesc& property, const MaterialPropertyValue& value);
-
     /// @brief .matsh・.scrsh・.litsh の Properties の宣言と、定数バッファの中の配置
     class PropertyLayout
     {
@@ -50,15 +47,18 @@ namespace Hestia
 
         /// @brief 宣言から作る。配置は、コンパイルした Stage を Merge するたびに決まっていく
         /// @param constantBufferSize 配置済みの宣言を渡すときの、定数バッファのバイト数
-        /// @return 名前が空か重なる場合と、配置が範囲の外か重なる場合: nullopt。理由はログに出る
-        static std::optional<PropertyLayout> Create(std::vector<MaterialPropertyDesc> properties,
-            std::uint32_t constantBufferSize = 0);
+        explicit PropertyLayout(std::vector<MaterialPropertyDesc> properties, std::uint32_t constantBufferSize = 0);
 
         /// @brief 定数バッファの宣言と、Texture を名前で読むためのマクロを作る
         std::string GenerateHlsl(const PropertyBuffer& buffer) const;
 
-        /// @brief Stage が使う Property の配置を記録する。ほかの Stage で決まった配置とは一致しなければならない
+        /// @brief GenerateHlsl の宣言を入れてコンパイルした Stage から、使う Property の配置を記録する
+        /// @return 利用者の定数バッファが、使えない番号を使っている: false
         bool Merge(ID3D12ShaderReflection& reflection, const PropertyBuffer& buffer, std::string& error);
+
+        /// @brief 値を定数バッファの並びに詰める
+        /// @param values 宣言の順。型は既定値と同じ
+        PackedProperties Pack(std::span<const MaterialPropertyValue> values) const;
 
         /// @return 宣言されていない: nullptr
         const MaterialPropertyDesc* Find(MaterialPropertyID id) const;
