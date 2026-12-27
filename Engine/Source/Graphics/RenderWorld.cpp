@@ -26,7 +26,7 @@ namespace Hestia
     void RenderWorld::PackInstance(std::byte* out, const InstanceLayout& layout, const Matrix4x4_SIMD& worldMatrix,
         std::span<const InstancePropertyOverride> overrides)
     {
-        // 先頭 64 バイトの重複コピーを避けつつ、一致する名前と数値型だけを上書きする。Color と float4 の表現は共通
+        // 先頭 64 バイトの重複コピーを避けつつ、一致する名前と数値型だけを上書きする。色はどちらの型も float4 へ書ける
         std::memcpy(out, &worldMatrix, sizeof(worldMatrix));
         if (layout.stride > sizeof(worldMatrix))
         {
@@ -42,7 +42,8 @@ namespace Hestia
                 continue;
 
             if (entry->value.index() == field.defaultValue.index() ||
-                (std::holds_alternative<Vector4>(field.defaultValue) && std::holds_alternative<Color>(entry->value)))
+                (std::holds_alternative<Vector4>(field.defaultValue) &&
+                    (std::holds_alternative<Color>(entry->value) || std::holds_alternative<HDRColor>(entry->value))))
                 WriteInstanceField(out + field.offset, entry->value);
         }
     }
