@@ -27,8 +27,6 @@ struct ID3D12ShaderReflection;
 
 namespace Hestia
 {
-    struct PackedProperties;
-
     /// @brief Properties を置く定数バッファの、HLSL での名前と b 番号
     struct PropertyBuffer
     {
@@ -55,10 +53,6 @@ namespace Hestia
         /// @brief GenerateHlsl の宣言を入れてコンパイルした Stage から、使う Property の配置を記録する
         /// @return 利用者の定数バッファが、使えない番号を使っている: false
         bool Merge(ID3D12ShaderReflection& reflection, const PropertyBuffer& buffer, std::string& error);
-
-        /// @brief 値を定数バッファの並びに詰める
-        /// @param values 宣言の順。型は既定値と同じ
-        PackedProperties Pack(std::span<const MaterialPropertyValue> values) const;
 
         /// @return 宣言されていない: nullptr
         const MaterialPropertyDesc* Find(MaterialPropertyID id) const;

@@ -13,20 +13,15 @@
 #ifndef _MATERIAL_PROPERTY_FIELD_H_
 #define _MATERIAL_PROPERTY_FIELD_H_
 
-#include "API/MaterialPropertyValue.h"
 #include "Editor/InspectorProperty.h"
 
 namespace Hestia
 {
     class PropertyLayout;
     class PropertyValues;
-    struct MaterialPropertyDesc;
 
-    /// @brief Property の値を、型と範囲に合う欄で編集する。Material Editor、Lighting Window、Volume が使う
-    InspectorEditState DrawMaterialProperty(const MaterialPropertyDesc& property, MaterialPropertyValue& value,
-        InspectorItemFlags flags);
-
-    /// @brief 宣言順に全 Property の欄を描く
+    /// @brief 宣言順に全 Property の欄を描く。Material Editor、Lighting Window、Volume が使う
+    /// @return 値を変えた欄の状態。どの欄も変えていなければ、操作中の欄があるか
     InspectorEditState DrawPropertyValues(const PropertyLayout& layout, PropertyValues& values, InspectorItemFlags flags);
 }
 

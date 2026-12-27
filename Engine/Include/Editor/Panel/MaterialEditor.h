@@ -17,7 +17,6 @@
 #include <optional>
 
 #include "API/AssetTypes.h"
-#include "API/MaterialPropertyValue.h"
 #include "Editor/Panel/EditorWindow.h"
 
 namespace Hestia
@@ -42,7 +41,6 @@ namespace Hestia
 
         AssetGuid m_material;
         std::optional<AssetGuid> m_openRequest;
-        MaterialPropertyID m_dragProperty = 0;          // ドラッグ中の Property
         std::size_t m_dragId = 0;                       // ドラッグ中の変更をまとめる履歴の番号。0 はドラッグなし
         bool m_raiseViewportPending = false;
     };

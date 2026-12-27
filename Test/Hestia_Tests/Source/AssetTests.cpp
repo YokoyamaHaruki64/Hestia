@@ -642,10 +642,13 @@ MaterialShader "Tests/Alternate"
         const auto onChange = [&changes](AssetGuid changed) { changes.push_back(changed); };
         for (const float value : { 0.6f, 0.8f })
         {
-            commands.EnqueueMaterialEdit(std::make_unique<SetMaterialPropertyCmd>(guid, roughnessId, value), 1);
+            MaterialState edited{ AssetSystem::GetReference(original->GetHandle()), material->GetValues() };
+            edited.values.Set(*original->FindProperty(roughnessId), value);
+            commands.EnqueueAssetEdit(std::make_unique<EditMaterialCmd>(guid, std::move(edited)), 1, guid, {});
             commands.ApplyPending(onChange);
         }
-        commands.EnqueueMaterialEdit(std::make_unique<SetMaterialShaderCmd>(guid, alternate->guid));
+        commands.EnqueueAssetEdit(std::make_unique<EditMaterialCmd>(guid,
+            MaterialState{ alternate->guid, material->GetValues() }), 0, guid, {});
         commands.ApplyPending(onChange);
         ASSERT_NE(material->GetShader(), original);
         ASSERT_EQ(material->GetShader()->FindProperty("_Roughness"), nullptr);

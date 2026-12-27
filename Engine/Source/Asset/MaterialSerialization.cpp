@@ -14,7 +14,6 @@
 #include "Asset/AssetTraits.h"
 #include "Asset/AssetMetadata.h"
 #include "Asset/AssetSystem.h"
-#include "Asset/PropertyValues.h"
 #include "Utility/Include/StringUtils.h"
 #include "Log/Logger.h"
 #include "Engine/Include/API/SerializeFields.h"
@@ -39,11 +38,10 @@ namespace Hestia
             return std::nullopt;
         }
 
-        // 既定値と異なるPropertyをShaderの宣言順で保存する。1つでも保存できなければファイルを作らない
+        // Shaderに宣言のある値だけを、宣言順に並べて保存する。1つでも保存できなければファイルを作らない
         PropertyValues values;
-        const auto current = material.GetPropertyValues();
-        for (std::size_t index = 0; const auto& property : shader->GetProperties())
-            values.Set(property, current[index++]);
+        for (const auto& property : shader->GetProperties())
+            values.Set(property, material.GetValues().Get(property));
         const auto fields = values.Save("Material");
         return fields.size() == values.GetItems().size() ? Serialize(shaderRef, fields) : std::nullopt;
     }
@@ -110,17 +108,13 @@ namespace Hestia
         if (!shader)
             return fail("could not load MaterialShader " + AssetMetadata::FormatGuid(*shaderRef));
 
-        // 既定値を持つ一時Materialに差分を適用し、全項目が揃ってから登録する
+        // 全項目を読めたときだけMaterialを作る
+        PropertyValues values;
+        if (properties && !values.Load(*properties, shader->GetPropertyLayout(), "Material [" + path + "]"))
+            return nullptr;
         auto material = std::make_unique<Material>();
         material->SetShader(shader);
-        if (properties)
-        {
-            PropertyValues values;
-            if (!values.Load(*properties, shader->GetPropertyLayout(), "Material [" + path + "]"))
-                return nullptr;
-            for (const auto& item : values.GetItems())
-                material->SetProperty(Material::MakePropertyID(item.name), item.value);
-        }
+        material->SetValues(std::move(values));
         return material;
     }
 

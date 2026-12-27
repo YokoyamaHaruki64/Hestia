@@ -15,19 +15,30 @@
 
 #include "API/SerializeFields.h"
 #include "Asset/AssetSystem.h"
-#include "Asset/Material.h"
+#include "Asset/MaterialShader.h"
 #include "Asset/PropertyLayout.h"
 #include "Graphics/RenderSubmission.h"
 #include "Log/Logger.h"
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <optional>
 
 namespace Hestia
 {
     namespace
     {
+        // 同じ型で同じ値か。詰めた後の色が同じでも、色と段数の組が違えば別の値とする
+        bool IsEqual(const MaterialPropertyValue& left, const MaterialPropertyValue& right)
+        {
+            return left.index() == right.index() && std::visit([&right]<class T>(const T& value)
+            {
+                static_assert(std::is_trivially_copyable_v<T>);
+                return std::memcmp(&value, &std::get<T>(right), sizeof(T)) == 0;
+            }, left);
+        }
+
         // 数値がすべて有限か。配列は中まで確かめる
         bool IsFinite(const SerializedValue& value)
         {
@@ -107,26 +118,45 @@ namespace Hestia
         return found != m_items.end() && found->value.index() == property.defaultValue.index() ? found->value : property.defaultValue;
     }
 
-    void PropertyValues::Set(const MaterialPropertyDesc& property, MaterialPropertyValue value)
+    bool PropertyValues::Set(const MaterialPropertyDesc& property, MaterialPropertyValue value)
     {
+        if (IsEqual(value, Get(property)))
+            return false;
+
         const auto found = std::ranges::find(m_items, property.name, &Item::name);
-        if (Material::PropertyValuesEqual(value, property.defaultValue))
-        {
-            if (found != m_items.end())
-                m_items.erase(found);
-        }
+        if (IsEqual(value, property.defaultValue))
+            m_items.erase(found);
         else if (found != m_items.end())
             found->value = std::move(value);
         else
             m_items.push_back({ property.name, std::move(value) });
+        return true;
     }
 
     PackedProperties PropertyValues::Pack(const PropertyLayout& layout) const
     {
-        std::vector<MaterialPropertyValue> values;
+        PackedProperties result;
+        result.constants.resize(layout.GetConstantBufferSize());
         for (const auto& property : layout.GetProperties())
-            values.push_back(Get(property));
-        return layout.Pack(values);
+        {
+            // シェーダーが使っていない Property は、定数バッファに場所がない
+            if (property.offset == UINT32_MAX)
+                continue;
+
+            // Texture の番号はレンダー側が書く。float3x3 だけは、行ごとに 16 バイト境界へ揃える
+            const auto& value = Get(property);
+            auto* out = result.constants.data() + property.offset;
+            if (const auto* texture = std::get_if<AssetHandle<Texture>>(&value))
+                result.textures.push_back({ property.offset, *texture, property.blackFallback });
+            else if (const auto* matrix = std::get_if<Matrix3x3>(&value))
+            {
+                for (std::size_t row = 0; row < 3; ++row)
+                    std::memcpy(out + row * 16, matrix->m[row], sizeof(matrix->m[row]));
+            }
+            else
+                WriteInstanceField(out, value);
+        }
+        return result;
     }
 
     SerializedValue::Map PropertyValues::Save(std::string_view owner) const
@@ -165,7 +195,7 @@ namespace Hestia
     {
         return std::ranges::equal(m_items, other.m_items, [](const Item& left, const Item& right)
         {
-            return left.name == right.name && Material::PropertyValuesEqual(left.value, right.value);
+            return left.name == right.name && IsEqual(left.value, right.value);
         });
     }
 }

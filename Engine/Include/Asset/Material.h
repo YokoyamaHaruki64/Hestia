@@ -13,23 +13,21 @@
 #ifndef _MATERIAL_H_
 #define _MATERIAL_H_
 
-#include <cstddef>
-#include <span>
 #include <string_view>
 #include <vector>
 
 #include "Asset/MaterialProperty.h"
+#include "Asset/PropertyValues.h"
 #include "Log/Logger.h"
 
 namespace Hestia
 {
-
     class MaterialShader;
     template<class T> struct AssetTraits;
     template<class T> struct Serializer;
     template<class T> class AssetStorage;
 
-    /// @brief Shader の参照と、型付き Property 値を保持する。
+    /// @brief Shader の参照と、その既定値から変えた Property 値を保持する。
     class Material
     {
     public:
@@ -44,8 +42,9 @@ namespace Hestia
         /// @brief 名前を UTF-8 バイト列としてハッシュし、Shader 非依存の ID を生成する。
         static MaterialPropertyID MakePropertyID(std::string_view name);
 
-        /// @brief Shader を付け替え、同名・同型の値を引き継ぐ。nullptr で参照を解除する。
+        /// @brief Shader を付け替える。変えた値は、同名・同型の Property に引き継がれる。nullptr で参照を解除する。
         /// @param shader 非所有の Shader。Shader の破棄時には参照が自動的に解除される。
+        /// @note 引き継げない値も残しておき、元の Shader に戻すとまた使う。保存はしない
         void SetShader(MaterialShader* shader);
 
         /// @brief 現在の Shader を借用する。未設定または解除済みなら nullptr。
@@ -79,11 +78,11 @@ namespace Hestia
         /// @brief 描画同期対象として自身を dirty 集合へ登録する
         void MarkDirty();
 
-        /// @brief Property 値の配列を借用する。現在の Shader の Property の宣言順に並び、Shader の変更まで有効
-        std::span<const MaterialPropertyValue> GetPropertyValues() const { return m_values; }
+        /// @brief Shader の既定値から変えた値
+        const PropertyValues& GetValues() const { return m_values; }
 
-        /// @brief 2 つの Property 値が同じ型で等しいか
-        static bool PropertyValuesEqual(const MaterialPropertyValue& left, const MaterialPropertyValue& right);
+        /// @brief 変えた値をまとめて置き換える
+        void SetValues(PropertyValues values);
 
         /// @brief 前回回収以降の dirty Material 一覧を取り出し、dirty フラグを解除する
         static std::vector<Material*> ConsumeDirtyMaterials();
@@ -95,12 +94,12 @@ namespace Hestia
         friend struct AssetTraits<Material>;
         friend struct Serializer<Material>;
 
-        // Shader 側が逆索引を破棄する際に借用参照と依存データを解除
+        // Shader 側が逆索引を破棄する際に借用参照を解除
         void OnShaderDestroyed();
 
         AssetHandle<Material> m_handle;                 // 自分のHandle
         MaterialShader* m_shader = nullptr;             // 非所有の Shader 参照
-        std::vector<MaterialPropertyValue> m_values;    // Property 値の配列。Shader の定義順に対応
+        PropertyValues m_values;                        // Shader の既定値から変えた値
         bool m_dirty = false;                           // s_dirtyMaterials に登録済み
 
         static std::vector<Material*> s_dirtyMaterials; // 描画同期待ちの Material。破棄時に自身を外す

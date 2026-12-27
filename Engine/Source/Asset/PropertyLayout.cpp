@@ -16,11 +16,7 @@
 #include <d3d12shader.h>
 
 #include "Asset/Material.h"
-#include "Asset/MaterialShader.h"
 #include "Graphics/DX12Support.h"
-#include "Graphics/RenderSubmission.h"
-
-#include <cstring>
 
 namespace Hestia
 {
@@ -101,31 +97,6 @@ namespace Hestia
             }
         }
         return true;
-    }
-
-    PackedProperties PropertyLayout::Pack(std::span<const MaterialPropertyValue> values) const
-    {
-        PackedProperties result;
-        result.constants.resize(m_constantBufferSize);
-        for (std::size_t index = 0; index < m_properties.size(); ++index)
-        {
-            const auto& property = m_properties[index];
-            if (property.offset == UINT32_MAX)
-                continue;
-
-            // Texture の番号はレンダー側が書く。float3x3 だけは、行ごとに 16 バイト境界へ揃える
-            auto* out = result.constants.data() + property.offset;
-            if (const auto* texture = std::get_if<AssetHandle<Texture>>(&values[index]))
-                result.textures.push_back({ property.offset, *texture, property.blackFallback });
-            else if (const auto* matrix = std::get_if<Matrix3x3>(&values[index]))
-            {
-                for (std::size_t row = 0; row < 3; ++row)
-                    std::memcpy(out + row * 16, matrix->m[row], sizeof(matrix->m[row]));
-            }
-            else
-                WriteInstanceField(out, values[index]);
-        }
-        return result;
     }
 
     const MaterialPropertyDesc* PropertyLayout::Find(MaterialPropertyID id) const

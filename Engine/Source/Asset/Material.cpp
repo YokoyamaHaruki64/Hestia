@@ -13,11 +13,7 @@
 #include "pch.h"
 #include "Asset/Material.h"
 #include "Asset/MaterialShader.h"
-#include "Graphics/RenderSubmission.h"
 #include "Utility/Include/StringUtils.h"
-
-#include <cstring>
-
 #include "Log/Logger.h"
 
 namespace Hestia
@@ -55,9 +51,7 @@ namespace Hestia
 
     void Material::OnShaderDestroyed()
     {
-        // Shader 定義に依存する値を捨て、描画側へ再同期させる
         m_shader = nullptr;
-        m_values.clear();
         MarkDirty();
     }
 
@@ -71,23 +65,17 @@ namespace Hestia
         if (shader == m_shader)
             return;
 
-        // 旧 Shader に同名・同型の Property があれば今の値を引き継ぎ、ほかは既定値にする
-        std::vector<MaterialPropertyValue> values;
-        if (shader != nullptr)
-        {
-            for (const MaterialPropertyDesc& property : shader->GetProperties())
-            {
-                const auto* previous = m_shader != nullptr ? m_shader->FindProperty(property.name) : nullptr;
-                const bool keeps = previous && previous->defaultValue.index() == property.defaultValue.index();
-                values.push_back(keeps ? m_values[previous - m_shader->GetProperties().data()] : property.defaultValue);
-            }
-            shader->m_materials.push_back(this);
-        }
+        // 逆索引を付け替え、描画側へ再転送を要求する
         if (m_shader != nullptr)
             std::erase(m_shader->m_materials, this);
-
-        // 新しい値へ差し替え、描画側へ再転送を要求する
+        if (shader != nullptr)
+            shader->m_materials.push_back(this);
         m_shader = shader;
+        MarkDirty();
+    }
+
+    void Material::SetValues(PropertyValues values)
+    {
         m_values = std::move(values);
         MarkDirty();
     }
@@ -102,26 +90,9 @@ namespace Hestia
         }
 
         // 値が変わったときだけ描画側へ送り直す
-        MaterialPropertyValue& current = m_values[property - m_shader->GetProperties().data()];
-        if (!PropertyValuesEqual(current, value))
-        {
-            current = value;
+        if (m_values.Set(*property, value))
             MarkDirty();
-        }
         return true;
-    }
-
-    bool Material::PropertyValuesEqual(const MaterialPropertyValue& left, const MaterialPropertyValue& right)
-    {
-        if (left.index() != right.index())
-            return false;
-
-        // 詰めた後の色が同じでも、色と段数の組が違えば別の値になるよう、保持している値をそのまま比べる
-        return std::visit([&right]<class T>(const T& value)
-        {
-            static_assert(std::is_trivially_copyable_v<T>);
-            return std::memcmp(&value, &std::get<T>(right), sizeof(T)) == 0;
-        }, left);
     }
 
     const MaterialPropertyValue* Material::FindPropertyValue(MaterialPropertyID id) const
@@ -133,6 +104,6 @@ namespace Hestia
             return nullptr;
         }
 
-        return &m_values[property - m_shader->GetProperties().data()];
+        return &m_values.Get(*property);
     }
 }

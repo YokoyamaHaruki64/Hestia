@@ -97,7 +97,7 @@ namespace Hestia
     {
         const auto* shader = material.GetShader();
         return { material.GetHandle(), shader,
-            shader ? shader->GetPropertyLayout().Pack(material.GetPropertyValues()) : PackedProperties{} };
+            shader ? material.GetValues().Pack(shader->GetPropertyLayout()) : PackedProperties{} };
     }
 
     void DX12Resources::Update(const DX12Device& device)

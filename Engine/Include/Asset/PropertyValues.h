@@ -43,7 +43,8 @@ namespace Hestia
 
         /// @brief 値を変える。既定値と同じ値なら、変えていない状態に戻す
         /// @pre value の型は property の既定値と同じ
-        void Set(const MaterialPropertyDesc& property, MaterialPropertyValue value);
+        /// @return 今の値と違っていた: true
+        bool Set(const MaterialPropertyDesc& property, MaterialPropertyValue value);
 
         std::span<const Item> GetItems() const { return m_items; }
 

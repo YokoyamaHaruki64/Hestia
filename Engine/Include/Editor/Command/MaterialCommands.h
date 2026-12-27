@@ -13,54 +13,46 @@
 #ifndef _MATERIAL_COMMANDS_H_
 #define _MATERIAL_COMMANDS_H_
 
-#include <optional>
-#include <vector>
+#include <utility>
 
 #include "API/AssetTypes.h"
-#include "API/MaterialPropertyValue.h"
+#include "Asset/PropertyValues.h"
 #include "Editor/Command/IEditorCommand.h"
 
 namespace Hestia
 {
-    /// @brief 既存 Material の型付き Property を設定する
-    class SetMaterialPropertyCmd final : public IEditorCommand
+    /// @brief Material の Shader と、その既定値から変えた値の組
+    struct MaterialState
     {
-    public:
-        SetMaterialPropertyCmd(AssetGuid material, MaterialPropertyID property, MaterialPropertyValue value);
-        EditorCommandResult Execute() override;
-        EditorCommandResult Undo() override;
-        EditorCommandResult Redo() override;
+        AssetGuid shader;
+        PropertyValues values;
 
-    private:
-        friend class EditorCommandHistory;
-        EditorCommandResult Apply(const MaterialPropertyValue& value, const MaterialPropertyValue* expected);
-        EditorCommandResult Continue(const SetMaterialPropertyCmd& next);
-        bool HasChange() const;
-
-        AssetGuid m_material;
-        MaterialPropertyID m_property;
-        MaterialPropertyValue m_after;
-        std::optional<MaterialPropertyValue> m_before;
-        AssetGuid m_shader;
+        bool operator==(const MaterialState&) const = default;
     };
 
-    /// @brief Shader を差し替え、Undo で旧 Shader 固有の値も復元する
-    class SetMaterialShaderCmd final : public IEditorCommand
+    /// @brief 既存 Material の Shader と値を、編集の前後の組で入れ替える
+    /// @note 組ごと戻すので、Shader を替えた後の Undo では、旧 Shader 固有の値も元に戻る
+    class EditMaterialCmd final : public IEditorCommand
     {
     public:
-        SetMaterialShaderCmd(AssetGuid material, AssetGuid shader);
+        /// @param after 編集した後の状態。編集する前の状態は、最初の実行で記録する
+        EditMaterialCmd(AssetGuid material, MaterialState after) : m_material(material), m_after(std::move(after)) {}
+
         EditorCommandResult Execute() override;
-        EditorCommandResult Undo() override;
-        EditorCommandResult Redo() override;
+        EditorCommandResult Undo() override { return Apply(m_after, m_before); }
+        EditorCommandResult Redo() override { return Apply(m_before, m_after); }
+
+        /// @brief 同じドラッグの続きの編集を、この 1 件にまとめる
+        EditorCommandResult Continue(const EditMaterialCmd& next);
+        bool HasChange() const { return m_before != m_after; }
 
     private:
-        friend class EditorCommandHistory;
-        EditorCommandResult Apply(AssetGuid target, AssetGuid expected, bool restore);
+        // Material が from のままのときだけ to へ替え、別の処理が変えた値を上書きしない
+        EditorCommandResult Apply(const MaterialState& from, const MaterialState& to);
 
         AssetGuid m_material;
-        AssetGuid m_before;
-        AssetGuid m_after;
-        std::vector<MaterialPropertyValue> m_previousValues;
+        MaterialState m_before;
+        MaterialState m_after;
     };
 }
 

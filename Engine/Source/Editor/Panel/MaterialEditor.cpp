@@ -86,30 +86,24 @@ namespace Hestia
         ImGui::TextUnformatted("Shader");
         ImGui::PushID("Shader");
         if (DrawAssetReference(shaderGuid, AssetType::MaterialShader, editable, false))
-            commands.EnqueueMaterialEdit(std::make_unique<SetMaterialShaderCmd>(m_material, shaderGuid));
+            commands.EnqueueAssetEdit(std::make_unique<EditMaterialCmd>(m_material,
+                MaterialState{ shaderGuid, material.GetValues() }), 0, m_material, "Change Material Shader");
         ImGui::PopID();
         if (!shader)
             return;
 
         ImGui::SeparatorText("Properties");
-        const auto flags = editable ? InspectorItemFlags::None : InspectorItemFlags::ReadOnly;
-        for (const auto& property : shader->GetProperties())
-        {
-            const auto id = Material::MakePropertyID(property.name);
-            auto value = *material.FindPropertyValue(id);
-            const auto edit = DrawMaterialProperty(property, value, flags);
+        auto values = material.GetValues();
+        const auto edit = DrawPropertyValues(shader->GetPropertyLayout(), values,
+            editable ? InspectorItemFlags::None : InspectorItemFlags::ReadOnly);
 
-            // 同じ Property の操作が続く間は同じ番号を使い、ドラッグ中の変更を 1 件の履歴にまとめる
-            if (edit.active && (m_dragId == 0 || m_dragProperty != id))
-            {
-                m_dragProperty = id;
-                m_dragId = IInspectorItem::NextDragId();
-            }
-            else if (!edit.active && m_dragProperty == id)
-                m_dragId = 0;
-            if (edit.changed)
-                commands.EnqueueMaterialEdit(std::make_unique<SetMaterialPropertyCmd>(m_material, id, std::move(value)),
-                    edit.active ? m_dragId : 0);
-        }
+        // 操作が続く間は同じ番号を使い、ドラッグ中の変更を 1 件の履歴にまとめる
+        if (!edit.active)
+            m_dragId = 0;
+        else if (m_dragId == 0)
+            m_dragId = IInspectorItem::NextDragId();
+        if (edit.changed)
+            commands.EnqueueAssetEdit(std::make_unique<EditMaterialCmd>(m_material,
+                MaterialState{ shaderGuid, std::move(values) }), m_dragId, m_material, "Edit Material Property");
     }
 }
