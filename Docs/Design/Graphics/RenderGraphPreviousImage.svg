@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="760" height="290" viewBox="0 0 760 290" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" width="820" height="350" viewBox="0 0 820 350" role="img" aria-labelledby="title desc">
   <title id="title">前フレームの画像の切り替え</title>
-  <desc id="desc">フレームNは表Aを使い、SceneColorが画像1、PreviousSceneColorが画像2を指す。フレームN+1は表Bを使い、SceneColorが画像2、PreviousSceneColorが画像1を指す。画像1に残ったフレームNの色を、コピーせずに前フレームの色として読む。</desc>
+  <desc id="desc">フレームNでは、LightingとForwardが画像1へ、Bloomが画像3へ書き、PreviousSceneColorは画像2を指す。フレームN+1では、PreviousSceneColorが画像1を指し、LightingとForwardが画像2へ、Bloomが画像3へ書く。画像1に残ったフレームNの色を、コピーせずに前フレームの色として読む。</desc>
   <defs>
     <style>
       text { font-family: "Segoe UI", "Yu Gothic UI", Meiryo, sans-serif; fill: #e6ebf4; dominant-baseline: middle; }
@@ -10,42 +10,59 @@
       .table { fill: #253043; stroke: #4a6283; }
       .image1 { fill: #17544a; stroke: #3fa58f; }
       .image2 { fill: #463c78; stroke: #8d80d8; }
+      .image3 { fill: #5a4322; stroke: #c79a4e; }
       .line { fill: none; stroke: #a8bfdc; stroke-width: 1.6; }
     </style>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
       <path d="M0 0 10 5 0 10z" fill="#a8bfdc"/>
     </marker>
   </defs>
-  <rect width="760" height="290" rx="6" fill="#1b2230"/>
-  <path d="M380 24V238" stroke="#354156"/>
+  <rect width="820" height="350" rx="6" fill="#1b2230"/>
+  <path d="M410 24V300" stroke="#354156"/>
 
-  <text class="heading" x="24" y="32">フレームN（表Aを使う）</text>
-  <rect class="table" x="24" y="66" width="150" height="58" rx="4"/>
-  <text class="name" x="99" y="95" text-anchor="middle">SceneColor</text>
-  <rect class="table" x="24" y="160" width="150" height="58" rx="4"/>
-  <text class="name" x="99" y="189" text-anchor="middle">PreviousSceneColor</text>
-  <rect class="image1" x="236" y="66" width="124" height="58" rx="4"/>
-  <text class="name" x="298" y="85" text-anchor="middle">画像1</text>
-  <text class="note" x="298" y="106" text-anchor="middle">Nの色を書く</text>
-  <rect class="image2" x="236" y="160" width="124" height="58" rx="4"/>
-  <text class="name" x="298" y="179" text-anchor="middle">画像2</text>
-  <text class="note" x="298" y="200" text-anchor="middle">N−1の色を読む</text>
-  <path class="line" d="M174 95H232" marker-end="url(#arrow)"/>
-  <path class="line" d="M174 189H232" marker-end="url(#arrow)"/>
+  <text class="heading" x="24" y="32">フレームN</text>
+  <rect class="table" x="24" y="60" width="170" height="58" rx="4"/>
+  <text class="name" x="109" y="79" text-anchor="middle">SceneColor</text>
+  <text class="note" x="109" y="100" text-anchor="middle">Lighting、Forward</text>
+  <rect class="table" x="24" y="142" width="170" height="58" rx="4"/>
+  <text class="name" x="109" y="171" text-anchor="middle">PreviousSceneColor</text>
+  <rect class="table" x="24" y="224" width="170" height="58" rx="4"/>
+  <text class="name" x="109" y="243" text-anchor="middle">SceneColor</text>
+  <text class="note" x="109" y="264" text-anchor="middle">Bloomの後</text>
+  <rect class="image1" x="256" y="60" width="134" height="58" rx="4"/>
+  <text class="name" x="323" y="79" text-anchor="middle">画像1</text>
+  <text class="note" x="323" y="100" text-anchor="middle">Nの色を書く</text>
+  <rect class="image2" x="256" y="142" width="134" height="58" rx="4"/>
+  <text class="name" x="323" y="161" text-anchor="middle">画像2</text>
+  <text class="note" x="323" y="182" text-anchor="middle">N−1の色を読む</text>
+  <rect class="image3" x="256" y="224" width="134" height="58" rx="4"/>
+  <text class="name" x="323" y="243" text-anchor="middle">画像3</text>
+  <text class="note" x="323" y="264" text-anchor="middle">効果の結果を書く</text>
+  <path class="line" d="M194 89H252" marker-end="url(#arrow)"/>
+  <path class="line" d="M194 171H252" marker-end="url(#arrow)"/>
+  <path class="line" d="M194 253H252" marker-end="url(#arrow)"/>
 
-  <text class="heading" x="400" y="32">フレームN+1（表Bを使う）</text>
-  <rect class="table" x="400" y="66" width="150" height="58" rx="4"/>
-  <text class="name" x="475" y="95" text-anchor="middle">SceneColor</text>
-  <rect class="table" x="400" y="160" width="150" height="58" rx="4"/>
-  <text class="name" x="475" y="189" text-anchor="middle">PreviousSceneColor</text>
-  <rect class="image1" x="612" y="66" width="124" height="58" rx="4"/>
-  <text class="name" x="674" y="85" text-anchor="middle">画像1</text>
-  <text class="note" x="674" y="106" text-anchor="middle">Nの色を読む</text>
-  <rect class="image2" x="612" y="160" width="124" height="58" rx="4"/>
-  <text class="name" x="674" y="179" text-anchor="middle">画像2</text>
-  <text class="note" x="674" y="200" text-anchor="middle">N+1の色を書く</text>
-  <path class="line" d="M550 95 608 185" marker-end="url(#arrow)"/>
-  <path class="line" d="M550 189 608 99" marker-end="url(#arrow)"/>
+  <text class="heading" x="430" y="32">フレームN+1</text>
+  <rect class="table" x="430" y="60" width="170" height="58" rx="4"/>
+  <text class="name" x="515" y="79" text-anchor="middle">SceneColor</text>
+  <text class="note" x="515" y="100" text-anchor="middle">Lighting、Forward</text>
+  <rect class="table" x="430" y="142" width="170" height="58" rx="4"/>
+  <text class="name" x="515" y="171" text-anchor="middle">PreviousSceneColor</text>
+  <rect class="table" x="430" y="224" width="170" height="58" rx="4"/>
+  <text class="name" x="515" y="243" text-anchor="middle">SceneColor</text>
+  <text class="note" x="515" y="264" text-anchor="middle">Bloomの後</text>
+  <rect class="image1" x="662" y="60" width="134" height="58" rx="4"/>
+  <text class="name" x="729" y="79" text-anchor="middle">画像1</text>
+  <text class="note" x="729" y="100" text-anchor="middle">Nの色を読む</text>
+  <rect class="image2" x="662" y="142" width="134" height="58" rx="4"/>
+  <text class="name" x="729" y="161" text-anchor="middle">画像2</text>
+  <text class="note" x="729" y="182" text-anchor="middle">N+1の色を書く</text>
+  <rect class="image3" x="662" y="224" width="134" height="58" rx="4"/>
+  <text class="name" x="729" y="243" text-anchor="middle">画像3</text>
+  <text class="note" x="729" y="264" text-anchor="middle">効果の結果を書く</text>
+  <path class="line" d="M600 89 658 167" marker-end="url(#arrow)"/>
+  <path class="line" d="M600 171 658 93" marker-end="url(#arrow)"/>
+  <path class="line" d="M600 253H658" marker-end="url(#arrow)"/>
 
-  <text class="note" x="380" y="263" text-anchor="middle">画像の中身は動かさず、名前が指す先だけを入れ替える。フレームN+2は、また表Aを使う。</text>
+  <text class="note" x="410" y="324" text-anchor="middle">画像の中身は動かさず、名前が指す先だけを替える。効果は、次のフレームが読む画像1に書かない。</text>
 </svg>

@@ -5,14 +5,14 @@
 ## 表示と描画の流れ
 
 1. `SceneWindow::Draw()` は `ImGui::GetContentRegionAvail()` から、内容領域の幅と高さを正の整数ピクセルで求める。有効な表示領域で `UpdateCamera()` を先に呼び、描画サイズ、表示先の ImGui Viewport ID、更新後のカメラ定数を次フレーム用に保持する。前段の描画で得た SRV があれば `ImGui::Image` を内容領域いっぱいに表示する。
-2. 次フレームの描画開始時に、Backend は Editor 経由で前フレームの要求を取得し、Viewport ID から現在の表示先を確認する。タブの非表示や折り畳みで `Draw()` に有効な表示領域がなければ要求を解除する。表示先の HWND が最小化されているときは Scene の描画を省く。別ウィンドウの Scene が表示中なら、メインウィンドウが最小化されていても描画する。
-3. Scene 用の描画先を要求サイズに合わせ、Game と共通の `RenderData` と Forward Pass で記録する。Game と Scene の両方が表示されているときは、各ビューのカメラ定数と描画先をバインドして `Record` を個別に呼ぶ。Scene の Color を ImGui から参照できる状態にし、SRV を `SceneWindow` へ戻す。サイズとカメラ操作はこの描画から映像に反映する。 [描画サイクル](../Editor.md#描画サイクル) ・ [描画提出とビューごとの記録](../RenderPass.md#描画提出とビューごとの記録)
+2. 次フレームの `Editor::PrepareFrame` が前フレームの要求を取り出し、Viewport ID から現在の表示先を確認する。タブの非表示や折り畳みで `Draw()` に有効な表示領域がなければ要求を解除する。表示先の HWND が最小化されているときは Scene の描画を省く。別ウィンドウの Scene が表示中なら、メインウィンドウが最小化されていても描画する。
+3. Editor は Scene 用の `RenderTarget` を要求サイズに合わせ、カメラを `CameraSubmission` として提出する。描画は Game と同じ描画対象とパスを使い、ビューごとに記録する。UI だけは描かない。描き終わった `FinalColor` を ImGui が参照する。サイズとカメラ操作はこの描画から映像に反映する。 [描画サイクル](../Editor.md#描画サイクル) ・ [描画提出とビューごとの記録](../RenderPass.md#描画提出とビューごとの記録)
 
 ## 描画先とリサイズ
 
-`DX12Presentation` は Scene 用の `DX12ViewTarget` を持つ。その Color に直接描画し、`PIXEL_SHADER_RESOURCE` に遷移させて、Editor の shader-visible SRV ヒープにある Scene 専用スロットから参照する。次回の Scene 描画前に `RENDER_TARGET` に戻す。`GraphicsSystem::GetScreenSize()` と `ResizeScreen()` はゲーム描画サイズを扱う。 [ビューの描画先](../RenderPass.md#ビューの描画先) ・ [ゲームの描画サイズと投影](../Editor.md#ゲームの描画サイズと投影)
+Scene 用の `RenderTarget` は Editor が持ち、レンダー側はそれをキーに、Game とは別の画面用のテクスチャ一式を持つ。表示には `FinalColor` を使い、Editor の shader-visible SRV ヒープにある Scene 専用スロットから参照する。`GraphicsSystem::GetScreenSize()` と `ResizeScreen()` はゲーム描画サイズを扱う。 [ビューの描画先](../RenderPass.md#ビューの描画先) ・ [ゲームの描画サイズと投影](../Editor.md#ゲームの描画サイズと投影)
 
-最初の有効な要求で描画先を作る。寸法が変わったときだけ、メインと切り離し先の UI が旧資源を使い終わるまで Direct Queue を待ち、Scene 用の Color と Depth を作り直す。既存の Scene 用 SRV スロットを更新する。新しい寸法の準備に失敗した場合は、要求した投影と古い描画先の組み合わせを避けるため、そのフレームの Scene 描画を見送る。 [Editor の描画サイクル](../Editor.md#描画サイクル)
+最初の有効な要求で描画先を作る。寸法が変わったときは、次に描くときに、メインと切り離し先の UI が旧資源を使い終わるまで Direct Queue を待ち、Scene 用のテクスチャを作り直す。`FinalColor` の資源が変わったら、既存の Scene 用 SRV スロットを更新する。 [作成と破棄](../Graphics/RenderGraph.md#作成と破棄) [Editor の描画サイクル](../Editor.md#描画サイクル)
 
 ## カメラと入力
 

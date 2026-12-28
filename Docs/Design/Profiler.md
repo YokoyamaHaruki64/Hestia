@@ -97,7 +97,7 @@ Breakdown（2000フレームの俯瞰）とDetails（選択1フレームの深�
 - **`HE_PROFILE_BREAKDOWN`と`ScopeEvent`の連携**：`HE_PROFILE_BREAKDOWN(category)`はトップレベルの重複しない区間のみに配置する。`HESTIA_PROFILE_SCOPES == 1`かつ`FullHistory`モードのときは同じ1回の開始・終了クロック計測でDetails側の親`ScopeEvent`も同時に記録する。
 - **`HE_PROFILE_SCOPE(name)`**：Shutdownまで生存する終端付き文字列`const char*`（静的文字列リテラルや`Profiler::RegisterScopeName`登録済みポインタ）を受け取り、ネスト可能な`ScopeEvent`を記録する。EntityやSubMesh単位の内側ループには配置しない。
 - **`ECSProcess`の自動計測**：`ECSSystem::RegisterProcess`で渡されるProcess名を`ECSProcess`に保持し、`ECSWorld::Run`内で各`ECSProcess`実行時に`HE_PROFILE_SCOPE`と同等のスコープ記録を行う。[ECSの設計](ECS.md)
-- **描画・カリング統計計測（`HESTIA_PROFILE_COUNTERS`）**：View／Light開始時に`RenderStats`の記録枠を開く`HE_PROFILE_RENDER_STATS(name, kind)`（またはターゲットキー付き開始API）と、集計値を一括提出する`HE_PROFILE_SUBMIT_RENDER` / `HE_PROFILE_SUBMIT_CULLING`を提供する。各パスは件数を`PassOutput`のローカルな木（`PassStatsEntry`）に足すだけにし、Submitでレンダースレッドがパスの順に`HE_PROFILE_RENDER_STATS`のScopeを開き直して提出する（Camera→LightShadow→Cascade、Forward、UI）。パスのジョブはProfilerの記録枠に触れない。
+- **描画・カリング統計計測（`HESTIA_PROFILE_COUNTERS`）**：View／Light開始時に`RenderStats`の記録枠を開く`HE_PROFILE_RENDER_STATS(name, kind)`（またはターゲットキー付き開始API）と、集計値を一括提出する`HE_PROFILE_SUBMIT_RENDER` / `HE_PROFILE_SUBMIT_CULLING`を提供する。各パスは件数を`PassOutput`のローカルな木（`PassStatsEntry`）に足すだけにし、Submitでレンダースレッドがパスの順に`HE_PROFILE_RENDER_STATS`のScopeを開き直して提出する（Camera→LightShadow→Cascade、GBuffer、Forward、UI）。パスのジョブはProfilerの記録枠に触れない。
 
 ## Breakdownカテゴリ定義とFrameTime
 
@@ -126,12 +126,12 @@ $$
 | 種別 | カテゴリ | 対象 |
 | --- | --- | --- |
 | 実処理 | `Frame Setup` | `DX12Backend::Update`、コマンドの消化、転送、PSOとMaterialの解決、ビューの設定、計画 |
-| 実処理 | `Own Pass` | レンダースレッドが自分で処理したパス（最初のビューのForward） |
-| 実処理 | `Submit` | パス間のリストの記録、統計の合流、`ExecuteCommandLists` |
+| 実処理 | `Own Pass` | レンダースレッドが自分で処理したパス（最初のビューの先頭のパス。影があればShadow） |
+| 実処理 | `Submit` | リストの結合、統計の合流、`ExecuteCommandLists` |
 | 実処理 | `Overlay Render` | `IOverlayHook::RecordMain`、`PostExecute`、`Present` |
 | 実処理 | `Others` | Render総時間から上記および待機を除いた残り時間 |
 | 待機（低彩度） | `Pass Wait` | ワーカーで実行したパスのジョブの完了待ち |
-| 待機（低彩度） | `GPU Wait` | `DX12Frames::BeginDraw`のFence完了待ち |
+| 待機（低彩度） | `GPU Wait` | `DX12Frames::BeginFrame`のFence完了待ち |
 
 `workMs`は「合計 − 末尾の待機区間（`GPU Wait`）」とする。`Pass Wait`はフレームの完成までの経路にあるため`workMs`に含め、OverviewのRender Workと推定FPSの意味を保つ。
 
@@ -144,20 +144,24 @@ Breakdownのグラフとして、`Build`・`Sort`・`Record`の積み上げ棒�
 | カテゴリ | 対象 |
 | --- | --- |
 | `Shadow` | 各Viewの`ShadowPass`（全カスケード合算） |
+| `GBuffer` | `GBufferPass`の記録区間 |
+| `Pre Lighting` | Lightingの前に入る`.scrsh`のパス（SSGI・SSR） |
+| `Lighting` | `LightingPass` |
 | `Forward Opaque` | `ForwardRenderPass`の不透明バッチ記録区間 |
 | `Background` | 背景の記録区間（`ForwardRenderPass`内で、カメラの背景Materialを全画面に描く処理） |
 | `Forward Transparent` | `ForwardRenderPass`の透明バッチ記録区間 |
-| `UI` | `UIRenderPass`記録区間 |
+| `Post Process` | Forwardの後に入る`.scrsh`のパス（Bloom・ToneMapなど） |
+| `UI` | `UIRenderPass` |
 | `Overlay` | 最後のリスト（オーバーレイ）の`OverlayHook::RecordMain`（BackBufferコピー／遷移・メインImGui描画） |
-| `Others` | フレーム全体のGPU時間から上記6区間の合計を引いた残り時間（パス間のリストの遷移・クリア等） |
+| `Others` | フレーム全体のGPU時間から上記の合計を引いた残り時間（GBufferとForwardのバリア・クリア等） |
 
 ※`PostExecuteOverlay`（切り離しマルチビューポート描画）はImGui DX12バックエンド内部の別CommandListを使用するため、Timestamp計測対象外とする。将来Render Passが増えた場合はカテゴリ構成を見直す。
 
 **複数のCommandListでの区間**
 
-- 区間の添字は、予約のたびに原子的な加算で1つずつ取る（`DX12Frames::AllocateGpuScope`）。記録範囲の数は実行時に決まるため、先に数を決めない。
+- 区間の添字は、予約のたびに原子的な加算で1つずつ取る（`DX12GpuTimer::AllocateScope`）。記録範囲の数は実行時に決まるため、先に数を決めない。
 - 記録器のリストの中の区間は、そのリストの中で開いて閉じる（`HE_PROFILE_GPU_SCOPE(recorder, ...)`）。範囲に分けて記録したパスは、リストごとに同じ名前の区間を持つ。Breakdownは最上位の区間の合計なので、パスの時間はリストの区間の合計になる。
-- リストをまたぐShadowの区間は、Frame Setupで予約し、開始と終了をパス間のリストに記録する。カスケードの区間は親にShadowの区間を指定する。親は子より先に予約するため、親の添字は子より小さい。
+- GBufferとForward以外のパスは、パス全体で1つの区間を持つ。Frame Setupで予約し、パスを実行するジョブが、バリアの前と記録の後にTimestampを書く。ComputeのパスはPassごとの区間になるので、BloomやSSGIの内訳も見える。Shadowはリストをまたぐので、カスケードの区間は親にShadowの区間を指定する。親は子より先に予約するため、親の添字は子より小さい。
 - フレーム全体の区間（添字0と1）は、開始だけを記録した先頭のリストと、最後のリスト（オーバーレイ）の末尾で記録する。同じキュー上のTimestampなので、リストをまたいでも比べられる。
 
 `FrameTime`は`Application`が`Engine::FrameExecute`へ渡す`deltaTime`を使用する。
@@ -248,11 +252,12 @@ struct RenderStats
 
 ### GPU Timestamp Query（Step 2-A）
 
-- **初期化と非対応環境ガード**：[DX12Device](file:///c:/Users/tartn/Desktop/Hestia/Engine/Include/Graphics/DX12Device.h)または`DX12Frames`初期化時に`ID3D12CommandQueue::GetTimestampFrequency`でGPU周波数（Hz）を取得する。取得失敗または`0`の環境（一部WARP等）ではGPU計測のみ安全に無効化する。
-- **QueryHeapとReadback**：[DX12Frames.h](file:///c:/Users/tartn/Desktop/Hestia/Engine/Include/Graphics/DX12Frames.h)の各`FrameContext`に`ID3D12QueryHeap`（`D3D12_QUERY_HEAP_TYPE_TIMESTAMP`、例：1フレームあたり最大128クエリ＝64区間）・`D3D12_HEAP_TYPE_READBACK`バッファ・開始済み区間メタデータ配列（`m_gpuScopes`および紐づく`frameId`・`recordMode`）を保持する。
+- **置き場所**：Query・読み戻し・区間の予約は`DX12GpuTimer`がまとめて持ち、`DX12Frames`の`FrameContext`ごとに1つ置く。
+- **初期化と非対応環境ガード**：`DX12Frames`初期化時に`ID3D12CommandQueue::GetTimestampFrequency`でGPU周波数（Hz）を取得する。取得失敗または`0`の環境（一部WARP等）ではGPU計測のみ安全に無効化する。
+- **QueryHeapとReadback**：`ID3D12QueryHeap`（`D3D12_QUERY_HEAP_TYPE_TIMESTAMP`、1024クエリ＝フレーム全体と511区間）・`D3D12_HEAP_TYPE_READBACK`バッファ・予約した区間の配列と、測っているフレームの番号・記録モードを保持する。
 - **記録と解決**：
-  - `BeginDraw`でその`FrameContext`の前フレームFence完了を待った直後に、前回分（`m_pendingGpuFrameId != 0`）のReadbackバッファを`Map`してticksを読み出し、区間ごとの経過時間と親子関係から`GpuBreakdown`および`GpuScopeEvent`列を組み立てて`Profiler::SubmitGpuFrame(...)`へ送る（その後`Unmap`）。
-  - 今回のCommandList開始直後にコマンドリスト全体の開始Timestamp（Query 0）、各Pass／Cascade境界にスコープTimestamp、CommandListの`Close()`直前に終了Timestamp（Query 1）と`ResolveQueryData`を記録する。
+  - `DX12Frames::BeginFrame`でその`FrameContext`の前フレームFence完了を待った直後に、前回分のReadbackバッファを`Map`してticksを読み出し、区間ごとの経過時間と親子関係から`GpuBreakdown`および`GpuScopeEvent`列を組み立てて`Profiler::SubmitGpuFrame(...)`へ送る（その後`Unmap`）。
+  - 最初に送るリストへフレーム全体の開始Timestamp（Query 0）、各Pass／Cascade境界にスコープTimestamp、最後に送るリストの`Close()`直前に終了Timestamp（Query 1）と`ResolveQueryData`を記録する。
   - クエリ上限を超える場合は安全に新規クエリの追加だけをスキップし、描画を止めない。
 
 ### Memory計測（Step 2-B）
@@ -465,6 +470,7 @@ JobFrameStats jobs;
 - [RenderSubmission.h](../../Engine/Include/Graphics/RenderSubmission.h)
 - [DX12Device.h](../../Engine/Include/Graphics/DX12Device.h)
 - [DX12Frames.h](../../Engine/Include/Graphics/DX12Frames.h)
+- [DX12GpuTimer.h](../../Engine/Include/Graphics/DX12GpuTimer.h)
 - [ECSWorld.h](../../Engine/Include/ECS/ECSWorld.h)
 - [RenderWorld.cpp](../../Engine/Source/Graphics/RenderWorld.cpp)
 - [DX12Backend.cpp](../../Engine/Source/Graphics/DX12Backend.cpp)

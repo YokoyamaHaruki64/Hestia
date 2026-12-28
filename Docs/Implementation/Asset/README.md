@@ -1,6 +1,6 @@
 ﻿# Assetの処理・構造
 
-[全体索引](../README.md) / [型](Types.md) / [Assetの設計](../../Design/AssetSystem.md) / [MaterialShader と Forward 描画](../Graphics/MaterialShader.md)
+[全体索引](../README.md) / [型](Types.md) / [Assetの設計](../../Design/AssetSystem.md) / [MaterialShader の設計](../../Design/MaterialShader.md)
 
 [AssetDBの設計](../../Design/Asset/AssetDB.md) ・ [Prefabの保存と展開](../ECS/README.md#prefabの保存と展開)
 
@@ -40,7 +40,7 @@ MeshとTextureのGPU転送は、`AssetTraits<T>::OnRegistered`がGraphicsSystem�
 
 Texture LoaderはDirectXTexのWIC読込で単一2D画像をデコードする。配列・複数Mip等を拒否し、RGBA8 UNORMまたはsRGBへ変換する。デコードした画素は`Texture::pendingPixels`に持たせて返し、登録後の`OnRegistered`が転送の依頼と一緒に所有をコマンドへ移す。画素はCPU Assetに恒久保持しない。 [TextureLoader.cpp](../../../Engine/Source/Asset/TextureLoader.cpp)
 
-MaterialShaderは `.matsh` を読み込んでCPU Assetとして登録する。Material は単独ファイルから Storage に入り、`OnRegistered`がdirtyに登録して定数をレンダー側へ送る。Propertyの配置や両者の寿命については[MaterialShaderの実装仕様](../Graphics/MaterialShader.md)を参照。
+MaterialShaderは `.matsh` を読み込んでCPU Assetとして登録する。Material は単独ファイルから Storage に入り、`OnRegistered`がdirtyに登録して定数をレンダー側へ送る。Propertyの配置や両者の寿命については[MaterialShader の設計](../../Design/MaterialShader.md)を参照。
 ## 検証と寿命
 
 Meshは位置とindexが必須。任意属性は空または位置と同数とし、index範囲と各Bufferのuint32サイズ内への収まりを検査する。SubMeshの範囲は共通index列に収まる必要があり、未指定時は全indexをMaterialSlot 0として扱う。TextureDescは正の寸法、1Mip、対応する二つのformatを条件とする。

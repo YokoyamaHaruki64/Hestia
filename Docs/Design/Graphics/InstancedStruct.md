@@ -32,23 +32,31 @@ MaterialShader "Hestia/CustomInst"
 }
 ```
 
+- **色**：`float4`のフィールドには、`Color`と`HDRColor`の上書き値も書ける。`HDRColor`は段数を掛けたリニアの色になる。
 - **既定値**：`Properties`と同形式（例：`float4 color = (1, 1, 1, 1);`、省略時はゼロ初期化）を指定できる。パーサで既定値とフィールド順を読み取り、HLSL出力時には`= ...`を除去する。
 - **対応型**：`MaterialPropertyValue`の数値系に対応するHLSL組み込み型（`bool`・`int`・`float`・`float2`・`float3`・`float4`・`float3x3`・`float4x4`）のみとする。
 - **予約フィールド名**：先頭にエンジンが自動挿入する`worldMatrix`をユーザーが自前で宣言した場合はパーサでエラーとする。
 - **省略時**：`[InstancedStruct]`を省略したシェーダーでは、コンパイラが固定名`_HestiaInstanceData`で`worldMatrix`のみの構造体を自動生成する。
 
-### コンパイラ自動挿入（`SHARED_HLSL`直前）
+### 宣言の生成（`SHARED_HLSL`直前）
 
-コンパイラが生成するのは構造体定義・バッファ宣言・ID変数のみとし、取得用マクロやヘルパ関数は`Common.hlsl`側へ分離する。
+ここで生成するのは構造体定義・バッファ宣言・VSからPSへ渡すエンジンの値だけとし、取得用マクロやヘルパ関数は`Common.hlsl`側へ分離する。
 
 ```hlsl
+struct _HestiaVaryings
+{
+    nointerpolation uint instanceID : HESTIA_INSTANCE_ID;
+    /* GBufferのPassだけ、今と前フレームのクリップ座標が続く */
+};
+static _HestiaVaryings __hestia;
+#define __hestia_instanceID __hestia.instanceID
+
 struct <StructName>
 {
     row_major float4x4 worldMatrix;
     /* カスタムフィールド（省略時はなし） */
 };
 StructuredBuffer<<StructName>> Instances : register(t0);
-static uint __hestia_instanceID;
 ```
 
 ### `Common.hlsl`の取得マクロ・ヘルパ関数
@@ -62,36 +70,45 @@ float4x4 GetWorldMatrix()
 {
     return Instances[__hestia_instanceID].worldMatrix;
 }
+```
 
-float4 TransformLocalToWorld(float3 localPosition)
+| 関数 | 用途 |
+| --- | --- |
+| `TransformLocalToWorld(position)`、`TransformWorldToClip(position)` | 頂点座標の変換。GBufferのPassでは前フレームの座標も一緒に求めるので、この2つを組で使う |
+| `TransformLocalNormalToWorld(normal)` | 法線の変換。軸ごとに違う拡縮と、負の拡縮にも対応する |
+| `OffsetPreviousWorld(offset)` | 頂点をワールド空間で変形したときに、前フレームの変形量を渡す |
+
+### 入口の生成
+
+Unity風の4点マクロやVSへの`SV_InstanceID`手書きを不要とするため、利用者のVSとPSを、エンジンが生成した入口（`_HestiaVertexMain`・`_HestiaPixelMain`）で包む。
+
+```hlsl
+struct _HestiaVertexOutput
 {
-    return mul(float4(localPosition, 1.0f), GetWorldMatrix());
+    _HestiaVaryings engine;
+    <VSの戻り値の型> user;
+};
+
+_HestiaVertexOutput _HestiaVertexMain(<VSの引数>, uint _hestiaID : SV_InstanceID)
+{
+    __hestia.instanceID = _hestiaID;
+    _HestiaVertexOutput output;
+    output.user = VSMain(<VSの引数>);
+    output.engine = __hestia;
+    return output;
 }
 
-float3 TransformLocalNormalToWorld(float3 localNormal)
+float4 _HestiaPixelMain(_HestiaVertexOutput input) : SV_Target0
 {
-    const float4x4 m = GetWorldMatrix();
-    const float3 axisX = m[0].xyz;
-    const float3 axisY = m[1].xyz;
-    const float3 axisZ = m[2].xyz;
-    const float3 adjX = cross(axisY, axisZ);
-    const float3x3 cofactors = float3x3(adjX, cross(axisZ, axisX), cross(axisX, axisY));
-    const float orientation = dot(axisX, adjX) < 0.0f ? -1.0f : 1.0f;
-    return mul(localNormal, cofactors) * orientation;
+    __hestia = input.engine;
+    return PSMain(input.user);
 }
 ```
 
-### VS / PSへの引数自動差し込みと使用判定
-
-Unity風の4点マクロやVSへの`SV_InstanceID`手書きを不要とするため、Passコンパイル時にエントリ関数の引数と`{`直後へID受け渡しを自動差し込みする（改行を増やさず同一行へ挿入し、DXCのエラー行番号を維持する）。
-
-1. **PS先行コンパイル**：`#pragma pixel`対象関数の定義に`, nointerpolation uint __hestia_in_id : HESTIA_INSTANCE_ID`と`{ __hestia_instanceID = __hestia_in_id;`を挿入してコンパイルする。
-2. **PS使用判定**：PSのDXC Reflectionに`HESTIA_INSTANCE_ID`入力が残ったか（PS内で`GetWorldMatrix()`や`FETCH_INSTANCE_DATA()`等を参照したか）を確認する。
-3. **VSコンパイル**：`#pragma vertex`対象関数の定義に`SV_InstanceID`（自前宣言がなければ`, uint __hestia_sv_id : SV_InstanceID`）と`__hestia_instanceID = __hestia_sv_id;`を挿入する。手順2でPSが使用していた場合のみ、VSへ`, out nointerpolation uint __hestia_out_id : HESTIA_INSTANCE_ID`と`__hestia_out_id = __hestia_sv_id;`を追加し、PSで使わないPassや`ShadowCaster`では余分な出力を出さない。
-4. **制約**：`#pragma vertex` / `#pragma pixel`対象のエントリ関数定義は、Passのソース（`.matsh`の`HLSL_BEGIN`または`SHARED_HLSL`内）に直接記述すること。`#include`先、マクロ展開、`#if`による分岐で定義を作ってはならない。差し込みは字句だけで定義を1つに決めるため、決められない書き方は黙って誤らずにエラーで止める（同名の定義が複数ある場合はエラー）。
-5. **非インスタンス自動判別**：`Sky`等のようにVS / PSともに`Instances`を参照しないシェーダーは、DXC Reflectionに`Instances`バインディングが出ないことをもって`UsesInstances() == false`と自動判別する。
-
-エントリ関数を包むラッパー関数を生成する方式は、PSへIDを渡すためにVSの出力構造体を書き換える必要があり、字句の解析が減らないため採らない。
+- 利用者の頂点出力の構造体は書き換えず、`_HestiaVertexOutput`の中へそのまま入れる。エンジンの値を先頭に置くので、PSが引数を取らないときも、両方のStageで並びが揃う。
+- 生成した入口は利用者のHLSLの後ろに足す。関数の引数へID受け渡しを差し込む方式は、モーションベクターのように渡す値が増えるたびに差し込む箇所が増えるため、使わない。
+- **制約**：入口の関数の定義は、Passのソース（`.matsh`の`HLSL_BEGIN`または`SHARED_HLSL`内）に直接書く。`#include`先やマクロ展開で作った定義は見つけられず、読み込みエラーになる。PSの引数は、なしか頂点出力1つだけとする。
+- **非インスタンス自動判別**：`Sky`等のようにVS / PSともに`Instances`を参照しないシェーダーは、DXC Reflectionに`Instances`バインディングが出ないことをもって`UsesInstances() == false`と自動判別する。
 
 **検討メモ（決定ではない）**：Unityのような完全マクロ方式への移行も検討の余地がある。懸念は、PSでインスタンスデータを使うときに手書きのマクロが「インスタンシングを設定したシェーダー」のように見え、全3Dが自動でインスタンシングされる設計と食い違って見えることである。移行する場合も「全3Dが自動でインスタンシングされる」性質は保つ。
 
@@ -118,7 +135,7 @@ struct InstanceLayout
 ```
 
 - `StructuredBuffer<T>`は`cbuffer`と異なり16バイト境界跨ぎパディングが入らない密パック規則（4バイトアライン：`bool` / `int32_t` / `float` = 4B、`Vector2` = 8B、`Vector3` = 12B、`Vector4` / `Color` = 16B、`Matrix3x3` = 36B、`Matrix4x4` = 64B、構造体全体は4バイト倍数）に従う。
-- `DXMaterialShaderCompiler`はC++側で上記規則に沿って`offset`・`size`・`stride`を算出し、コンパイル時にDXC Reflectionが返す`Instances`のストライド（`D3D12_SHADER_INPUT_BIND_DESC::NumSamples`＝`StructuredBuffer`の`ByteStride`）と`stride`の一致を検証する。
+- `CompileMaterialShader`がC++側で上記規則に沿って`offset`・`size`・`stride`を算出する。
 
 ## `InstancePropertyBlock`と`MeshRenderer`
 
@@ -134,26 +151,27 @@ struct InstanceLayout
 ### Dynamic・Staticそれぞれの保持とパック
 
 - **Dynamic列**：上書き値を持つ物体だけが、受け渡し枠の`RenderObjects::properties`の自分の行へ書く（持たない物体は`MaterialList::hasProperties`を`false`にするだけ）。`CullFrustum`は可視のSubMeshのうち、カスタムフィールド持ちShaderのものだけ`RenderItem::overrides`へ渡し、`BindInstances`が`worldMatrix`＋既定値テンプレート＋オーバーライドを詰めて転送する。見えない物体の分を詰めないためで、事前パックはしない。
-- **Static列**：SparseSetの各`denseIndex`に`m_staticOverrides[s]`と`m_staticSubMeshCaches[s][subMeshIndex]`（`{ const MaterialShader* shader; std::vector<std::byte> bytes; }`、空Entityは空配列で0バイト）を保持し、`UpsertStatic`時に1回だけパックする。`MaterialShader`はロード後不変のため、`CullFrustum`時に`cache.shader == currentShader`のポインタ比較1回で有効性を検証し、EditorでのShader差し替え時のみ再パックする。
+- **Static列**：上書き値を持つ登録だけが、`StaticItem::overrides`に上書き値と、SubMeshごとの完成バイト列（`InstanceCache`。パックしたときのShaderも覚える）を持つ。上書きのない登録は`nullptr`だけで済む。`UpsertStatic`時に1回だけパックし、EditorでShaderが差し替わったフレームだけ、Frame Setupの`RefreshStaticInstances`が、覚えたShaderと今のShaderが違うSubMeshを詰め直す。
 
 ### Passへの受け渡しと記録ループ
 
 - 80バイトの`InstanceConstants`を廃止し、オブジェクト共通の変換は64バイトの`Matrix4x4_SIMD`だけにする。`RenderItem::world`が、受け渡し枠かStatic列の行列を指す。
 - `RenderItem`は`const std::byte* packedInstance`（Staticの`cache.bytes.data()`）と`overrides`（Dynamicの上書き値）の一方を持つ。どちらも`CullFrustum`が設定し、参照先はフレームの記録が終わるまで変わらない。
-- `ForwardRenderPass` / `ShadowPass`はバッチ先頭で`layout = item.shader->GetInstanceLayout()`と`stride = layout.stride`を1回取得し、以下の通り連続作業領域へ詰めて`UploadDrawData`後にRoot SRV `t0`（`InstancesSRV`）へバインドする。
+- 記録（`DX12CommandRecorder`）は、バッチ先頭で`layout = item.shader->GetInstanceLayout()`と`stride = layout.stride`を1回取得し、以下の通り連続作業領域へ詰めて`UploadDrawData`後にRoot SRV `t0`（`InstancesSRV`）へバインドする。
   - `layout.fields.empty()`（通常シェーダー・64Bのみ）：分岐なしで`worldMatrix`を`memcpy`。
   - カスタムフィールドあり：`packedInstance`が非nullなら`memcpy` 1回、`overrides`があれば作業領域でパックしてから`memcpy`、どちらもなければ`defaultTemplate`を`memcpy`＋先頭64バイトへ`worldMatrix`を上書き。
 
 ## Root SignatureとUIの整理（`PerObjectCBV`廃止）
 
 - [UIRenderPass.cpp](../../../Engine/Source/Graphics/UIRenderPass.cpp)の`ImageConstants`先頭64バイト（`world`）を`PerObjectCBV`（`b4`）ではなく`InstancesSRV`（`t0`）へバインドし、UI用シェーダーも`GetWorldMatrix()`を使用する。
-- [DX12Pipelines.cpp](../../../Engine/Source/Graphics/DX12Pipelines.cpp)のRoot Signatureから`PerObjectCBV`（`b4`）を撤去し、計6パラメータ（`b0` `PerFrameCBV`、`b1` `CameraCBV`、`b2` `LightCBV`、`b3` `PerMaterialCBV`、`b5` `DrawConstants`、`t0` `InstancesSRV`、計14 DWORDs）へ整理する。
+- [DX12Pipelines.cpp](../../../Engine/Source/Graphics/DX12Pipelines.cpp)のRoot Signatureから`PerObjectCBV`（`b4`）を撤去する。利用者の定数バッファが`b4`を使うと、読み込みエラーにする。レジスタの一覧は[RenderPass](../RenderPass.md#カメラ定数と-shader-の接続)に定める。
+- GBufferは、前フレームのWorld行列だけを`t1`の別のバッファで受け取る。`Instances`に混ぜないのは、使わないPassの1インスタンスを大きくしないため。
 - `ForwardRenderPass` / `ShadowPass`の`if (IsInstancing())`分岐と、非インスタンス用の`PerObjectBuffer`定数更新経路を完全に撤去する（既存の`Unlit`・`DefaultPBR`・`UI`等の組み込みシェーダーも同契約へ揃える）。
 
 ## 検証と成立条件
 
 - `BuildSolution.cmd`による全3構成（Editor / Development / Shipping x64）のビルドが通ること。
-- 自動テストで`.matsh`の`[InstancedStruct]`構文（既定値・型制限・予約名`worldMatrix`エラー）、`StructuredBuffer`オフセット／ストライドとDXC Reflection照合、PS使用時のみの`HESTIA_INSTANCE_ID`自動転送、`InstancePropertyBlock`設定・解除、Static / Dynamic事前パックおよびShader差し替え再パック、バッチ化描画（カスタムなし64B・カスタムあり既定値／上書き混在）を検証し全件通過すること。
+- 自動テストで`.matsh`の`[InstancedStruct]`構文（既定値・型制限・予約名`worldMatrix`エラー）、`StructuredBuffer`のオフセットとストライド、PSでの`FETCH_INSTANCE_DATA()`、`InstancePropertyBlock`設定・解除、Static / Dynamic事前パックおよびShader差し替え再パック、バッチ化描画（カスタムなし64B・カスタムあり既定値／上書き混在）を検証し全件通過すること。
 - Editor・Game両構成で3D（PBR / Unlit / カスタム`[InstancedStruct]` / Shadow / Sky）・UI・ImGuiマルチビューポートが正常に描画され、D3D12 Debug Layerのエラー・警告が発生しないこと。
 
 ## 関連リンク
@@ -168,8 +186,8 @@ struct InstanceLayout
 - [RenderPass](../RenderPass.md)
 - [Common.hlsl](../../../BuiltinAssets/Shaders/Common.hlsl)
 - [DX12Pipelines](../../../Engine/Source/Graphics/DX12Pipelines.cpp)
-- [DXMaterialShaderCompiler](../../../Engine/Source/Graphics/DXMaterialShaderCompiler.cpp)
-- [MaterialShaderParser](../../../Engine/Source/Asset/MaterialShaderParser.cpp)
+- [MaterialShaderLoader](../../../Engine/Source/Asset/MaterialShaderLoader.cpp)
+- [ShaderFile](../../../Engine/Source/Asset/ShaderFile.cpp)
 - [MaterialShader](../../../Engine/Include/Asset/MaterialShader.h)
 - [Material](../../../Engine/Include/Asset/Material.h)
 - [MaterialPropertyValue](../../../Engine/Include/API/MaterialPropertyValue.h)

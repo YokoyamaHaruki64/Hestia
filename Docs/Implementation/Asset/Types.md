@@ -24,7 +24,7 @@
 | `AssetStorage<T>::Slot` | `unique_ptr`、Generation、保存用の `AssetGuid` を保持する内部要素 | 同上 |
 | `AssetTraits<T>` / `AssetSource` | 型ごとの`Load`（CPU Assetを作って返す。登録はしない）と任意の`OnRegistered`。`AssetSource`はAssetDBの項目・物理パス・SDKルート | [AssetTraits.h](../../../Engine/Include/Asset/AssetTraits.h) ・ [MeshLoader.cpp](../../../Engine/Source/Asset/MeshLoader.cpp) ・ [TextureLoader.cpp](../../../Engine/Source/Asset/TextureLoader.cpp) ・ [MaterialShaderLoader.cpp](../../../Engine/Source/Asset/MaterialShaderLoader.cpp) ・ [MaterialSerialization.cpp](../../../Engine/Source/Asset/MaterialSerialization.cpp) ・ [PrefabLoader.cpp](../../../Engine/Source/Serialize/PrefabLoader.cpp) |
 | `Serializer<T>` / `YamlWriter` | 型別の変換で所有付き YAML ツリーを作り、共通処理でファイルを反映する | [Serializer.h](../../../Engine/Include/Serialize/Serializer.h) ・ [YamlFile.h](../../../Engine/Include/Serialize/YamlFile.h) |
-| `MaterialShader` / `Material` | Shaderが共通のProperty定義とPassを持ち、Materialが型付きの値を持つ | [MaterialShaderの実装仕様](../Graphics/MaterialShader.md) |
+| `MaterialShader` / `Material` | Shaderが共通のProperty定義とPassを持ち、Materialが型付きの値を持つ | [MaterialShader の設計](../../Design/MaterialShader.md) |
 | `AssetSystem` | DBとStorageを所有する統括。型で分岐せず、`AssetTraits<T>`で読み込んで登録する。static入口を現在instanceへ接続する | [AssetSystem.h](../../../Engine/Include/Asset/AssetSystem.h) |
 | `AssetAPI` | AssetSystem の操作を Asset 型ごとの関数ポインタとして公開する DLL API。型ごとの表（`AssetOperations<T>`）は`AssetTypeList`から作り、`GetOperations<T>()`で選ぶ | [AssetAPI.h](../../../Engine/Include/API/AssetAPI.h) |
 | `HestiaGame::Assets` | `Detail::Engine()`の`AssetAPI`から型別のテーブルを選ぶ。解決できなければ空の Facade を返す。GameRuntime の生存中だけ使い、寿命の外からの呼び出しは契約違反（`assert`） | [GameAssets.h](../../../GameCore/Include/Facade/GameAssets.h) |

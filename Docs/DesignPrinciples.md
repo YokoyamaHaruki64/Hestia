@@ -52,7 +52,7 @@
 - **参照解決の境界**：メインスレッドはGUID・名前・Scene設定等の参照をCPU Asset（不変ポインタ）まで解決して渡し、GPUオブジェクト（`DXMesh`・`DXTexture`・`DXMaterial`・Bindless移行後はSRVインデックス）への最終解決はレンダースレッドで行う。
 - **スレッド境界と出力系統**：スレッド境界は`GraphicsSystem`（メインスレッド窓口）と`DX12Backend`（レンダースレッド専有）の間に置く。Direct QueueとメインSwapChainは1系統に統一し、RenderDoc / PIXでの1フレーム計測とフレームペーシングの単純さを優先する（別Queueの追加はCopy Queueなどハードウェアエンジンが異なる用途に限る）。
 - **可変データと同期（`Flush()`）**：描画中に変わり得るデータ（Material等）はレンダースレッド専有のスナップショットで同期し、メイン側の可変実体を直接読まない。`Flush()`はリサイズ・終了・ウィンドウ構造変更などの低頻度イベント専用とし、通常フレームでは呼ばない。
-- **最低要件と段階刷新**：[最低デバイス要件](Design/SystemRequirements.md)（Feature Level 12_0・Shader Model 6.6・Resource Binding Tier 3・SSE4.2）を基準に、Phase 1（レンダースレッド分離）→Phase 2（Bindless）→Phase 3（`RenderWorld` SoA＋カリング）→Phase 4（必要時のCopy Queue）の順で進める。描画の内容の刷新は[Hybrid Rendering Pipeline](Design/Graphics/HybridPipeline.md#実装の段階)の段階に従う。
+- **最低要件と段階刷新**：[最低デバイス要件](Design/SystemRequirements.md)（Feature Level 12_0・Shader Model 6.6・Resource Binding Tier 3・SSE4.2）を基準に、Phase 1（レンダースレッド分離）→Phase 2（Bindless）→Phase 3（`RenderWorld` SoA＋カリング）→Phase 4（必要時のCopy Queue）の順で進める。描画の内容は[Hybrid Rendering Pipeline](Design/Graphics/HybridPipeline.md)に定める。
 
 ## Editor
 

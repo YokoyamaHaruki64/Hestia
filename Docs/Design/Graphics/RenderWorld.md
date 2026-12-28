@@ -10,14 +10,13 @@ Phase 1（[レンダースレッド分離](RenderThread.md)）・Phase 2（[Bind
 - **Static側Material配列のコンパクション化**：Phase 3では`std::vector<std::vector<const DXMaterial*>>`で実装し、将来メモリ効率や断片化を詰める段階になったら`RenderWorld`内部を共有フラット配列＋コンパクションへ差し替える（公開契約は変更不要）。
 - **Copy Queue導入**：Phase 4として`DX12Resources`内部で完結させる形で検討する。
 
-## UI提出経路の分離と3パスの具象保持
+## UI提出経路の分離
 
-2D矩形UIを3D描画パイプラインから切り離し、`RenderData`・`RendererKind`・型消去`void* context`・`UIRenderContext`・`RenderObjectData`を撤去する。3Dのオブジェクト定数は既存の`InstanceConstants`（80バイト：`worldMatrix`＋`color`）へ統一する。
+2D矩形UIを3D描画パイプラインから切り離す。3Dの`RenderObjects`と`RenderWorld`は、UIを知らない。
 
 - **UI専用提出経路**：`RenderFramePacket::uiItems`（`std::vector<UIDrawItem>`）と`GraphicsSystem::SubmitUI`を設け、`UIImageProcess`は3D経由せず`UIDrawItem`を直接提出する。
-- **3パスの具象保持**：UI分離とShadowのカスケード別カリングにより3パスの段階が異なるため、仮想配列`IRenderPass`（`m_passes`・`PassIndex`）を廃止し、`DX12Backend`が`ShadowPass`・`ForwardRenderPass`・`UIRenderPass`を具象メンバとして直接保持する。
-- **`UIRenderPass`**：`Prepare(std::span<const UIDrawItem>, const DX12Resources&, const Material*)`でフレーム1回だけ`priority`による安定ソートとGPUリソース解決を行い、`renderUI == true`のビューのみ`Record(const RenderPassRecordContext&)`を実行する。
-- **`ShadowPass`**：カスケードごとにカリング範囲が異なるため、ビュー共通の遷移・Viewport設定を行う`BeginView` / `EndView`と、カスケード単位の`Sort` / `RecordCascade(std::size_t cascade, ...)`へ分離する。
+- **`UIRenderPass`**：`Prepare`でフレーム1回だけ`priority`による安定ソートとGPUリソース解決を行い、`renderUI == true`のビューだけで記録する。
+- パスの持ち方と契約は[RenderPass](../RenderPass.md#irenderpass)に定める。
 
 ## コマンド実行前のカテゴリ優先度ソート
 
@@ -25,8 +24,8 @@ Static同期コマンドとResourceアップロード・Material同期コマン�
 
 | 優先度 | `RenderCommandOrder`値 | 主なコマンド |
 | --- | --- | --- |
-| `0` | `ResourceUpload` | `UploadMeshCommand`・`UploadTextureCommand` |
-| `1` | `MaterialSync` | `SyncMaterialCommand` |
+| `0` | `ResourceUpload` | `UploadMeshCommand`・`UploadTextureCommand`・`RegisterScreenEffectCommand` |
+| `1` | `MaterialSync` | `SyncMaterialCommand`・`SetMissingMaterialCommand`・`SyncShadingModelCommand` |
 | `2` | `WorldMutation` | `SyncStaticRenderablesCommand` |
 | `3` | `Presentation` | `ResizeBackBufferCommand`・`ResizeRenderTargetCommand`・`SetPresentTargetCommand` |
 
@@ -49,8 +48,9 @@ Static同期コマンドとResourceアップロード・Material同期コマン�
 
 `EntityHandle::index`（下位30ビット）を索引とするSparseSetでStaticオブジェクトを永続管理する。
 
-- `m_staticSparse`（`[entity.index] -> denseIndex`、未登録は`UINT32_MAX`）と`m_staticEntities`（世代照合およびswap-and-pop時の逆引き用）により、検索・更新・削除をすべて$O(1)$配列アクセスで行う。
-- 同じ`denseIndex`で`m_staticBounds`（`BoundsSoA`）・`m_staticMeshes`（`const DXMesh*`）・`m_staticMaterials`（`std::vector<std::vector<const DXMaterial*>>`、SubMesh順に解決済み）・`m_staticWorldMatrices`（`Matrix4x4_SIMD`）を並列保持し、削除時はswap-and-popで密配列を維持する。
+- `m_staticSparse`（`[entity.index] -> denseIndex`、未登録は`UINT32_MAX`）と、`StaticItem`のEntity（世代照合およびswap-and-pop時の逆引き用）により、検索・更新・削除をすべて$O(1)$配列アクセスで行う。
+- 登録は、同じ`denseIndex`で引く3本の配列に分けて持つ。境界箱（`m_staticBounds`）、World行列（`m_staticMatrices`）、残りをまとめた`StaticItem`（`m_staticItems`。Entity、Mesh、SubMesh順に解決済みのMaterial、上書き値）である。削除時はswap-and-popで密配列を維持する。
+- 境界箱はカリングで、行列は記録で続けて読むので、`StaticItem`に入れない。全部を1つにまとめると、箱10万個の計測で展開と記録がそれぞれ約2割遅くなった。
 
 ### Dynamic列（行に残し、変わった分だけ書く）
 
@@ -83,7 +83,11 @@ EntityのActiveの切り替えと破棄の予約は、`Run`が前に見た値（
 - 空の行は、必ずカリングで落ちるAABB（`BoundsSoA::SetEmpty`）だけで表す。ほかの列は前の値のまま残し、読まない。
 - 返却された行は、枠ごとに覚えておき、その枠を次に書く`BeginRenderObjects`で空にする。引き渡した枠は描画中のことがあるため、返却の時点では触らない。
 - 表示の切り替えと破棄は、変更したフレームから反映される。例外として、Staticに切り替えたフレームだけは、Dynamicの行とStaticの登録が両方描かれる。`StaticRenderSync`が番号を返すのは`MeshRendererProcess`の後で、行が空になるのが次のフレームになるため。同じ位置に同じ物が重なるだけなので許容する。
-- モーションベクターを入れるときに、前フレームのWorld行列の配列を`RenderWorld`に足し、返却された番号の再利用を1フレーム遅らせる。配列は、全ビューの記録が終わった後に`RenderWorld`が枠からコピーする。まだ実装していない。 [前フレームのWorld行列](HybridPipeline.md#前フレームのworld行列とモーションベクター)
+
+**前フレームのWorld行列**
+
+- モーションベクターのために、`RenderWorld`が前フレームの行列の配列（`m_previousMatrices`）を`renderId`の添字で持つ。全ビューの記録が終わった後に、`StorePreviousMatrices`が枠から写す。
+- 返却された番号は、空の行を1フレーム描いてから次の物体へ渡す。すぐに渡すと、新しい物体が前の物体の行列を自分の前フレームとして読むため。 [前フレームのWorld行列](HybridPipeline.md#前フレームのworld行列とモーションベクター)
 
 ### 可視分パック展開（案1・`RenderObjectRef`なし）
 
@@ -93,7 +97,7 @@ EntityのActiveの切り替えと破棄の予約は、`Run`が前に見た値（
 - `CullFrustum`は`RenderWorld`を書き換えず、`out`にだけ書く。別の`VisibleSet`なら複数のパス・ビューから同時に呼べる。`VisibleSet`はパスのビューごとの作業データとして持ち、別の読み取り用の型は作らない。
 - 件数が多いときは、登録をSIMDのブロック（4件）単位の範囲（`CullRange`）に分けて範囲ごとに集め、範囲の順に結合する。 [共通ユーティリティ](ParallelRender.md#共通ユーティリティ)
 - `RenderWorld`を書き換えるのはFrame Setupだけとする。MaterialのShaderの差し替えを`DX12Backend::SyncMaterial`で検出したフレームだけ、Frame Setupで`RefreshStaticInstances`を呼んでStaticのインスタンスデータを詰め直す。差し替えのないフレームは何もしない。
-- Passの`Sort`対象は`DrawCommand`のまま維持し、Pass側へ`RenderObjectRef`を持ち込まない。
+- Passの`Sort`対象は`DrawCommand`とし、Pass側へ登録の種類（StaticかDynamicか）を持ち込まない。
 
 ## Static Dirty集約と依存方向（コールバック配線）
 
@@ -142,7 +146,7 @@ MeshRenderer         ──(Setterから直接)───────────
 - **ローカルAABB**：`Mesh::ComputeBounds()`でロード・登録時に`positions`から`boundsCenter`・`boundsExtents`を1回算出し、`Mesh`のみに保持する（`DXMesh`には持たせない）。
 - **ワールドAABB（Arvo法）**：ECS側の`WorldBoundsProcess`が`worldMatrix`で中心を変換し、`worldMatrix`上位3×3要素の絶対値で半サイズを変換して`WorldBounds`へ格納する（`RenderWorld`内では`TransformBounds`を呼ばない）。
 - **共通6平面抽出とSSE4.2カリング**：`FrustumPlanes::FromViewProjection`が左手系深度`[0, 1]`の任意の`view * projection`行列からGribb-Hartmann法で正規化ワールド空間6平面（Left / Right / Bottom / Top / Near / Far）を抽出し、`BoundsSoA::IntersectFrustum`で4体同時判定する。
-- **全ビュー・全カスケード共用**：Gameカメラ・Sceneカメラ・ShadowMap各カスケード（`FrameView::shadowViewProjections[cascade]`、`ShadowPass::FitViewProjection`が生成する光源側余白込みの行列）のすべてで同じカリング関数を呼び、可視オブジェクトのみを描画する。
+- **全ビュー・全カスケード共用**：Gameカメラ・Sceneカメラ・ShadowMap各カスケード（`LightConstants::shadowViewProjections[cascade]`、`ShadowPass::FitViewProjection`が生成する光源側余白込みの行列）のすべてで同じカリング関数を呼び、可視オブジェクトのみを描画する。
 
 ## 主要ヘッダ契約
 
@@ -190,7 +194,7 @@ struct UIDrawItem
 {
     Matrix4x4_SIMD worldMatrix = Matrix4x4_SIMD::Identity();
     Matrix4x4_SIMD projection = Matrix4x4_SIMD::Identity();
-    Vector4 color{ 1.0f, 1.0f, 1.0f, 1.0f };
+    Color color{ 1.0f, 1.0f, 1.0f, 1.0f };
     AssetHandle<Mesh> mesh;
     const Material* material = nullptr;
     AssetHandle<Texture> mainImage;
@@ -200,11 +204,13 @@ struct UIDrawItem
 struct RenderFramePacket
 {
     std::uint64_t frameNumber = 0;
+    ProfileRecordMode profileMode = ProfileRecordMode::Off;
     float totalTime = 0.0f;
     std::vector<CameraSubmission> cameras;  // 各カメラが背景Materialを持つ
     std::optional<DirectionalLightData> light;
     RenderObjects objects;                  // Dynamicの描画対象。Clearでも行の値を残す
     std::vector<UIDrawItem> uiItems;
+    RenderSettings settings;                // 使うVolumeの環境色と効果の一覧
 
     void Clear();
 };
@@ -303,6 +309,8 @@ public:
     CullingCounters CullFrustum(const CullView& view, VisibleSet& out) const;
     CullingCounters CullFrustum(const CullView& view, const CullRange& range, VisibleSet& out) const;
 
+    void StorePreviousMatrices();       // 全ビューの記録が終わった後に、次のフレームのために写す
+
     std::size_t StaticCount() const { return m_staticBounds.Size(); }
     std::size_t DynamicCount() const { return m_objects ? m_objects->count : 0; }
     void Clear();
@@ -330,10 +338,9 @@ public:
 // WorldMutationコマンド: SyncStaticRenderablesCommand（1フレーム1つ。Clearの有無・削除列・追加更新列を運ぶ）
 ```
 
-### 3パス（`ShadowPass`・`ForwardRenderPass`・`UIRenderPass`）と[GraphicsSystem.h](../../../Engine/Include/Graphics/GraphicsSystem.h)
+### [GraphicsSystem.h](../../../Engine/Include/Graphics/GraphicsSystem.h)
 
-- 3パスは`IRenderPass::Execute`の契約で、ビューごとに`CullFrustum`から記録までを行う。段階の分け方は各パスに任せる。 [IRenderPass](../RenderPass.md#irenderpass)
-- `GraphicsSystem`は`Submit(RenderData)`を廃止し、以下を公開する。Staticの同期は、追加・更新列、削除列、Clearの有無を1フレーム分まとめて受け取る入口1つとし、Entityごとの登録・削除・Clearの個別の入口は持たない。
+- `GraphicsSystem`は以下を公開する。Staticの同期は、追加・更新列、削除列、Clearの有無を1フレーム分まとめて受け取る入口1つとし、Entityごとの登録・削除・Clearの個別の入口は持たない。
 
 ```cpp
 // 今フレームの描画対象の配列を、返却された行を空にして借りる。異なる行へは別々のスレッドから書いてよい
@@ -346,7 +353,7 @@ static bool SubmitUI(const UIDrawItem& item);
 ## 検証と成立条件
 
 - `BuildSolution.cmd`による全3構成（Editor / Development / Shipping x64）のビルドが通ること。
-- 自動テスト（`ECSTests`・`TransformTests`、`AssetGraphicsTests`、`DX12BackendIntegration`、およびコマンド優先度ソート・UI分離・MeshローカルAABB・Arvo法・6平面抽出・SSE4.2カリング・Static SparseSet差分同期テスト）が全件通過すること。
+- 自動テスト（`ECSTests`・`TransformTests`、`AssetGraphicsTests`、`RenderWorldTests`、およびコマンド優先度ソート・UI分離・MeshローカルAABB・Arvo法・6平面抽出・SSE4.2カリング・Static SparseSet差分同期テスト）が全件通過すること。
 - Editor・Game両構成で3D（Static / Dynamic混在・PBR / Unlit / Instancing / Shadow / Sky）・UI・ImGuiマルチビューポートが正常に描画され、視野外オブジェクトが適切にカリングされること、およびD3D12 Debug Layerのエラー・警告が発生しないこと。
 
 ## 関連リンク

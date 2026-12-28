@@ -33,8 +33,8 @@ properties:
 | --- | --- |
 | `bool` / `int32_t` / `float` | `true`・`false`、32 bit 符号付き整数、有限の数値 |
 | `Vector2` / `Vector3` / `Vector4` | 成分順の 2・3・4 要素の配列 |
-| `Color` | `[r, g, b, a]`。Material が保持する成分をそのまま使う。HDRの導入時に、値をリニアと決める（[色の扱い](../Graphics/HybridPipeline.md#色の扱い)） |
-| `HDRColor`（未実装） | `[r, g, b, a, intensity]`。色はリニア、`intensity`は段数 |
+| `Color` | `[r, g, b, a]`。Material が保持するリニアの成分をそのまま使う（[色の扱い](../Graphics/HybridPipeline.md#色の扱い)） |
+| `HDRColor` | `[r, g, b, a, intensity]`。色はリニア、`intensity`は段数 |
 | `Matrix3x3` / `Matrix4x4` | CPU 側の行を順に並べた入れ子の配列。各行は 3・4 要素 |
 | Texture | Texture の `{guid}`。明示的な未設定は `null` とし、既存の白 Texture フォールバックを使う |
 
@@ -42,7 +42,7 @@ properties:
 
 1. `AssetDB` と MetaTool の共通拡張子表に `.material` を追加する。相対パスと `AssetGuid` の両方を既存の `AssetSystem::Load<Material>()` で受け、同じ `AssetStorage<Material>` を引く。
 2. 単独Materialの読み込み元を`AssetTraits<Material>::Load`に渡す。YAMLの版と構造を確認し、`AssetSystem::Load<MaterialShader>(ref)`でShaderを解決する。
-3. Shader の Property 定義を使って YAML を型付き値に変換し、Texture 参照も解決する。新しいMaterialに`SetShader()`で既定値を設定し、指定された値を`SetProperty`で適用する。
+3. Shader の Property 定義を使って YAML を型付き値に変換し、Texture 参照も解決する。新しいMaterialに`SetShader()`でShaderを設定し、読んだ値をまとめて`SetValues`で渡す。指定のないPropertyは、Shaderの既定値になる。
 4. 全項目が検証・適用できたら、`AssetTraits<Material>::Load`は完成したMaterialを`std::unique_ptr<Material>`で返す。AssetSystemがそれを登録し、`AssetTraits<Material>::OnRegistered`がMaterialをdirtyにする。Scene や Prefab から同じ参照を解決すると、同じ Handle と Material 実体を共有する。 [読み込みと登録](../AssetSystem.md#読み込みと登録)
 
 未知の版・Property 名、キーの重複、型や要素数の不一致、解決できない Shader・Texture は読み込みエラーとする。ログには `.material` のパスと該当するキーまたは参照を出す。エラー時は`AssetTraits<Material>::Load`が`nullptr`を返し、AssetSystemは途中のMaterialを登録せずに無効なHandleを返す。ファイル内容の検証の失敗として回復し、Engineは続行する。Scene・Prefab の復元では該当 Slot を未設定とし、描画時に組み込みの MissingMaterial を使う。
@@ -51,7 +51,7 @@ properties:
 
 `AssetSystem::Save(materialHandle, path)` は Handle から Material を解決し、`Serializer<Material>` が型付きの値から YAML ツリーを作る。Shader は `GetHandle()` から永続参照を引き、Texture は Property の Handle から永続参照を引く。設定済みの Shader・Texture が永続参照を持たない場合は、出力前にエラーにする。書き込みと AssetDB への登録は共通処理に任せる。 [YAML Asset の保存](../AssetSystem.md#yaml-asset-の保存)
 
-初版の推奨は **Shader 既定値との差分だけを書き出す**方式。Shader の宣言順に Property を調べ、既定値と異なる論理値を出力する。これなら現在の Material に上書き済みフラグを増やさず、書き出したファイルでも既定値の更新を継承できる。既定値と同じ値を明示して保存した場合も、再書き出し後は既定値の変更を継承する。Texture の未設定も、既定値に Texture がある場合は `null` として差分に残す。
+**Shader 既定値との差分だけを書き出す**。Material は既定値と異なる値だけを持つので、それを Shader の宣言順に並べて出力する。書き出したファイルでも、既定値の更新を継承できる。既定値と同じ値を明示して保存した場合も、再書き出し後は既定値の変更を継承する。Texture の未設定も、既定値に Texture がある場合は `null` として差分に残す。
 
 指定先は、対象 Material 自身の既存ファイルか、新規パスとする。パスを省略した場合は単独の `.material` を AssetDB から解決して上書きする。元ファイルを持たないMaterialを保存先の指定なしでファイル化するときは、`Assets/`直下に自動命名する（実行時に生成したMaterialを入れた場合に使う）。作成したファイルを以降の編集・上書きに使う場合は、確定したパスからロードし、その Handle を使用する。
 

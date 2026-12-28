@@ -138,10 +138,10 @@ namespace Hestia::InspectorUI
 
 | Builderの指定 | 保存する描画 |
 | --- | --- |
-| 指定なし（`Default`） | `bool`は`Checkbox`、文字列は`InputText`、整数は対応する`InputInt32`／`InputUInt32`。`float`、`Vector2`～`Vector4`、`Quaternion`は対応するDragを速さ`0.1f`で、`Color`は`ColorRGBA`、`std::vector<T>`は要素の既定の描画を渡した`Vector`を選ぶ |
+| 指定なし（`Default`） | `bool`は`Checkbox`、文字列は`InputText`、整数は対応する`InputInt32`／`InputUInt32`。`float`、`Vector2`～`Vector4`、`Quaternion`は対応するDragを速さ`0.1f`で、`Color`は`ColorRGBA`、`HDRColor`は`ColorHDR`、`std::vector<T>`は要素の既定の描画を渡した`Vector`を選ぶ |
 | `Drag(float speed = 0.1f)` | 値型に対応するDragを、指定した速さで呼ぶ。`Quaternion`は`DragRotation`を使う |
 | `Slider(min, max)` | 値型に対応するSliderを、指定した上下限で呼ぶ。整数の上下限は対応する整数型とし、ベクトルでは全軸に同じfloatの範囲を使う |
-| `ColorRGB()`／`ColorRGBA()` | `Color` 用の描画関数を選ぶ。`ColorRGB` は RGB だけを編集して既存の A を保つ。HDRの導入時に、リニアの値とsRGBのピッカーの間の変換をこの関数に入れ、`HDRColor`用の欄を足す（[色の扱い](../Graphics/HybridPipeline.md#色の扱い)） |
+| `ColorRGB()`／`ColorRGBA()` | `Color` 用の描画関数を選ぶ。`ColorRGB` は RGB だけを編集して既存の A を保つ。値はリニアで持ち、sRGBのピッカーとの間の変換はこの関数の中で行う。`HDRColor`の`ColorHDR`は、RGBの欄と強さの欄を並べる（[色の扱い](../Graphics/HybridPipeline.md#色の扱い)） |
 | `DropAsset(AssetType expectedType)` | `AssetGuid`は`DropAsset`、GUID配列は要素ごとに`DropAsset`を呼ぶ`Vector`を保存する。参照先を開くためのEditorは、Builderが生成時に受け取った参照をlambdaに保存する |
 | `Custom(draw)` | 指定された`DrawUIFn<T>`の形のlambdaをそのまま保存する |
 

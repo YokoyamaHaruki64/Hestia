@@ -36,7 +36,7 @@
 
 確認対象は `bdc768a` の後の作業ツリー。計測用の未コミット変更を含むため、その commit だけでは今回確認したコードを再現できない。
 
-以降は計測当時の CSO 描画経路を指す。現行経路は [MaterialShader の実装仕様](Implementation/Graphics/MaterialShader.md) を参照。
+以降は計測当時の CSO 描画経路を指す。現行経路は [MaterialShader の設計](Design/MaterialShader.md) を参照。
 
 | 報告上の呼び方 | 確認した関数 | 留保 |
 |---|---|---|

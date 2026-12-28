@@ -19,6 +19,7 @@ guid: 2db48ec9-7a6f-49a2-8c79-73639d0a8572
 | `version` | メタデータ形式のバージョン。新規作成時は `1` を書く。既存ファイルで省略されている場合は `1` として読み、未知のバージョンはエラーにする。 |
 | `type` | 元ファイルの拡張子に対応するAsset型。既存ファイルの型も対応表と照合する。 |
 | `guid` | 元ファイルに割り当てた128bitの永続ID。ハイフン付きの文字列で保存する。 |
+| `colorSpace` | Textureだけに書ける任意の項目。`linear`はリニアのデータ、`srgb`は色として読む。省略時は`srgb`。 [テクスチャと画面出力](../Graphics/HybridPipeline.md#テクスチャと画面出力) |
 
 拡張子と型の対応表は `AssetMetadata.cpp` に一つ置く。照合時は拡張子を小文字に揃える。
 
@@ -26,16 +27,14 @@ guid: 2db48ec9-7a6f-49a2-8c79-73639d0a8572
 | --- | --- |
 | `.png` | `Texture` |
 | `.matsh` | `MaterialShader` |
+| `.litsh` | `LightingShader`。 [LightingShader](../Graphics/LightingShader.md) |
+| `.scrsh` | `ScreenEffect`。 [ScreenEffectShader](../Graphics/ScreenEffectShader.md) |
 | `.material` | `Material` |
 | `.mesh` | `Mesh` |
 | `.prefab` | `Prefab` |
 | `.scene` | `Scene` |
 | `.cpp` | `Script` |
 
-HDRとShadingModelの導入時に、次を足す。まだ実装していない。
-
-- 拡張子`.litsh`（`LightingShader`）と`.scrsh`（`ScreenEffectShader`）。 [LightingShader](../Graphics/LightingShader.md) ・ [ScreenEffectShader](../Graphics/ScreenEffectShader.md)
-- Textureの`.meta`に、リニアのデータとして読む指定。省略時は色のテクスチャとしてsRGBで読む。 [テクスチャと画面出力](../Graphics/HybridPipeline.md#テクスチャと画面出力)
 
 ## 共通処理の責務
 
