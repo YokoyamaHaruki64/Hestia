@@ -13,6 +13,7 @@
 #ifndef _ASSET_DATA_H_
 #define _ASSET_DATA_H_
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <memory>
@@ -192,22 +193,15 @@ namespace Hestia
         if (positions.empty() || indices.empty())
             return false;
 
-        // 各 Stream と Index が GPU Buffer のサイズ上限に収まることを確認
-        const std::size_t maxBufferBytes = UINT32_MAX;
-        const auto fitsBuffer = [maxBufferBytes](std::size_t count, std::size_t elementSize)
-        {
-            return count <= maxBufferBytes / elementSize;
-        };
-
-        if (!fitsBuffer(positions.size(), sizeof(PositionVertex)) ||
-            !fitsBuffer(normalTangents.size(), sizeof(NormalTangentVertex)) ||
-            !fitsBuffer(primaryTexCoords.size(), sizeof(PrimaryTexCoordVertex)) ||
-            !fitsBuffer(colors.size(), sizeof(ColorVertex)) ||
-            !fitsBuffer(indices.size(), sizeof(uint32_t)))
+        // ない Stream も既定値で頂点数ぶん補うため、一番大きい頂点の型で GPU Buffer のサイズ上限に収まることを確認
+        constexpr std::size_t MAX_BUFFER_BYTES = UINT32_MAX;
+        constexpr std::size_t MAX_VERTEX_BYTES = std::max({ sizeof(PositionVertex), sizeof(NormalTangentVertex),
+            sizeof(PrimaryTexCoordVertex), sizeof(ColorVertex) });
+        const std::size_t vertexCount = positions.size();
+        if (vertexCount > MAX_BUFFER_BYTES / MAX_VERTEX_BYTES || indices.size() > MAX_BUFFER_BYTES / sizeof(uint32_t))
             return false;
 
         // 頂点ごとの属性数を揃え、Index が共有頂点配列を参照することを確認
-        const std::size_t vertexCount = positions.size();
         if ((!normalTangents.empty() && normalTangents.size() != vertexCount) ||
             (!primaryTexCoords.empty() && primaryTexCoords.size() != vertexCount) ||
             (!colors.empty() && colors.size() != vertexCount))

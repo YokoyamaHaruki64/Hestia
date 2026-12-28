@@ -1,7 +1,7 @@
 // UI の色付き矩形に MainImage を合成する
-MaterialShader "Hestia/UI"
+MaterialShader "UI"
 {
-    RenderType = Forward;
+    RenderType = UI;
 
     Pass "UI"
     {
@@ -39,7 +39,7 @@ MaterialShader "Hestia/UI"
         UIOutput VSMain(UIInput input)
         {
             UIOutput output;
-            output.position = mul(mul(TransformLocalToWorld(input.position), view), proj);
+            output.position = TransformWorldToClip(TransformLocalToWorld(input.position));
             output.uv = input.uv;
             output.color = input.color;
             return output;

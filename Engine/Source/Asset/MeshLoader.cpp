@@ -261,7 +261,7 @@ namespace Hestia
         if (!file)
             return {};
 
-        // ファイル長と各Streamの上限を確認してから配列を確保する
+        // ファイル長と各Streamの上限を確認してから配列を確保する。中身はLoadがIsValidで確かめる
         const auto size = file.tellg();
         file.seekg(0);
         std::array<char, 4> magic{};
@@ -281,9 +281,7 @@ namespace Hestia
                 return {};
             expectedSize += bytes;
         }
-        if (size != static_cast<std::streamoff>(expectedSize) || positions == 0 || indices == 0 ||
-            (normals != 0 && normals != positions) || (texCoords != 0 && texCoords != positions) ||
-            (colors != 0 && colors != positions))
+        if (size != static_cast<std::streamoff>(expectedSize))
             return {};
 
         auto mesh = std::make_unique<Mesh>();
@@ -295,7 +293,7 @@ namespace Hestia
         // ディスク上の順序はWriterと共通。実行時のHandleやGPU資源はここで復元しない
         if (!readStream(mesh->positions, positions) || !readStream(mesh->normalTangents, normals) ||
             !readStream(mesh->primaryTexCoords, texCoords) || !readStream(mesh->colors, colors) ||
-            !readStream(mesh->indices, indices) || !readStream(mesh->subMeshes, subMeshes) || !mesh->IsValid())
+            !readStream(mesh->indices, indices) || !readStream(mesh->subMeshes, subMeshes))
             return {};
 
         mesh->name = PathToUtf8(path.stem());
@@ -333,7 +331,7 @@ namespace Hestia
         else
             mesh = Serializer<Mesh>::Read(PathFromUtf8(source.path));
 
-        // ファイル由来と組み込みのどちらも、登録前に同じ検証を通す
+        // ファイル由来と組み込みのどちらも、ここで 1 回だけ検証する。登録と GPU 転送は検証済みとして扱う
         if (!mesh || !mesh->IsValid())
         {
             Logger::Error("Could not load Mesh: " + source.info.path);
@@ -344,9 +342,8 @@ namespace Hestia
 
     void AssetTraits<Mesh>::OnRegistered(AssetHandle<Mesh> handle, Mesh& mesh)
     {
-        // 転送の予約前に境界を確定する。GPU 転送だけの失敗では CPU Asset と Handle を残す
+        // 転送の予約前に境界を確定する
         mesh.ComputeBounds();
-        if (!GraphicsSystem::UploadMesh(handle, mesh))
-            Logger::Error("Mesh was cached on CPU but GPU upload failed");
+        GraphicsSystem::UploadMesh(handle, mesh);
     }
 }

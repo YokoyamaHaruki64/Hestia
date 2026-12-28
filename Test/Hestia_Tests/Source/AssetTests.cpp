@@ -36,7 +36,7 @@
 #include "Asset/AssetStorage.h"
 #include "Asset/AssetSystem.h"
 #include "Asset/AssetTraits.h"
-#include "Asset/MaterialShaderParser.h"
+#include "Asset/ShaderLoading.h"
 #include "Asset/ModelImporter.h"
 #include "ECS/Component.h"
 #include "ECS/ECSSystem.h"
@@ -49,7 +49,6 @@
 #include "Editor/Command/AssetBrowserCommands.h"
 #include "Editor/Command/EditorCommandHistory.h"
 #include "Editor/Command/MaterialCommands.h"
-#include "Graphics/DXMaterialShaderCompiler.h"
 #include "Graphics/GraphicsSystem.h"
 #include "Job/JobSystem.h"
 #include "Log/LogSystem.h"
@@ -643,10 +642,13 @@ MaterialShader "Tests/Alternate"
         const auto onChange = [&changes](AssetGuid changed) { changes.push_back(changed); };
         for (const float value : { 0.6f, 0.8f })
         {
-            commands.EnqueueMaterialEdit(std::make_unique<SetMaterialPropertyCmd>(guid, roughnessId, value), 1);
+            MaterialState edited{ AssetSystem::GetReference(original->GetHandle()), material->GetValues() };
+            edited.values.Set(*original->FindProperty(roughnessId), value);
+            commands.EnqueueAssetEdit(std::make_unique<EditMaterialCmd>(guid, std::move(edited)), 1, guid, {});
             commands.ApplyPending(onChange);
         }
-        commands.EnqueueMaterialEdit(std::make_unique<SetMaterialShaderCmd>(guid, alternate->guid));
+        commands.EnqueueAssetEdit(std::make_unique<EditMaterialCmd>(guid,
+            MaterialState{ alternate->guid, material->GetValues() }), 0, guid, {});
         commands.ApplyPending(onChange);
         ASSERT_NE(material->GetShader(), original);
         ASSERT_EQ(material->GetShader()->FindProperty("_Roughness"), nullptr);
@@ -1396,7 +1398,7 @@ MaterialShader "Tests/Alternate"
             const auto valid = Hestia::AssetSystem::Load<Hestia::MaterialShader>("Shaders/MatShaders/Unlit.matsh");
             const auto* shader = Hestia::AssetSystem::Get(valid);
             ASSERT_NE(shader, nullptr);
-            EXPECT_EQ(shader->GetName(), "Hestia/Unlit");
+            EXPECT_EQ(shader->GetName(), "Unlit");
         }
 
         std::filesystem::path m_directory;
@@ -1407,9 +1409,9 @@ MaterialShader "Tests/Alternate"
     TEST(InstancedStructTests, AcceptsOrderedFieldsAndRejectsUnsupportedDeclarations)
     {
         using namespace Hestia;
-        const auto tryParse = [](std::string_view declaration, ParsedMaterialShader& parsed, std::string& error)
+        const auto tryParse = [](std::string_view declaration, ShaderFile& parsed, std::string& error)
         {
-            return ParseMaterialShader("MaterialShader \"Test/Instance\" { RenderType = Forward; " +
+            return ParseShaderFile("MaterialShader \"Test/Instance\" { RenderType = Forward; " +
                 std::string(declaration) + R"(
                 Pass "Forward" {
                     HLSL_BEGIN
@@ -1421,7 +1423,7 @@ MaterialShader "Tests/Alternate"
                 } })", parsed, error);
         };
 
-        ParsedMaterialShader parsed;
+        ShaderFile parsed;
         std::string error;
         ASSERT_TRUE(tryParse("[InstancedStruct] struct Data { bool enabled = true; float3 scale; int count = -2; };",
             parsed, error)) << error;
@@ -1438,7 +1440,7 @@ MaterialShader "Tests/Alternate"
         EXPECT_NE(error.find("duplicate InstancedStruct"), std::string::npos);
     }
 
-    TEST(InstancedStructTests, PacksStructuredFieldsAndTransfersIdOnlyForPixelUse)
+    TEST(InstancedStructTests, PacksStructuredFieldsAndTransfersIdToEveryPixelShader)
     {
         using namespace Hestia;
         const std::string source = R"(
@@ -1483,14 +1485,13 @@ MaterialShader "Test/InstancePacking"
     }
 }
 )";
-        ParsedMaterialShader parsed;
+        ShaderFile parsed;
         std::string error;
-        ASSERT_TRUE(ParseMaterialShader(source, parsed, error)) << error;
-        DXMaterialShaderCompiler::Result compiled;
-        ASSERT_TRUE(DXMaterialShaderCompiler::Compile(SDK_ROOT / "InstancePacking.matsh", parsed, compiled, error))
-            << error;
-        EXPECT_TRUE(compiled.usesInstances);
-        const auto& layout = compiled.instanceLayout;
+        ASSERT_TRUE(ParseShaderFile(source, parsed, error)) << error;
+        const auto compiled = CompileMaterialShader(SDK_ROOT / "InstancePacking.matsh", std::move(parsed), {}, error);
+        ASSERT_NE(compiled, nullptr) << error;
+        EXPECT_TRUE(compiled->UsesInstances());
+        const auto& layout = compiled->GetInstanceLayout();
         ASSERT_EQ(layout.stride, 120u); // 64 + 4 + 12 + 36 + 4
         ASSERT_EQ(layout.fields.size(), 4u);
         EXPECT_EQ(layout.fields[1].offset, 68u);
@@ -1512,10 +1513,10 @@ MaterialShader "Test/InstancePacking"
         EXPECT_EQ(readFloat(80 + 5 * 4), 6.0f);
         EXPECT_EQ(readFloat(116), 0.0f);
 
-        // コンパイラの判定結果だけでなく、生成後の VS 出力と PS 入力を照合する
+        // PS が使わない Pass でも、VS の出力と PS の入力の並びが揃っていることを確かめる
         ComPtr<IDxcUtils> utils;
         ASSERT_TRUE(SUCCEEDED(DxcCreateInstance(CLSID_DxcUtils, IID_PPV_ARGS(utils.GetAddressOf()))));
-        const auto checkSignature = [&](const std::vector<std::byte>& bytecode, bool output, bool expected)
+        const auto checkSignature = [&](const std::vector<std::byte>& bytecode, bool output)
         {
             ComPtr<IDxcContainerReflection> container;
             ASSERT_TRUE(SUCCEEDED(DxcCreateInstance(CLSID_DxcContainerReflection, IID_PPV_ARGS(container.GetAddressOf()))));
@@ -1538,14 +1539,13 @@ MaterialShader "Test/InstancePacking"
                 ASSERT_TRUE(SUCCEEDED(result));
                 found |= std::string_view(parameter.SemanticName) == "HESTIA_INSTANCE_ID";
             }
-            EXPECT_EQ(found, expected);
+            EXPECT_TRUE(found);
         };
-        ASSERT_EQ(compiled.passes.size(), 2u);
-        for (std::size_t index = 0; index < compiled.passes.size(); ++index)
+        ASSERT_EQ(compiled->GetPasses().size(), 2u);
+        for (const auto& pass : compiled->GetPasses())
         {
-            const auto& pipeline = compiled.passes[index].pipeline;
-            checkSignature(pipeline.vertexShader, true, index == 0);
-            checkSignature(pipeline.pixelShader, false, index == 0);
+            checkSignature(pass.pipeline.vertexShader, true);
+            checkSignature(pass.pipeline.pixelShader, false);
         }
     }
 
@@ -1570,7 +1570,7 @@ MaterialShader "Test/InstancePacking"
         ASSERT_TRUE(handle.IsValid());
         const auto* shader = Hestia::AssetSystem::Get(handle);
         ASSERT_NE(shader, nullptr);
-        EXPECT_EQ(shader->GetName(), "Hestia/Unlit");
+        EXPECT_EQ(shader->GetName(), "Unlit");
         EXPECT_EQ(shader->GetHandle().index, handle.index);
         EXPECT_EQ(shader->GetHandle().generation, handle.generation);
 
@@ -1741,26 +1741,6 @@ MaterialShader "Test/NormalTangent"
             EXPECT_EQ(pass.pipeline.requiredVertexStreams,
                 std::vector<Hestia::VertexStream>{ Hestia::VertexStream::NormalTangent });
         }
-    }
-
-    TEST_F(MaterialShaderLoaderTest, RejectsUnsupportedGBufferBeforeRegistration)
-    {
-        ExpectRejectedSource(R"(
-MaterialShader "Test/Unsupported"
-{
-    Pass
-    {
-        RenderType = GBuffer;
-        ShadingModel = None;
-        HLSL_BEGIN
-        #pragma vertex VSMain
-        #pragma surface SurfaceMain
-        float4 VSMain(float3 position : POSITION) : SV_Position { return float4(position, 1); }
-        float4 SurfaceMain() : SV_Target { return float4(1, 1, 1, 1); }
-        HLSL_END
-    }
-}
-)", "GBuffer Pass compilation is not implemented");
     }
 
     TEST_F(MaterialShaderLoaderTest, RejectsHlslCompilationFailureBeforeRegistration)

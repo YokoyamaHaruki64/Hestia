@@ -89,9 +89,13 @@ namespace Hestia
 
         constexpr ProfilerSeries GPU_SERIES[] = {
             { "Shadow", IM_COL32(190, 141, 229, 255), ReadGpu<GpuBreakdownCategory::Shadow> },
+            { "GBuffer", IM_COL32(236, 112, 99, 255), ReadGpu<GpuBreakdownCategory::GBuffer> },
+            { "Pre Lighting", IM_COL32(72, 201, 176, 255), ReadGpu<GpuBreakdownCategory::PreLighting> },
+            { "Lighting", IM_COL32(247, 201, 72, 255), ReadGpu<GpuBreakdownCategory::Lighting> },
             { "Forward Opaque", IM_COL32(86, 180, 233, 255), ReadGpu<GpuBreakdownCategory::ForwardOpaque> },
             { "Background", IM_COL32(137, 198, 229, 255), ReadGpu<GpuBreakdownCategory::Background> },
             { "Forward Transparent", IM_COL32(82, 200, 142, 255), ReadGpu<GpuBreakdownCategory::ForwardTransparent> },
+            { "Post Process", IM_COL32(214, 137, 196, 255), ReadGpu<GpuBreakdownCategory::PostProcess> },
             { "UI", IM_COL32(232, 222, 104, 255), ReadGpu<GpuBreakdownCategory::UI> },
             { "Overlay", IM_COL32(245, 158, 66, 255), ReadGpu<GpuBreakdownCategory::Overlay> },
             { "Others", IM_COL32(165, 175, 186, 255), ReadGpu<GpuBreakdownCategory::Others> },

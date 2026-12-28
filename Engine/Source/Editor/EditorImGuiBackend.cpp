@@ -219,6 +219,8 @@ namespace Hestia
         ImGui::DestroyContext(m_imgui);
 
         // フォントなどの Descriptor がすべて返却されてからヒープを解放する
+        m_lastGameResource.Reset();
+        m_lastSceneResource.Reset();
         m_srvHeap.Reset();
     }
 
@@ -367,17 +369,19 @@ namespace Hestia
     }
 
     void EditorImGuiBackend::UpdateViewSrv(ID3D12Device* device, std::size_t slot, ID3D12Resource* resource,
-        ID3D12Resource*& lastResource)
+        Microsoft::WRL::ComPtr<ID3D12Resource>& lastResource)
     {
-        if (resource && resource == lastResource)
+        if (resource && resource == lastResource.Get())
             return;
 
-        // 初回は Null SRV を作成し、以後はリソースポインタが変わったときだけ張り替える
+        // 初回は Null SRV を作成し、以後はリソースポインタが変わったときだけ張り替える。
+        // 参照を持ち続け、解放後に同じアドレスへ作られた別の資源を同じものと見誤らないようにする
         auto cpu = m_srvHeap->GetCPUDescriptorHandleForHeapStart();
         cpu.ptr += static_cast<SIZE_T>(slot) * m_srvStride;
 
         D3D12_SHADER_RESOURCE_VIEW_DESC view{};
-        view.Format = resource ? resource->GetDesc().Format : DXGI_FORMAT_R8G8B8A8_UNORM;
+        // FinalColor は型なしの資源。値は sRGB に変換済みなので、そのまま読む形式を選ぶ
+        view.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
         view.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
         view.Shader4ComponentMapping = D3D12_ENCODE_SHADER_4_COMPONENT_MAPPING(
             D3D12_SHADER_COMPONENT_MAPPING_FROM_MEMORY_COMPONENT_0,

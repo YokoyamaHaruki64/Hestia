@@ -18,6 +18,7 @@
 #include "Engine/Include/API/EntityAPI.h"
 #include "Engine/Include/API/ECSProcess/MeshRendererAPI.h"
 #include "Engine/Include/API/ECSProcess/TransformAPI.h"
+#include "Engine/Include/API/ECSProcess/VolumeAPI.h"
 
 namespace Hestia
 {
@@ -36,6 +37,7 @@ namespace Hestia
     {
         ECSProcessBinding<MeshRendererAPI> meshRenderer;
         ECSProcessBinding<TransformAPI> transform;
+        ECSProcessBinding<VolumeAPI> volume;
 
         template<class API>
         ECSProcessBinding<API>& Get() noexcept { return this->*Member(std::type_identity<API>{}); }
@@ -46,6 +48,7 @@ namespace Hestia
     private:
         static constexpr auto Member(std::type_identity<MeshRendererAPI>) noexcept { return &ECSProcessAPI::meshRenderer; }
         static constexpr auto Member(std::type_identity<TransformAPI>) noexcept { return &ECSProcessAPI::transform; }
+        static constexpr auto Member(std::type_identity<VolumeAPI>) noexcept { return &ECSProcessAPI::volume; }
     };
 
 #if defined(HESTIA_ENGINE_INTERNAL)

@@ -20,7 +20,6 @@
 
 #include <algorithm>
 #include <bit>
-#include <charconv>
 #include <format>
 #include <objbase.h>
 #include <optional>
@@ -39,6 +38,8 @@ namespace Hestia
             { ".png", AssetType::Texture },
             { ".matsh", AssetType::MaterialShader },
             { ".material", AssetType::Material },
+            { ".scrsh", AssetType::ScreenEffect },
+            { ".litsh", AssetType::LightingShader },
             { ".prefab", AssetType::Prefab },
             { ".scene", AssetType::Scene },
             { ".cpp", AssetType::Script },
@@ -52,6 +53,8 @@ namespace Hestia
             case AssetType::Texture: return "Texture";
             case AssetType::MaterialShader: return "MaterialShader";
             case AssetType::Material: return "Material";
+            case AssetType::ScreenEffect: return "ScreenEffect";
+            case AssetType::LightingShader: return "LightingShader";
             case AssetType::Prefab: return "Prefab";
             case AssetType::Scene: return "Scene";
             case AssetType::Script: return "Script";
@@ -68,12 +71,7 @@ namespace Hestia
 
         bool ReadId(ryml::ConstNodeRef node, uint32_t& value)
         {
-            if (!node.has_val() || node.val().empty())
-                return false;
-
-            const auto text = node.val();
-            const auto result = std::from_chars(text.begin(), text.end(), value);
-            return result.ec == std::errc{} && result.ptr == text.end() && value != 0;
+            return node.has_val() && ParseNumber({ node.val().str, node.val().len }, value) && value != 0;
         }
 
         bool ReadFile(const std::filesystem::path& path, AssetInfo& info, std::string& error)
@@ -112,6 +110,15 @@ namespace Hestia
                 !(info.guid = AssetMetadata::ParseGuid({ guid.val().str, guid.val().len })))
                 return MetaError(error, path, "Invalid or missing GUID");
 
+            // 色空間は、データ用の Texture だけが書く
+            const auto colorSpace = root.find_child("colorSpace");
+            if (colorSpace.readable())
+            {
+                if (info.type != AssetType::Texture || !colorSpace.has_val() ||
+                    (colorSpace.val() != "linear" && colorSpace.val() != "srgb"))
+                    return MetaError(error, path, "colorSpace must be 'linear' or 'srgb' on a Texture");
+                info.linear = colorSpace.val() == "linear";
+            }
             return true;
         }
 
@@ -123,6 +130,8 @@ namespace Hestia
             root["version"].save(1);
             root["type"].save(ryml::to_csubstr(TypeName(info.type)));
             root["guid"].save(ryml::to_csubstr(AssetMetadata::FormatGuid(info.guid)));
+            if (info.linear)
+                root["colorSpace"].set_val("linear");
             // 全項目を書いてから新規 .meta を公開し、既存の GUID を上書きしない
             if (WinFileSystem::WriteFile(path, false, WriteYaml, &tree))
                 return true;

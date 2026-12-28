@@ -106,6 +106,11 @@ namespace Hestia
         Set(index, {}, { -FLT_MAX, -FLT_MAX, -FLT_MAX });
     }
 
+    bool BoundsSoA::IsEmpty(std::size_t index) const
+    {
+        return m_extentX[index / 4].values[index % 4] < 0.0f;
+    }
+
     Vector3 BoundsSoA::GetCenter(std::size_t index) const
     {
         const auto block = index / 4;

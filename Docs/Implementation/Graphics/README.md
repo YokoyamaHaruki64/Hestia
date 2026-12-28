@@ -1,35 +1,56 @@
-﻿# Graphicsの処理・構造
+﻿# Graphicsのコードの案内
 
-[全体索引](../README.md) / [型](Types.md) / [MaterialShader と Forward 描画](MaterialShader.md)
+[全体索引](../README.md) / [描画の全体設計](../../Design/Graphics/HybridPipeline.md)
 
-根拠: [GraphicsSystem.cpp](../../../Engine/Source/Graphics/GraphicsSystem.cpp)、[DX12Backend.cpp](../../../Engine/Source/Graphics/DX12Backend.cpp)
+描画の処理が、どのファイルにあるかをまとめる。処理の内容と契約は設計書に定め、ここには書かない。型ごとの使い方は、各ヘッダーのコメントを参照する。
 
-## 所有と初期化
+## 1フレームの流れ
 
-GraphicsSystem は unique_ptr で DX12Backend を所有し、RenderData の queue、Renderer context、View／Projection と適用済みのゲーム描画サイズを保持する。UI Renderer の context は Submit 時に型に応じてコピーし、描画記録後に解放する。単一 instance を接続し、初期化・資源登録・描画・終了は同じスレッドで行う。null HWND と二重初期化は契約違反（`assert`）、クライアント領域が空の場合とD3D12／DXGIの初期化の失敗は`Logger::Fatal`で終了する。初期 View は単位行列、Projection は初期描画サイズの左手系正射影（near 0.1、far 100）。Engine は通常更新前に GameWindow またはクライアントの寸法を `GraphicsSystem::ResizeScreen` に渡す。Editor のメイン BackBuffer は描画開始時にクライアント実寸へ合わせる。Scene の描画サイズ変更と BackBuffer の再作成はいずれも GPU の完了を待つ。 [起動モードと描画領域](../../Design/Editor.md#起動モードと描画領域)
+| 段階 | ファイル | 設計 |
+| --- | --- | --- |
+| 描画の提出。ECSが変わった物体を書き、メインスレッドがビューとUIを積む | [MeshRendererProcess](../../../Engine/Source/ECSProcess/Rendering/MeshRendererProcess.cpp)、[StaticRenderSync](../../../Engine/Source/ECSProcess/Rendering/StaticRenderSync.cpp)、[RenderObjects](../../../Engine/Include/Graphics/RenderObjects.h)、[RenderSubmission](../../../Engine/Include/Graphics/RenderSubmission.h)、[GraphicsSystem](../../../Engine/Source/Graphics/GraphicsSystem.cpp) | [RenderWorld](../../Design/Graphics/RenderWorld.md) |
+| レンダースレッドへの命令。AssetとStaticの変更を渡す | [RenderCommand](../../../Engine/Include/Graphics/RenderCommand.h) | [RenderThread](../../Design/Graphics/RenderThread.md) |
+| フレーム全体の進行 | [DX12Backend](../../../Engine/Source/Graphics/DX12Backend.cpp) | [RenderThread](../../Design/Graphics/RenderThread.md) |
+| 可視判定 | [RenderWorld](../../../Engine/Source/Graphics/RenderWorld.cpp)、[BoundsSoA](../../../Engine/Source/Graphics/BoundsSoA.cpp) | [RenderWorld](../../Design/Graphics/RenderWorld.md) |
+| Passの並びと、テクスチャの割り当て・バリア | [RenderPipeline](../../../Engine/Source/Graphics/RenderPipeline.cpp)、[RenderGraph](../../../Engine/Source/Graphics/RenderGraph.cpp)、[ViewTextures](../../../Engine/Source/Graphics/ViewTextures.cpp)、[TextureCatalog](../../../Engine/Source/Graphics/TextureCatalog.cpp) | [RenderGraph](../../Design/Graphics/RenderGraph.md) |
+| CommandListの記録 | [RenderPassUtility](../../../Engine/Source/Graphics/RenderPassUtility.cpp)、[DX12CommandRecorder](../../../Engine/Source/Graphics/DX12CommandRecorder.cpp) | [ParallelRender](../../Design/Graphics/ParallelRender.md) |
+| 表示 | [DX12Presentation](../../../Engine/Source/Graphics/DX12Presentation.cpp)、[OverlayHook](../../../Engine/Include/Graphics/OverlayHook.h) | [RenderThread](../../Design/Graphics/RenderThread.md) |
 
-BackendはDevice、Direct Queue、SwapChain、二つのFrameContext、描画先、depth、descriptor heap、RootSignature、PSO cache、定数Buffer、GPU Asset Storage、転送の記録先（1つのCommandListとフレーム数分のAllocator）、Fenceを管理する。RTV/DSVは各64、Shader-Visible SRVヒープは65,536。TextureはBindlessで、MaterialはSRVインデックスを定数に持つ。
+## Pass
 
-## CPU AssetからGPUへ
+| Pass | ファイル | 設計 |
+| --- | --- | --- |
+| 影 | [ShadowPass](../../../Engine/Source/Graphics/ShadowPass.cpp) | [ShadowMap](../../Design/ShadowMap.md) |
+| GBuffer | [GBufferPass](../../../Engine/Source/Graphics/GBufferPass.cpp) | [HybridPipeline](../../Design/Graphics/HybridPipeline.md) |
+| 光の計算 | [LightingPass](../../../Engine/Source/Graphics/LightingPass.cpp) | [LightingShader](../../Design/Graphics/LightingShader.md) |
+| 半透明・Unlit・空 | [ForwardRenderPass](../../../Engine/Source/Graphics/ForwardRenderPass.cpp) | [RenderPass](../../Design/RenderPass.md) |
+| SSR・SSGI・Bloom・ToneMapなどの`.scrsh` | [ComputePass](../../../Engine/Source/Graphics/ComputePass.cpp) | [ScreenEffectShader](../../Design/Graphics/ScreenEffectShader.md) |
+| ゲーム内UI | [UIRenderPass](../../../Engine/Source/Graphics/UIRenderPass.cpp) | [UI](../../Design/UI/README.md) |
 
-MeshはStream別Vertex Bufferとindex Bufferに変換する。TextureはRGBA8画素をUpload Resourceへコピーし、同じDirect Queueへ転送命令を積む。CPU AssetとGPU StorageはAssetHandleのindex/generationを共有する。無効・不一致・重複Handle、不正なMeshやpitchはfalseとなる。D3D12の資源生成・転送の失敗とDescriptorの上限超過は`CheckDX12Result`／`Logger::Fatal`で終了する。 [DX12Support.h](../../../Engine/Include/Graphics/DX12Support.h)
+## DX12の資源
 
-レンダースレッドはGraphicsと外部初期化（EditorのImGui）の直後、AssetDB・ECS・起動Sceneの読み込みより前に起動する。MeshとTextureの転送はすべてコマンドとしてフレーム先頭で消化し、コピー命令は1つのCommandListへ記録だけを行う。記録した転送は`DX12Backend::RenderFrame`の先頭で、描画より先に1回の`ExecuteCommandLists`と`Signal`で送信する。Allocatorはフレーム数分を順に使い、前回の送信のFence完了を待ってから再利用する。 [DX12Resources.cpp](../../../Engine/Source/Graphics/DX12Resources.cpp)
+| 役割 | ファイル | 設計 |
+| --- | --- | --- |
+| デバイス、キュー、フェンス | [DX12Device](../../../Engine/Source/Graphics/DX12Device.cpp) | [最低デバイス要件](../../Design/SystemRequirements.md) |
+| フレームごとの記録資源と定数領域 | [DX12Frames](../../../Engine/Source/Graphics/DX12Frames.cpp) | [ParallelRender](../../Design/Graphics/ParallelRender.md) |
+| Descriptor Heap | [DX12Descriptors](../../../Engine/Source/Graphics/DX12Descriptors.cpp) | [Bindless](../../Design/Graphics/Bindless.md) |
+| MeshとTextureの転送、Materialの定数 | [DX12Resources](../../../Engine/Source/Graphics/DX12Resources.cpp) | [RenderThread](../../Design/Graphics/RenderThread.md) |
+| Root SignatureとPSO | [DX12Pipelines](../../../Engine/Source/Graphics/DX12Pipelines.cpp)、[DX12MaterialPipeline](../../../Engine/Source/Graphics/DX12MaterialPipeline.cpp) | [RenderPass](../../Design/RenderPass.md) |
+| GPU時間の計測 | [DX12GpuTimer](../../../Engine/Source/Graphics/DX12GpuTimer.cpp) | [Profiler](../../Design/Profiler.md) |
 
-転送用ResourceはWaitingResourceとして送信のFence値と共に保持し、Updateで完了したものから解放する。APIが戻る前に入力画素はUpload Resourceへコピーされるため、Loaderの一時画像をGPU完了まで保持する必要はない。
+## シェーダー
 
-## フレームと描画
+| 役割 | ファイル | 設計 |
+| --- | --- | --- |
+| `.matsh`・`.litsh`・`.scrsh`に共通の構文の解析と、Propertiesの配置 | [ShaderFile](../../../Engine/Source/Asset/ShaderFile.cpp)、[ShaderLoading](../../../Engine/Source/Asset/ShaderLoading.cpp)、[PropertyLayout](../../../Engine/Source/Asset/PropertyLayout.cpp) | [MaterialShader](../../Design/MaterialShader.md) |
+| 種類ごとの読み込み | [MaterialShaderLoader](../../../Engine/Source/Asset/MaterialShaderLoader.cpp)、[LightingShaderLoader](../../../Engine/Source/Asset/LightingShaderLoader.cpp)、[ScreenEffectLoader](../../../Engine/Source/Asset/ScreenEffectLoader.cpp) | [MaterialShader](../../Design/MaterialShader.md)、[LightingShader](../../Design/Graphics/LightingShader.md)、[ScreenEffectShader](../../Design/Graphics/ScreenEffectShader.md) |
+| DXCでのコンパイル | [ShaderCompiler](../../../Engine/Source/Graphics/ShaderCompiler.cpp) | [Bindless](../../Design/Graphics/Bindless.md) |
+| Propertyの値の保持 | [PropertyValues](../../../Engine/Source/Asset/PropertyValues.cpp)、[Material](../../../Engine/Source/Asset/Material.cpp) | [Materialの保存・読み込み](../../Design/Asset/MaterialSerialization.md) |
+| 全シェーダーに共通の宣言。フレーム・カメラの定数、Sampler、Bindless | [Core.hlsl](../../../BuiltinAssets/Shaders/Core.hlsl) | [Bindless](../../Design/Graphics/Bindless.md) |
+| `.matsh`用の頂点の変換とインスタンスの取得 | [Common.hlsl](../../../BuiltinAssets/Shaders/Common.hlsl) | [InstancedStruct](../../Design/Graphics/InstancedStruct.md) |
+| 光の計算 | [Lighting.hlsl](../../../BuiltinAssets/Shaders/Lighting.hlsl)、[PBR.hlsl](../../../BuiltinAssets/Shaders/PBR.hlsl)、[Shadow.hlsl](../../../BuiltinAssets/Shaders/Shadow.hlsl) | [LightingShader](../../Design/Graphics/LightingShader.md) |
+| `.scrsh`用の画面の読み書きと、画面内のレイの追跡 | [Screen.hlsl](../../../BuiltinAssets/Shaders/Screen.hlsl)、[ScreenTrace.hlsl](../../../BuiltinAssets/Shaders/ScreenTrace.hlsl) | [ScreenEffectShader](../../Design/Graphics/ScreenEffectShader.md) |
 
-Dynamicは、`BeginRenderObjects`で借りた受け渡し枠の配列（`RenderObjects`）へ、変わった物体だけが自分の`renderId`の行を書く。描けない物体の行は空にする。行数の上限は設けない。レンダースレッドは可視の行だけを解決し、GPU Meshが未登録の行は飛ばす。 [GraphicsSystem.h](../../../Engine/Include/Graphics/GraphicsSystem.h) ・ [RenderObjects.h](../../../Engine/Include/Graphics/RenderObjects.h)
+## Volume
 
-RenderはUpdate → BeginDraw → Draw → EndDrawを呼ぶ。描画するものがないフレームはBeginDrawの前で終える。Fenceの待機、CommandListのReset・Close、Signal、Presentの失敗は`Logger::Fatal`で終了する。BeginDrawはフレーム資源を準備し、PerFrame定数を書き、共通の提出queueを解決する。Drawは登録したPassごとにBuild → Sort → Recordを実行する。Shader Passが要求する任意頂点Streamが欠ける場合は既定Bufferを使う。 [RenderPassの設計](../../Design/RenderPass.md)
-
-描画記録で通常Drawが使うObject定数は、フレームごとのUploadページに追加する。Material定数とSRVテーブルはフレーム内の同じMaterialで共有する。提出キュー、Upload領域、Materialテーブルにはそれぞれ別の制約がある。 [定数とSRVの割り当て](MaterialShader.md)
-
-EndDrawはscene colorをBackBufferへコピーし、状態遷移、コマンド実行、PresentとFenceの進行を行う。宣言された二つのscene colorだけから一般的なRenderGraphやポストエフェクト実装があると解釈しない。
-
-## Shaderとの対応
-
-`Common.hlsl` はFrame定数のb0、Camera定数のb1、五つのsamplerを宣言する。Light定数はb2、インスタンスの `Instances` は `t0` を使う。Compilerはb3にMaterialのProperty宣言を生成する。Pass用PSOでは要求Streamに応じたInput Layoutを作る。 [Shaderの実装仕様](MaterialShader.md)
-
-FinalizeはGPU待機後にBufferのmap、GPU Storage、転送待ち、Context等を解放する。GPU待機の失敗は`Logger::Fatal`で終了する。Forward描画の確認範囲は[検証記録](MaterialShader.md#検証記録)を参照。
+カメラに効く設定は[VolumeProcess](../../../Engine/Source/ECSProcess/Rendering/VolumeProcess.cpp)が1つ選び、ビューと一緒に提出する。 [Volume](../../Design/Graphics/ScreenEffectShader.md#volume)

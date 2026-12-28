@@ -21,6 +21,7 @@
 #include "ECS/Component.h"
 #include "ECSProcess/Rendering/CameraProcess.h"
 #include "ECSProcess/Rendering/DirectionalLightProcess.h"
+#include "ECSProcess/Rendering/VolumeProcess.h"
 #include "ECSProcess/Rendering/MeshRendererProcess.h"
 #include "ECSProcess/Rendering/WorldBoundsProcess.h"
 #include "Log/Logger.h"
@@ -110,6 +111,7 @@ namespace Hestia
         REGISTER_COMPONENT(TransformVersion);
         REGISTER_COMPONENT(Camera);
         REGISTER_COMPONENT(DirectionalLight);
+        REGISTER_COMPONENT(Volume);
         REGISTER_COMPONENT(MeshRenderer);
         REGISTER_COMPONENT(WorldBounds);
         REGISTER_COMPONENT(RenderDirty);
@@ -125,6 +127,7 @@ namespace Hestia
         REGISTER_PARALLEL_PROCESS(WorldBoundsProcess, PreRender, "World Bounds", WorldBoundsProcess::PARALLEL_GRAIN);
         REGISTER_PROCESS(CameraProcess, PreRender, "Camera");
         REGISTER_PROCESS(DirectionalLightProcess, PreRender, "Directional Light");
+        REGISTER_GAME_PROCESS(VolumeAPI, VolumeProcess, PreRender, "Volume");
         // Mesh Rendererは変わったDynamicだけを、物体ごとに決まった描画用の配列の行へ並列に書く
         REGISTER_PARALLEL_GAME_PROCESS(MeshRendererAPI, MeshRendererProcess, PreRender, "Mesh Renderer",
             MeshRendererProcess::PARALLEL_GRAIN);

@@ -1,7 +1,7 @@
 /*=============================================================================
 
  File   : RenderPassUtility.h
- Desc   : 複数の描画パスが使う、範囲の並列実行・範囲カリング・並列記録をまとめる
+ Desc   : 複数の描画パスが使う、範囲の並列実行・可視物の収集・並列記録をまとめる
 
 ------------------------------------------------------------------------------
 
@@ -37,11 +37,6 @@ namespace Hestia
         return 0.0f;
 #endif
     }
-
-    /// @brief count 件を、1 範囲あたり minPerRange 件以上になるよう分ける数を返す
-    /// @return 1 以上、ワーカー数 + 1 以下、MAX_PASS_RANGES - 1 以下
-    /// @pre JobSystem が初期化済み
-    std::uint32_t GetRangeCount(std::size_t count, std::size_t minPerRange);
 
     /// @brief func(range) を range = 0 ～ rangeCount - 1 で 1 回ずつ実行し、すべての終了を待つ
     /// @return 各範囲の CPU 時間の合計（ms）。時間を計測しない構成では 0
@@ -82,16 +77,21 @@ namespace Hestia
 #endif
     }
 
-    /// @brief 視錐台カリングで可視物を集める。登録が多ければ範囲ごとに並列にカリングし、範囲の順に out へ結合する
-    /// @param parts 範囲ごとの作業データ。呼び出し側が持ち、容量をフレームをまたいで残す
-    /// @param elapsedMs カリングと結合の CPU 時間を加える
-    /// @return 判定した候補と可視の件数
-    /// @note 結合後の並びは RenderWorld::CullFrustum と同じ（Static、Dynamic の順、それぞれ登録順）
-    CullingCounters CullFrustumInRanges(const RenderWorld& world, const CullView& view, VisibleSet& out,
-        std::vector<VisibleSet>& parts, float& elapsedMs);
+    /// @brief 視錐台に入る物を集め、描く順に並べて Draw にまとめる
+    /// @return 判定した候補と可視の件数。output に Build と Sort の CPU 時間を加える
+    /// @note カリングは登録が多ければ範囲に分けて並列に行う。並べ替えは直列
+    CullingCounters BuildDrawList(const RenderWorld& world, const CullView& view, DrawList& out, PassOutput& output);
 
-    /// @brief ビューの描画先・Viewport・Scissor・カメラ定数・ライト定数を記録器の CommandList に設定する
-    void SetViewTarget(DX12CommandRecorder& recorder, const PassExecuteContext& context, const RenderView& view);
+    /// @brief Pass が宣言した描画先と、その大きさの Viewport・Scissor、ビューの定数を記録器の CommandList に設定する
+    /// @param depthSlice 深度の配列のうち描く要素
+    /// @note RenderTarget は宣言の順に SV_Target の 0 番から割り当てる
+    void SetViewTarget(DX12CommandRecorder& recorder, const PassExecuteContext& context, const RenderView& view,
+        const GraphPass& node, std::size_t depthSlice = 0);
+
+    /// @brief 書き込み先の全画素を計算する CS を 1 回記録する
+    /// @param constants b5 に渡す値
+    void RecordDispatch(ID3D12GraphicsCommandList* commandList, ID3D12PipelineState* pipeline,
+        std::span<const std::uint32_t> constants, const ViewImage& target);
 
     /// @brief RecordBatchRanges の記録範囲の設定
     struct RecordRangeDesc
@@ -103,20 +103,12 @@ namespace Hestia
     };
 
     /// @brief バッチ列を範囲に分け、範囲ごとに記録器を借りて setup の後に記録し、範囲の順にリストを output へ足す
-    /// @return 記録した描画件数。output.times の Record に CPU 時間を加える
-    /// @note バッチがなければリストを作らない。setup は複数のスレッドから同時に呼ばれる
+    /// @return 記録した描画件数。context.countStats が false なら空。output に Record の CPU 時間を加える
+    /// @note バッチがなければリストを作らない。setup は複数のスレッドから同時に呼ばれる。
+    /// PSO か Material を設定できないバッチは記録しない
     RenderCounters RecordBatchRanges(const PassExecuteContext& context, std::span<const RenderItem> items,
         std::span<const DrawCommand> commands, std::span<const DrawBatch> batches, const RecordRangeDesc& desc,
         const std::function<void(DX12CommandRecorder&)>& setup, PassOutput& output);
-
-    /// @brief コマンド列を sortKey の昇順に基数ソートする。同じキーのコマンドは元の並びを保つ
-    /// @param scratch 振り分けの作業配列。呼び出し側が持ち、容量をフレームをまたいで残す。終了後の中身は不定
-    /// @note 結果のある配列を commands と交換するため、commands の要素を指すポインタやスパンは無効になる
-    void SortCommandsByKey(std::vector<DrawCommand>& commands, std::vector<DrawCommand>& scratch);
-
-    /// @brief 並べ替え済みのコマンド列から、キーが同じ範囲を 1 Draw にまとめて batches を作り直す
-    void BuildBatches(std::span<const DrawCommand> commands, std::span<const RenderItem> items,
-        std::vector<DrawBatch>& batches);
 
     /// @brief パスの出力の統計を、深さ優先の順に現在の描画統計の項目の子として提出し直す
     /// @note レンダースレッドから呼ぶ。件数を数えない構成では何もしない

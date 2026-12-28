@@ -31,7 +31,7 @@ AssetSystemは型による分岐を持たない。型ごとの検証・依存の
 
 AssetSystemは`GraphicsSystem`への参照を保持しない。MeshとTextureのGPU転送は、`OnRegistered`がGraphicsSystemのstatic窓口（`GraphicsSystem::UploadMesh`など）を呼んで依頼する。窓口はGraphicsの初期化から終了までの間に使う契約で、Engineの起動順がこれを保証する。
 
-転送を依頼した後も、GPU転送だけが失敗した場合はログを出してCPU AssetとHandleを保持する。GPU資源を解決できない描画要求はGraphics側で処理する。
+GPU転送の失敗は回復せず、`Logger::Fatal`で終了する。転送が済む前に提出された描画要求は、GPU資源を解決できるまでGraphics側で飛ばす。
 
 Materialのdirty一覧は`Material`のstaticな一覧のままとする。`AssetTraits<Material>::OnRegistered`が登録したMaterialをdirtyにし、レンダー側へは既存のdirty同期で反映する。
 

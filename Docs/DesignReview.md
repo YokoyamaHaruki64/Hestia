@@ -651,7 +651,7 @@
 - [Editor](Design/Editor.md)の状態遷移表に、実装済みの`clearHierarchySelection`列とAssetBrowser行がない。
 - [Inspector](Design/Editor/Inspector.md)と[DesignPrinciples](DesignPrinciples.md)の矛盾（DR-01）。
 - [C++ Script](Design/GameRuntime/CppScript.md)は他Scriptを`GeneratedScript/Scripts/...`でincludeすると書くが、Sandboxは`Gameplay/...generated.h`を使う。
-- [SkyDome](Design/SkyDome.md)と[Graphicsの実装仕様](Implementation/Graphics/README.md)が、Stage 1で削除した`DX12Backend::BeginDraw`／`Draw`／`EndDraw`の流れを前提に書かれている。現行は`RenderFrame`→`BeginFrameInternal`→`RecordView`→`EndFrameInternal`。
+- [SkyDome](Design/SkyDome.md)と[Graphicsの実装仕様](Implementation/Graphics/README.md)が、Stage 1で削除した`DX12Backend::BeginDraw`／`Draw`／`EndDraw`の流れを前提に書かれている。現行は`RenderFrame`→`BeginFrameInternal`→`RecordView`→`EndFrameInternal`。（描画パイプラインの刷新に合わせて修正済み）
 
 **Stage 1で保留した、Docsの記述と連動する削除候補**
 
@@ -713,7 +713,7 @@
 | `EntityAPI`の文字列検証、`ECSWorld::SetName`／`SetTag`、名前・タグ検索の走査の共通化 | 正味の削減が数行で、テンプレートなど新しい抽象が増える | DR-03・DR-10 |
 | `LogAPI`／`AssetAPI`の`Initialize`引数とEngineの初期化フラグ | API表の作り方の統一と一体 | DR-10 |
 | `DuplicateEntitiesCmd`と`PasteEntitiesCmd`の統合 | [Hierarchy](Design/Editor/Hierarchy.md)がコマンド名と挙動を契約として定める | DR-11 |
-| `EditorCommandHistory::EnqueueMaterialEdit`の汎用化（friend撤去） | 履歴が具象コマンドを知る構造の見直しと一体 | DR-11 |
+| `EditorCommandHistory::EnqueueMaterialEdit`の汎用化（friend撤去） | 履歴が具象コマンドを知る構造の見直しと一体。その後、Materialの編集を`EditMaterialCmd`の1種類にまとめたときに済んだ | DR-11 |
 | Profilerのタイムライン描画（`GpuModule::DrawTimeline`と`ProfilerCpuDetails::DrawTimeline`）の共通化 | ImGuiの操作感をGUIなしで確かめられない | DR-14 |
 | `InspectorWindow`の`DrawScriptVector`と`InspectorUI`のセル配置の共通化、Hierarchyのドロップ処理の重複 | 値編集ウィジェット3系統の一本化と一体 | DR-11 |
 | `GameCodeGenerator`の`WriteChanged`を`WinFileSystem::WriteFile`へ委譲 | 親フォルダの作成とエラー通知の経路が変わる | DR-04 |

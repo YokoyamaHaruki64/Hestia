@@ -37,13 +37,21 @@ namespace Hestia
     class Material;
     class MaterialShader;
     class RenderTarget;
+    class ScreenEffect;
 
     inline constexpr int DX12_FRAME_COUNT = 2;              // 同時に記録・実行するフレーム数。受け渡し枠の数も兼ねる
     struct MaterialTextureSync
     {
-        uint32_t offset;                                // constantBuffer 内で SRV インデックスを書くバイト位置
+        uint32_t offset;                                // 定数の中で SRV インデックスを書くバイト位置
         AssetHandle<Texture> handle;
         bool blackFallback = false;                     // 未設定・未解決なら黒 Texture で補う（既定は白）
+    };
+
+    /// @brief シェーダーの Properties の値を、定数バッファの配置に詰めたもの
+    struct PackedProperties
+    {
+        std::vector<std::byte> constants;               // Texture の位置は空。レンダー側が SRV インデックスを書く
+        std::vector<MaterialTextureSync> textures;
     };
 
     /// @brief メインスレッドからレンダースレッドへ送る Material 同期データ
@@ -51,8 +59,7 @@ namespace Hestia
     {
         AssetHandle<Material> handle;
         const MaterialShader* shader = nullptr;
-        std::vector<std::byte> constantBuffer;          // メイン側の定数のコピー。SRV インデックスはレンダー側で書く
-        std::vector<MaterialTextureSync> textures;
+        PackedProperties properties;
     };
 
     /// @brief カメラの描画先と設定をフレームへ提出するデータ
@@ -74,7 +81,7 @@ namespace Hestia
     struct DirectionalLightData
     {
         Vector3 direction; // 光の進行方向
-        Vector3 color;                                  // intensity を掛ける前の色
+        Color color;                                    // リニア。intensity を掛ける前の色
         float intensity;                                // 0 以下は影を描かない
 #if HESTIA_PROFILE_COUNTERS
         std::string name;
@@ -109,11 +116,27 @@ namespace Hestia
     {
         Matrix4x4_SIMD worldMatrix = Matrix4x4_SIMD::Identity();
         Matrix4x4_SIMD projection = Matrix4x4_SIMD::Identity(); // Canvas の投影。View は単位行列として扱う
-        Vector4 color{ 1.0f, 1.0f, 1.0f, 1.0f };
+        Color color{ 1.0f, 1.0f, 1.0f, 1.0f };          // リニア
         AssetHandle<Mesh> mesh;
         const Material* material = nullptr;             // null は代替 Material
         AssetHandle<Texture> mainImage;                 // 無効な Handle は白 Texture
         std::int32_t priority = 0;                      // 小さいほど先に描く。同値は提出順
+    };
+
+    /// @brief 画面にかける効果 1 つと、その値
+    struct ScreenEffectDraw
+    {
+        const ScreenEffect* effect = nullptr;           // AssetSystem から借用
+        bool enabled = true;
+        PackedProperties properties;
+    };
+
+    /// @brief 間接光とポストプロセスの設定。使う Volume の値を写したもの
+    struct RenderSettings
+    {
+        std::int32_t priority = 0;                      // 提出されたうち、一番大きいものだけを使う
+        Color ambientColor{ 0.08f, 0.08f, 0.08f, 1.0f };
+        std::vector<ScreenEffectDraw> effects;          // HDR、ToneMap、SDR の順。Lighting の前か後かは RenderPipeline が決める
     };
 
     /// @brief メインスレッドからレンダースレッドへ受け渡す 1 フレーム分の値データ
@@ -126,6 +149,7 @@ namespace Hestia
         std::optional<DirectionalLightData> light;      // 未提出時は Backend の確認用ライトを影なしで使う
         RenderObjects objects;                          // Dynamic の描画対象。行の値はフレームをまたいで残る
         std::vector<UIDrawItem> uiItems;
+        RenderSettings settings;                        // Render が毎フレーム全体を置き換える
 
         void Clear()
         {

@@ -50,15 +50,25 @@ namespace Hestia
             }
             return SerializedValue{ std::move(items) };
         }
-        // map は guid キーだけを持つ場合に限り GUID として受け付ける
+        // guid キーだけを持つ map は GUID、それ以外の map は名前と値の組として受け付ける
         if (node.is_map())
         {
             const auto guid = node.find_child("guid");
-            if (node.num_children() != 1 || !guid.readable() || !guid.has_val())
-                return std::nullopt;
+            if (node.num_children() == 1 && guid.readable() && guid.has_val())
+            {
+                const auto ref = AssetMetadata::ParseGuid(YamlView(guid.val()));
+                return ref ? std::optional{ SerializedValue{ ref } } : std::nullopt;
+            }
 
-            const auto ref = AssetMetadata::ParseGuid(YamlView(guid.val()));
-            return ref ? std::optional{ SerializedValue{ ref } } : std::nullopt;
+            SerializedValue::Map fields;
+            for (const auto child : node.children())
+            {
+                auto item = ReadYamlValue(child);
+                if (!item)
+                    return std::nullopt;
+                fields.push_back({ std::string(YamlView(child.key())), std::move(*item) });
+            }
+            return SerializedValue{ std::move(fields) };
         }
 
         // スカラーは null を空 GUID、引用符付きを文字列とし、それ以外は bool・整数・浮動小数の順に試す
@@ -76,11 +86,11 @@ namespace Hestia
         int64_t signedValue = 0;
         uint64_t unsignedValue = 0;
         double floatingValue = 0;
-        if (ReadYamlNumber(text, signedValue))
+        if (ParseNumber(text, signedValue))
             return SerializedValue{ signedValue };
-        if (ReadYamlNumber(text, unsignedValue))
+        if (ParseNumber(text, unsignedValue))
             return SerializedValue{ unsignedValue };
-        if (ReadYamlNumber(text, floatingValue))
+        if (ParseNumber(text, floatingValue))
             return SerializedValue{ floatingValue };
         // from_chars が扱わない YAML の無限大と NaN 表記。どれにも当たらなければ文字列とする
         if (text == ".inf" || text == "-.inf")
@@ -103,6 +113,12 @@ namespace Hestia
                 node |= ryml::SEQ | ryml::FLOW_SL;
                 for (const auto& element : items)
                     std::visit(WriteYamlValueVisitor{ node.append_child() }, element.value);
+            }
+            void operator()(const SerializedValue::Map& fields)
+            {
+                node |= ryml::MAP | ryml::FLOW_SL;
+                for (const auto& field : fields)
+                    std::visit(WriteYamlValueVisitor{ node[node.tree()->to_arena(ryml::to_csubstr(field.name))] }, field.value.value);
             }
             void operator()(const std::string& item)
             {

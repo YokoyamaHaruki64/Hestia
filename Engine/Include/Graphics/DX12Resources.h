@@ -18,9 +18,8 @@
 #include "Profiler/ProfilerTypes.h"
 #include <array>
 #include <cstddef>
-#include <memory>
 #include <queue>
-#include <unordered_map>
+#include <span>
 #include <vector>
 
 namespace Hestia
@@ -35,10 +34,14 @@ namespace Hestia
         void Initialize(ID3D12Device* device);
         void Update(const DX12Device& device);
         void Finalize();
-        /// @brief 未設定の Texture を補う 1x1 の白・黒 Texture を作成する。失敗は Fatal
+        /// @brief 未設定の Texture を補う 1x1 の白・黒 Texture を作成する
         void CreateDefaultTextures(DX12Device& device, DX12Descriptors& descriptors);
-        bool UploadMesh(DX12Device& device, AssetHandle<Mesh> handle, const Mesh& mesh);
-        bool UploadTexture(DX12Device& device, DX12Descriptors& descriptors, AssetHandle<Texture> handle,
+        /// @brief GPU Mesh を作って登録し、転送を記録する
+        /// @pre mesh は読み込みのときに検証済みで、handle はまだ登録していない
+        void UploadMesh(DX12Device& device, AssetHandle<Mesh> handle, const Mesh& mesh);
+        /// @brief GPU Texture を作って登録し、転送を記録する
+        /// @pre desc は読み込みのときに検証済みで、handle はまだ登録していない
+        void UploadTexture(DX12Device& device, DX12Descriptors& descriptors, AssetHandle<Texture> handle,
             const TextureDesc& desc, const void* pixels, size_t rowPitch, size_t slicePitch);
         /// @brief 記録した転送を 1 回の ExecuteCommandLists と Signal で送信する。記録がなければ何もしない
         /// @note 転送を使う描画より先に、同じ Queue へ送る
@@ -51,6 +54,8 @@ namespace Hestia
         const DXTexture* GetTexture(AssetHandle<Texture> handle) const { return m_gpuTextures.Get(handle); }
         /// @brief 解決済み Texture の SRV インデックスを取得し、未解決時は fallback を使用する
         uint32_t ResolveTextureIndex(AssetHandle<Texture> handle, const DXTexture& fallback) const;
+        /// @brief 詰めた値に Texture の SRV インデックスを書き込み、転送できる定数にする
+        std::vector<std::byte> ResolveConstants(const PackedProperties& properties) const;
         void SyncMaterial(const MaterialSyncData& data);
         const DXMaterial* GetMaterial(AssetHandle<Material> handle) const { return m_gpuMaterials.Get(handle); }
         const DXMaterial* GetMaterial(const Material* material) const;
@@ -78,14 +83,13 @@ namespace Hestia
 #endif
         };
 
-
         DXTexture m_whiteTexture; // Material の Texture が未設定の場合に使う白 Texture
         DXTexture m_blackTexture; // System Texture が未設定の場合に使う黒 Texture
         GPUResourceStorage<Mesh, DXMesh> m_gpuMeshes;
         GPUResourceStorage<Texture, DXTexture> m_gpuTextures;
         GPUResourceStorage<Material, DXMaterial> m_gpuMaterials;
         std::array<DXVertexBuffer, static_cast<size_t>(VertexStream::Count)> m_defaultStreamBuffers; // Mesh にない Stream を補う共用の既定値
-        std::array<size_t, static_cast<size_t>(VertexStream::Count)> m_defaultStreamCapacities{};   // 既定値バッファの頂点数。より大きな Mesh で作り直す
+        size_t m_defaultVertexCount = 0;                                    // 既定値バッファの頂点数。より大きな Mesh で作り直す
         std::array<ComPtr<ID3D12CommandAllocator>, DX12_FRAME_COUNT> m_uploadAllocators; // 送信ごとに順に使う
         std::array<UINT64, DX12_FRAME_COUNT> m_uploadAllocatorFences{};    // 各 Allocator で最後に送った転送の Fence 値
         std::size_t m_uploadAllocatorIndex = 0;                             // 次の送信で使う Allocator
@@ -97,45 +101,20 @@ namespace Hestia
         std::uint64_t m_waitingUploadBytes = 0;
 #endif
 
-        // 必須の Position、存在する任意 Stream、Index と SubMesh 範囲から GPU Mesh を作る
-        bool CreateMesh(DX12Device& device, const Mesh& mesh, DXMesh& result);
-        // 任意 Stream の既定値バッファを vertexCount 以上の容量に揃える
-        bool EnsureDefaultStreamBuffers(DX12Device& device, size_t vertexCount);
-        // Stream の頂点形式に応じたストライドで Vertex Buffer を作成する
-        bool CreateVertexStreamBuffer(
-            DX12Device& device, 
-            VertexStream stream,
-            const void* data,
-            size_t vertexCount,
-            DXVertexBuffer& result);
-        // 32 ビット Index Buffer を作成する
-        bool CreateIndexBuffer(
-            DX12Device& device, 
-            const uint32_t* indices,
-            size_t indexCount,
-            ComPtr<ID3D12Resource>& indexBuffer,
-            D3D12_INDEX_BUFFER_VIEW& indexBufferView);
-        // Upload 経由で Default Heap Buffer へ転送し、完了 Fence まで両 Resource を保持する
-        bool UploadBufferToDefault(
-            DX12Device& device, 
-            const void* data,
-            size_t byteSize,
-            D3D12_RESOURCE_STATES finalState,
-            ComPtr<ID3D12Resource>& resource);
+        // 任意 Stream の既定値バッファを、vertexCount 以上の頂点数に揃える
+        void EnsureDefaultStreams(DX12Device& device, size_t vertexCount);
+        // 頂点の型をストライドにして Vertex Buffer を作る
+        template<class Vertex>
+        DXVertexBuffer CreateVertexBuffer(DX12Device& device, const std::vector<Vertex>& vertices);
+        // Default Heap のバッファを作り、Upload Heap からの転送を記録する
+        ComPtr<ID3D12Resource> CreateBuffer(DX12Device& device, std::span<const std::byte> data, D3D12_RESOURCE_STATES finalState);
+        // RGBA8 の Texture と SRV を作り、画素の転送を記録する
+        DXTexture CreateTexture(DX12Device& device, DX12Descriptors& descriptors, const TextureDesc& desc,
+            const void* pixels, size_t rowPitch, size_t slicePitch);
         // 転送の記録先を開いて返す。この送信で最初の記録なら、Allocator の前回の送信の完了を待ってから Reset する
         ID3D12GraphicsCommandList* BeginUploadRecording(DX12Device& device);
         // 記録した転送の転送元と転送先を、送信の Fence 完了まで保持する
         void KeepUntilUploaded(ComPtr<ID3D12Resource> upload, ComPtr<ID3D12Resource> destination);
-        // 送信済みの描画が参照し得る Resource を、最後の Fence 完了まで保持する
-        void RetireResource(const DX12Device& device, ComPtr<ID3D12Resource> resource);
-        // RGBA8 Texture を作成して画素を転送し、成功時に SRV を割り当てる
-        bool UploadTextureResource(
-            DX12Device& device, DX12Descriptors& descriptors, 
-            DXTexture& texture,
-            const TextureDesc& desc,
-            const void* pixels,
-            size_t rowPitch,
-            size_t slicePitch);
     };
 }
 

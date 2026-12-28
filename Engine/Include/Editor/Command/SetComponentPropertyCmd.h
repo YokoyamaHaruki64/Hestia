@@ -52,6 +52,11 @@ namespace Hestia
             return lhs.r == rhs.r && lhs.g == rhs.g && lhs.b == rhs.b && lhs.a == rhs.a;
         }
 
+        inline bool EqualValue(const HDRColor& lhs, const HDRColor& rhs)
+        {
+            return EqualValue(lhs.color, rhs.color) && lhs.intensity == rhs.intensity;
+        }
+
         inline bool EqualValue(const Quaternion& lhs, const Quaternion& rhs)
         {
             // 回転の符号違いと、Local Setter の正規化による丸めを吸収する

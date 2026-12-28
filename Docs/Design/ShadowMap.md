@@ -2,6 +2,8 @@
 
 初期実装は平行光1灯を対象とし、描画するビューごとに最大4スライスの Shadow Map を記録する。描画データの提出と解決は [RenderPass](RenderPass.md) の流れを使う。
 
+影は、LightingのCompute ShaderとForwardのピクセルシェーダーが、同じShadow Mapと`SampleDirectionalShadow`で読む。 [Hybrid Rendering PipelineのLighting](Graphics/HybridPipeline.md#lighting)
+
 ## ライトの提出とビューの定数
 
 `DirectionalLight` は色と強度を持つ。Editor の Hierarchy で `Create Directional Light` を選び、Transform の回転で向きを設定する。PreRender の Process は Transform 更新後の World Rotation からローカル +Z の向きを取り、光が進む方向として Graphics へ提出する。1フレームに最初に提出された有効なライトを全ビューで使い、提出は Render ごとに消費する。ライトの提出がない場合は、従来の確認用照明で描画し、影を無効にする。
@@ -10,19 +12,19 @@
 
 ライト空間の AABB を `OrthographicOffCenterLH` に渡す。光源側の深度に固定の50ワールド単位を加え、負の Near もそのまま使う。影の描画距離の初期値は50ワールド単位とする。Shadow Map は 2048 × 2048 とする。
 
-`LightConstants` は光の進行方向、色、強度、カスケードごとの ViewProjection、遠端、ブレンド開始深度、描画中のカスケード番号を持つ。隣接カスケード間は各区間の終端10%で可視度を線形補間し、最後の区間は同じ範囲で影なしへ補間する。毎フレーム、ビューごとに Upload 領域へ書き、ShadowCaster用アドレスとForward用アドレスを保持する。`b4` をShadowCasterとForwardで共用し、カメラの `b3` はメインビューの定数を指す。
+`LightConstants` は光の進行方向、色、強度、カスケードごとの ViewProjection、遠端、ブレンド開始深度、1テクセルのワールド幅、カスケード数を持つ。隣接カスケード間は各区間の終端10%で可視度を線形補間し、最後の区間は同じ範囲で影なしへ補間する。毎フレーム、ビューごとに Upload 領域へ書き、全パスが `b2` で読む。ShadowCaster を描くときは、カスケードごとに ViewProjection だけを光源側へ替えたカメラ定数を `b1` に設定する。シェーダーは影の描画かどうかを意識しない。
 
-カスケードの分割と`LightConstants`の計算は`ShadowPass::BuildLightConstants(const ViewCamera&, const DirectionalLightData&) -> LightConstants`が行う。影が無効なビューでは`cascadeCount = 0`の定数を返す。CPUだけで完結する計算で、ライト空間への行列の当てはめ（`FitViewProjection`）と同じく`ShadowPass`に置き、GPUなしで単体テストできるようにする。`DX12Backend`は調整役として、ビューの確定、描画先とShadow Mapの確保、定数のUpload、Passへの接続を受け持つ。
+カスケードの分割と`LightConstants`の計算は`ShadowPass::BuildLightConstants(const CameraConstants&, const DirectionalLightData&) -> LightConstants`が行う。影が無効なビューでは`cascadeCount = 0`の定数を返す。CPUだけで完結する計算で、ライト空間への行列の当てはめ（`FitViewProjection`）と同じく`ShadowPass`に置き、GPUなしで単体テストできるようにする。`DX12Backend`は調整役として、ビューの確定と定数のUploadを受け持つ。
 
 ## GPU 資源
 
-`DX12ViewTarget` はビュー固有の `ShadowMap` を所有する。解像度は Color の描画寸法と独立とし、初回に確保して以後のフレームで再利用する。同じ Direct Queue で順番に読み書きする。資源の解放は GPU の使用完了後に行う。
+Shadow Map は、ビューごとの画面用のテクスチャの1つ（名前は `ShadowMap`）として `ViewTextures` が持つ。解像度は画面の大きさと独立に固定する。影が無効なビューでは `ShadowPass` を並べず、Shadow Map も作らない。 [ビューのテクスチャの表](Graphics/RenderGraph.md#ビューのテクスチャの表)
 
-Shadow Map は4スライスの `Texture2DArray` とし、スライス別の書き込み用 DSV と配列全体の読み取り用 SRV を作る。フレームの shader-visible heap にビューごとの SRV 枠を確保し、Forward 用に `t0, space4` へ設定する。
+4スライスの `Texture2DArray` とし、スライス別の書き込み用 DSV と配列全体の読み取り用 SRV を作る。シェーダーは、ほかの画面用のテクスチャと同じく `ShadowMap` の名前で読む。
 
 ## Shader と記録順
 
-1. `ShadowPass` が、カスケードごとに光源の視錐台で、Shader に記述された `RenderType = ShadowCaster` の Pass を影用 Command 列へ集める。`ShadowCaster` は VS を必須とし、アルファカットなどで使う PS は任意とする。PSO は Shader の Handle の `index` と Pass の番号でキャッシュし、`RenderType` から出力フォーマットを決める。
-2. 各ビューの冒頭で `ShadowPass` がカスケードごとの DSV を設定して深度をクリアし、同じ Command 列を描画する。記録後に Shadow Map をピクセルシェーダーから読める状態へ遷移させる。
-3. Backend がメインの Color、Depth、Viewport を設定し、Forward と UI を記録する。`DefaultPBR` は `Shadow.hlsl` の共通関数でワールド座標を変換し、深度比較を直接光へ掛ける。影無効時や Shadow Map の外側では直接光を通す。
+1. `ShadowPass` が、カスケードごとに光源の視錐台で、Shader に記述された `RenderType = ShadowCaster` の Pass を集め、カスケードごとの DSV を設定して並列に記録する。`ShadowCaster` は VS を必須とし、アルファカットなどで使う PS は任意とする。PSO は Shader の Handle の `index` と Pass の番号でキャッシュし、`RenderType` から出力フォーマットを決める。
+2. 深度のクリアと、読む前の状態遷移は、パスの宣言から `RenderGraph` が記録する。
+3. Lighting と Forward は `Shadow.hlsl` の `SampleDirectionalShadow` でワールド座標を変換し、深度を比較した可視度を `LightData::shadow` として光の計算へ渡す。影無効時や Shadow Map の外側では1を返す。
 

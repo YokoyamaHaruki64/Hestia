@@ -15,5 +15,11 @@
     <ClCompile Include="..\Assets\Gameplay\RotateTransformScript.cpp">
       <Filter>Scripts</Filter>
     </ClCompile>
+    <ClCompile Include="..\Assets\Prototype\ProtoMover.cpp">
+      <Filter>Scripts</Filter>
+    </ClCompile>
+    <ClCompile Include="..\Assets\Prototype\ProtoVolume.cpp">
+      <Filter>Scripts</Filter>
+    </ClCompile>
   </ItemGroup>
 </Project>

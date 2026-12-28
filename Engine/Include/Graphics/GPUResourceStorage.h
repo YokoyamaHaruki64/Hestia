@@ -13,6 +13,7 @@
 #ifndef _GPU_RESOURCE_STORAGE_H_
 #define _GPU_RESOURCE_STORAGE_H_
 
+#include <cassert>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -27,7 +28,6 @@ namespace Hestia
     /// @brief AssetHandle の Index と Generation に対応する GPU Resource を保持
     /// @tparam TAsset Handle が対応する CPU Asset 型
     /// @tparam TGpuResource 保持する Graphics 側 Resource 型
-    /// @note 無効 Handle、重複 Index、世代不一致は各操作で実行時に確認する
     template<class TAsset, class TGpuResource>
     class GPUResourceStorage
     {
@@ -35,12 +35,12 @@ namespace Hestia
         /// @brief AssetHandle に対応する GPU Resource を登録
         /// @param handle CPU Asset と共有する Handle
         /// @param resource 登録する GPU Resource
-        /// @return 登録成功: true / 無効 Handle・重複 Handle: false
-        bool Register(AssetHandle<TAsset> handle, TGpuResource resource)
+        /// @return 登録した Resource。Clear までアドレスは変わらない
+        /// @pre handle は有効で、同じ Index へまだ登録していない
+        TGpuResource& Register(AssetHandle<TAsset> handle, TGpuResource resource)
         {
+            assert(handle.IsValid() && !Get(handle));
             const size_t index = static_cast<size_t>(handle.index);
-            if (!CanRegister(handle))
-                return false;
             if (m_slots.size() <= index)
                 m_slots.resize(index + 1);
 
@@ -50,19 +50,7 @@ namespace Hestia
 #if HESTIA_PROFILER_ENABLED
             ++m_count;
 #endif
-            return true;
-        }
-
-        /// @brief Index が未使用で GPU Resource を登録できるか確認
-        /// @return Handle が有効で Index が空き: true / それ以外: false
-        bool CanRegister(AssetHandle<TAsset> handle) const
-        {
-            if (!handle.IsValid())
-                return false;
-
-            const size_t index = static_cast<size_t>(handle.index);
-            return index < m_slots.max_size() &&
-                (index >= m_slots.size() || !m_slots[index].resource);
+            return *slot.resource;
         }
 
         /// @brief Index と Generation が一致する GPU Resource を取得

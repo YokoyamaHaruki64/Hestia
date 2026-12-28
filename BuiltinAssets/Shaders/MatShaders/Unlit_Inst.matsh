@@ -1,4 +1,4 @@
-MaterialShader "Hestia/Unlit_Inst"
+MaterialShader "Unlit_Inst"
 {
     RenderType = Forward;
     RenderQueue = Geometry;
@@ -31,7 +31,7 @@ MaterialShader "Hestia/Unlit_Inst"
             float4 worldPosition = TransformLocalToWorld(position);
 
             VertexOutput output;
-            output.position = mul(mul(worldPosition, view), proj);
+            output.position = TransformWorldToClip(worldPosition);
             output.worldPosition = worldPosition.xyz;
             return output;
         }

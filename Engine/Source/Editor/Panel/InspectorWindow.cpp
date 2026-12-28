@@ -78,6 +78,14 @@ namespace Hestia
                 else
                     ImGui::TextUnformatted("None");
             }
+            void operator()(const SerializedValue::Map& fields) const
+            {
+                for (const auto& field : fields)
+                {
+                    ImGui::TextUnformatted(field.name.c_str());
+                    std::visit(*this, field.value.value);
+                }
+            }
             void operator()(const SerializedValue::Array& items) const
             {
                 if (!ImGui::TreeNode("Items", "%zu items", items.size()))

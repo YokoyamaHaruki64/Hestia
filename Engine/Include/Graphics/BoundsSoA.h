@@ -51,6 +51,7 @@ namespace Hestia
         void Resize(std::size_t size);
         /// @brief 視錐台に必ず入らない AABB にして、カリングで落とさせる
         void SetEmpty(std::size_t index);
+        bool IsEmpty(std::size_t index) const;
         Vector3 GetCenter(std::size_t index) const;
         /// @brief 指定位置を末尾の AABB で置き換えて詰める
         void SwapAndPop(std::size_t index);

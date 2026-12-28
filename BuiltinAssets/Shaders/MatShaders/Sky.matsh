@@ -1,5 +1,5 @@
 // ビュー方向の全天球 Texture を Camera の背景として描画する
-MaterialShader "Hestia/Sky"
+MaterialShader "Sky"
 {
     RenderType = Forward;
     RenderQueue = Geometry;
@@ -28,12 +28,9 @@ MaterialShader "Hestia/Sky"
 
         SkyVertexOutput VSMain(uint vertexID : SV_VertexID)
         {
-            const float2 uv = float2((vertexID << 1) & 2, vertexID & 2);
-            const float2 position = uv * float2(2.0f, -2.0f) + float2(-1.0f, 1.0f);
-
             SkyVertexOutput output;
-            output.position = float4(position, 1.0f, 1.0f);
-            output.uv = uv;
+            output.uv = float2((vertexID << 1) & 2, vertexID & 2);
+            output.position = GetClipPosition(output.uv, 1.0f);
             return output;
         }
 
@@ -50,9 +47,9 @@ MaterialShader "Hestia/Sky"
         [earlydepthstencil]
         float4 PSMain(SkyVertexOutput input) : SV_Target0
         {
-            const float2 ndc = input.uv * float2(2.0f, -2.0f) + float2(-1.0f, 1.0f);
+            const float2 ndc = GetClipPosition(input.uv, 1.0f).xy;
             float3 viewDirection = float3(0.0f, 0.0f, 1.0f);
-            if (abs(proj[2][3]) > 0.5f)
+            if (IsPerspective())
                 viewDirection = normalize(float3(ndc.x / proj[0][0], ndc.y / proj[1][1], 1.0f));
 
             const float3 worldDirection = normalize(mul(viewDirection, transpose((float3x3)view)));

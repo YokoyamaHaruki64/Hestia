@@ -51,14 +51,15 @@ namespace Hestia::InspectorUI
             return { editable && changed, editable && active };
         }
 
-        template<class T, std::size_t Count, class Draw>
-        InspectorEditState DrawComponents(const char* name, T& value, std::array<float, Count> components,
-            InspectorItemFlags flags, Draw draw, bool trackActivity = true)
+        // ImGui は渡した値をそのまま画面の色として扱うため、sRGB に変えて渡す。
+        // 往復の誤差で値が変わらないよう、編集されたときだけリニアへ戻す
+        template<class Draw>
+        InspectorEditState EditLinearColor(const char* name, Color& value, InspectorItemFlags flags, Draw draw)
         {
-            // 色編集のような複合ウィジェットは値欄全体を使う
-            const auto edit = DrawWidget(name, flags, [&] { return draw(components.data()); }, trackActivity, true);
+            auto shown = value.ToSRGB();
+            const auto edit = DrawWidget(name, flags, [&] { return draw(&shown.r); }, false, true);
             if (edit.changed)
-                value = std::make_from_tuple<T>(components);
+                value = Color::FromSRGB(shown);
             return edit;
         }
 
@@ -154,8 +155,7 @@ namespace Hestia::InspectorUI
                 });
                 if (rowEdit.changed)
                     std::copy(components.begin(), components.end(), rows[row]);
-                edit.changed |= rowEdit.changed;
-                edit.active |= rowEdit.active;
+                edit |= rowEdit;
                 ImGui::PopID();
             }
             return edit;
@@ -456,27 +456,24 @@ namespace Hestia::InspectorUI
 
     InspectorEditState ColorRGB(const char* name, Color& value, InspectorItemFlags flags)
     {
-        // RGB だけを渡し、元のアルファ値を配列に残す
-        return DrawComponents(name, value, std::array{ value.r, value.g, value.b, value.a }, flags,
-            [](float* channels) { return ImGui::ColorEdit3(VALUE_LABEL, channels); }, false);
-    }
-
-    InspectorEditState ColorRGB(const char* name, Vector3& value, InspectorItemFlags flags)
-    {
-        return DrawComponents(name, value, std::array{ value.x, value.y, value.z }, flags,
-            [](float* channels) { return ImGui::ColorEdit3(VALUE_LABEL, channels); }, false);
+        return EditLinearColor(name, value, flags, [](float* channels) { return ImGui::ColorEdit3(VALUE_LABEL, channels); });
     }
 
     InspectorEditState ColorRGBA(const char* name, Color& value, InspectorItemFlags flags)
     {
-        return DrawComponents(name, value, std::array{ value.r, value.g, value.b, value.a }, flags,
-            [](float* channels) { return ImGui::ColorEdit4(VALUE_LABEL, channels); }, false);
+        return EditLinearColor(name, value, flags, [](float* channels) { return ImGui::ColorEdit4(VALUE_LABEL, channels); });
     }
 
-    InspectorEditState ColorRGBA(const char* name, Vector4& value, InspectorItemFlags flags)
+    InspectorEditState ColorHDR(const char* name, HDRColor& value, InspectorItemFlags flags)
     {
-        return DrawComponents(name, value, std::array{ value.x, value.y, value.z, value.w }, flags,
-            [](float* channels) { return ImGui::ColorEdit4(VALUE_LABEL, channels); }, false);
+        // 色と強さを別々に持つので、強さを変えても選んだ色は変わらない
+        ImGui::PushID("Color");
+        auto edit = ColorRGB(name, value.color, flags);
+        ImGui::PopID();
+        ImGui::PushID("Intensity");
+        edit |= DragFloat("  Intensity", value.intensity, 0.05f, flags);
+        ImGui::PopID();
+        return edit;
     }
 
     InspectorEditState DropAsset(const char* name, AssetGuid& value, AssetType expectedType, Editor* editor,

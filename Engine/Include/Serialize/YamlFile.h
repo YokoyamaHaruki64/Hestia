@@ -13,7 +13,6 @@
 #ifndef _YAML_FILE_H_
 #define _YAML_FILE_H_
 
-#include <charconv>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -21,6 +20,7 @@
 
 #include "RapidYaml/rapidyaml.hpp"
 #include "Serialize/SerializedEntity.h"
+#include "Utility/Include/StringUtils.h"
 
 namespace Hestia
 {
@@ -36,25 +36,14 @@ namespace Hestia
     /// @brief RapidYAML の文字列を借用する。参照先は Tree の生存中だけ有効
     inline std::string_view YamlView(ryml::csubstr text) { return { text.str, text.len }; }
 
-    /// @brief 文字列全体を数値として読み取る。空文字や余分な文字を含む場合は失敗
-    template<class T>
-    bool ReadYamlNumber(std::string_view text, T& value)
-    {
-        if (text.empty())
-            return false;
-        const auto end = text.data() + text.size();
-        const auto result = std::from_chars(text.data(), end, value);
-        return result.ec == std::errc{} && result.ptr == end;
-    }
-
     /// @brief 値を持つノードの文字列全体を数値として読み取る
     template<class T>
     bool ReadYamlNumber(ryml::ConstNodeRef node, T& value)
     {
-        return node.readable() && node.has_val() && ReadYamlNumber(YamlView(node.val()), value);
+        return node.readable() && node.has_val() && ParseNumber(YamlView(node.val()), value);
     }
 
-    /// @brief YAMLのスカラー、配列またはAssetGuidを保存値へ変換する
+    /// @brief YAMLのスカラー、配列、名前と値の組、AssetGuidを保存値へ変換する
     std::optional<SerializedValue> ReadYamlValue(ryml::ConstNodeRef node);
 
     /// @brief 保存値を指定のノードへ書き込む

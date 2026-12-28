@@ -1,0 +1,41 @@
+// 滑らかな面へ、画面に映っているものを反射させる。反射先は今の深度から探し、色は前フレームの画面から読む
+ScreenEffectShader "SSR"
+{
+    Pass "Trace"
+    {
+        Input = SceneDepth, GBuffer1, GBuffer2, MaterialMetadata, MotionVector, PreviousSceneColor;
+        Output = IndirectSpecular;
+        HLSL_BEGIN
+        #pragma screen TraceReflection
+        #include "../ScreenTrace.hlsl"
+
+        // rgb は反射光、a はその割合。残りは Lighting が環境色で補う
+        float4 TraceReflection(float2 uv, Texture2D depthTexture, Texture2D normalTexture, Texture2D materialTexture,
+            Texture2D<uint> metadataTexture, Texture2D motionTexture, Texture2D previousColor)
+        {
+            // 反射を受けない面と、ざらついた面は探さない
+            const uint2 pixel = uint2(uv * screenSize);
+            const uint metadata = metadataTexture[pixel];
+            const float roughnessFade = 1.0f - smoothstep(0.2f, 0.5f, materialTexture[pixel].x);
+            if (!hasPreviousFrame || GetShadingModel(metadata) == 0 || !ReceivesSSR(metadata) || roughnessFade <= 0.0f)
+                return 0.0f;
+
+            const float depth = depthTexture[pixel].x;
+            const float viewDepth = GetViewDepth(depth);
+            const float3 position = GetWorldPosition(uv, depth);
+            const float3 normal = SampleNormal(normalTexture, uv);
+            const ScreenHit hit = TraceScreen(position + normal * (viewDepth * 0.002f),
+                reflect(normalize(position - cameraPos), normal), viewDepth * 4.0f, 48, 1.0f);
+            if (!hit.hit)
+                return 0.0f;
+
+            // 前フレームの位置が画面の端に近いほど、環境色へ寄せる
+            float2 previousUV;
+            const float4 color = SamplePreviousColor(hit.uv, previousUV);
+            const float2 edge = min(previousUV, 1.0f - previousUV);
+            const float edgeFade = saturate(min(edge.x, edge.y) / 0.1f);
+            return float4(color.rgb, color.a * edgeFade * roughnessFade);
+        }
+        HLSL_END
+    }
+}

@@ -23,20 +23,19 @@ ImGui の Window 名は `Material Editor` で固定する。編集中の Materia
 
 参照欄が狭いときはパスの左側を省略し、ホバー時に全体を表示する。ドロップされた GUID は AssetDB で照合し、欄が求める `AssetType` と一致するものを受け付ける。Shader と Texture は `Builtin` の Asset も参照できる。 [Asset Browser のドロップ](AssetBrowser.md#ウィンドウ間の-asset-ドロップ)
 
-Propertyは`MaterialShader::GetProperties()`から定義を、`Material::FindPropertyValue`で現在の`MaterialPropertyValue`を読む。表示名と`Range`の上下限は、Shaderの解析時に取得した値を記述子へ残して使う。コマンドと保存では宣言上の識別子を使い、表示名はラベルに使う。 [Materialの値とShaderのレイアウト](../MaterialShader.md#material-の値と-shader-のレイアウト)
+Propertyの定義は`PropertyLayout`、値は`Material::GetValues()`が返す`PropertyValues`から読む。欄は`DrawPropertyValues`が描き、Volumeの効果とLighting Windowも同じ関数を使う。表示名と`Range`の上下限は、Shaderの解析時に取得した値を記述子へ残して使う。コマンドと保存では宣言上の識別子を使い、表示名はラベルに使う。 [Materialの値とShaderのレイアウト](../MaterialShader.md#material-の値と-shader-のレイアウト)
 
 値の欄は`MaterialPropertyValue`の各型を`InspectorUI`の関数に対応させるvisitorだけを持ち、独自のウィジェットを持たない。行列は`InspectorUI`の行列用の関数で行ごとに編集する。 [Inspectorの描画関数](Inspector.md#inspectorui-の描画関数)
 
 ## 編集コマンド
 
-両コマンドは`IEditorCommand`を継承し、Editorの共通キューとUndo／Redo履歴を使う。対象のMaterialを実行時にGUIDから解決し、Materialの公開操作で値と描画用キャッシュを更新する。値の読み書きには、Engine内部（`Hestia`）に公開する値の型を問わない`Material::SetProperty`／`FindPropertyValue`を使い、`Material`はMaterialEditorやコマンドを`friend`にしない。DLL境界（AssetAPI・`HestiaGame`）には`MaterialPropertyValue`を出さない。変更の適用に成功したときに`Editor::MarkAssetDirty(guid)`を呼ぶ。 [Editorの編集コマンド](../Editor.md#編集コマンド) ・ [未保存の変更と保存](../Editor.md#未保存の変更と保存)
+編集は`EditMaterialCmd`1種類で、Editorの共通キューとUndo／Redo履歴を使う。MaterialのGUIDと、**Shaderと変えた値の組**を編集の前後で持ち、実行時にGUIDから解決したMaterialの組を丸ごと入れ替える。Shaderを替えた編集も値の編集も同じ形になり、Undoでは旧Shaderにしかない値も一緒に戻る。
 
-| コマンド | 保持する値と操作 |
-| --- | --- |
-| `SetMaterialPropertyCmd` | Material の GUID、Property ID、変更前後の `MaterialPropertyValue` を保持する。実行時に Property と値型を照合し、数値・色・Texture 参照などを同じ経路で更新する |
-| `SetMaterialShaderCmd` | Material の GUID、変更前後の Shader の GUID、変更前の Property 値一式を保持する。差し替えは既存の `Material::SetShader()` を使う。Undo では旧 Shader と旧 Property 値を復元し、Redo では差し替えを再適用する |
+`Material`の公開操作（`SetShader`・`SetValues`）だけを使い、`Material`はMaterialEditorやコマンドを`friend`にしない。DLL境界（AssetAPI・`HestiaGame`）には`MaterialPropertyValue`を出さない。変更の適用に成功したときに`Editor::MarkAssetDirty(guid)`を呼ぶ。 [Editorの編集コマンド](../Editor.md#編集コマンド) ・ [未保存の変更と保存](../Editor.md#未保存の変更と保存)
 
-スライダーなどの数値ドラッグは変更があったフレームごとに描画へ反映し、同じドラッグ・Material GUID・Property IDの連続操作を履歴1件にまとめる。操作の継続は`InspectorUI`の関数が返す`InspectorEditState`で判定し、MaterialEditor独自のドラッグ追跡は持たない。最初の値から最後の値までをUndo／Redoの対象にする。
+Undo／Redoは、Materialが記録した状態のままのときだけ適用する。別の処理が変えていたら、その値を上書きせずにコマンドを無効にする。
+
+スライダーなどの数値ドラッグは変更があったフレームごとに描画へ反映し、同じドラッグの続きを履歴1件にまとめる。操作の継続は`InspectorUI`の関数が返す`InspectorEditState`で判定し、MaterialEditor独自のドラッグ追跡は持たない。最初の値から最後の値までをUndo／Redoの対象にする。
 
 ## 保存と対象の寿命
 

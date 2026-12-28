@@ -18,6 +18,8 @@
 
 #include "Asset/AssetMetadata.h"
 #include "Asset/AssetTraits.h"
+#include "Asset/LightingShader.h"
+#include "Asset/ScreenEffect.h"
 #include "Log/Logger.h"
 #include "Serialize/Serializer.h"
 #include "Serialize/YamlFile.h"
@@ -346,6 +348,8 @@ namespace Hestia
 
     HESTIA_INSTANTIATE_ASSET(Texture)
     HESTIA_INSTANTIATE_ASSET(MaterialShader)
+    HESTIA_INSTANTIATE_ASSET(ScreenEffect)
+    HESTIA_INSTANTIATE_ASSET(LightingShader)
     HESTIA_INSTANTIATE_ASSET(Material)
     HESTIA_INSTANTIATE_ASSET(Mesh)
     HESTIA_INSTANTIATE_ASSET(Prefab)

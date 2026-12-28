@@ -8,7 +8,7 @@ Componentの`Camera`は、クリアモードと背景Materialを持つ。背景M
 
 | 設定 | 初期値 | 動作 |
 | --- | --- | --- |
-| `CameraClearMode::ClearColor` | 既定のモード | ビューをクリアした色を背景にする。 |
+| `CameraClearMode::ClearColor` | 既定のモード | 何も描かれていない画素を、決まった色で埋める。 |
 | `CameraClearMode::Material` | 選択可能 | Cameraの背景Materialで背景を描く。 |
 
 Camera の Inspector では表示モードと背景Materialを編集する。Scene／Prefab に保存するモードの値は `ClearColor` が 0、`Material` が 1（改名前の`Sky`と同じ値）。モードの保存値がない Camera は `ClearColor` で復元する。 [Component のシリアライズ](Serialize/ComponentSerialization.md)
@@ -37,15 +37,17 @@ EditorのSceneビューは、ゲームカメラの`CameraSubmission`からクリ
 | Sampler | `s4` の線形サンプラー。U は Wrap、V は Clamp。 |
 | 更新単位 | Materialごと。背景Materialの変更は他のMaterialと同じくdirty同期で反映する |
 
-フレームは`DX12Backend::RenderFrame`→`BeginFrameInternal`→ビューごとの`RecordView`→`EndFrameInternal`の順に記録する。`RecordView()`はビューごとの Camera 定数をバインドし、Forwardの`Record`がビューの`CameraSubmission`の背景Materialの定数とSRVインデックスを`BindMaterial()`で設定してから描画する。 [DX12Backend.cpp](../../Engine/Source/Graphics/DX12Backend.cpp) ・ [DX12Frames.cpp](../../Engine/Source/Graphics/DX12Frames.cpp)
+`ForwardRenderPass`が、ビューのCamera定数と背景Materialの定数を設定してから描画する。定数とPSOは、ほかのMaterialと同じくFrame Setupで用意する。 [ForwardRenderPass.cpp](../../Engine/Source/Graphics/ForwardRenderPass.cpp)
 
 同一フレームの Game と Scene は、同じ背景Materialの`DXMaterial`を参照する。記録済み Draw が参照する定数は Fence の完了まで保持する。Textureは単一Shader-Visible Descriptor HeapのSRVインデックスで参照する（[Bindless移行の設計](Graphics/Bindless.md)）。
 
 ## 描画順と深度
 
-Game と Scene は **Shadow Map → メイン描画先のクリア → Opaque / Masked → 背景 → Transparent** の順に記録し、Game はその後に UI を記録する。Forward は `Build` と `Sort` をフレームごとに一度行い、各ビューの `Record` 内で Opaque と Masked の後に背景を記録する。背景の記録は`ForwardRenderPass`内の関数とし、独立したPassのクラスは持たない。ProfilerのGPU区間名は「Background」とする。 [RenderPass](RenderPass.md) ・ [UI の描画](UI/README.md#描画)
+背景は`ForwardRenderPass`の中で、**不透明 → 背景 → 透明**の順に`SceneColor`へ描く。HDRの画面に描くので、ToneMapとBloomは空にもかかる。GBufferで描いた物はこの前に色が決まっていて、深度だけが残っている。背景の記録は`ForwardRenderPass`内の関数とし、独立したPassのクラスは持たない。ProfilerのGPU区間名は「Background」とする。 [Passの順番](Graphics/HybridPipeline.md#passの順番)
 
-背景の描画は MaterialShader の先頭 Pass を使う。頂点入力とインスタンシングを必要としない三角形の Pipeline を使い、`SV_VertexID` で全画面三角形を組み立てる。差し替える Shader も次の深度設定に従う。
+何も描かれていない画素の色は、その前にLightingが`ClearColor`の色で埋めている。`Material`モードでも、背景Materialを描けないときはこの色が残る。
+
+背景の描画は MaterialShader の先頭 Pass を使い、`RenderType = Forward`とする。頂点入力とインスタンシングを必要としない三角形の Pipeline を使い、`SV_VertexID` で全画面三角形を組み立てる。差し替える Shader も次の深度設定に従う。
 
 | 背景の深度設定 | 値 |
 | --- | --- |
@@ -54,7 +56,7 @@ Game と Scene は **Shadow Map → メイン描画先のクリア → Opaque / 
 | 深度書き込み | `OFF` |
 | ピクセルシェーダー | `[earlydepthstencil]` を指定する。 |
 
-深度を `1.0` でクリアしておくことで、不透明・マスク描画が手前の深度を書いたピクセルでは、空のテクスチャを読む前に深度検査で落とせる。透明物は背景の後に記録し、空を含む Color にブレンドする。 [深度のクリア](../../Engine/Source/Graphics/DX12Presentation.cpp) ・ [HLSL の earlydepthstencil](https://learn.microsoft.com/en-us/windows/win32/direct3dhlsl/sm5-attributes-earlydepthstencil)
+GBufferのパスが深度を `1.0` でクリアするので、不透明・マスク描画が手前の深度を書いたピクセルでは、空のテクスチャを読む前に深度検査で落とせる。透明物は背景の後に記録し、空を含む Color にブレンドする。 [HLSL の earlydepthstencil](https://learn.microsoft.com/en-us/windows/win32/direct3dhlsl/sm5-attributes-earlydepthstencil)
 
 ## 初版の確認項目
 

@@ -16,7 +16,7 @@
 | スレッド | 所有・実行対象 | 主な責務 |
 | --- | --- | --- |
 | **メインスレッド** | `Engine`、ECS、`GameRuntime`、`AssetSystem`、`SceneSystem`、`Editor`、`GraphicsSystem` | ゲーム更新、UI構築、CPU Asset参照解決、スロットへの投入 |
-| **レンダースレッド** | `DX12Backend`（Queue、SwapChain、Fence、`FrameContext`、`DX12Resources`、`DX12Pipelines`、`IRenderPass`群） | 常駐消化、Upload、GPUオブジェクト最終解決、描画記録、`Present` |
+| **レンダースレッド** | `DX12Backend`（Queue、SwapChain、Fence、`DX12Frames`、`DX12Resources`、`DX12Pipelines`、`RenderPipeline`、ビューごとの`RenderGraph`） | 常駐消化、Upload、GPUオブジェクト最終解決、描画記録、`Present` |
 
 - **起動と終了**：メインスレッドで`DX12Backend::Initialize`を完了し、初期化中限定で`ID3D12Device*`・`ID3D12CommandQueue*`を外部初期化（EditorのImGui）へ貸す。外部初期化の直後、AssetDB・ECS・起動Sceneの読み込みより前に常駐レンダースレッドを起動する。終了時は`Flush(true)`→外部ツール終了→停止通知・`join()`→メインスレッドで`DX12Backend::Finalize`の順に閉じる。
 - **コマンド経路への一本化**：レンダースレッドの起動後は、Mesh・Textureの転送、描画先のResize、MissingMaterialの設定を含むすべてのGPU操作をコマンドとして`m_slots`へ積み、レンダースレッドが実行する。起動前に`DX12Backend`を直接呼ぶ経路と、`Render()`での暗黙の起動は持たない。起動Sceneの読み込みで積まれた転送は、最初のフレームの先頭でまとめて実行される。
@@ -30,8 +30,8 @@
 `GraphicsSystem`・`DX12Backend`・`DX12Frames`・`DX12Presentation`から`Editor*`・`HESTIA_EDITOR`・`Editor/Profiler.h`・`DX12View`・`DX12ShadowMap`を撤去し、カメラの入力と出力先（`RenderTarget`）で組み立てる。
 
 - **初期化**：`Initialize(HWND hWnd, int width, int height, Vector2 initialGameSize = {})`とし、BackBuffer RTVを常に作成する。
-- **`RenderTarget`の2層管理**：メイン側`RenderTarget`は論理設定として寸法だけを持ち、`Resize(width, height)`時のみ`ResizeRenderTargetCommand`を送る。フォーマットはPSOと合わせてColorを`R8G8B8A8`、Depthを`D24`に固定し、フォーマットとArraySizeの指定はRenderTextureの導入時にPSOと一緒に設計する（固定のPSOと食い違う指定を受け付けないため、それまでは持たない）。レンダー側`DXRenderTarget`は`const RenderTarget*`をキーにColor・Depth・RTV・DSV・Viewport・Scissor・現在状態を保持し、`TransitionColor` / `TransitionDepth`で必要時のみバリアを発行する。ShadowMapはColorなし・Depth 4スライスの独立した`DXRenderTarget`とする。再生成はレンダースレッド側で`WaitForGPU()`後に行う。
-- **カメラ入力とPass受け渡し**：`CameraSubmission`（出力先`const RenderTarget*`、`CameraConstants`、`CameraClearMode`、背景Material`const Material*`、`bool renderUI`）で提出し、未提出の出力先は描かない。背景Materialは毎フレーム提出で渡し、レンダー側は他のMaterialと同じく`DXMaterial`へ解決する（[SkyDome](../SkyDome.md)）。Pass間は固定構造体`PassTargets`（`color`、`shadowMap`）を`RenderPassRecordContext`に載せて受け渡す。
+- **`RenderTarget`の2層管理**：メイン側`RenderTarget`は論理設定として寸法だけを持ち、`Resize(width, height)`時のみ`ResizeRenderTargetCommand`を送る。レンダー側は`const RenderTarget*`をキーに、そのビューが使う画面用のテクスチャ一式（`ViewTextures`）を持つ。最終の画面`FinalColor`もShadowMapも、この中の名前の1つである。形式は名前ごとに決まっていて、`RenderTarget`からは指定できない。作り直しは、次にそのビューを描くときに、レンダースレッドが`WaitForGPU()`の後に行う。 [ビューのテクスチャの表](RenderGraph.md#ビューのテクスチャの表)
+- **カメラ入力とPass受け渡し**：`CameraSubmission`（出力先`const RenderTarget*`、`CameraConstants`、`CameraClearMode`、背景Material`const Material*`、`bool renderUI`）で提出し、未提出の出力先は描かない。背景Materialは毎フレーム提出で渡し、レンダー側は他のMaterialと同じく`DXMaterial`へ解決する（[SkyDome](../SkyDome.md)）。Pass間の画像は、各Passが宣言した名前で受け渡す（[RenderGraph](RenderGraph.md)）。
 - **ゲームカメラ（1台前提）**：ゲーム描画に使う有効なCameraは1台とし、複数ある場合は最後に処理されたCameraを採用する。`GraphicsSystem`はゲームカメラを`CameraSubmission`の形で組み立てて返す関数を1つ持ち、ゲーム描画先への自動提出と、自動提出を止めて自分で提出するEditor（Gameビューの提出とSceneビューでの背景Materialの借用）の両方がこれを使う。カメラ定数・クリアモード・名前を個別に返すGetterは持たない。2台以上のカメラが必要になったら、先にRenderTextureとカメラの出力先指定を設計する。
 - **最終出力（`SetPresentTarget`×`AddOverlayHook`）**：BackBufferコピー指定とカスタム描画フック（複数登録可・追加順実行）を独立して組み合わせる。
 
@@ -46,11 +46,11 @@
 
 ## 2枠リングバッファとフレームパケット
 
-コマンド列（`m_commands`）、フレームパケット（`m_packet`）、計測結果（`m_timings`）を`DX12_FRAME_COUNT`（2枠）の`FrameSlot`配列`m_slots`にまとめ、`m_writeIndex`（初期`0`）と`m_readIndex`（初期`DX12_FRAME_COUNT`＝空）の2変数で同期する。
+コマンド列（`commands`）とフレームパケット（`packet`）を`DX12_FRAME_COUNT`（2枠）の`FrameSlot`配列`m_slots`にまとめ、`m_writeIndex`（初期`0`）と`m_readIndex`（初期`DX12_FRAME_COUNT`＝空）の2変数で同期する。
 
 - **コマンド（`IRenderCommand`）**：処理本体は`DX12Backend`に置き、コマンドは引数運搬とメソッド呼び出しの薄い通知とする。種類ごとのクラスと実行順（`RenderCommandOrder`）の対応をコードで読めるよう、クラスの形を保つ。フレーム中、メインは`m_slots[m_writeIndex]`へロックなしで書き込む。
 - **書き込みスロット番号（`GetWriteSlotIndex`）**：メインスレッドがレンダースレッドへ渡すデータを書く今フレームのスロット番号を返す。`DX12_FRAME_COUNT`個の枠のどれに書くかを示す汎用の契約で、Editorはフレームごとのスナップショットの添字に使う。
-- **引き渡しと消化**：`Render()`はロック下で`submitted = m_writeIndex`を確定して`m_writeIndex`を進め、休止中（`m_readIndex == DX12_FRAME_COUNT`）なら`m_readIndex = submitted`として`notify_one()`し、満杯（`m_writeIndex == m_readIndex`）のときだけ待機する。レンダースレッドは起床後に`DX12Backend::Update()`→`m_commands`順次実行（直後に`reset()`）→`RenderFrame`→`Clear()`（失敗・スキップ時も必須）を行い、`nextRead == m_writeIndex`なら`m_readIndex = DX12_FRAME_COUNT`へ戻して寝る。
+- **引き渡しと消化**：`Render()`はロック下で`submitted = m_writeIndex`を確定して`m_writeIndex`を進め、休止中（`m_readIndex == DX12_FRAME_COUNT`）なら`m_readIndex = submitted`として`notify_one()`し、満杯（`m_writeIndex == m_readIndex`）のときだけ待機する。レンダースレッドは起床後に`DX12Backend::Update()`→`commands`を`RenderCommandOrder`の順に実行（直後に`reset()`）→`RenderFrame`→`Clear()`（失敗・スキップ時も必須）を行い、`nextRead == m_writeIndex`なら`m_readIndex = DX12_FRAME_COUNT`へ戻して寝る。
 
 | 状況 | indexの状態 | 起きること | ボトルネック |
 | --- | --- | --- | --- |
@@ -59,8 +59,8 @@
 | **メインが追いつく**（未処理2） | `m_writeIndex == m_readIndex` | 2枠目提出後にメインが待機。レンダーは休まず次枠へ直行 | レンダー／GPU律速 |
 | **`Flush(waitForGpu)`** | `m_readIndex == DX12_FRAME_COUNT`まで待機 | 提出済み枠の全消化を待つ（`waitForGpu`時は`WaitForGPU()`も実行） | 低頻度イベントのみ |
 
-- **イベント駆動コマンド（変化時のみ投入）**：`WM_SIZE`（最小化は`0, 0`）→`ResizeBackBufferCommand`、`RenderTarget::Resize`→`ResizeRenderTargetCommand`、Material変更→`SyncMaterialCommand`、Upload→`UploadMeshCommand` / `UploadTextureCommand`、Staticの変化→1フレーム1つの`SyncStaticRenderablesCommand`（[RenderWorld](RenderWorld.md#static-dirty集約と依存方向コールバック配線)）。空のTextureは背景Materialのプロパティとして`SyncMaterialCommand`に乗るため、専用のコマンドは持たない。
-- **`RenderFramePacket`（値のみ・コピー0回）**：`frameNumber`、`totalTime`、`cameras`（背景Materialを含む）、`light`、`objects`（Dynamicの描画対象の配列）、`uiItems`。`objects`だけは`Clear`でも値を残し、変わった行だけを両方の枠へ書く。構造の詳細は[RenderWorld](RenderWorld.md#主要ヘッダ契約)に定める。
+- **イベント駆動コマンド（変化時のみ投入）**：`WM_SIZE`（最小化は`0, 0`）→`ResizeBackBufferCommand`、`RenderTarget::Resize`→`ResizeRenderTargetCommand`、Material変更→`SyncMaterialCommand`、Upload→`UploadMeshCommand` / `UploadTextureCommand`、`.scrsh`の読み込み→`RegisterScreenEffectCommand`、`.litsh`の読み込みと値の変更→`SyncShadingModelCommand`、Staticの変化→1フレーム1つの`SyncStaticRenderablesCommand`（[RenderWorld](RenderWorld.md#static-dirty集約と依存方向コールバック配線)）。空のTextureは背景Materialのプロパティとして`SyncMaterialCommand`に乗るため、専用のコマンドは持たない。
+- **`RenderFramePacket`（値のみ・コピー0回）**：`frameNumber`、`totalTime`、`cameras`（背景Materialを含む）、`light`、`objects`（Dynamicの描画対象の配列）、`uiItems`、`settings`（使うVolumeの値）。`objects`だけは`Clear`でも値を残し、変わった行だけを両方の枠へ書く。構造の詳細は[RenderWorld](RenderWorld.md#主要ヘッダ契約)に定める。
 
 ## リソース同期
 
@@ -68,7 +68,7 @@ CPU Asset（`AssetSystem::Finalize()`まで）と`GPUResourceStorage`（`std::un
 
 | リソース | 同期方針 |
 | --- | --- |
-| Mesh | Asset登録時の後処理（[AssetSystem](../AssetSystem.md)）が`GraphicsSystem`のstatic窓口の`UploadMesh`を呼び、`const Mesh*`を`m_commands`へ投入（解放不要） |
+| Mesh | Asset登録時の後処理（[AssetSystem](../AssetSystem.md)）が`GraphicsSystem`のstatic窓口の`UploadMesh`を呼び、`const Mesh*`をコマンドで渡す（解放不要） |
 | Texture | `UploadTexture`で画素所有者（`DirectX::ScratchImage`等）ごと投入し、Upload Heapコピー完了直後の`reset()`で即解放 |
 | Material | `Material`の`m_dirty`と`static std::vector<Material*> s_dirtyMaterials`（`~Material()`で解除）で変更を集約し、`GraphicsSystem::Render()`先頭で`SyncMaterial`を積んでレンダー専有の`DXMaterial`（`shader`・定数バイト列・解決済み`const DXTexture*`配列）へ同期（`Material`は`GraphicsSystem`へ依存しない）。カメラの背景Materialも同じ経路で同期し、専用の通知は持たない |
 | MaterialShader | ロード後不変のため読み取りのみ安全（MissingMaterialの設定も、レンダースレッドの起動後に行うためコマンド経路で渡す） |
@@ -85,11 +85,11 @@ CPU Asset（`AssetSystem::Finalize()`まで）と`GPUResourceStorage`（`std::un
 
 ### Descriptorと描画先の回収（段階導入）
 
-Descriptorは積み増しだけで回収せず、`DX12Presentation`の描画先（`const RenderTarget*`キー）、`DX12Resources`の`DXMaterial`（Handleの`index`で引く配列）、`DX12Pipelines`のPSOキャッシュ（ShaderのHandleの`index`＋Pass番号のキー）は削除経路を持たない。描画先はゲーム用とSceneビュー用の固定2つで、Resizeは同じスロットを作り直すため、現状では枯渇もキーの再利用（ABA）も起きない。作成途中の失敗はFatalで終了するため、スロットを返さない経路もない。削除経路のない段階で回収の仕組みを作っても試験できないため、次のきっかけとなる機能と同時に導入する。
+Descriptorは積み増しだけで回収せず、`DX12Presentation`のビューごとのテクスチャ（`const RenderTarget*`キー）、`DX12Resources`の`DXMaterial`（Handleの`index`で引く配列）、`DX12Pipelines`のPSOキャッシュ（ShaderのHandleの`index`＋Pass番号のキー）は削除経路を持たない。描画先はゲーム用とSceneビュー用の固定2つで、Resizeと効果の変更は同じスロットを作り直すため、現状では枯渇もキーの再利用（ABA）も起きない。作成途中の失敗はFatalで終了するため、スロットを返さない経路もない。削除経路のない段階で回収の仕組みを作っても試験できないため、次のきっかけとなる機能と同時に導入する。
 
 | きっかけ | 導入するもの |
 | --- | --- |
-| RenderTexture（動的な描画先）の導入 | RTV・DSV・SRVのフリーリスト、Fence完了を待つ遅延解放、描画先とShadowMapのキーをHandleにすることと削除経路 |
+| RenderTexture（動的な描画先）の導入 | RTV・DSV・SRVのフリーリスト、Fence完了を待つ遅延解放、描画先のキーをHandleにすることと削除経路 |
 | Assetのアンロードの導入 | `AssetStorage`の`generation`の更新、`DXMaterial`とPSOの削除経路、遅延解放、`ViewStatsOverlay`のキー（`const RenderTarget*`）の修正 |
 
 ## EditorとImGuiマルチビューポート
@@ -98,11 +98,11 @@ Descriptorは積み増しだけで回収せず、`DX12Presentation`の描画先�
 
 - **低頻度`Flush()`ラップ**：`Renderer_CreateWindow` / `Renderer_SetWindowSize` / `Renderer_DestroyWindow`は`GraphicsSystem::Flush()`後に元の関数を呼ぶ。`ImGui::GetPlatformIO().Textures`に`Status != ImTextureStatus_OK`があるフレームもスナップショット前に`Flush()`して更新を完了する。
 - **スナップショット描画**：メインで`ImGui::Render()`＋`UpdatePlatformWindows()`を実行し、全ビューポートの`ImDrawData`をディープコピーする（`TexRef`はGPU SRV値へ解決し`Textures = nullptr`）。サブビューポートはスタック上の`ImGuiViewport proxy{}`（`Flags`・`RendererUserData`・`DrawData`のみ設定）経由で保存済み`Renderer_RenderWindow` / `Renderer_SwapBuffers`を呼ぶ。
-- **フレーム末尾の順序**：①各カメラ描画→`D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE`遷移・BackBuffer準備 → ②`RecordMain`で`OverlayContext::GetColor`の差分時のみ固定SRVスロット（0 / 1）を張り替え、`commandList != nullptr`ならメイン記録 → ③BackBufferを`D3D12_RESOURCE_STATE_PRESENT`へ遷移→`Close`・`ExecuteCommandLists` → ④`PostExecute`でサブビューポート描画・`Present` → ⑤`Signal`・メイン`Present`。
+- **フレーム末尾の順序**：①各カメラ描画→BackBufferの準備（`FinalColor`のコピーか黒のクリア） → ②`RecordMain`で`OverlayContext::GetColor`の差分時のみ固定SRVスロット（0 / 1）を張り替え、`commandList != nullptr`ならメイン記録 → ③BackBufferを`D3D12_RESOURCE_STATE_PRESENT`へ遷移→`Close`・`ExecuteCommandLists` → ④`PostExecute`でサブビューポート描画・`Present` → ⑤メイン`Present`・`Signal`。`Signal`を最後にするのは、フレームの完了に両方の`Present`を含めるため。
 
 ## Profilerと成立条件
 
-- レンダースレッドが`DX12Backend`内で記録した`RenderTimings`（`m_frameNumber`・`m_drawCpuMs`・`m_overlayRenderMs`・`m_gpuWaitMs`）を`FrameSlot`経由で持ち帰り、枠再利用時にメインスレッドが追加ロックなしで読み取って[Profiler](../Profiler.md)履歴へ集約する（非Editor構成では計測しない）。
+- レンダースレッドの計測結果は、レンダースレッドが[Profiler](../Profiler.md)へ直接提出し、`RenderFramePacket::frameNumber`でメインスレッドの結果と対応付ける。`FrameSlot`では持ち帰らない。
 - **成立条件**：Editor（ドッキング・マルチビューポート・リサイズ・Material編集・Play/Stop/Compile）・Development・Shipping・自動テストで挙動と描画結果が一致し、D3D12 Debug Layerのエラー・警告およびデータ競合がないこと。
 
 ## 関連リンク

@@ -80,7 +80,7 @@ namespace Hestia
             D3D12_GPU_DESCRIPTOR_HANDLE gpu);
         // 描画先のリソースが変わったときだけ予約した SRV を張り替える。初回は Null SRV を作る
         void UpdateViewSrv(ID3D12Device* device, std::size_t slot, ID3D12Resource* resource,
-            ID3D12Resource*& lastResource);
+            Microsoft::WRL::ComPtr<ID3D12Resource>& lastResource);
         // マルチビューポートの作成・寸法変更・破棄は、レンダースレッドの描画を待ってから行う
         static void WrappedCreateWindow(ImGuiViewport* viewport);
         static void WrappedSetWindowSize(ImGuiViewport* viewport, ImVec2 size);
@@ -93,8 +93,8 @@ namespace Hestia
         Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> m_srvHeap;
         std::array<bool, SRV_CAPACITY> m_srvUsed{};
         unsigned int m_srvStride = 0;
-        ID3D12Resource* m_lastGameResource = nullptr;
-        ID3D12Resource* m_lastSceneResource = nullptr;
+        Microsoft::WRL::ComPtr<ID3D12Resource> m_lastGameResource;
+        Microsoft::WRL::ComPtr<ID3D12Resource> m_lastSceneResource;
         D3D12_GPU_DESCRIPTOR_HANDLE m_gameSrv{};
         D3D12_GPU_DESCRIPTOR_HANDLE m_sceneSrv{};
         std::unique_ptr<ImGuiSnapshotStorage> m_snapshots;  // レンダースレッドへ渡す枠ごとの描画データの写し

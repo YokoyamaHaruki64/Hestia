@@ -25,6 +25,8 @@ namespace Hestia
     class Material;
     struct Prefab;
     class MaterialShader;
+    class ScreenEffect;
+    class LightingShader;
 
     /// @brief 型の並びを値を持たずに表す
     template<class... Types>
@@ -34,10 +36,10 @@ namespace Hestia
 
     /// @brief Asset の型の一覧。Storage の集合と AssetAPI の型ごとの表をここから作る
     /// @note 参照される側を先に並べる。Storage は一覧の逆順に破棄する（Material を MaterialShader より先に破棄する）
-    using AssetTypeList = TypeList<Texture, MaterialShader, Material, Mesh, Prefab>;
+    using AssetTypeList = TypeList<Texture, MaterialShader, ScreenEffect, LightingShader, Material, Mesh, Prefab>;
 
     /// @brief メタデータと Inspector が共有する Asset 種別。
-    enum class AssetType { Mesh, Texture, MaterialShader, Prefab, Scene, Script, Material, None };
+    enum class AssetType { Mesh, Texture, MaterialShader, Prefab, Scene, Script, Material, ScreenEffect, LightingShader, None };
 
     /// @brief Engine の Asset 実体型から種別を求める。
     template<class T>
@@ -47,6 +49,8 @@ namespace Hestia
         if constexpr (std::is_same_v<Asset, Mesh>) return AssetType::Mesh;
         if constexpr (std::is_same_v<Asset, Texture>) return AssetType::Texture;
         if constexpr (std::is_same_v<Asset, MaterialShader>) return AssetType::MaterialShader;
+        if constexpr (std::is_same_v<Asset, ScreenEffect>) return AssetType::ScreenEffect;
+        if constexpr (std::is_same_v<Asset, LightingShader>) return AssetType::LightingShader;
         if constexpr (std::is_same_v<Asset, Prefab>) return AssetType::Prefab;
         if constexpr (std::is_same_v<Asset, Material>) return AssetType::Material;
         return AssetType::None;

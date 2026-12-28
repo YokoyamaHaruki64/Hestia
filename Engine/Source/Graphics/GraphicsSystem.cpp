@@ -14,10 +14,14 @@
 #include "Profiler/Profiler.h"
 #include "Graphics/GraphicsSystem.h"
 
+#include "Asset/AssetSystem.h"
 #include "Asset/Material.h"
+#include "Asset/PropertyValues.h"
+#include "Asset/ScreenEffect.h"
 #include "Graphics/DX12Backend.h"
 #include "Graphics/RenderCommand.h"
 #include "Job/JobSystem.h"
+#include "Log/Logger.h"
 #include "Time/TimeSystem.h"
 #include <algorithm>
 #include <utility>
@@ -109,6 +113,8 @@ namespace Hestia
         m_readIndex = DX12_FRAME_COUNT;
         m_stopRequested = false;
         m_directionalLight.reset();
+        m_settings.reset();
+        m_toneMap = nullptr;
         if (s_instance == this)
             s_instance = nullptr;
     }
@@ -194,7 +200,14 @@ namespace Hestia
         // ジョブの中では伸ばせないので、番号を配る前に全員が入る行数にする
         auto& objects = s_instance->m_slots[s_instance->m_writeIndex].packet.objects;
         s_instance->m_renderIds.Prepare(JobSystem::GetWorkerCount() + 1);
-        objects.Grow(s_instance->m_renderIds.GetCapacityFor(rendererCount));
+
+        // 前の物の行列を次の物が前フレームの値として読まないよう、空の行を 1 回渡してから再利用する
+        auto& retired = s_instance->m_retiredRenderIds;
+        for (const auto id : retired)
+            s_instance->m_renderIds.Release(id);
+        retired.clear();
+        retired.swap(s_instance->m_pendingRenderIds);
+        objects.Grow(s_instance->m_renderIds.GetCapacityFor(rendererCount + retired.size()));
 
         // 番号を配り直す前に空にし、新しい持ち主が書いた値を消さないようにする
         auto& released = s_instance->m_releasedRows[s_instance->m_writeIndex];
@@ -218,7 +231,7 @@ namespace Hestia
         // 引き渡した枠は描画中のことがあるので触らず、どの枠も次に書く直前に空にする
         for (auto& rows : s_instance->m_releasedRows)
             rows.push_back(id);
-        s_instance->m_renderIds.Release(id);
+        s_instance->m_pendingRenderIds.push_back(id);
     }
 
     bool GraphicsSystem::SubmitUI(const UIDrawItem& item)
@@ -231,13 +244,13 @@ namespace Hestia
         return true;
     }
 
-
     void GraphicsSystem::SyncStaticRenderables(StaticRenderableChanges changes)
     {
         assert(s_instance);
         if (!changes.IsEmpty())
             s_instance->EnqueueCommand(std::make_unique<SyncStaticRenderablesCommand>(std::move(changes)));
     }
+
     void GraphicsSystem::SubmitCamera(const CameraSubmission& submission)
     {
         assert(s_instance);
@@ -293,6 +306,34 @@ namespace Hestia
             s_instance->m_directionalLight = light;
     }
 
+    void GraphicsSystem::SubmitRenderSettings(RenderSettings settings)
+    {
+        assert(s_instance);
+        auto& current = s_instance->m_settings;
+        if (!current || settings.priority > current->priority)
+            current = std::move(settings);
+    }
+
+    void GraphicsSystem::RegisterScreenEffect(const ScreenEffect& effect)
+    {
+        if (s_instance)
+            s_instance->EnqueueCommand(std::make_unique<RegisterScreenEffectCommand>(effect));
+    }
+
+    void GraphicsSystem::SyncShadingModel(const LightingShader& shader, PackedProperties properties)
+    {
+        if (s_instance)
+            s_instance->EnqueueCommand(std::make_unique<SyncShadingModelCommand>(shader, std::move(properties)));
+    }
+
+    void GraphicsSystem::LoadToneMap()
+    {
+        // SDK の一部なので、読めなければ壊れた環境とみなして終了する
+        m_toneMap = AssetSystem::Get(AssetSystem::Load<ScreenEffect>("Shaders/ScreenShaders/ToneMap.scrsh"));
+        if (!m_toneMap)
+            Logger::Fatal("Could not load the built-in ToneMap. See the log for details.");
+    }
+
     Vector2 GraphicsSystem::GetScreenSize()
     {
         assert(s_instance);
@@ -324,20 +365,14 @@ namespace Hestia
         return true;
     }
 
-    bool GraphicsSystem::UploadMesh(AssetHandle<Mesh> handle, const Mesh& mesh)
+    void GraphicsSystem::UploadMesh(AssetHandle<Mesh> handle, const Mesh& mesh)
     {
-        assert(s_instance && s_instance->m_dx12Backend);
-        auto& self = *s_instance;
-        if (!handle.IsValid() || !mesh.IsValid() ||
-            mesh.handle.index != handle.index || mesh.handle.generation != handle.generation)
-            return false;
-
         // CPU Mesh を借用したままコマンドで渡し、レンダースレッドで転送する
-        self.EnqueueCommand(std::make_unique<UploadMeshCommand>(handle, &mesh));
-        return true;
+        assert(s_instance);
+        s_instance->EnqueueCommand(std::make_unique<UploadMeshCommand>(handle, &mesh));
     }
 
-    bool GraphicsSystem::UploadTexture(
+    void GraphicsSystem::UploadTexture(
         AssetHandle<Texture> handle,
         const TextureDesc& desc,
         const void* pixels,
@@ -345,26 +380,10 @@ namespace Hestia
         size_t slicePitch,
         std::shared_ptr<const void> pixelOwner)
     {
-        assert(s_instance && s_instance->m_dx12Backend);
-        auto& self = *s_instance;
-        if (!handle.IsValid() || !desc.IsValid() || !pixels ||
-            rowPitch == 0 || slicePitch == 0)
-            return false;
-
-
-        // 所有者がない画素はコマンドの消化まで有効とは限らないため、コピーして所有させる
-        if (!pixelOwner)
-        {
-            auto copy = std::make_shared<std::vector<std::byte>>(
-                static_cast<const std::byte*>(pixels),
-                static_cast<const std::byte*>(pixels) + slicePitch);
-            pixels = copy->data();
-            pixelOwner = std::move(copy);
-        }
-
-        self.EnqueueCommand(std::make_unique<UploadTextureCommand>(
+        // コマンドの消化まで画素が残るよう、所有者ごと渡す
+        assert(s_instance);
+        s_instance->EnqueueCommand(std::make_unique<UploadTextureCommand>(
             handle, desc, pixels, rowPitch, slicePitch, std::move(pixelOwner)));
-        return true;
     }
 
     void GraphicsSystem::Render()
@@ -379,13 +398,22 @@ namespace Hestia
                 EnqueueCommand(std::make_unique<SyncMaterialCommand>(DX12Resources::BuildMaterialSyncData(*dirty)));
         }
 
-
         // フレーム全体の値と、今フレーム最初に提出された平行光を Packet へ移す
         auto& writeSlot = m_slots[m_writeIndex];
         writeSlot.packet.frameNumber = m_currentFrameNumber;
         writeSlot.packet.profileMode = m_currentProfileMode;
         writeSlot.packet.totalTime = TimeSystem::TotalTime();
         writeSlot.packet.light = std::exchange(m_directionalLight, std::nullopt);
+
+        // Volume がなければ、既定の値の ToneMap だけを実行する
+        if (!m_settings)
+        {
+            m_settings.emplace();
+            if (m_toneMap)
+                m_settings->effects.push_back({ m_toneMap, true, PropertyValues{}.Pack(m_toneMap->layout) });
+        }
+        writeSlot.packet.settings = std::move(*m_settings);
+        m_settings.reset();
 
         // 番号を配り終えたので、カリングする行数を確定する
         writeSlot.packet.objects.count = m_renderIds.GetEnd();

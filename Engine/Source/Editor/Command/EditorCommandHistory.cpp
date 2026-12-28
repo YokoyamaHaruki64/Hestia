@@ -13,7 +13,6 @@
 #include "pch.h"
 #include "Editor/Command/EditorCommandHistory.h"
 
-#include "Editor/Command/MaterialCommands.h"
 #include <utility>
 #include "ECS/ECSSystem.h"
 
@@ -29,23 +28,6 @@ namespace Hestia
     {
         if (command)
             m_pending.emplace_back(Entry{ std::move(command), 0, std::move(name), AssetGuid{} });
-    }
-
-    void EditorCommandHistory::EnqueueMaterialEdit(std::unique_ptr<SetMaterialPropertyCmd> command, std::size_t dragId)
-    {
-        if (!command)
-            return;
-        const auto guid = command->m_material;
-        EnqueueDrag(std::move(command), dragId, guid, "Edit Material Property");
-    }
-
-    void EditorCommandHistory::EnqueueMaterialEdit(std::unique_ptr<SetMaterialShaderCmd> command)
-    {
-        if (command)
-        {
-            const auto guid = command->m_material;
-            m_pending.emplace_back(Entry{ std::move(command), 0, "Change Material Shader", guid });
-        }
     }
 
     void EditorCommandHistory::RequestUndo()

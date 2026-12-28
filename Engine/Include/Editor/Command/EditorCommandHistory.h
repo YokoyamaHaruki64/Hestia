@@ -29,9 +29,6 @@
 
 namespace Hestia
 {
-    class SetMaterialPropertyCmd;
-    class SetMaterialShaderCmd;
-
     /// @brief 操作のキューと現在の World に対する履歴を所有する
     class EditorCommandHistory
     {
@@ -46,12 +43,27 @@ namespace Hestia
         template<class Command>
         void EnqueueSceneEdit(std::unique_ptr<Command> command, std::size_t dragId, std::string name)
         {
-            EnqueueDrag(std::move(command), dragId, {}, std::move(name));
+            EnqueueAssetEdit(std::move(command), dragId, {}, std::move(name));
         }
-        /// @brief Material の Property 編集を予約し、ドラッグ中は履歴をまとめる
-        void EnqueueMaterialEdit(std::unique_ptr<SetMaterialPropertyCmd> command, std::size_t dragId);
-        /// @brief Material の Shader 差し替えを予約する
-        void EnqueueMaterialEdit(std::unique_ptr<SetMaterialShaderCmd> command);
+        /// @brief 型付きの Asset 編集を予約し、同じドラッグ操作の変更を一件にまとめる
+        /// @param dragId ドラッグの番号。0 はドラッグではない操作
+        /// @param asset 保存対象として知らせる Asset。空 GUID は現在の Scene
+        template<class Command>
+        void EnqueueAssetEdit(std::unique_ptr<Command> command, std::size_t dragId, AssetGuid asset, std::string name)
+        {
+            if (!command)
+                return;
+
+            // 継続関数が同じ履歴だけを結合し、投入時に確定した具象型で処理する
+            m_pending.emplace_back(Entry{ std::move(command), dragId, std::move(name), asset,
+                [](IEditorCommand& previous, const IEditorCommand& next, bool& hasChange)
+                {
+                    auto& edit = static_cast<Command&>(previous);
+                    const auto result = edit.Continue(static_cast<const Command&>(next));
+                    hasChange = edit.HasChange();
+                    return result;
+                } });
+        }
         /// @brief Undo を予約する
         void RequestUndo();
         /// @brief Redo を予約する
@@ -94,22 +106,6 @@ namespace Hestia
         struct RedoRequest {};
         using Request = std::variant<Entry, UndoRequest, RedoRequest>;
 
-        template<class Command>
-        void EnqueueDrag(std::unique_ptr<Command> command, std::size_t dragId, AssetGuid target, std::string name)
-        {
-            if (!command)
-                return;
-
-            // 継続関数が同じ履歴だけを結合し、投入時に確定した具象型で処理する
-            m_pending.emplace_back(Entry{ std::move(command), dragId, std::move(name), target,
-                [](IEditorCommand& previous, const IEditorCommand& next, bool& hasChange)
-                {
-                    auto& edit = static_cast<Command&>(previous);
-                    const auto result = edit.Continue(static_cast<const Command&>(next));
-                    hasChange = edit.HasChange();
-                    return result;
-                } });
-        }
         void Execute(Entry entry, const std::function<void(AssetGuid)>& onChange);
         void MoveHistory(bool undo, const std::function<void(AssetGuid)>& onChange);
         void ShowResult(EditorCommandResult result, const std::string& name);

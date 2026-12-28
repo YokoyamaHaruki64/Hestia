@@ -196,7 +196,7 @@ namespace Hestia
         }
 
         // DefaultPBR の Property 名と保存値の組。名前は文字列リテラルを指す
-        using MaterialProperties = std::vector<std::pair<std::string_view, SerializedValue>>;
+        using MaterialProperties = SerializedValue::Map;
 
         // Assimp の Material から DefaultPBR へ写せる色・金属度・粗さだけを取り出す
         MaterialProperties ReadMaterialProperties(const aiMaterial& source)

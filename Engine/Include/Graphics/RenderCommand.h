@@ -21,7 +21,6 @@
 #include "Asset/AssetData.h"
 #include "Graphics/DX12Backend.h"
 #include "Graphics/DX12Types.h"
-#include "Log/Logger.h"
 
 namespace Hestia
 {
@@ -58,8 +57,7 @@ namespace Hestia
 
         void Execute(DX12Backend& backend) override
         {
-            if (m_mesh && !backend.UploadMesh(m_handle, *m_mesh))
-                Logger::Error("Mesh GPU upload failed on render thread");
+            backend.UploadMesh(m_handle, *m_mesh);
         }
 
     private:
@@ -91,8 +89,7 @@ namespace Hestia
 
         void Execute(DX12Backend& backend) override
         {
-            if (!backend.UploadTexture(m_handle, m_desc, m_pixels, m_rowPitch, m_slicePitch))
-                Logger::Error("Texture GPU upload failed on render thread");
+            backend.UploadTexture(m_handle, m_desc, m_pixels, m_rowPitch, m_slicePitch);
         }
 
     private:
@@ -146,6 +143,35 @@ namespace Hestia
         MaterialSyncData m_data;
     };
 
+    /// @brief 読み込んだ .scrsh の PSO を作るコマンド
+    class RegisterScreenEffectCommand final : public IRenderCommand
+    {
+    public:
+        explicit RegisterScreenEffectCommand(const ScreenEffect& effect) : m_effect(effect) {}
+
+        RenderCommandOrder GetOrder() const override { return RenderCommandOrder::ResourceUpload; }
+        void Execute(DX12Backend& backend) override { backend.RegisterScreenEffect(m_effect); }
+
+    private:
+        const ScreenEffect& m_effect;                   // AssetSystem から借用
+    };
+
+    /// @brief .litsh の PSO を作り、値を置き換えるコマンド
+    class SyncShadingModelCommand final : public IRenderCommand
+    {
+    public:
+        SyncShadingModelCommand(const LightingShader& shader, PackedProperties properties)
+            : m_shader(shader), m_properties(std::move(properties))
+        {
+        }
+
+        RenderCommandOrder GetOrder() const override { return RenderCommandOrder::MaterialSync; }
+        void Execute(DX12Backend& backend) override { backend.SyncShadingModel(m_shader, std::move(m_properties)); }
+
+    private:
+        const LightingShader& m_shader;                 // AssetSystem から借用
+        PackedProperties m_properties;
+    };
 
     /// @brief 1 フレーム分の Static の変化をまとめて永続描画列へ反映する
     class SyncStaticRenderablesCommand final : public IRenderCommand

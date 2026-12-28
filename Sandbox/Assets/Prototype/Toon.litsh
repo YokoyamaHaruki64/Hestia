@@ -1,0 +1,23 @@
+// 光と影の境目をはっきり分けるShadingModel。直接光だけを変え、間接光は標準のままにする
+LightingShader "Toon"
+{
+    Properties
+    {
+        _ToonEdgeSoftness ("Edge Softness", Range(0, 0.5)) = 0.02
+        _ToonShadowColor ("Shadow Color", Color) = (0.12, 0.1, 0.25, 1)
+    }
+
+    HLSL_BEGIN
+    #pragma direct ToonDirect
+    #include "Shaders/PBR.hlsl"
+
+    float3 ToonDirect(SurfaceData surface, ViewData view, LightData light)
+    {
+        // 影の境目の位置は、.matshがcustomDataで渡す
+        const float edge = surface.customData.x;
+        const float amount = saturate(dot(surface.normal, light.direction)) * light.shadow;
+        const float lit = smoothstep(edge - _ToonEdgeSoftness, edge + _ToonEdgeSoftness + 0.0001f, amount);
+        return surface.baseColor * light.color * lerp(_ToonShadowColor.rgb, 1.0f, lit) / 3.14159265f;
+    }
+    HLSL_END
+}

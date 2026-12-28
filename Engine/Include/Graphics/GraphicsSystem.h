@@ -37,6 +37,7 @@ namespace Hestia
 {
     class DX12Backend;
     class IRenderCommand;
+    class LightingShader;
 
     class GraphicsSystem
     {
@@ -71,6 +72,16 @@ namespace Hestia
         /// @brief 次の Render で使う平行光を提出する。最初の提出を採用する
         static void SubmitDirectionalLight(const DirectionalLightData& light);
 
+        /// @brief 次の Render で使う間接光とポストプロセスの設定を提出する。提出しなければ既定値になる
+        /// @note priority が一番大きいものを使う。同じなら先に提出したものを使う
+        static void SubmitRenderSettings(RenderSettings settings);
+        /// @brief 組み込みの ToneMap。値を Volume が変えるときに、宣言を調べるために使う
+        static const ScreenEffect* GetToneMap() { return s_instance ? s_instance->m_toneMap : nullptr; }
+        /// @brief 読み込んだ .scrsh を描画できるようにする。未初期化なら何もしない
+        static void RegisterScreenEffect(const ScreenEffect& effect);
+        /// @brief .litsh の CS と値をレンダー側へ渡す。未初期化なら何もしない
+        static void SyncShadingModel(const LightingShader& shader, PackedProperties properties);
+
         /// @brief 現在適用されているゲームの描画サイズをピクセルで返す
         /// @return 未初期化時は {0, 0}
         static Vector2 GetScreenSize();
@@ -90,18 +101,19 @@ namespace Hestia
         CameraSubmission GetGameCameraSubmission() const;
 
         /// @brief Mesh の頂点 Stream と Index を GPU へ登録
-        /// @pre Graphics の初期化から終了までの間に呼ぶ（Asset の登録後処理が使う）
-        static bool UploadMesh(AssetHandle<Mesh> handle, const Mesh& mesh);
+        /// @pre 検証と登録が済んだ Mesh を、Graphics の初期化から終了までの間に渡す（Asset の登録後処理が使う）
+        static void UploadMesh(AssetHandle<Mesh> handle, const Mesh& mesh);
 
         /// @brief Texture 画素を GPU へ登録
-        /// @pre Graphics の初期化から終了までの間に呼ぶ（Asset の登録後処理が使う）
-        static bool UploadTexture(
+        /// @param pixelOwner 転送が済むまで pixels を保持する所有者
+        /// @pre 検証と登録が済んだ Texture を、Graphics の初期化から終了までの間に渡す（Asset の登録後処理が使う）
+        static void UploadTexture(
             AssetHandle<Texture> handle,
             const TextureDesc& desc,
             const void* pixels,
             size_t rowPitch,
             size_t slicePitch,
-            std::shared_ptr<const void> pixelOwner = {});
+            std::shared_ptr<const void> pixelOwner);
 
         GraphicsSystem();
         ~GraphicsSystem();
@@ -122,6 +134,10 @@ namespace Hestia
         void StopRenderThread();
         void Finalize();
         void Render();
+
+        /// @brief 必ず 1 回かける ToneMap を読み込む。読めなければ Fatal で終了する
+        /// @pre AssetSystem の初期化後
+        void LoadToneMap();
 
         void SetPresentTarget(const RenderTarget* target);
         void SetMissingMaterial(const Material* material);
@@ -160,6 +176,8 @@ namespace Hestia
 
         std::array<FrameSlot, DX12_FRAME_COUNT> m_slots;
         RenderIdAllocator m_renderIds;                      // 全枠で共通の行の番号
+        std::vector<std::uint32_t> m_pendingRenderIds;      // 返却されたが、行をまだ空にしていない番号
+        std::vector<std::uint32_t> m_retiredRenderIds;      // 今フレームで空の行を渡す番号。次のフレームから再利用できる
         std::array<std::vector<std::uint32_t>, DX12_FRAME_COUNT> m_releasedRows; // その枠を次に書くとき空にする行。メインだけが触る
         std::mutex m_mutex;                                 // m_writeIndex の更新、m_readIndex、m_stopRequested を保護
         std::condition_variable m_cv;                       // 枠の引き渡しと消化完了をメインとレンダーの双方へ通知
@@ -173,6 +191,8 @@ namespace Hestia
         std::string m_gameCameraName = "DefaultCamera";
 #endif
         std::optional<DirectionalLightData> m_directionalLight; // 今フレーム最初に提出された平行光。Render で packet へ移す
+        std::optional<RenderSettings> m_settings;           // 今フレームに提出された設定。Render で packet へ移す
+        const ScreenEffect* m_toneMap = nullptr;            // AssetSystem から借用
         CameraClearMode m_cameraClearMode = CameraClearMode::ClearColor; // 次の Render だけに使い、Render ごとに ClearColor へ戻す
         const Material* m_gameBackgroundMaterial = nullptr; // 次の Render だけに使う背景 Material。AssetSystem から借用
         bool m_autoSubmitGameCamera = true;                 // Editor 構成ではゲームカメラを Editor が提出するため false

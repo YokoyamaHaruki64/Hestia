@@ -79,6 +79,7 @@ namespace HestiaGame
         bool SetInstanceFloat3(std::string_view name, const Vector3& value) { return SetInstance(name, value); }
         bool SetInstanceFloat4(std::string_view name, const Vector4& value) { return SetInstance(name, value); }
         bool SetInstanceColor(std::string_view name, const Color& value) { return SetInstance(name, value); }
+        bool SetInstanceHDRColor(std::string_view name, const HDRColor& value) { return SetInstance(name, value); }
         bool SetInstanceMatrix3x3(std::string_view name, const Matrix3x3& value) { return SetInstance(name, value); }
         bool SetInstanceMatrix4x4(std::string_view name, const Matrix4x4& value) { return SetInstance(name, value); }
         /// @brief 指定したフィールドの上書きを解除する

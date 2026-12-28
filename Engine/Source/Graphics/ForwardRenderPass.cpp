@@ -26,36 +26,32 @@
 
 namespace Hestia
 {
-    void ForwardRenderPass::Execute(const PassExecuteContext& context, std::uint32_t viewIndex, PassOutput& output)
+    ForwardRenderPass::ForwardRenderPass() : IRenderPass({ "Forward", {
+        { ViewTextureId::ShadowMap, TextureAccess::Read },
+        { ViewTextureId::SceneColor, TextureAccess::RenderTarget },
+        { ViewTextureId::SceneDepth, TextureAccess::DepthWrite } } })
     {
+    }
+
+    void ForwardRenderPass::Execute(const PassExecuteContext& context, std::uint32_t viewIndex, const GraphPass& node,
+        PassOutput& output)
+    {
+        // カメラから見える物を集める。不透明・透明で共通の収集
         HE_PROFILE_SCOPE("Forward");
         const auto& view = context.views[viewIndex];
-        auto& work = m_views[viewIndex];
-        auto& times = output.times;
-
-        // Build：カメラの視錐台で可視物を集め、並べ替えキーを付ける。不透明・透明で共通の収集
-        Matrix4x4_SIMD viewProjection;
-        Matrix4x4_SIMD::Multiply(view.camera.view, view.camera.projection, viewProjection);
+        auto& draws = m_drawLists[viewIndex];
         const auto& cameraView = view.camera.view;
-        const CullView cullView{ FrustumPlanes::FromViewProjection(viewProjection), RenderType::Forward,
-            { cameraView[0][2], cameraView[1][2], cameraView[2][2], cameraView[3][2] } };
-        const auto culling = CullFrustumInRanges(context.world, cullView, work.visible, work.parts,
-            times[static_cast<std::size_t>(RenderPassStage::Build)]);
+        const auto culling = BuildDrawList(context.world,
+            { FrustumPlanes::FromViewProjection(view.constants.viewProjection), RenderType::Forward,
+                { cameraView[0][2], cameraView[1][2], cameraView[2][2], cameraView[3][2] } }, draws, output);
 
-        // Sort：キーで並べ替えてバッチにまとめる
-        {
-            const auto start = ProfileClock::now();
-            Sort(work);
-            times[static_cast<std::size_t>(RenderPassStage::Sort)] += ElapsedMs(start);
-        }
-
-        // Record：不透明物で背景を遮り、透明物は背景を含む Color に重ねる。リストはこの順に提出する
-        const auto& visible = work.visible;
-        const auto setup = [&context, &view](DX12CommandRecorder& recorder) { SetViewTarget(recorder, context, view); };
-        const auto opaque = RecordBatchRanges(context, visible.items, visible.commands, work.opaqueBatches,
+        // 不透明物で背景を遮り、透明物は背景を含む Color に重ねる。リストはこの順に提出する
+        const auto& visible = draws.visible;
+        const auto setup = [&](DX12CommandRecorder& recorder) { SetViewTarget(recorder, context, view, node); };
+        const auto opaque = RecordBatchRanges(context, visible.items, visible.commands, draws.batches,
             { JobName("Forward Opaque"), "Forward Opaque", GpuBreakdownCategory::ForwardOpaque }, setup, output);
-        const bool background = RecordBackground(context, view, output);
-        const auto transparent = RecordBatchRanges(context, visible.items, visible.transparentCommands, work.transparentBatches,
+        const bool background = RecordBackground(context, view, node, output);
+        const auto transparent = RecordBatchRanges(context, visible.items, visible.transparentCommands, draws.transparentBatches,
             { JobName("Forward Transparent"), "Forward Transparent", GpuBreakdownCategory::ForwardTransparent },
             setup, output);
 
@@ -69,22 +65,8 @@ namespace Hestia
         output.stats.push_back({ "Forward Transparent", RenderStatsKind::Pass, 0, transparent, {} });
     }
 
-    void ForwardRenderPass::Sort(PerView& work)
-    {
-        // 不透明は同じ描画状態を 1 Draw にまとめる
-        auto& visible = work.visible;
-        SortCommandsByKey(visible.commands, work.sortScratch);
-        BuildBatches(visible.commands, visible.items, work.opaqueBatches);
-
-        // 透明は奥から手前の順を守るため結合せず、1 件ずつのバッチにする
-        SortCommandsByKey(visible.transparentCommands, work.sortScratch);
-        work.transparentBatches.clear();
-        for (std::size_t index = 0; index < visible.transparentCommands.size(); ++index)
-            work.transparentBatches.push_back({ index, 1 });
-    }
-
     bool ForwardRenderPass::RecordBackground(const PassExecuteContext& context, const RenderView& view,
-        PassOutput& output)
+        const GraphPass& node, PassOutput& output)
     {
         // Texture を使わない背景 Material も描けるよう、描画の可否は Material から判断する
         if (view.clearMode != CameraClearMode::Material)
@@ -109,8 +91,9 @@ namespace Hestia
             return false;
 
         const auto start = ProfileClock::now();
+        output.CloseRecorder();
         auto recorder = context.frames.BeginRecord();
-        SetViewTarget(recorder, context, view);
+        SetViewTarget(recorder, context, view, node);
         {
             // Full-screen triangle は SV_VertexID で生成し、最遠深度で不透明物の後ろへ置く
             HE_PROFILE_GPU_SCOPE(recorder, "Background", GpuBreakdownCategory::Background);
@@ -121,7 +104,7 @@ namespace Hestia
             commandList->DrawInstanced(3, 1, 0, 0);
         }
         output.commandLists.push_back(recorder.Close());
-        output.times[static_cast<std::size_t>(RenderPassStage::Record)] += ElapsedMs(start);
+        output.AddTime(RenderPassStage::Record, ElapsedMs(start));
         return true;
     }
 }

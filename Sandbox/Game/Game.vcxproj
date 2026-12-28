@@ -22,6 +22,8 @@
     <ClCompile Include="..\Assets\Benchmark\BenchmarkGenerator.cpp" />
     <ClCompile Include="..\Assets\Gameplay\DebugCubeGenerator.cpp" />
     <ClCompile Include="..\Assets\Gameplay\RotateTransformScript.cpp" />
+    <ClCompile Include="..\Assets\Prototype\ProtoMover.cpp" />
+    <ClCompile Include="..\Assets\Prototype\ProtoVolume.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\GameCore\GameCore.vcxproj">

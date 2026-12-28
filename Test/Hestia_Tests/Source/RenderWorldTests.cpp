@@ -55,7 +55,7 @@ namespace
             mesh.positions = { {{ 0, 0, 0 }}, {{ 0, 1, 0 }}, {{ 1, 0, 0 }} };
             mesh.indices = { 0, 1, 2 };
             mesh.subMeshes = { { 0, 3, 0 }, { 0, 3, 1 } };
-            ASSERT_TRUE(m_resources.UploadMesh(m_device, MESH, mesh));
+            m_resources.UploadMesh(m_device, MESH, mesh);
             m_resources.SubmitUploads(m_device);
         }
 

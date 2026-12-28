@@ -26,11 +26,11 @@ namespace Hestia
     {
         std::string name;
         MaterialPropertyValue defaultValue;
-        uint32_t offset = UINT32_MAX;         // PerMaterial 内のオフセット。Texture の場合は SRV インデックスの位置
+        uint32_t offset = UINT32_MAX;         // 定数バッファ内のオフセット。Texture は SRV インデックスの位置。どの Stage も使わなければ UINT32_MAX
         uint32_t size = 0;                    // Reflection が報告したバイト数。
-        bool rowMajor = true;                 // 行列の Reflection が row_major を示す場合に設定。-ZprをDXCで指定するため、基本はtrueになる
         std::string displayName;
         std::optional<std::array<float, 2>> range;
+        std::string defaultTexture;           // Texture2D の既定に書いた名前。white と black は組み込みで、ほかは Asset のパス
         bool blackFallback = false;           // Texture2D の既定が "black"。未設定・未解決の Texture を黒で補う（既定は白）
     };
 }

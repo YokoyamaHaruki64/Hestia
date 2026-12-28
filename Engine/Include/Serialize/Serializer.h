@@ -70,7 +70,7 @@ namespace Hestia
         /// @return 変換成功時はTree、解決できない参照や不正な値があればstd::nullopt
         static std::optional<ryml::Tree> Serialize(const Material& material);
         static std::optional<ryml::Tree> Serialize(const AssetGuid& shader,
-            std::span<const std::pair<std::string_view, SerializedValue>> properties);
+            std::span<const SerializedField> properties);
     };
 }
 

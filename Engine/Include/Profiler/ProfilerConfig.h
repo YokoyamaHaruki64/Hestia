@@ -69,7 +69,7 @@
 // recorder の CommandList に区間を記録する。省略可能な第4引数は親の区間の添字
 #if HESTIA_PROFILER_ENABLED && HESTIA_PROFILE_GPU
 #define HE_PROFILE_GPU_SCOPE(recorder, ...) \
-    const ::Hestia::DX12Frames::GpuScope HE_PROFILE_JOIN(heGpuScope, __COUNTER__){recorder, __VA_ARGS__}
+    const ::Hestia::DX12GpuScope HE_PROFILE_JOIN(heGpuScope, __COUNTER__){recorder, __VA_ARGS__}
 #else
 #define HE_PROFILE_GPU_SCOPE(recorder, ...) ((void)0)
 #endif

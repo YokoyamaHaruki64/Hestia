@@ -43,10 +43,14 @@ namespace Hestia
 
     inline constexpr uint32_t MATERIAL_CONSTANT_BUFFER_REGISTER = 3; // Root Signature と生成 HLSL の PerMaterial で共有する b 番号
 
+    inline constexpr uint32_t SHADING_MODEL_CONSTANT_BUFFER_REGISTER = 6; // .litsh の Properties
+
+    inline constexpr std::uint32_t NO_DESCRIPTOR = UINT32_MAX; // Descriptor の位置をまだ割り当てていない
+
     struct DXTexture
     {
         ComPtr<ID3D12Resource> resource;
-        uint32_t srvIndex = UINT32_MAX;                 // Shader-Visible ヒープ上の位置。UINT32_MAX は未作成
+        uint32_t srvIndex = NO_DESCRIPTOR;              // Shader-Visible ヒープ上の位置
     };
 
     /// @brief レンダースレッド専有の同期済み Material 表現
@@ -63,16 +67,27 @@ namespace Hestia
     };
     static_assert(sizeof(PerFrameConstants) == 4);
 
-    /// @brief b1 で GPU に渡す行列とワールド位置
+    /// @brief b1 で GPU に渡す、ビューごとの値。Core.hlsl の CameraBuffer と並びを一致させる
     struct CameraShaderConstants
     {
         Matrix4x4_SIMD view = Matrix4x4_SIMD::Identity();
         Matrix4x4_SIMD projection = Matrix4x4_SIMD::Identity();
         Vector3 position{};
+        std::uint32_t frameIndex = 0;                   // レイの向きを毎フレーム変えるための番号
+        Matrix4x4_SIMD viewProjection = Matrix4x4_SIMD::Identity();
+        Matrix4x4_SIMD inverseViewProjection = Matrix4x4_SIMD::Identity();
+        Matrix4x4_SIMD previousViewProjection = Matrix4x4_SIMD::Identity();
+        Vector3 ambientColor{};
+        std::uint32_t hasPreviousFrame = 0;             // PreviousSceneColor に前フレームの画面が入っているか
+        Color backgroundColor{};
+        Vector2 screenSize{};
+        Vector2 padding{};
     };
-    static_assert(sizeof(CameraShaderConstants) == 144 && offsetof(CameraShaderConstants, position) == 128);
+    static_assert(sizeof(CameraShaderConstants) == 384 && offsetof(CameraShaderConstants, position) == 128 &&
+        offsetof(CameraShaderConstants, viewProjection) == 144 && offsetof(CameraShaderConstants, ambientColor) == 336 &&
+        offsetof(CameraShaderConstants, backgroundColor) == 352 && offsetof(CameraShaderConstants, screenSize) == 368);
 
-    /// @brief ShadowCaster と Forward が同じビューで参照する照明定数
+    /// @brief b2 で GPU に渡す、ビューごとの光源と影の値。Shadow.hlsl の LightBuffer と並びを一致させる
     struct LightConstants
     {
         std::array<Matrix4x4_SIMD, 4> shadowViewProjections{
@@ -86,16 +101,13 @@ namespace Hestia
         std::array<float, 4> cascadeBlendStarts{};      // 次のカスケードと混ぜ始める距離
         std::array<float, 4> cascadeWorldTexelSizes{};  // 1 テクセルが覆うワールド幅。法線方向のずらし量に使う
         std::uint32_t cascadeCount = 0;                 // 0 は影なし
-        std::uint32_t cascadeIndex = 0;                 // ShadowCaster が描くカスケード。Forward では使わない
-        std::uint32_t shadowMapIndex = UINT32_MAX;      // 影用深度配列の SRV。影なしビューは共用 null SRV
     };
     static_assert(sizeof(LightConstants) == 352 && offsetof(LightConstants, direction) == 256 &&
         offsetof(LightConstants, color) == 272 && offsetof(LightConstants, lightPadding) == 284 &&
         offsetof(LightConstants, cascadeFarDistances) == 288 &&
         offsetof(LightConstants, cascadeBlendStarts) == 304 &&
         offsetof(LightConstants, cascadeWorldTexelSizes) == 320 &&
-        offsetof(LightConstants, cascadeCount) == 336 && offsetof(LightConstants, cascadeIndex) == 340 &&
-        offsetof(LightConstants, shadowMapIndex) == 344);
+        offsetof(LightConstants, cascadeCount) == 336);
 
     static_assert(sizeof(Matrix4x4_SIMD) == 64);
 
@@ -128,6 +140,7 @@ namespace Hestia
         const Matrix4x4_SIMD* world;                    // 受け渡し枠か Static の行列。全ビューの記録が終わるまで借用する
         const std::byte* packedInstance = nullptr;      // Static の上書き済みインスタンスデータ。null は行列と既定値から作る
         std::span<const InstancePropertyOverride> overrides{}; // Dynamic の上書き値。BindInstances でパックする
+        const Matrix4x4_SIMD* previousWorld = nullptr;  // 前フレームの行列。GBuffer の Pass だけが GPU へ渡す
     };
 }
 

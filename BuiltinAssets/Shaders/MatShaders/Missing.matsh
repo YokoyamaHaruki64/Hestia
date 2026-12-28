@@ -1,4 +1,4 @@
-MaterialShader "Hestia/Missing"
+MaterialShader "Missing"
 {
     RenderType = Forward;
 
@@ -11,7 +11,7 @@ MaterialShader "Hestia/Missing"
 
         float4 VSMain(float3 position : POSITION) : SV_Position
         {
-            return mul(mul(TransformLocalToWorld(position), view), proj);
+            return TransformWorldToClip(TransformLocalToWorld(position));
         }
 
         float4 PSMain() : SV_Target0

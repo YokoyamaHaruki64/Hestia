@@ -36,15 +36,21 @@ namespace Hestia
         };
     }
 
-    void UIRenderPass::Prepare(std::span<const UIDrawItem> items, const DX12Resources& resources,
-        const Material* missingMaterial)
+    UIRenderPass::UIRenderPass() : IRenderPass({ "UI", {
+        { ViewTextureId::FinalColor, TextureAccess::RenderTarget },
+        { ViewTextureId::SceneDepth, TextureAccess::DepthWrite } }, GpuBreakdownCategory::UI })
+    {
+    }
+
+    void UIRenderPass::Prepare(const PassExecuteContext& context)
     {
         // 画像と描画資源はビュー間で共通なので、フレーム先頭で解決する
+        const auto& resources = context.resources;
         m_draws.clear();
-        for (const auto& ui : items)
+        for (const auto& ui : context.uiItems)
         {
             const auto* mesh = resources.GetMesh(ui.mesh);
-            const auto* material = resources.GetMaterial(ui.material ? ui.material : missingMaterial);
+            const auto* material = resources.GetMaterial(ui.material ? ui.material : context.missingMaterial);
             if (!mesh || !material || !material->shader)
                 continue;
 
@@ -53,7 +59,7 @@ namespace Hestia
             {
                 for (const auto& pass : material->shader->GetPasses())
                 {
-                    if (pass.info.renderType == RenderType::Forward)
+                    if (pass.info.renderType == RenderType::UI)
                         m_draws.push_back({ &ui, mesh, material, &pass, index, image });
                 }
             }
@@ -63,28 +69,22 @@ namespace Hestia
         std::ranges::stable_sort(m_draws, {}, [](const PreparedDraw& draw) { return draw.ui->priority; });
     }
 
-    void UIRenderPass::Execute(const PassExecuteContext& context, std::uint32_t viewIndex, PassOutput& output)
+    void UIRenderPass::Execute(const PassExecuteContext& context, std::uint32_t viewIndex, const GraphPass& node,
+        PassOutput& output)
     {
-        // 描くものがなくても、統計の項目はビューごとに残す
+        // ビューの描画先へ重ねる
         HE_PROFILE_SCOPE("UI");
         RenderCounters counters;
-        if (m_draws.empty())
+        if (!m_draws.empty())
         {
-            if (context.countStats)
-                output.stats.push_back({ "UI", RenderStatsKind::Pass, 0, counters, {} });
-            return;
+            const auto start = ProfileClock::now();
+            auto& recorder = output.GetRecorder(context.frames);
+            SetViewTarget(recorder, context, context.views[viewIndex], node);
+            counters = Record(recorder, context);
+            output.AddTime(RenderPassStage::Record, ElapsedMs(start));
         }
 
-        // ビューの描画先へ重ねる。GPU 区間はリストを閉じる前に終える
-        const auto start = ProfileClock::now();
-        auto recorder = context.frames.BeginRecord();
-        SetViewTarget(recorder, context, context.views[viewIndex]);
-        {
-            HE_PROFILE_GPU_SCOPE(recorder, "UI", GpuBreakdownCategory::UI);
-            counters = Record(recorder, context);
-        }
-        output.commandLists.push_back(recorder.Close());
-        output.times[static_cast<std::size_t>(RenderPassStage::Record)] += ElapsedMs(start);
+        // 描くものがなくても、統計の項目はビューごとに残す
         if (context.countStats)
             output.stats.push_back({ "UI", RenderStatsKind::Pass, 0, counters, {} });
     }
@@ -104,10 +104,8 @@ namespace Hestia
             // Canvas の投影が変わったときだけ UI 用の Camera 定数を更新する
             if (cameraAddress == 0 || std::memcmp(&lastProjection, &ui.projection, sizeof(lastProjection)) != 0)
             {
-                const CameraShaderConstants camera{ Matrix4x4_SIMD::Identity(), ui.projection, {} };
-                cameraAddress = recorder.Upload(std::as_bytes(std::span(&camera, 1)));
-                if (cameraAddress == 0)
-                    continue;
+                const CameraShaderConstants camera{ .projection = ui.projection, .viewProjection = ui.projection };
+                cameraAddress = context.frames.UploadDrawData(AsBytes(camera));
                 lastProjection = ui.projection;
                 recorder.BindCamera(cameraAddress);
             }
@@ -115,21 +113,15 @@ namespace Hestia
             // Material 定数と Draw 固有の MainImage インデックスを渡す
             if (!recorder.BindMaterial(*item.material))
                 continue;
-
-            commandList->SetGraphicsRoot32BitConstant(
-                static_cast<UINT>(DX12RootParameterIndex::DrawConstants), item.mainImageIndex, 0);
+            commandList->SetGraphicsRoot32BitConstant(DX12RootParameterIndex::DrawConstants, item.mainImageIndex, 0);
 
             // UI の World 行列を Instances の先頭に、頂点色を後ろに置く
             ImageConstants constants{ ui.worldMatrix, {} };
             constants.colors.fill(ColorVertex{{
-                ui.color.x, ui.color.y, ui.color.z, ui.color.w
+                ui.color.r, ui.color.g, ui.color.b, ui.color.a
             }});
-            const auto address = recorder.Upload(std::as_bytes(std::span(&constants, 1)));
-            if (address == 0)
-                continue;
-
-            commandList->SetGraphicsRootShaderResourceView(
-                static_cast<UINT>(DX12RootParameterIndex::InstancesSRV), address);
+            const auto address = context.frames.UploadDrawData(AsBytes(constants));
+            commandList->SetGraphicsRootShaderResourceView(DX12RootParameterIndex::InstancesSRV, address);
 
             // Pass が要求する Stream を接続し、Color だけは UI の色を書いた領域へ差し替える
             std::array<D3D12_VERTEX_BUFFER_VIEW, static_cast<std::size_t>(VertexStream::Count)> views{};
@@ -145,7 +137,7 @@ namespace Hestia
                 continue;
 
             commandList->SetPipelineState(pipeline);
-            commandList->IASetPrimitiveTopology(DX12Frames::ToPrimitiveTopology(pass.pipeline.topology));
+            commandList->IASetPrimitiveTopology(DX12CommandRecorder::ToPrimitiveTopology(pass.pipeline.topology));
             commandList->IASetVertexBuffers(0, static_cast<UINT>(views.size()), views.data());
             commandList->IASetIndexBuffer(&item.mesh->indexView);
             commandList->DrawIndexedInstanced(

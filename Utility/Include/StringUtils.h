@@ -13,6 +13,7 @@
 #ifndef _STRING_UTILS_H_
 #define _STRING_UTILS_H_
 
+#include <charconv>
 #include <cstdint>
 #include <filesystem>
 #include <string>
@@ -20,6 +21,15 @@
 
 namespace Hestia
 {
+    /// @brief 文字列全体を数値として読み取る。空文字や余分な文字を含む場合は失敗
+    template<class T>
+    bool ParseNumber(std::string_view text, T& value)
+    {
+        const auto* end = text.data() + text.size();
+        const auto result = std::from_chars(text.data(), end, value);
+        return result.ec == std::errc{} && result.ptr == end;
+    }
+
     /// @brief ASCII英大文字だけを小文字化する
     inline std::string ToLowerAscii(std::string_view value)
     {

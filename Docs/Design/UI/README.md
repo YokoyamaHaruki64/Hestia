@@ -102,7 +102,7 @@ Editor で UI の親を変更する際は、初版では Position と Rotation �
 
 1. Game ビューの実描画サイズから Canvas の倍率、論理解像度、正射影行列を更新する。
 2. `UITransformProcess` が Dirty な UI を親から子の順に更新し、`TransformCache` に書く。
-3. `UIImageProcess` が有効な Entity を共用 `RenderData` として `GraphicsSystem::Submit` に渡す。提出は `RendererKind::UI` と型消去 context を持つ。context には Canvas 投影、`MainImage`、Priority を入れ、Submit がその値をフレーム領域にコピーする。World 行列と色、Mesh、Material は通常の描画提出と共通の項目を使う。
+3. `UIImageProcess` が有効な Entity を `UIDrawItem` として `GraphicsSystem::SubmitUI` に渡す。World 行列、Canvas 投影、色、Mesh、Material、`MainImage`、Priority を値で持ち、3D の描画提出とは別の列に入る。
 
 座標系を共用 Cache の利用側で区別する。`CameraProcess` は `Camera`、`MeshRendererProcess` は `MeshRenderer`、`UIImageProcess` は `UIImage` を要求する。UI の描画は基準矩形の Size を参照するため `UITransform` も要求する。
 
@@ -131,19 +131,23 @@ Viewport は実描画サイズに合わせる。正射影と Viewport が論理�
 
 `UIImage` は `MainImage` を `AssetHandle<Texture>`、Material を `AssetHandle<Material>` として持つ。標準 UI Material を使う画像は `MainImage` の指定だけで描ける。色の既定値は白とし、画像ごとの描画データとして渡す。Scene と Prefab にはテクスチャと Material の参照を GUID で保存する。 [MaterialShader](../MaterialShader.md) ・ [Component のシリアライズ](../Serialize/ComponentSerialization.md)
 
-Material と MaterialShader は画像ごとに選べる。同じ Material を使う複数の画像も、描画ごとに異なる `MainImage` を参照できる。Root Signature に SRV 1個分の descriptor table を設け、`UIRenderPass` が各 Draw で `MainImage` をバインドする。描画対象の Texture Handle と Priority は型消去 context にまとめ、World 行列と色は共有 `RenderObjectData` に置く。
+Material と MaterialShader は画像ごとに選べる。同じ Material を使う複数の画像も、描画ごとに異なる `MainImage` を参照できる。`UIRenderPass` が Draw ごとに、`MainImage` の SRV 番号を `b5` へ書く。
 
 ```hlsl
-Texture2D MainImage : register(t0, space3);
+cbuffer DrawConstants : register(b5)
+{
+    uint mainImageIndex;
+};
+#define MainImage GetTexture2D(mainImageIndex)
 ```
 
-Material の共通パラメータと追加テクスチャには既存の Material バインドを使う。Material のテクスチャは `space1`、画像ごとの `MainImage` は `space3` で参照する。標準・カスタム UI シェーダーはこの `MainImage` をサンプリングできる。Descriptor は既存の shader-visible SRV heap を共用する。
+Material の共通パラメータと追加テクスチャには、3D と同じ `b3` の `PerMaterial` を使う。標準・カスタム UI シェーダーは、上の宣言を書けば `MainImage` をサンプリングできる。World 行列は `t0` の `Instances`、色は頂点の `COLOR` で受け取る。 [組み込みの UI シェーダー](../../../BuiltinAssets/Shaders/MatShaders/UI.matsh)
 
 ### 描画 Pass の実行順
 
-`DX12Backend` は Pass を `std::vector<std::unique_ptr<IRenderPass>>` で保持し、同じ添字の Command 列を渡す。フレームに一度、登録順に `Build` と `Sort` を行う。UI Renderer の Shader は RenderType にかかわらず全 Pass を UI の Command 列へ積み、`UIRenderPass` が context の Priority で安定ソートする。 [RenderPass](../RenderPass.md)
+`UIRenderPass` は、フレームに一度 `Prepare` で、提出された画像の Mesh・Material・Texture を GPU 資源へ解決し、Shader の `RenderType = UI` の Pass だけを集めて Priority で安定ソートする。 [RenderPass](../RenderPass.md)
 
-ビューの Shadow Map を記録した後、そのビューの Color と Depth を設定する。Forward は Game と Scene の両方、UI は Game の Color に重ねて記録する。UI は Color を出力できる Forward の PSO を使う。フレーム終了時は Backend が Command 列と共有描画データを破棄する。通常のポストエフェクトを導入した場合は Forward と UI の間に置く。
+UI は最後のパスとして、Game ビューだけに記録する。ToneMap と SDR の効果が済んだ `FinalColor` に重ねるので、露出や Bloom は UI にかからない。 [出力先の種類](../Graphics/HybridPipeline.md#出力先の種類)
 
 同じ Canvas 内では画像を `Priority` の昇順で描き、値の大きい画像を手前に重ねる。既定値は `0` とし、同値は安定ソートでそのフレームの収集順を維持する。画像は三角形で構成した矩形を使うため、Shader Pass の Topology は `Triangle` とする。描画順で画像を重ねる場合は Shader Pass の `ZTest` と `ZWrite` を `Off` にする。組み込み UI Shader はこの設定を使う。
 

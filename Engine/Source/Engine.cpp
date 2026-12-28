@@ -14,7 +14,6 @@
 #include "Engine.h"
 #include "Profiler/Profiler.h"
 
-#include <charconv>
 #include <exception>
 #include <filesystem>
 #include <fstream>
@@ -22,6 +21,7 @@
 #include <string_view>
 
 #include "API/SceneAPI.h"
+#include "Asset/LightingLibrary.h"
 #include "Graphics/Camera.h"
 #include "Graphics/DX12Support.h"
 #include "ECSProcess/Rendering/StaticRenderSync.h"
@@ -110,8 +110,7 @@ namespace Hestia
                 // 解析できない値は自動決定のまま続ける
                 const auto text = PathToUtf8(arguments[++index]);
                 std::uint32_t workers = 0;
-                const auto result = std::from_chars(text.data(), text.data() + text.size(), workers);
-                if (result.ec == std::errc{} && result.ptr == text.data() + text.size() && workers > 0)
+                if (ParseNumber(text, workers) && workers > 0)
                     options.jobs.workerCount = workers;
                 else
                     Logger::Warning("Ignored the invalid -workers value '" + text + "'");
@@ -188,6 +187,10 @@ namespace Hestia
         m_graphics.StartRenderThread();
 
         m_assets.Initialize(m_gameProjectRoot / "Assets", m_sdkRoot / "BuiltinAssets");
+
+        // .matsh は .litsh の番号と本文を使うので、Material より先に全 .litsh を読む
+        LightingLibrary::Initialize(m_gameProjectRoot / "ProjectSettings" / "Lighting.yaml");
+        m_graphics.LoadToneMap();
 
         if (const auto* missing = AssetSystem::Get(AssetSystem::Load<Material>("Materials/MissingMaterial.material")))
             m_graphics.SetMissingMaterial(missing);
@@ -416,6 +419,7 @@ namespace Hestia
 
         // Graphicsが保持する描画提出の借用参照をAssetの解放前に解除
         m_graphics.Finalize();
+        LightingLibrary::Finalize();
         m_assets.Finalize();
         m_time.Finalize();
         m_applicationAPI = ApplicationAPI{};

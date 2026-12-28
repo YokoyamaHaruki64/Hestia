@@ -39,7 +39,7 @@ namespace Hestia
         // Pass の RenderType から出力先が一意に決まるので PSO を Pass 単位で保持する
         const auto type = pass.info.renderType;
         const bool shadow = type == RenderType::ShadowCaster;
-        if (!device || !m_rootSignature || (!shadow && type != RenderType::Forward))
+        if (!device || !m_rootSignature)
             return;
 
         // 作成に失敗して null で記録した Pass も含め、キャッシュ済みなら作り直さない
@@ -57,24 +57,34 @@ namespace Hestia
         for (UINT index = 0; index < m_inputLayoutDesc.NumElements; ++index)
         {
             const auto& element = m_inputLayoutDesc.pInputElementDescs[index];
-            if (std::ranges::find(pipeline.requiredVertexStreams, static_cast<VertexStream>(element.InputSlot)) !=
-                pipeline.requiredVertexStreams.end())
+            if (std::ranges::contains(pipeline.requiredVertexStreams, static_cast<VertexStream>(element.InputSlot)))
                 inputElements.push_back(element);
         }
 
-        // ShadowCaster は色を出力せず、ビュー共通の Shadow Map フォーマットへ書く
         D3D12_GRAPHICS_PIPELINE_STATE_DESC desc{};
         desc.pRootSignature = m_rootSignature.Get();
         desc.VS = { pipeline.vertexShader.data(), pipeline.vertexShader.size() };
         if (!pipeline.pixelShader.empty())
             desc.PS = { pipeline.pixelShader.data(), pipeline.pixelShader.size() };
         desc.InputLayout = { inputElements.data(), static_cast<UINT>(inputElements.size()) };
-        if (!shadow)
+
+        // 描画先は RenderType ごとに 1 通り。色の並びは GBufferOutput に合わせる。ShadowCaster は深度だけを書く
+        using namespace ViewTextureId;
+        const auto setTargets = [&desc](std::initializer_list<TextureId> colors, TextureId depth)
         {
-            desc.NumRenderTargets = 1;
-            desc.RTVFormats[0] = DXGI_FORMAT_R8G8B8A8_UNORM;
+            for (const auto color : colors)
+                desc.RTVFormats[desc.NumRenderTargets++] = TextureCatalog::Get(color).rtv;
+            desc.DSVFormat = TextureCatalog::Get(depth).dsv;
+        };
+        switch (type)
+        {
+        case RenderType::GBuffer:
+            setTargets({ GBuffer0, GBuffer1, GBuffer2, GBuffer3, MaterialMetadata, MotionVector }, SceneDepth);
+            break;
+        case RenderType::Forward:      setTargets({ SceneColor }, SceneDepth); break;
+        case RenderType::UI:           setTargets({ FinalColor }, SceneDepth); break;
+        case RenderType::ShadowCaster: setTargets({}, ShadowMap); break;
         }
-        desc.DSVFormat = shadow ? DX12_SHADOW_DEPTH_FORMAT : DXGI_FORMAT_D24_UNORM_S8_UINT;
         desc.SampleMask = UINT_MAX;
         desc.SampleDesc.Count = 1;
 

@@ -13,9 +13,7 @@
 #include "pch.h"
 #include "Editor/Panel/MaterialEditor.h"
 
-#include <type_traits>
 #include <utility>
-#include <variant>
 
 #include "Asset/AssetDB.h"
 #include "Asset/AssetSystem.h"
@@ -26,58 +24,11 @@
 #include "Editor/InspectorLayout.h"
 #include "Editor/InspectorUI.h"
 #include "Editor/Panel/AssetReferenceField.h"
+#include "Editor/Panel/MaterialPropertyField.h"
 #include "Utility/Include/StringUtils.h"
 
 namespace Hestia
 {
-    namespace
-    {
-        // Material の Property 値を、型に合う InspectorUI の欄で編集する
-        InspectorEditState DrawMaterialValue(const char* name, const MaterialPropertyDesc& property,
-            MaterialPropertyValue& value, InspectorItemFlags flags)
-        {
-            return std::visit([&](auto& item) -> InspectorEditState
-            {
-                using Value = std::decay_t<decltype(item)>;
-                using namespace InspectorUI;
-                if constexpr (std::same_as<Value, bool>)
-                    return Checkbox(name, item, flags);
-                else if constexpr (std::same_as<Value, std::int32_t>)
-                    return DragInt32(name, item, flags);
-                else if constexpr (std::same_as<Value, float>)
-                {
-                    if (!property.range)
-                        return DragFloat(name, item, 0.01f, flags);
-                    // 範囲の幅がない Property は値を表示するだけにする
-                    const auto [minimum, maximum] = *property.range;
-                    return SliderFloat(name, item, minimum, maximum, minimum == maximum ? InspectorItemFlags::ReadOnly : flags);
-                }
-                else if constexpr (std::same_as<Value, Vector2>)
-                    return DragVector2(name, item, 0.01f, flags);
-                else if constexpr (std::same_as<Value, Vector3>)
-                    return DragVector3(name, item, 0.01f, flags);
-                else if constexpr (std::same_as<Value, Vector4>)
-                    return DragVector4(name, item, 0.01f, flags);
-                else if constexpr (std::same_as<Value, Color>)
-                    return ColorRGBA(name, item, flags);
-                else if constexpr (std::same_as<Value, Matrix3x3> || std::same_as<Value, Matrix4x4>)
-                    return DragMatrix(name, item, 0.01f, flags);
-                else
-                {
-                    // Texture は参照欄で選び、読み込めた場合だけ値を差し替える
-                    auto guid = AssetSystem::GetReference(item);
-                    const auto edit = DropAsset(name, guid, AssetType::Texture, nullptr, flags);
-                    if (!edit.changed)
-                        return edit;
-                    const auto texture = guid ? AssetSystem::Load<Texture>(guid) : AssetHandle<Texture>{};
-                    if (guid && !texture.IsValid())
-                        return {};
-                    item = texture;
-                    return edit;
-                }
-            }, value);
-        }    }
-
     void MaterialEditor::Draw(const AssetDB& database, EditorCommandHistory& commands, bool editing)
     {
         // 対象の更新を先に確定し、この Window の Begin にだけフォーカス要求を渡す
@@ -135,32 +86,24 @@ namespace Hestia
         ImGui::TextUnformatted("Shader");
         ImGui::PushID("Shader");
         if (DrawAssetReference(shaderGuid, AssetType::MaterialShader, editable, false))
-            commands.EnqueueMaterialEdit(std::make_unique<SetMaterialShaderCmd>(m_material, shaderGuid));
+            commands.EnqueueAssetEdit(std::make_unique<EditMaterialCmd>(m_material,
+                MaterialState{ shaderGuid, material.GetValues() }), 0, m_material, "Change Material Shader");
         ImGui::PopID();
         if (!shader)
             return;
 
         ImGui::SeparatorText("Properties");
-        const auto flags = editable ? InspectorItemFlags::None : InspectorItemFlags::ReadOnly;
-        for (const auto& property : shader->GetProperties())
-        {
-            const auto id = Material::MakePropertyID(property.name);
-            auto value = *material.FindPropertyValue(id);
-            ImGui::PushID(property.name.c_str());
-            const auto& label = property.displayName.empty() ? property.name : property.displayName;
-            const auto edit = DrawMaterialValue(label.c_str(), property, value, flags);
+        auto values = material.GetValues();
+        const auto edit = DrawPropertyValues(shader->GetPropertyLayout(), values,
+            editable ? InspectorItemFlags::None : InspectorItemFlags::ReadOnly);
 
-            // 同じ Property の操作が続く間は同じ番号を使い、ドラッグ中の変更を 1 件の履歴にまとめる
-            if (edit.active && (m_dragId == 0 || m_dragProperty != id))
-            {
-                m_dragProperty = id;
-                m_dragId = IInspectorItem::NextDragId();
-            }
-            else if (!edit.active && m_dragProperty == id)
-                m_dragId = 0;
-            if (edit.changed)
-                commands.EnqueueMaterialEdit(std::make_unique<SetMaterialPropertyCmd>(m_material, id, std::move(value)),
-                    edit.active ? m_dragId : 0);
-            ImGui::PopID();
-        }    }
+        // 操作が続く間は同じ番号を使い、ドラッグ中の変更を 1 件の履歴にまとめる
+        if (!edit.active)
+            m_dragId = 0;
+        else if (m_dragId == 0)
+            m_dragId = IInspectorItem::NextDragId();
+        if (edit.changed)
+            commands.EnqueueAssetEdit(std::make_unique<EditMaterialCmd>(m_material,
+                MaterialState{ shaderGuid, std::move(values) }), m_dragId, m_material, "Edit Material Property");
+    }
 }

@@ -151,6 +151,21 @@ struct Color
     }
 
     // ===============================
+    // 色空間。エンジン内の色はリニアで持ち、入出力でだけ変換する。アルファは変換しない
+    // ===============================
+    static Color FromSRGB(const Color& c)
+    {
+        const auto decode = [](float v) { return v <= 0.04045f ? v / 12.92f : std::pow((v + 0.055f) / 1.055f, 2.4f); };
+        return Color(decode(c.r), decode(c.g), decode(c.b), c.a);
+    }
+    static Color FromSRGB(float r, float g, float b, float a = 1.0f) { return FromSRGB(Color(r, g, b, a)); }
+    Color ToSRGB() const
+    {
+        const auto encode = [](float v) { return v <= 0.0031308f ? v * 12.92f : 1.055f * std::pow(v, 1.0f / 2.4f) - 0.055f; };
+        return Color(encode(r), encode(g), encode(b), a);
+    }
+
+    // ===============================
     // 静的関数
     // ===============================
 
@@ -513,6 +528,20 @@ struct Color
         g /= scalar;
         b /= scalar;
         return *this; // アルファは除算しない
+    }
+};
+
+/// @brief 光る色。シェーダーへは rgb に 2^intensity を掛けた値を渡す
+struct HDRColor
+{
+    Color color;
+    float intensity = 0.0f;     // 段数。0 で等倍、1 上げるごとに 2 倍
+
+    /// @brief 段数を掛けた色を返す。アルファには掛けない
+    Color GetScaled() const
+    {
+        const float scale = std::exp2(intensity);
+        return Color(color.r * scale, color.g * scale, color.b * scale, color.a);
     }
 };
 

@@ -288,6 +288,8 @@ namespace Hestia
             editor.CreateHierarchyEntity({}, EditorEntityKind::Canvas);
         if (ImGui::MenuItem("Create Directional Light"))
             editor.CreateHierarchyEntity({}, EditorEntityKind::DirectionalLight);
+        if (ImGui::MenuItem("Create Volume"))
+            editor.CreateHierarchyEntity({}, EditorEntityKind::Volume);
         if (ImGui::MenuItem("Paste", nullptr, false, !editor.m_hierarchyClipboard.empty()))
             editor.PasteHierarchy({});
         ImGui::EndPopup();

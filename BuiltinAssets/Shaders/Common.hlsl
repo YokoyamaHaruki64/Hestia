@@ -1,3 +1,18 @@
+#ifndef _HESTIA_COMMON_HLSL_
+#define _HESTIA_COMMON_HLSL_
+
+// 物体ごとのデータ（Instances）を使う .matsh 用の関数
+#include "GBuffer.hlsl"
+
+#ifdef HESTIA_MOTION_VECTOR
+// 前フレームの World 行列。Instances と同じ番号で引く
+struct _HestiaPreviousWorld
+{
+    row_major float4x4 worldMatrix;
+};
+StructuredBuffer<_HestiaPreviousWorld> _HestiaPreviousWorlds : register(t1);
+static float4 __hestia_previousWorld;   // 今の頂点の、前フレームでの位置
+#endif
 
 struct PSInput_Default
 {
@@ -16,18 +31,6 @@ struct PSInput_Sprite
     float4 color    : COLOR;
 };
 
-cbuffer PerFrameBuffer : register(b0)
-{
-    float time;
-};
-
-cbuffer CameraBuffer : register(b1)
-{
-    float4x4 view;
-    float4x4 proj;
-    float3 cameraPos;
-};
-
 #define FETCH_INSTANCE_DATA() (Instances[__hestia_instanceID])
 
 float4x4 GetWorldMatrix()
@@ -35,9 +38,32 @@ float4x4 GetWorldMatrix()
     return Instances[__hestia_instanceID].worldMatrix;
 }
 
+// 頂点座標は TransformLocalToWorld と TransformWorldToClip を組で使って求める。
+// GBuffer の Pass では、この 2 つの関数が前フレームの座標も求めて Motion Vector に使う
 float4 TransformLocalToWorld(float3 localPosition)
 {
+#ifdef HESTIA_MOTION_VECTOR
+    __hestia_previousWorld = mul(float4(localPosition, 1.0f), _HestiaPreviousWorlds[__hestia_instanceID].worldMatrix);
+#endif
     return mul(float4(localPosition, 1.0f), GetWorldMatrix());
+}
+
+float4 TransformWorldToClip(float4 worldPosition)
+{
+    const float4 clip = mul(worldPosition, viewProjection);
+#ifdef HESTIA_MOTION_VECTOR
+    __hestia.currentClip = clip;
+    __hestia.previousClip = mul(__hestia_previousWorld, previousViewProjection);
+#endif
+    return clip;
+}
+
+// 頂点をワールド空間で変形したとき（風揺れなど）、前フレームの変形量を渡す
+void OffsetPreviousWorld(float3 offset)
+{
+#ifdef HESTIA_MOTION_VECTOR
+    __hestia_previousWorld.xyz += offset;
+#endif
 }
 
 float3 TransformLocalNormalToWorld(float3 localNormal)
@@ -52,29 +78,4 @@ float3 TransformLocalNormalToWorld(float3 localNormal)
     return mul(localNormal, cofactors) * orientation;
 }
 
-SamplerState WrapLinearSampler : register(s0);
-SamplerState ClampLinearSampler : register(s1);
-SamplerState WrapPointSampler : register(s2);
-SamplerState ClampPointSampler : register(s3);
-SamplerState WrapUClampVLinearSampler : register(s4);
-
-template<typename T>
-T GetResource(uint index)
-{
-    return ResourceDescriptorHeap[index];
-}
-
-Texture2D GetTexture2D(uint index)
-{
-    return GetResource<Texture2D>(index);
-}
-
-Texture2DArray<float> GetTexture2DArrayFloat(uint index)
-{
-    return GetResource<Texture2DArray<float> >(index);
-}
-
-float4 Sample2D(uint index, SamplerState samplerState, float2 uv)
-{
-    return GetTexture2D(index).Sample(samplerState, uv);
-}
+#endif // _HESTIA_COMMON_HLSL_

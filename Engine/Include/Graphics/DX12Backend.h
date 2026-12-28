@@ -20,10 +20,10 @@
 #include "Graphics/DX12Resources.h"
 #include "Graphics/DX12Pipelines.h"
 #include "Graphics/DX12Frames.h"
-#include "Graphics/ForwardRenderPass.h"
+#include "Graphics/IRenderPass.h"
+#include "Graphics/RenderGraph.h"
+#include "Graphics/RenderPipeline.h"
 #include "Graphics/RenderWorld.h"
-#include "Graphics/ShadowPass.h"
-#include "Graphics/UIRenderPass.h"
 #include "Graphics/Camera.h"
 #include "Graphics/OverlayHook.h"
 #include "Graphics/RenderTarget.h"
@@ -36,9 +36,7 @@ namespace Hestia
     /// @brief GraphicsSystem からの要求を受け、各機能クラスの初期化順と連携を管理する。
     class DX12Backend
     {
-        bool m_isInitialized = false;                  // Initialize から Finalize まで true。未初期化の Graphics での Upload・描画を断る
         SIZE m_clientSize{};                            // BackBuffer の寸法。最小化中は {0, 0}
-        bool m_presentMain = false;                     // 今フレームでメイン SwapChain へ出力するか
         const RenderTarget* m_gameTarget = nullptr;     // メインスレッド所有のゲーム描画先。識別キーとして借用する
         const RenderTarget* m_presentTarget = nullptr;  // BackBuffer へコピーする描画先。null はコピーなし
         const Material* m_missingMaterial = nullptr;    // 未指定 Slot の代替。AssetSystem から借用
@@ -49,24 +47,24 @@ namespace Hestia
         DX12Pipelines m_pipelines;
         DX12Frames m_frames;
         std::vector<std::unique_ptr<IOverlayHook>> m_overlayHooks; // 登録順に RecordMain・PostExecute を呼ぶ
-        ShadowPass m_shadowPass;
-        ForwardRenderPass m_forwardPass;
-        UIRenderPass m_uiPass;
         RenderWorld m_world;
         std::vector<RenderView> m_views;                // BeginFrameInternal で確定し、EndFrameInternal まで保持する
         bool m_staticInstancesStale = false;            // Material の Shader が差し替わり、Static の再パックが要る
 
-        // パス×ビューの 1 件。出力はビューとパスで決まる位置に置き、ジョブの終わった順に依らない
+        RenderPipeline m_pipeline;
+        std::vector<ShadingModel> m_shadingModels;
+        std::uint64_t m_viewFrame = 0;                  // ビューを描いたフレームの番号。前フレームの画像が続いているかを見る
+
+        // 1 つのジョブで続けて記録する Pass。連続する CS はリストを分けないよう 1 つにまとめる
         struct PassJob
         {
-            IRenderPass* pass;
             std::uint32_t viewIndex;
-            PassOutput* output;
+            std::span<const GraphPass> passes;          // m_graphs の中の範囲。今フレームだけ有効
         };
-        enum class PassSlot : std::size_t { Shadow, Forward, UI, Count };  // ビューごとの出力の並び
-        std::vector<PassOutput> m_passOutputs;          // ビュー × PassSlot::Count。容量をフレームをまたいで残す
-        std::vector<PassJob> m_passJobs;                // 今フレームに実行するパス。先頭をレンダースレッドが自分で処理する
-        std::vector<ID3D12CommandList*> m_submitLists;  // パス間とパスのリストを提出順に並べたもの
+        std::vector<RenderGraph> m_graphs;              // ビューの添字で引く。毎フレーム組み立て直す
+        std::vector<PassJob> m_passJobs;                // ビューの順、Pass の順。そのまま提出順になる
+        std::vector<PassOutput> m_passOutputs;          // m_passJobs と同じ添字。容量をフレームをまたいで残す
+        std::vector<ID3D12CommandList*> m_submitLists;  // 今フレームで送るリスト。計測の開始、全ジョブ、画面への出力の順に並べる
 
     public:
         DX12Backend() = default;
@@ -87,6 +85,10 @@ namespace Hestia
         void SyncMaterial(const MaterialSyncData& data);
         /// @brief 資源と Material の同期後に、Clear・削除・追加と更新の順で永続描画列を更新する
         void SyncStatic(const StaticRenderableChanges& changes);
+        /// @brief .scrsh の PSO を作り、Pass を登録する
+        void RegisterScreenEffect(const ScreenEffect& effect);
+        /// @brief .litsh の PSO を作り、値を置き換える
+        void SyncShadingModel(const LightingShader& shader, PackedProperties properties);
         void AddOverlayHook(std::unique_ptr<IOverlayHook> hook);
         void ClearOverlayHooks();
 
@@ -102,19 +104,18 @@ namespace Hestia
 #endif
         void Finalize();
         void Update();
-        bool ResizeBackBuffer(int width, int height);
-        bool ResizeScreen(int width, int height);
-        bool ResizeRenderTarget(const RenderTarget* target, int width, int height);
+        void ResizeBackBuffer(int width, int height);
+        void ResizeRenderTarget(const RenderTarget* target, int width, int height);
         void WaitForGPU() { m_device.WaitForGPU(); }
 
         /// @brief カメラ提出一覧を受け取り、1フレーム分の描画・オーバーレイ・Presentを実行する
         void RenderFrame(RenderFramePacket& packet, std::size_t slotIndex);
 
         /// @brief CPU Mesh の Stream と Index を Default Heap Buffer へ登録
-        bool UploadMesh(AssetHandle<Mesh> handle, const Mesh& mesh);
+        void UploadMesh(AssetHandle<Mesh> handle, const Mesh& mesh);
 
         /// @brief RGBA8 Texture を作成して画素を同じ Direct Queue へ送信
-        bool UploadTexture(
+        void UploadTexture(
             AssetHandle<Texture> handle,
             const TextureDesc& desc,
             const void* pixels,
@@ -145,23 +146,29 @@ namespace Hestia
 #if HESTIA_TEST
         bool m_forceWarp = false;
 #endif
+        // 最小化中は、メイン SwapChain へ出力しない
+        bool IsMinimized() const { return m_clientSize.cx == 0; }
         // ビューと定数を確定し、提出の解決まで済ませる
         bool BeginFrameInternal(const RenderFramePacket& packet);
-        // 作業列を空にし、オーバーレイ・送信・Present までを行う
+        // 画面への出力を記録し、全リストの送信、Present、フレーム完了の Signal の順に積む
         void EndFrameInternal(std::size_t slotIndex);
+        // 描画先のコピーとオーバーレイを BackBuffer へ記録する。Present するものがなければ false を返す
+        bool RecordOutput(DX12CommandRecorder& recorder, std::size_t slotIndex);
         // SubMesh 順に Material を解決し、未指定の Slot には代替 Material を割り当てる
         void ResolveMaterials(const DXMesh& mesh, std::span<const Material* const> slots,
             std::vector<const DXMaterial*>& materials) const;
-        // パスが読むだけで済むよう、Static の再パック、PSO の作成、Material 定数の転送、作業データの用意を済ませる
-        void PrepareFrame();
-        // パス×ビューをワーカーへ発行し、先頭の 1 件を自分で処理して残りの完了を待つ
+        // パスが読むだけで済むよう、Static の再パック、PSO の作成、定数の転送を済ませる
+        void PrepareResources();
+        // 1 つのビューの Pass を並べ、使うテクスチャとバリア、シェーダーへ渡す値を決める。画像の状態の追跡を進めるのはここだけ
+        void SetupView(RenderView& view, RenderGraph& graph, const DirectionalLightData& light, const RenderSettings& settings);
+        // 全 Pass の準備をし、記録するジョブを並べる
+        void PreparePasses(const PassExecuteContext& context);
+        // ジョブの Pass を順に、バリア・クリア・Execute の順で記録する
+        void RunPassJob(const PassExecuteContext& context, std::size_t jobIndex);
+        // Pass のジョブをワーカーへ発行し、先頭の 1 件を自分で処理して残りの完了を待つ
         void ExecutePasses(const PassExecuteContext& context);
-        // ビューごとにパス間のリスト（遷移とクリア）を挟んでパスのリストを並べ、統計と時間を提出する
+        // ジョブの順にリストを並べ、統計と時間を提出する
         void SubmitPasses();
-        PassOutput& GetPassOutput(std::uint32_t viewIndex, PassSlot slot)
-        {
-            return m_passOutputs[viewIndex * static_cast<std::size_t>(PassSlot::Count) + static_cast<std::size_t>(slot)];
-        }
 #if HESTIA_PROFILE_COUNTERS
         std::string m_lightName;
 #endif

@@ -57,7 +57,6 @@
     <ClCompile Include="Source\Asset\MaterialSerialization.cpp" />
     <ClCompile Include="Source\Asset\MaterialShader.cpp" />
     <ClCompile Include="Source\Asset\MaterialShaderLoader.cpp" />
-    <ClCompile Include="Source\Asset\MaterialShaderParser.cpp" />
     <ClCompile Include="Source\Asset\AssetDB.cpp">
       <ExceptionHandling>Sync</ExceptionHandling>
     </ClCompile>
@@ -129,17 +128,45 @@
     <ClCompile Include="Source\Asset\AssetSystem.cpp" />
     <ClCompile Include="Source\API\AssetAPI.cpp" />
     <ClCompile Include="Source\Graphics\DX12Device.cpp" />
+    <ClCompile Include="Source\Asset\LightingShaderLoader.cpp" />
+    <ClCompile Include="Source\Asset\ShaderLoading.cpp" />
+    <ClCompile Include="Source\Graphics\ShaderCompiler.cpp" />
+    <ClCompile Include="Source\Asset\ShaderFile.cpp" />
+    <ClCompile Include="Source\Asset\PropertyValues.cpp" />
+    <ClCompile Include="Source\Asset\PropertyLayout.cpp" />
+    <ClCompile Include="Source\Graphics\TextureCatalog.cpp" />
+    <ClCompile Include="Source\Graphics\RenderPipeline.cpp" />
+    <ClCompile Include="Source\Graphics\LightingPass.cpp" />
+    <ClCompile Include="Source\ECSProcess\Rendering\VolumeSerialization.cpp" />
+    <ClCompile Include="Source\Editor\Panel\LightingWindow.cpp">
+      <ExcludedFromBuild Condition="'$(HestiaEditor)'!='1'">true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="Source\Editor\Inspectors\VolumeInspector.cpp">
+      <ExcludedFromBuild Condition="'$(HestiaEditor)'!='1'">true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="Source\API\ECSProcess\VolumeAPI.cpp" />
+    <ClCompile Include="Source\ECSProcess\Rendering\VolumeProcess.cpp" />
+    <ClCompile Include="Source\Editor\Panel\MaterialPropertyField.cpp">
+      <ExcludedFromBuild Condition="'$(HestiaEditor)'!='1'">true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="Source\Asset\ScreenEffectLoader.cpp" />
+    <ClCompile Include="Source\Asset\LightingLibrary.cpp" />
+    <ClCompile Include="Source\Graphics\GBufferPass.cpp" />
+    <ClCompile Include="Source\Graphics\ComputePass.cpp" />
+    <ClCompile Include="Source\Graphics\RenderGraph.cpp" />
+    <ClCompile Include="Source\Graphics\ViewTextures.cpp" />
     <ClCompile Include="Source\Graphics\DX12Descriptors.cpp" />
     <ClCompile Include="Source\Graphics\DX12Presentation.cpp" />
     <ClCompile Include="Source\Graphics\DX12Pipelines.cpp" />
     <ClCompile Include="Source\Graphics\DX12Resources.cpp" />
+    <ClCompile Include="Source\Graphics\DX12CommandRecorder.cpp" />
+    <ClCompile Include="Source\Graphics\DX12GpuTimer.cpp" />
     <ClCompile Include="Source\Graphics\DX12Frames.cpp" />
     <ClCompile Include="Source\Graphics\ForwardRenderPass.cpp" />
     <ClCompile Include="Source\Graphics\RenderPassUtility.cpp" />
     <ClCompile Include="Source\Graphics\UIRenderPass.cpp" />
     <ClCompile Include="Source\Graphics\DX12Backend.cpp" />
     <ClCompile Include="Source\Graphics\DX12MaterialPipeline.cpp" />
-    <ClCompile Include="Source\Graphics\DXMaterialShaderCompiler.cpp" />
     <ClCompile Include="Source\Graphics\GraphicsSystem.cpp" />
     <ClCompile Include="Source\Graphics\RenderTarget.cpp" />
     <ClCompile Include="Source\ECSProcess\Rendering\MeshRendererProcess.cpp" />
@@ -207,7 +234,6 @@
     <ClInclude Include="Include\Asset\Material.h" />
     <ClInclude Include="Include\Asset\MaterialProperty.h" />
     <ClInclude Include="Include\Asset\MaterialShader.h" />
-    <ClInclude Include="Include\Asset\MaterialShaderParser.h" />
     <ClInclude Include="Include\Asset\AssetDB.h" />
     <ClInclude Include="Include\Asset\AssetStorage.h" />
     <ClInclude Include="Include\Asset\AssetTraits.h" />
@@ -216,10 +242,32 @@
     <ClInclude Include="Include\API\AssetAPI.h" />
     <ClInclude Include="Include\Graphics\DX12Support.h" />
     <ClInclude Include="Include\Graphics\DX12Device.h" />
+    <ClInclude Include="Include\Graphics\ShaderCompiler.h" />
+    <ClInclude Include="Include\Asset\ShaderFile.h" />
+    <ClInclude Include="Include\Asset\PropertyValues.h" />
+    <ClInclude Include="Include\Asset\PropertyLayout.h" />
+    <ClInclude Include="Include\Graphics\TextureCatalog.h" />
+    <ClInclude Include="Include\Graphics\RenderPipeline.h" />
+    <ClInclude Include="Include\Graphics\LightingPass.h" />
+    <ClInclude Include="Include\Editor\Panel\LightingWindow.h" />
+    <ClInclude Include="Include\API\ECSProcess\VolumeAPI.h" />
+    <ClInclude Include="Include\ECSProcess\Rendering\VolumeProcess.h" />
+    <ClInclude Include="Include\ECSComponents\Rendering\Volume.h" />
+    <ClInclude Include="Include\Editor\Panel\MaterialPropertyField.h" />
+    <ClInclude Include="Include\Asset\ShaderLoading.h" />
+    <ClInclude Include="Include\Asset\LightingLibrary.h" />
+    <ClInclude Include="Include\Graphics\GBufferPass.h" />
+    <ClInclude Include="Include\Graphics\ComputePass.h" />
+    <ClInclude Include="Include\Asset\LightingShader.h" />
+    <ClInclude Include="Include\Asset\ScreenEffect.h" />
+    <ClInclude Include="Include\Graphics\RenderGraph.h" />
+    <ClInclude Include="Include\Graphics\ViewTextures.h" />
     <ClInclude Include="Include\Graphics\DX12Descriptors.h" />
     <ClInclude Include="Include\Graphics\DX12Presentation.h" />
     <ClInclude Include="Include\Graphics\DX12Pipelines.h" />
     <ClInclude Include="Include\Graphics\DX12Resources.h" />
+    <ClInclude Include="Include\Graphics\DX12CommandRecorder.h" />
+    <ClInclude Include="Include\Graphics\DX12GpuTimer.h" />
     <ClInclude Include="Include\Graphics\DX12Frames.h" />
     <ClInclude Include="Include\Graphics\IRenderPass.h" />
     <ClInclude Include="Include\Graphics\OverlayHook.h" />
@@ -230,7 +278,6 @@
     <ClInclude Include="Include\Graphics\DX12Backend.h" />
     <ClInclude Include="Include\Graphics\DX12Types.h" />
     <ClInclude Include="Include\Graphics\RenderSubmission.h" />
-    <ClInclude Include="Include\Graphics\DXMaterialShaderCompiler.h" />
     <ClInclude Include="Include\Graphics\GraphicsSystem.h" />
     <ClInclude Include="Include\Graphics\RenderTarget.h" />
     <ClInclude Include="Include\ECSComponents\Rendering\MeshRenderer.h" />

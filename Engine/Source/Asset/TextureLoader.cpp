@@ -29,9 +29,10 @@ namespace Hestia
         // 画像を CPU 上でデコード
         const auto filePath = PathFromUtf8(source.path);
         DirectX::TexMetadata metadata = {};
-        DirectX::ScratchImage decodedImage;
+        auto image = std::make_shared<DirectX::ScratchImage>();
         const HRESULT loadResult = DirectX::LoadFromWICFile(
-            filePath.c_str(), DirectX::WIC_FLAGS_NONE, &metadata, decodedImage);
+            filePath.c_str(), source.info.linear ? DirectX::WIC_FLAGS_IGNORE_SRGB : DirectX::WIC_FLAGS_DEFAULT_SRGB,
+            &metadata, *image);
         if (FAILED(loadResult) || metadata.dimension != DirectX::TEX_DIMENSION_TEXTURE2D ||
             metadata.arraySize != 1 || metadata.mipLevels != 1 ||
             metadata.width > std::numeric_limits<uint32_t>::max() ||
@@ -41,43 +42,29 @@ namespace Hestia
             return nullptr;
         }
 
-        // 元画像の sRGB 指定を保ったまま RGBA8 へ揃える
-        const bool isSrgb = DirectX::IsSRGB(metadata.format);
+        // 画素の値は変えずに RGBA8 へ揃え、sRGB からリニアへの変換は GPU のサンプリングに任せる
+        const bool isSrgb = !source.info.linear;
         const DXGI_FORMAT targetFormat = isSrgb
             ? DXGI_FORMAT_R8G8B8A8_UNORM_SRGB
             : DXGI_FORMAT_R8G8B8A8_UNORM;
-        const DirectX::Image* sourceImage = decodedImage.GetImage(0, 0, 0);
-        if (sourceImage == nullptr)
+        if (metadata.format != targetFormat)
         {
-            Logger::Error("Texture decoder returned no image data");
-            return nullptr;
-        }
-
-        DirectX::ScratchImage convertedImage;
-        const DirectX::Image* uploadImage = sourceImage;
-        if (sourceImage->format != targetFormat)
-        {
+            auto converted = std::make_shared<DirectX::ScratchImage>();
             const HRESULT convertResult = DirectX::Convert(
-                *sourceImage,
+                *image->GetImage(0, 0, 0),
                 targetFormat,
                 DirectX::TEX_FILTER_DEFAULT,
                 DirectX::TEX_THRESHOLD_DEFAULT,
-                convertedImage);
+                *converted);
             if (FAILED(convertResult))
             {
                 Logger::Error("Texture pixels could not be converted to RGBA8");
                 return nullptr;
             }
-
-            uploadImage = convertedImage.GetImage(0, 0, 0);
-            if (uploadImage == nullptr)
-            {
-                Logger::Error("Texture conversion returned no image data");
-                return nullptr;
-            }
+            image = std::move(converted);
         }
 
-        // 登録後の転送まで画素を持たせ、GPU 転送の成否によらず CPU Asset を残す
+        // 寸法と形式はここで 1 回だけ検証する。登録と GPU 転送は検証済みとして扱う
         auto texture = std::make_unique<Texture>();
         texture->desc.width = static_cast<uint32_t>(metadata.width);
         texture->desc.height = static_cast<uint32_t>(metadata.height);
@@ -90,15 +77,8 @@ namespace Hestia
         }
 
         // レンダースレッドの転送まで画素を保持させるため、複製せず所有権ごと渡す
-        auto pixelOwner = std::make_shared<DirectX::ScratchImage>(
-            uploadImage == sourceImage ? std::move(decodedImage) : std::move(convertedImage));
-        const DirectX::Image* ownedImage = pixelOwner->GetImage(0, 0, 0);
-        if (ownedImage == nullptr)
-        {
-            Logger::Error("Texture conversion returned no image data");
-            return nullptr;
-        }
-        texture->pendingPixels = { ownedImage->pixels, ownedImage->rowPitch, ownedImage->slicePitch, std::move(pixelOwner) };
+        const DirectX::Image& pixels = *image->GetImage(0, 0, 0);
+        texture->pendingPixels = { pixels.pixels, pixels.rowPitch, pixels.slicePitch, std::move(image) };
         return texture;
     }
 
@@ -106,8 +86,7 @@ namespace Hestia
     {
         // 転送の依頼で画素の所有をコマンドへ移し、CPU Asset には持ち続けない
         auto pixels = std::exchange(texture.pendingPixels, {});
-        if (!GraphicsSystem::UploadTexture(handle, texture.desc, pixels.data, pixels.rowPitch, pixels.slicePitch,
-            std::move(pixels.owner)))
-            Logger::Error("Texture was cached on CPU but GPU upload failed");
+        GraphicsSystem::UploadTexture(handle, texture.desc, pixels.data, pixels.rowPitch, pixels.slicePitch,
+            std::move(pixels.owner));
     }
 }

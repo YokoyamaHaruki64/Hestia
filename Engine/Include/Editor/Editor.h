@@ -37,6 +37,7 @@
 #include "Editor/Panel/GameWindow.h"
 #include "Editor/Panel/HierarchyWindow.h"
 #include "Editor/Panel/InspectorWindow.h"
+#include "Editor/Panel/LightingWindow.h"
 #include "Editor/Panel/MaterialEditor.h"
 #include "Editor/Profiler/ProfilerWindow.h"
 #include "Editor/Panel/SceneWindow.h"
@@ -186,6 +187,7 @@ namespace Hestia
         ProfilerWindow m_profilerWindow;
         AssetBrowser m_assetBrowser;
         MaterialEditor m_materialEditor;
+        LightingWindow m_lightingWindow;
         EditorCommandHistory m_commands;
         std::vector<SerializedEntity> m_hierarchyClipboard;
         const GameRuntimeAPI* m_scriptAPI = nullptr;

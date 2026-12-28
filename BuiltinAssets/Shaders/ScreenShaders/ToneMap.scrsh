@@ -1,0 +1,42 @@
+// 露出を掛け、HDR の色を 0～1 に収める。エンジンが必ず 1 回実行する
+ScreenEffectShader "ToneMap"
+{
+    Properties
+    {
+        _Exposure ("Exposure", Range(-8, 8)) = 0
+    }
+
+    Pass "ToneMap"
+    {
+        Input = SceneColor;
+        Output = FinalColor;
+
+        HLSL_BEGIN
+        #pragma screen ToneMap
+
+        // Khronos PBR Neutral。暗い色と中間の色はほぼ変えず、明るい部分だけを圧縮する
+        float3 CompressPBRNeutral(float3 color)
+        {
+            const float startCompression = 0.8f - 0.04f;
+            const float desaturation = 0.15f;
+            const float lowest = min(color.r, min(color.g, color.b));
+            color -= lowest < 0.08f ? lowest - 6.25f * lowest * lowest : 0.04f;
+
+            const float peak = max(color.r, max(color.g, color.b));
+            if (peak < startCompression)
+                return color;
+
+            const float range = 1.0f - startCompression;
+            const float compressed = 1.0f - range * range / (peak + range - startCompression);
+            const float whiten = 1.0f - 1.0f / (desaturation * (peak - compressed) + 1.0f);
+            return lerp(color * (compressed / peak), compressed, whiten);
+        }
+
+        float4 ToneMap(float2 uv, Texture2D scene)
+        {
+            const float3 color = max(SampleScreenPoint(scene, uv).rgb, 0.0f) * exp2(_Exposure);
+            return float4(CompressPBRNeutral(color), 1.0f);
+        }
+        HLSL_END
+    }
+}

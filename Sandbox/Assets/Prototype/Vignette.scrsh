@@ -1,0 +1,26 @@
+// 画面の端を暗くする。同じFinalColorを読んで書く、SDRの効果の例
+ScreenEffectShader "Vignette"
+{
+    Properties
+    {
+        _Strength ("Strength", Range(0, 1)) = 0.5
+    }
+
+    Pass "Vignette"
+    {
+        Input = FinalColor;
+        Output = FinalColor;
+
+        HLSL_BEGIN
+        #pragma screen Vignette
+        #include "Shaders/Screen.hlsl"
+
+        float4 Vignette(float2 uv, Texture2D scene)
+        {
+            const float2 offset = uv - 0.5f;
+            const float amount = saturate(dot(offset, offset) * 2.0f);
+            return float4(SampleScreenPoint(scene, uv).rgb * (1.0f - amount * _Strength), 1.0f);
+        }
+        HLSL_END
+    }
+}

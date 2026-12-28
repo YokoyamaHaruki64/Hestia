@@ -137,7 +137,7 @@ namespace Hestia
     {
         AssetHandle<Texture> mainImage;
         AssetHandle<Material> material;
-        Vector4 color{ 1.0f, 1.0f, 1.0f, 1.0f };
+        Color color{ 1.0f, 1.0f, 1.0f, 1.0f };         // リニア
         std::int32_t priority = 0;
 
         SERIALIZE_FIELDS(
